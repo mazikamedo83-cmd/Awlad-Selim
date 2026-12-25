@@ -617,3 +617,429 @@ export async function toggleCustomerFavorite(customerId, productId) {
   const saved = await setCustomerFavorites(customerId, next);
   return { favoriteProductIds: saved, isFavorite: !exists };
 }
+
+// =============================================================================
+// Persistent Customer Cart with Server-Side Revisioning & Tombstones
+// =============================================================================
+
+const MAX_CART_ITEMS = 200;
+const MAX_CART_NOTES_LEN = 2000;
+const MAX_MUTATION_ID_LEN = 128;
+
+function sanitizeCartMutationId(raw) {
+  if (raw === undefined || raw === null) return '';
+  return String(raw).trim().slice(0, MAX_MUTATION_ID_LEN);
+}
+
+function sanitizeCartExpectedRevision(payload) {
+  const raw =
+    payload?.baseRevision !== undefined
+      ? payload.baseRevision
+      : payload?.clientRevision !== undefined
+      ? payload.clientRevision
+      : payload?.revision !== undefined
+      ? payload.revision
+      : undefined;
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) {
+    throw new AppError(400, 'رقم إصدار السلة غير صالح', 'INVALID_CART_REVISION');
+  }
+  return num;
+}
+
+function sanitizeCartItems(rawItems) {
+  if (!Array.isArray(rawItems)) {
+    throw new AppError(400, 'قائمة أصناف السلة غير صالحة', 'INVALID_CART_ITEMS');
+  }
+  if (rawItems.length > MAX_CART_ITEMS) {
+    throw new AppError(400, `الحد الأقصى لعدد أصناف السلة هو ${MAX_CART_ITEMS} صنفاً`, 'CART_ITEM_LIMIT_EXCEEDED');
+  }
+  const normalized = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object') continue;
+    const productId = String(raw.productId || raw.product?.id || '').trim().slice(0, 128);
+    if (!productId) continue;
+    const quantity = Number(raw.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000) {
+      throw new AppError(400, `كمية الصنف (${productId}) غير صالحة`, 'INVALID_CART_QUANTITY');
+    }
+    const unitName = String(raw.unitName || raw.unit || '').trim().slice(0, 64);
+    const rawFactor = Number(raw.unitFactor);
+    const unitFactor = Number.isFinite(rawFactor) && rawFactor > 0 && rawFactor <= 100_000 ? rawFactor : 1;
+    const rawPrice = raw.unitPrice;
+    const unitPrice =
+      rawPrice !== undefined && rawPrice !== null && Number.isFinite(Number(rawPrice)) && Number(rawPrice) >= 0
+        ? round2(Number(rawPrice))
+        : null;
+    normalized.push({
+      productId,
+      unitName,
+      unitFactor,
+      quantity: Math.round(quantity * 1000) / 1000,
+      unitPrice,
+      productName: String(raw.productName || raw.product?.name || '').trim().slice(0, 200),
+      productCode: String(raw.productCode || raw.product?.code || '').trim().slice(0, 80),
+    });
+  }
+  return normalized;
+}
+
+function mapPgCartRow(customerId, row) {
+  if (!row) {
+    return {
+      customerId,
+      items: [],
+      notes: '',
+      revision: 0,
+      lastMutationId: '',
+      isDeleted: false,
+      deletedAt: null,
+      updatedAt: null,
+    };
+  }
+  const isDeleted = Boolean(row.is_deleted);
+  const parsedItems = isDeleted
+    ? []
+    : Array.isArray(row.items_json)
+    ? row.items_json
+    : [];
+  return {
+    customerId: String(row.customer_id || customerId),
+    items: parsedItems,
+    notes: isDeleted ? '' : String(row.notes || ''),
+    revision: Math.max(0, Number(row.revision) || 0),
+    lastMutationId: String(row.last_mutation_id || ''),
+    isDeleted,
+    deletedAt: row.deleted_at ? new Date(row.deleted_at).toISOString() : null,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+  };
+}
+
+function mapJsonCartRow(customerId, row) {
+  if (!row) {
+    return {
+      customerId,
+      items: [],
+      notes: '',
+      revision: 0,
+      lastMutationId: '',
+      isDeleted: false,
+      deletedAt: null,
+      updatedAt: null,
+    };
+  }
+  const isDeleted = Boolean(row.isDeleted);
+  return {
+    customerId: String(row.customerId || customerId),
+    items: isDeleted ? [] : Array.isArray(row.items) ? row.items : [],
+    notes: isDeleted ? '' : String(row.notes || ''),
+    revision: Math.max(0, Number(row.revision) || 0),
+    lastMutationId: String(row.lastMutationId || ''),
+    isDeleted,
+    deletedAt: row.deletedAt || null,
+    updatedAt: row.updatedAt || null,
+  };
+}
+
+export async function getCustomerCart(customerId) {
+  const cid = String(customerId || '').trim();
+  if (!cid) {
+    throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+  }
+  if (await isPgMode()) {
+    const pool = getPool();
+    const res = await pool.query(
+      `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
+       FROM customer_carts
+       WHERE customer_id = $1
+       LIMIT 1`,
+      [cid]
+    );
+    return mapPgCartRow(cid, res.rows[0] || null);
+  }
+  const db = readJsonDatabase();
+  const row = (db.customerCarts || []).find((c) => c.customerId === cid) || null;
+  return mapJsonCartRow(cid, row);
+}
+
+export async function saveCustomerCart(customerId, payload = {}) {
+  const cid = String(customerId || '').trim();
+  if (!cid) {
+    throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+  }
+  const items = sanitizeCartItems(payload?.items ?? []);
+  const notes = String(payload?.notes ?? '').trim().slice(0, MAX_CART_NOTES_LEN);
+  const expectedRevision = sanitizeCartExpectedRevision(payload);
+  const mutationId = sanitizeCartMutationId(payload?.mutationId || payload?.idempotencyKey);
+  const now = nowIso();
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      const selRes = await client.query(
+        `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
+         FROM customer_carts
+         WHERE customer_id = $1
+         FOR UPDATE`,
+        [cid]
+      );
+      const existing = selRes.rows[0] || null;
+
+      if (existing) {
+        const current = mapPgCartRow(cid, existing);
+        if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
+          return { cart: current, deduplicated: true };
+        }
+        if (expectedRevision !== current.revision) {
+          throw new AppError(
+            409,
+            current.isDeleted
+              ? 'تم مسح السلة على الخادم بإصدار أحدث ولا يمكن إعادة كتابة نسخة قديمة فوقها.'
+              : 'توجد نسخة أحدث من السلة على الخادم. يرجى تحديث السلة قبل الحفظ.',
+            'STALE_CART_VERSION',
+            { currentCart: current, expectedRevision, serverRevision: current.revision }
+          );
+        }
+        const nextRevision = current.revision + 1;
+        const updRes = await client.query(
+          `UPDATE customer_carts
+           SET items_json = $1::jsonb,
+               notes = $2,
+               revision = $3,
+               last_mutation_id = $4,
+               is_deleted = FALSE,
+               deleted_at = NULL,
+               updated_at = $5
+           WHERE customer_id = $6 AND revision = $7
+           RETURNING customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at`,
+          [JSON.stringify(items), notes, nextRevision, mutationId, now, cid, current.revision]
+        );
+        if (!updRes.rows[0]) {
+          const freshRes = await client.query(
+            `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
+             FROM customer_carts WHERE customer_id = $1 LIMIT 1`,
+            [cid]
+          );
+          const fresh = mapPgCartRow(cid, freshRes.rows[0] || null);
+          throw new AppError(
+            409,
+            'تعذر حفظ السلة بسبب تحديث متزامن أحدث على الخادم.',
+            'STALE_CART_VERSION',
+            { currentCart: fresh, expectedRevision, serverRevision: fresh.revision }
+          );
+        }
+        return { cart: mapPgCartRow(cid, updRes.rows[0]), deduplicated: false };
+      }
+
+      if (expectedRevision > 0) {
+        const emptyCart = mapPgCartRow(cid, null);
+        throw new AppError(
+          409,
+          'إصدار السلة المرسل لا يطابق حالة الخادم الحالية.',
+          'STALE_CART_VERSION',
+          { currentCart: emptyCart, expectedRevision, serverRevision: 0 }
+        );
+      }
+
+      try {
+        const insRes = await client.query(
+          `INSERT INTO customer_carts (customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at)
+           VALUES ($1, $2::jsonb, $3, 1, $4, FALSE, NULL, $5)
+           RETURNING customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at`,
+          [cid, JSON.stringify(items), notes, mutationId, now]
+        );
+        return { cart: mapPgCartRow(cid, insRes.rows[0]), deduplicated: false };
+      } catch (err) {
+        if (err?.code === '23505') {
+          throw new AppError(
+            409,
+            'تعذر حفظ السلة بسبب تحديث متزامن أحدث على الخادم.',
+            'STALE_CART_VERSION',
+            { expectedRevision, serverRevision: null }
+          );
+        }
+        throw err;
+      }
+    });
+  }
+
+  return withJsonTransaction(async (db) => {
+    if (!Array.isArray(db.customerCarts)) db.customerCarts = [];
+    const idx = db.customerCarts.findIndex((c) => c.customerId === cid);
+    const existing = idx >= 0 ? db.customerCarts[idx] : null;
+    if (existing) {
+      const current = mapJsonCartRow(cid, existing);
+      if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
+        return { cart: current, deduplicated: true };
+      }
+      if (expectedRevision !== current.revision) {
+        throw new AppError(
+          409,
+          current.isDeleted
+            ? 'تم مسح السلة على الخادم بإصدار أحدث ولا يمكن إعادة كتابة نسخة قديمة فوقها.'
+            : 'توجد نسخة أحدث من السلة على الخادم. يرجى تحديث السلة قبل الحفظ.',
+          'STALE_CART_VERSION',
+          { currentCart: current, expectedRevision, serverRevision: current.revision }
+        );
+      }
+      const next = {
+        customerId: cid,
+        items,
+        notes,
+        revision: current.revision + 1,
+        lastMutationId: mutationId,
+        isDeleted: false,
+        deletedAt: null,
+        updatedAt: now,
+      };
+      db.customerCarts[idx] = next;
+      return { cart: mapJsonCartRow(cid, next), deduplicated: false };
+    }
+    if (expectedRevision > 0) {
+      throw new AppError(
+        409,
+        'إصدار السلة المرسل لا يطابق حالة الخادم الحالية.',
+        'STALE_CART_VERSION',
+        { currentCart: mapJsonCartRow(cid, null), expectedRevision, serverRevision: 0 }
+      );
+    }
+    const created = {
+      customerId: cid,
+      items,
+      notes,
+      revision: 1,
+      lastMutationId: mutationId,
+      isDeleted: false,
+      deletedAt: null,
+      updatedAt: now,
+    };
+    db.customerCarts.push(created);
+    return { cart: mapJsonCartRow(cid, created), deduplicated: false };
+  });
+}
+
+export async function clearCustomerCart(customerId, payload = {}) {
+  const cid = String(customerId || '').trim();
+  if (!cid) {
+    throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+  }
+  const mutationId = sanitizeCartMutationId(payload?.mutationId || payload?.idempotencyKey);
+  const now = nowIso();
+
+  if (await isPgMode()) {
+    return withTransaction(async (client) => {
+      const selRes = await client.query(
+        `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
+         FROM customer_carts
+         WHERE customer_id = $1
+         FOR UPDATE`,
+        [cid]
+      );
+      const existing = selRes.rows[0] || null;
+      if (existing) {
+        const current = mapPgCartRow(cid, existing);
+        if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
+          return { cart: current, deduplicated: true, alreadyEmpty: true };
+        }
+        if (current.isDeleted && current.items.length === 0) {
+          return { cart: current, deduplicated: false, alreadyEmpty: true };
+        }
+        const nextRevision = current.revision + 1;
+        const updRes = await client.query(
+          `UPDATE customer_carts
+           SET items_json = '[]'::jsonb,
+               notes = '',
+               revision = $1,
+               last_mutation_id = $2,
+               is_deleted = TRUE,
+               deleted_at = $3,
+               updated_at = $3
+           WHERE customer_id = $4 AND revision = $5
+           RETURNING customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at`,
+          [nextRevision, mutationId, now, cid, current.revision]
+        );
+        return { cart: mapPgCartRow(cid, updRes.rows[0] || existing), deduplicated: false, alreadyEmpty: false };
+      }
+
+      // Create tombstone row even if cart was never persisted yet, blocking late baseRevision=0 PUTs
+      try {
+        const insRes = await client.query(
+          `INSERT INTO customer_carts (customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at)
+           VALUES ($1, '[]'::jsonb, '', 1, $2, TRUE, $3, $3)
+           RETURNING customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at`,
+          [cid, mutationId, now]
+        );
+        return { cart: mapPgCartRow(cid, insRes.rows[0]), deduplicated: false, alreadyEmpty: true };
+      } catch (err) {
+        if (err?.code === '23505') {
+          const retryRes = await client.query(
+            `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
+             FROM customer_carts WHERE customer_id = $1 FOR UPDATE`,
+            [cid]
+          );
+          const row = retryRes.rows[0];
+          if (row) {
+            const current = mapPgCartRow(cid, row);
+            if (current.isDeleted && current.items.length === 0) {
+              return { cart: current, deduplicated: false, alreadyEmpty: true };
+            }
+            const updRes = await client.query(
+              `UPDATE customer_carts
+               SET items_json = '[]'::jsonb,
+                   notes = '',
+                   revision = $1,
+                   last_mutation_id = $2,
+                   is_deleted = TRUE,
+                   deleted_at = $3,
+                   updated_at = $3
+               WHERE customer_id = $4 AND revision = $5
+               RETURNING customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at`,
+              [current.revision + 1, mutationId, now, cid, current.revision]
+            );
+            return { cart: mapPgCartRow(cid, updRes.rows[0] || row), deduplicated: false, alreadyEmpty: false };
+          }
+        }
+        throw err;
+      }
+    });
+  }
+
+  return withJsonTransaction(async (db) => {
+    if (!Array.isArray(db.customerCarts)) db.customerCarts = [];
+    const idx = db.customerCarts.findIndex((c) => c.customerId === cid);
+    if (idx >= 0) {
+      const current = mapJsonCartRow(cid, db.customerCarts[idx]);
+      if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
+        return { cart: current, deduplicated: true, alreadyEmpty: true };
+      }
+      if (current.isDeleted && current.items.length === 0) {
+        return { cart: current, deduplicated: false, alreadyEmpty: true };
+      }
+      const next = {
+        customerId: cid,
+        items: [],
+        notes: '',
+        revision: current.revision + 1,
+        lastMutationId: mutationId,
+        isDeleted: true,
+        deletedAt: now,
+        updatedAt: now,
+      };
+      db.customerCarts[idx] = next;
+      return { cart: mapJsonCartRow(cid, next), deduplicated: false, alreadyEmpty: false };
+    }
+    const tombstone = {
+      customerId: cid,
+      items: [],
+      notes: '',
+      revision: 1,
+      lastMutationId: mutationId,
+      isDeleted: true,
+      deletedAt: now,
+      updatedAt: now,
+    };
+    db.customerCarts.push(tombstone);
+    return { cart: mapJsonCartRow(cid, tombstone), deduplicated: false, alreadyEmpty: true };
+  });
+}
+

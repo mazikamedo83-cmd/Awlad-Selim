@@ -908,6 +908,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     }
 
     exportTableToPdf(`${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`, headers, rows, {
+      printRole: isRepRole ? 'rep' : 'admin',
+      docTypeCategory: 'all',
       companyName: resolveDisplayCompanyName(settings.companyName, language),
       subtitle: t('نظام التقارير الشامل والموحد', 'Unified Comprehensive Reporting System'),
       dateRangeText: `${t('من:', 'From:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى:', 'To:')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,

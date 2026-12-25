@@ -21,7 +21,9 @@ import {
 import {
   mergeActiveGlobalPrintTemplatePatch,
   resolveGlobalPrintConfig,
+  type GlobalPrintRole,
 } from '../../utils/globalPrintConfig';
+import { renderDesignerElementsHtml } from '../../utils/dualInvoicePrint';
 
 // Bilingual RTL/LTR Unified Printing & PDF Engine connected to central SystemSettings.
 // Uses a hidden iframe on Desktop/Web, Electron spooler on Windows, and native Share/Print on Capacitor.
@@ -105,6 +107,7 @@ export function getApplicableCustomPrintFields(
 export interface PdfExportOptions {
   title: string;
   docTypeCategory?: string;
+  printRole?: GlobalPrintRole;
   subtitle?: string;
   companyName?: string;
   companySubtitle?: string;
@@ -158,13 +161,28 @@ function isNumericLookingCell(raw: unknown): boolean {
   return /^[-+]?[\d,]+(?:\.\d+)?(?:\s*(?:ج\.م|EGP|%|كجم|جم))?$/i.test(s);
 }
 
+export function resolveEffectivePdfPrintRole(options: Pick<PdfExportOptions, 'printRole' | 'docTypeCategory'>): GlobalPrintRole {
+  if (options.printRole === 'rep' || options.printRole === 'customer' || options.printRole === 'admin') {
+    return options.printRole;
+  }
+  const cat = String(options.docTypeCategory || '').trim().toLowerCase();
+  if (cat === 'rep' || cat.startsWith('rep_') || cat.includes('mandoub') || cat.includes('مندوب')) {
+    return 'rep';
+  }
+  if (cat === 'customer' || cat.startsWith('customer_') || cat.includes('عميل')) {
+    return 'customer';
+  }
+  return 'admin';
+}
+
 export function buildPrintableHtml(options: PdfExportOptions): string {
   const lang = getActiveLanguage();
   const dir = getActiveDir();
   const locale = getActiveLocale();
   const isEn = lang === 'en';
+  const printRole = resolveEffectivePdfPrintRole(options);
 
-  const globalCfg = resolveGlobalPrintConfig(options.settings, 'customer', {
+  const globalCfg = resolveGlobalPrintConfig(options.settings, printRole, {
     formatOverride: options.format,
     dirOverride: dir,
   });
@@ -364,6 +382,10 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
     const v = formatCustomPrintFieldValue(cf, locale);
     if (v) footerExtraBits.push(`${cf.label}: ${v}`);
   }
+  const roleCustomElementsHtml = renderDesignerElementsHtml(
+    globalCfg.layout.customElements,
+    globalCfg.textAlign || (isEn ? 'left' : 'right')
+  );
 
   // Dynamic central typography, margins, spacing & paper width
   const mTop = globalCfg.marginTopMm;
@@ -529,6 +551,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
   ${summaryHtml}
   ${notes || legalParts.length > 0 ? `<div class="notes">${notes ? `<div><strong>${escapeHtml(tr('ملاحظات:'))}</strong> ${escapeHtml(notes)}</div>` : ''}${legalParts.length > 0 ? `<div style="margin-top:4px;color:${isThermal ? '#000' : '#64748b'};">${escapeHtml(legalParts.join(' • '))}</div>` : ''}</div>` : ''}
   ${footerExtraBits.length > 0 ? `<div class="footer-extra">${footerExtraBits.map((b) => `<span>${escapeHtml(b)}</span>`).join('')}</div>` : ''}
+  ${roleCustomElementsHtml}
   <div class="footer">
     <span>${escapeHtml(footerText)}</span>
     <span>${escapeHtml(tr('تاريخ الطباعة', 'Printed At'))}: <span class="num">${escapeHtml(generatedAt)}</span></span>
@@ -540,7 +563,8 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
 
 export function exportHtmlToPdf(options: PdfExportOptions): void {
   if (typeof document === 'undefined') return;
-  const globalCfg = resolveGlobalPrintConfig(options.settings, 'customer', {
+  const printRole = resolveEffectivePdfPrintRole(options);
+  const globalCfg = resolveGlobalPrintConfig(options.settings, printRole, {
     formatOverride: options.format,
   });
   const isThermal = globalCfg.format === 'thermal80' || globalCfg.format === 'thermal58';

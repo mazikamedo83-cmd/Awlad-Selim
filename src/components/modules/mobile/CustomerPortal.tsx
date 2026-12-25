@@ -45,7 +45,26 @@ import { useData } from '../../../context/DataContext';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { fetchMyMinOrderApi, previewMarketingCartApi, requestCustomerSupportContactApi } from '../../../services/api';
+import {
+  clearCustomerCartApi,
+  fetchCustomerCartApi,
+  fetchMyMinOrderApi,
+  previewMarketingCartApi,
+  requestCustomerSupportContactApi,
+  saveCustomerCartApi,
+  type ServerCustomerCart,
+  type ServerCustomerCartItem,
+} from '../../../services/api';
+import {
+  clearPendingCartOp,
+  enqueuePendingCartClear,
+  enqueuePendingCartSave,
+  executePendingCartOp,
+  generateCartMutationId,
+  getPendingCartOp,
+  migrateLegacyPendingCartClear,
+  shouldHydrateFromServerCart,
+} from '../../../utils/customerCartSync';
 import {
   CartPricingPreviewResult,
   CustomerPriceHistoryEntry,
@@ -199,6 +218,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [flyDot, setFlyDot] = useState<{ x: number; y: number; key: number } | null>(null);
 
+  // Persistent cart sync state & refs (strictly isolated per customerId)
+  const [cartSyncState, setCartSyncState] = useState<'idle' | 'hydrating' | 'saving' | 'synced' | 'pending_clear' | 'error'>('idle');
+  const [cartSyncError, setCartSyncError] = useState<string | null>(null);
+  const hydratedCartCustomerIdRef = useRef<string | null>(null);
+  const cartRevisionRef = useRef<number>(0);
+  const cartSaveSeqRef = useRef<number>(0);
+  const cartDirtyRef = useRef<boolean>(false);
+  const cartItemsRef = useRef<CustomerCartItem[]>([]);
+  const orderNotesRef = useRef<string>('');
+  const cartSaveTimerRef = useRef<number | null>(null);
+  const activeCustomerIdRef = useRef<string>('');
+
   // Checkout snapshot fields
   const [checkoutPhone, setCheckoutPhone] = useState('');
   const [checkoutShopName, setCheckoutShopName] = useState('');
@@ -244,14 +275,334 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     clearTaxonomyMediaFailures();
   }, [activeTab, data.categories, data.productGroups, marketingCatalog?.version]);
 
+  // Helper to serialize local cart items into compact server payload
+  const serializeCartItems = (items: CustomerCartItem[]): ServerCustomerCartItem[] =>
+    items.map((it) => ({
+      productId: it.product.id,
+      unitName: it.unitName,
+      unitFactor: it.unitFactor,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice ?? null,
+      productName: it.product.name,
+      productCode: it.product.code,
+    }));
+
+  const applyServerCartToState = (serverCart: ServerCustomerCart) => {
+    cartRevisionRef.current = Math.max(0, Number(serverCart.revision) || 0);
+    if (serverCart.isDeleted || !Array.isArray(serverCart.items) || serverCart.items.length === 0) {
+      cartDirtyRef.current = false;
+      setCartItems([]);
+      setOrderNotes('');
+      return;
+    }
+    const hydrated: CustomerCartItem[] = [];
+    for (const raw of serverCart.items) {
+      const liveProd = data.products.find((p) => p.id === raw.productId);
+      if (!liveProd) continue;
+      hydrated.push({
+        product: liveProd,
+        quantity: Math.max(0.001, Number(raw.quantity) || 1),
+        unitName: raw.unitName || liveProd.baseUnit,
+        unitFactor: Math.max(0.001, Number(raw.unitFactor) || 1),
+        unitPrice: raw.unitPrice ?? liveProd.sellingPrice,
+      });
+    }
+    cartDirtyRef.current = false;
+    setCartItems(hydrated);
+    setOrderNotes(serverCart.notes || '');
+  };
+
+  const executePendingCartSyncForCustomer = async (cid: string, reason: 'hydrate' | 'online' | 'retry') => {
+    if (!cid || activeCustomerIdRef.current !== cid) return;
+    const seqAtStart = ++cartSaveSeqRef.current;
+    const pendingBefore = getPendingCartOp(cid) || migrateLegacyPendingCartClear(cid);
+    if (!pendingBefore) return;
+    setCartSyncState('saving');
+    setCartSyncError(null);
+    const outcome = await executePendingCartOp(cid, {
+      saveCart: (payload) => saveCustomerCartApi(payload),
+      clearCart: (payload) => clearCustomerCartApi(payload),
+      fetchCart: () => fetchCustomerCartApi(),
+    });
+    if (activeCustomerIdRef.current !== cid || seqAtStart < cartSaveSeqRef.current) return;
+    if (outcome.status === 'cleared') {
+      cartRevisionRef.current = outcome.cart.revision;
+      cartDirtyRef.current = false;
+      setCartItems([]);
+      setOrderNotes('');
+      setCartSyncState('synced');
+      setCartSyncError(null);
+      if (reason === 'retry' || reason === 'online') {
+        setFeedback({
+          type: 'success',
+          text: t('تم تفريغ السلة على الخادم ومزامنتها بنجاح.', 'Cart cleared on server and synced successfully.'),
+        });
+      }
+    } else if (outcome.status === 'saved') {
+      cartRevisionRef.current = outcome.cart.revision;
+      cartDirtyRef.current = false;
+      setCartSyncState('synced');
+      setCartSyncError(null);
+      if (reason === 'retry') {
+        setFeedback({
+          type: 'success',
+          text: t('تم حفظ السلة على الخادم بنجاح.', 'Cart saved to server successfully.'),
+        });
+      }
+    } else if (outcome.status === 'conflict_synced') {
+      applyServerCartToState(outcome.cart);
+      setCartSyncState('synced');
+      setCartSyncError(outcome.error);
+      setFeedback({ type: 'warning', text: outcome.error });
+    } else if (outcome.status === 'failed') {
+      setCartSyncState(outcome.op.kind === 'clear' ? 'pending_clear' : 'error');
+      setCartSyncError(outcome.error);
+      if (reason === 'retry') {
+        setFeedback({ type: 'error', text: outcome.error });
+      }
+    }
+  };
+
+  const handleRetryCartSync = async () => {
+    const cid = activeCustomerIdRef.current;
+    if (!cid) return;
+    const pending = getPendingCartOp(cid) || migrateLegacyPendingCartClear(cid);
+    if (pending) {
+      await executePendingCartSyncForCustomer(cid, 'retry');
+      return;
+    }
+    // If no pending op is queued locally, save dirty local changes or refresh from server
+    if (cartDirtyRef.current && hydratedCartCustomerIdRef.current === cid) {
+      const mutationId = generateCartMutationId('save');
+      const items = serializeCartItems(cartItemsRef.current);
+      enqueuePendingCartSave(cid, {
+        items,
+        notes: orderNotesRef.current.trim(),
+        baseRevision: cartRevisionRef.current,
+        mutationId,
+      });
+      await executePendingCartSyncForCustomer(cid, 'retry');
+      return;
+    }
+    setCartSyncState('hydrating');
+    setCartSyncError(null);
+    try {
+      const res = await fetchCustomerCartApi();
+      if (activeCustomerIdRef.current !== cid) return;
+      applyServerCartToState(res.cart);
+      hydratedCartCustomerIdRef.current = cid;
+      setCartSyncState('synced');
+    } catch (err: any) {
+      if (activeCustomerIdRef.current !== cid) return;
+      const msg = err?.message || t('تعذر مزامنة السلة حالياً.', 'Unable to sync cart right now.');
+      setCartSyncState('error');
+      setCartSyncError(msg);
+      setFeedback({ type: 'error', text: msg });
+    }
+  };
+
+  const flushPendingCartSave = (trigger: 'pageleave' | 'unmount' | 'manual' = 'pageleave') => {
+    const cid = activeCustomerIdRef.current;
+    if (!cid) return;
+    if (cartSaveTimerRef.current !== null) {
+      window.clearTimeout(cartSaveTimerRef.current);
+      cartSaveTimerRef.current = null;
+    }
+    const existingPending = getPendingCartOp(cid) || migrateLegacyPendingCartClear(cid);
+    if (existingPending?.kind === 'clear') {
+      // Keep pending clear persisted and attempt best-effort keepalive DELETE
+      clearCustomerCartApi({ mutationId: existingPending.mutationId }, { keepalive: true })
+        .then((res) => {
+          if (activeCustomerIdRef.current === cid) {
+            clearPendingCartOp(cid, existingPending.mutationId);
+            cartRevisionRef.current = res.cart.revision;
+            setCartSyncState('synced');
+            setCartSyncError(null);
+          }
+        })
+        .catch(() => {
+          // Intentionally retained in localStorage for retry on reconnect / next load
+        });
+      return;
+    }
+
+    if (!cartDirtyRef.current || hydratedCartCustomerIdRef.current !== cid) {
+      return;
+    }
+
+    const items = serializeCartItems(cartItemsRef.current);
+    const notes = orderNotesRef.current.trim();
+    const baseRevision = cartRevisionRef.current;
+    const mutationId = generateCartMutationId('save');
+
+    // Persist locally FIRST so even if keepalive is cancelled or token is expired (401), nothing is lost
+    enqueuePendingCartSave(cid, {
+      items,
+      notes,
+      baseRevision,
+      mutationId,
+    });
+
+    const approxBytes = JSON.stringify({ items, notes, baseRevision, mutationId }).length;
+    const useKeepalive = trigger === 'pageleave' && approxBytes < 55_000;
+    const seqAtStart = ++cartSaveSeqRef.current;
+
+    saveCustomerCartApi(
+      { items, notes, baseRevision, mutationId },
+      { keepalive: useKeepalive }
+    )
+      .then((res) => {
+        clearPendingCartOp(cid, mutationId);
+        if (activeCustomerIdRef.current === cid && seqAtStart >= cartSaveSeqRef.current) {
+          cartRevisionRef.current = res.cart.revision;
+          cartDirtyRef.current = false;
+          setCartSyncState('synced');
+          setCartSyncError(null);
+        }
+      })
+      .catch((err: any) => {
+        if (err?.status === 409 && err?.code === 'STALE_CART_VERSION' && err?.details?.currentCart) {
+          clearPendingCartOp(cid, mutationId);
+          if (activeCustomerIdRef.current === cid) {
+            applyServerCartToState(err.details.currentCart);
+            setCartSyncState('synced');
+            setCartSyncError(err?.message || t('تم تحديث السلة من نسخة أحدث على الخادم.', 'Cart updated from newer server version.'));
+          }
+          return;
+        }
+        // Retained in localStorage for retry on reconnect / next load (including expired token on pagehide)
+        if (activeCustomerIdRef.current === cid && trigger !== 'unmount') {
+          setCartSyncState('error');
+          setCartSyncError(err?.message || t('تعذر حفظ السلة — سيتم إعادة المحاولة تلقائياً عند عودة الاتصال.', 'Failed to save cart — will retry automatically when online.'));
+        }
+      });
+  };
+
+  // Keep latest refs synchronized for pagehide/visibilitychange flush closures
+  useEffect(() => {
+    cartItemsRef.current = cartItems;
+  }, [cartItems]);
+  useEffect(() => {
+    orderNotesRef.current = orderNotes;
+  }, [orderNotes]);
+
+  // Strict per-customer cart hydration & isolation on login / customer switch
+  const currentCustomerId = customer?.id || '';
+  useEffect(() => {
+    activeCustomerIdRef.current = currentCustomerId;
+    if (cartSaveTimerRef.current !== null) {
+      window.clearTimeout(cartSaveTimerRef.current);
+      cartSaveTimerRef.current = null;
+    }
+    hydratedCartCustomerIdRef.current = null;
+    cartRevisionRef.current = 0;
+    cartDirtyRef.current = false;
+    cartSaveSeqRef.current += 1;
+    setCartItems([]);
+    setOrderNotes('');
+    setCartSyncError(null);
+
+    if (!currentCustomerId) {
+      setCartSyncState('idle');
+      return;
+    }
+
+    let cancelled = false;
+    const pendingOp = getPendingCartOp(currentCustomerId) || migrateLegacyPendingCartClear(currentCustomerId);
+
+    if (pendingOp?.kind === 'clear') {
+      // Do NOT resurrect server cart before pending clear is acknowledged by server
+      hydratedCartCustomerIdRef.current = currentCustomerId;
+      setCartSyncState('pending_clear');
+      void executePendingCartSyncForCustomer(currentCustomerId, 'hydrate');
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setCartSyncState('hydrating');
+    fetchCustomerCartApi()
+      .then((res) => {
+        if (cancelled || activeCustomerIdRef.current !== currentCustomerId) return;
+        const decision = shouldHydrateFromServerCart({
+          pendingOp,
+          serverCart: res.cart,
+        });
+        hydratedCartCustomerIdRef.current = currentCustomerId;
+        if (decision === 'execute_pending_save' && pendingOp?.kind === 'save') {
+          cartRevisionRef.current = res.cart.revision;
+          void executePendingCartSyncForCustomer(currentCustomerId, 'hydrate');
+          return;
+        }
+        if (pendingOp?.kind === 'save') {
+          clearPendingCartOp(currentCustomerId, pendingOp.mutationId);
+        }
+        applyServerCartToState(res.cart);
+        setCartSyncState('synced');
+      })
+      .catch((err: any) => {
+        if (cancelled || activeCustomerIdRef.current !== currentCustomerId) return;
+        const msg = err?.message || t('تعذر تحميل السلة من الخادم حالياً.', 'Unable to load cart from server right now.');
+        setCartSyncState('error');
+        setCartSyncError(msg);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentCustomerId]);
+
+  // Debounced background save to PostgreSQL whenever the hydrated customer modifies their cart
+  useEffect(() => {
+    const cid = currentCustomerId;
+    if (!cid || hydratedCartCustomerIdRef.current !== cid) return;
+    if (!cartDirtyRef.current) return;
+    const existingPending = getPendingCartOp(cid);
+    if (existingPending?.kind === 'clear') return;
+
+    if (cartSaveTimerRef.current !== null) {
+      window.clearTimeout(cartSaveTimerRef.current);
+    }
+    cartSaveTimerRef.current = window.setTimeout(() => {
+      cartSaveTimerRef.current = null;
+      flushPendingCartSave('manual');
+    }, 450);
+
+    return () => {
+      if (cartSaveTimerRef.current !== null) {
+        window.clearTimeout(cartSaveTimerRef.current);
+        cartSaveTimerRef.current = null;
+      }
+    };
+  }, [cartItems, orderNotes, currentCustomerId]);
+
+  // Flush unsaved cart on page leave / tab hide & replay pending clear/save on reconnect
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       setFailedImageIds({});
       clearTaxonomyMediaFailures();
+      const cid = activeCustomerIdRef.current;
+      if (cid) {
+        void executePendingCartSyncForCustomer(cid, 'online');
+      }
+    };
+    const handlePageHide = () => {
+      flushPendingCartSave('pageleave');
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingCartSave('pageleave');
+      }
     };
     window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
@@ -691,6 +1042,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const effectivePrice = getEffectiveCustomerPrice(prod, unitMeta.name, unitMeta.factor);
 
     rotateIdempotencyKey();
+    if (currentCustomerId) {
+      const pending = getPendingCartOp(currentCustomerId);
+      if (pending?.kind === 'clear') {
+        clearPendingCartOp(currentCustomerId, pending.mutationId);
+      }
+      cartDirtyRef.current = true;
+    }
     setCartItems((prev) => {
       const idx = prev.findIndex(
         (it) => it.product.id === prod.id && it.unitName === unitMeta.name
@@ -760,6 +1118,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
     }
     rotateIdempotencyKey();
+    if (currentCustomerId) cartDirtyRef.current = true;
     setCartItems((prev) =>
       prev
         .map((it, i) => (i === idx ? { ...it, quantity: clamped } : it))
@@ -775,6 +1134,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const updateCartUnit = (idx: number, unitName: string) => {
     rotateIdempotencyKey();
+    if (currentCustomerId) cartDirtyRef.current = true;
     setCartItems((prev) =>
       prev.map((it, i) => {
         if (i !== idx) return it;
@@ -1148,21 +1508,51 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     setIsSubmitting(false);
 
     if (res.queuedOffline) {
+      const cid = activeCustomerIdRef.current;
+      cartSaveSeqRef.current += 1;
+      cartDirtyRef.current = false;
+      if (cartSaveTimerRef.current !== null) {
+        window.clearTimeout(cartSaveTimerRef.current);
+        cartSaveTimerRef.current = null;
+      }
+      if (cid) {
+        const clearMutationId = generateCartMutationId('clear');
+        enqueuePendingCartClear(cid, cartRevisionRef.current, clearMutationId);
+        setCartSyncState('pending_clear');
+        setCartSyncError(
+          t(
+            'بانتظار تفريغ السلة على الخادم تلقائياً فور عودة الاتصال.',
+            'Waiting to clear cart on server once back online.'
+          )
+        );
+      }
       setCartItems([]);
       setOrderNotes('');
       rotateIdempotencyKey();
       setFeedback({
         type: 'warning',
         text: t(
-          `تم حفظ الطلب محلياً في طابور المزامنة (${res.order?.requestNumber || ''}) وسيتم إرساله تلقائياً فور عودة الاتصال.`,
-          `Order saved locally in sync queue (${res.order?.requestNumber || ''}) and will be sent automatically once online.`
+          `تم حفظ الطلب محلياً في طابور المزامنة (${res.order?.requestNumber || ''}) وسيتم إرساله وتفريغ السلة تلقائياً فور عودة الاتصال.`,
+          `Order saved locally in sync queue (${res.order?.requestNumber || ''}) and will be sent and cart cleared automatically once online.`
         ),
       });
       onTabChange('orders');
     } else if (res.success) {
+      const cid = activeCustomerIdRef.current;
+      cartSaveSeqRef.current += 1;
+      cartDirtyRef.current = false;
+      if (cartSaveTimerRef.current !== null) {
+        window.clearTimeout(cartSaveTimerRef.current);
+        cartSaveTimerRef.current = null;
+      }
       setCartItems([]);
       setOrderNotes('');
       rotateIdempotencyKey();
+      if (cid) {
+        const clearMutationId = generateCartMutationId('clear');
+        enqueuePendingCartClear(cid, cartRevisionRef.current, clearMutationId);
+        void executePendingCartSyncForCustomer(cid, 'hydrate');
+      }
       setFeedback({
         type: 'success',
         text: t(
@@ -1221,6 +1611,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       return;
     }
     rotateIdempotencyKey();
+    if (currentCustomerId) {
+      const pending = getPendingCartOp(currentCustomerId);
+      if (pending?.kind === 'clear') {
+        clearPendingCartOp(currentCustomerId, pending.mutationId);
+      }
+      cartDirtyRef.current = true;
+    }
     setCartItems(mapped);
     if (unavailableNames.length > 0) {
       setFeedback({
@@ -1321,6 +1718,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
     exportHtmlToPdf({
       title: inv.status !== 'confirmed' ? t('مسودة فاتورة مبيعات', 'Draft Sales Invoice') : t('فاتورة مبيعات', 'Sales Invoice'),
+      docTypeCategory: 'sales',
+      printRole: 'customer',
       isDraft: inv.status !== 'confirmed',
       companyName: data.settings.companyName,
       companySubtitle: data.settings.companySubtitle,
@@ -1394,6 +1793,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     exportHtmlToPdf({
       title: t('كشف حساب عميل', 'Customer Account Statement'),
       docTypeCategory: 'statement',
+      printRole: 'customer',
       companyName: data.settings.companyName,
       companySubtitle: data.settings.companySubtitle,
       address: data.settings.address,
@@ -2555,6 +2955,43 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             </div>
           </div>
 
+          {(cartSyncState === 'pending_clear' || cartSyncState === 'error' || cartSyncState === 'saving') && (
+            <div
+              className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold ${
+                cartSyncState === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200'
+                  : cartSyncState === 'pending_clear'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-200'
+                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-900 text-[#0B3C91] dark:text-[#85B8FF]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {cartSyncState === 'saving' ? (
+                  <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span className="truncate">
+                  {cartSyncState === 'saving'
+                    ? t('جاري مزامنة السلة مع الخادم...', 'Syncing cart with server...')
+                    : cartSyncError ||
+                      (cartSyncState === 'pending_clear'
+                        ? t('بانتظار تفريغ السلة على الخادم عند عودة الاتصال.', 'Waiting to clear cart on server once online.')
+                        : t('تعذر حفظ السلة على الخادم. اضغط إعادة المحاولة.', 'Failed to save cart on server. Tap Retry.'))}
+                </span>
+              </div>
+              {cartSyncState !== 'saving' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRetryCartSync()}
+                  className="shrink-0 h-8 px-3 rounded-full bg-white dark:bg-[#132544] border border-current text-[11px] font-black cursor-pointer hover:opacity-90"
+                >
+                  {t('إعادة المحاولة', 'Retry')}
+                </button>
+              )}
+            </div>
+          )}
+
           {cartItems.length === 0 ? (
             <div className="bg-white dark:bg-[#0E1C36] rounded-2xl border border-slate-200 dark:border-[#21375C] py-10 px-4 text-center space-y-3 text-xs text-slate-500 dark:text-[#97AECE]">
               <div className="w-16 h-16 rounded-full bg-[#EEF3FA] dark:bg-[#132544] text-[#0B3C91] dark:text-[#85B8FF] flex items-center justify-center mx-auto">
@@ -2935,7 +3372,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <input
                         type="text"
                         value={orderNotes}
-                        onChange={(e) => setOrderNotes(e.target.value)}
+                        onChange={(e) => {
+                          if (currentCustomerId && hydratedCartCustomerIdRef.current === currentCustomerId) {
+                            cartDirtyRef.current = true;
+                          }
+                          setOrderNotes(e.target.value);
+                        }}
                         className="w-full h-9 rounded-xl border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] px-2.5"
                       />
                     </div>

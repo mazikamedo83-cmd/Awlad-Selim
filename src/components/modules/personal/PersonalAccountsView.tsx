@@ -377,6 +377,8 @@ export const PersonalAccountsView: React.FC = () => {
         tx.reason || tx.notes || '-',
       ]),
       {
+        printRole: 'admin',
+        docTypeCategory: 'statement',
         companyName: settings.companyName,
         subtitle: t(
           'حسابات خاصة للملاك — معزولة محاسبياً عن المبيعات والمصروفات التشغيلية',

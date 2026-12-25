@@ -22,12 +22,6 @@ const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
 const {
-  getRealtimeSubscriberCount,
-  clearAllRealtimeClientsForTests,
-  registerRealtimeClient,
-  broadcastRealtimeEvent,
-} = await import('../realtime/hub.js');
-const {
   revokeAllUserSessions,
 } = await import('../db/stores/authStore.js');
 const {
@@ -225,7 +219,6 @@ console.log('\n=== Stage 4 Verification: Items 13, 14, 15, 16, 17 ===');
 
 resetPgModeCache();
 resetAllRateLimitsForTests();
-clearAllRealtimeClientsForTests();
 
 const app = createApiApp();
 const server = http.createServer(app);
@@ -334,121 +327,77 @@ try {
   repToken = repLogin.json.accessToken;
 
   // ---------------------------------------------------------------------------
-  // ITEM 13: SSE Hardening
+  // ITEM 13: RBAC, Session Revocation & Isolation (without legacy SSE stream)
   // ---------------------------------------------------------------------------
-  await test('Item 13a: SSE enforces strict RBAC filtering & payload redaction per role', async () => {
-    const adminSse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(adminToken)}`, {
-      'x-device-id': 'DEV-ADMIN-1',
+  await test('Item 13a: Strict REST RBAC isolates admin cashboxes and personal accounts from customer & rep roles', async () => {
+    // Admin creates secret cashbox and personal account
+    const cashboxRes = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
+      token: adminToken,
+      body: { name: 'خزينة سرية', type: 'cashbox', openingBalance: 5000 },
     });
-    const repSse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(repToken)}`, {
-      'x-device-id': 'DEV-REP-1',
+    assert.equal(cashboxRes.status, 201);
+
+    const paRes = await req(baseUrl, 'POST', '/api/personal-accounts', {
+      token: adminToken,
+      body: { ownerName: 'حساب مالك', accountName: 'حساب مالك سري', openingBalance: 1000 },
     });
-    const custSse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(custToken)}`, {
-      'x-device-id': 'DEV-CUST-1',
-    });
+    assert.ok(paRes.status === 201 || paRes.status === 200);
 
-    try {
-      // Admin triggers an admin/cashbox expense mutation -> MUST NOT reach customer or rep!
-      const cashboxRes = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
-        token: adminToken,
-        body: { name: 'خزينة سرية', type: 'cashbox', openingBalance: 5000 },
+    // Customer and Rep MUST NOT read or mutate admin cashboxes or personal accounts
+    for (const [label, tok] of [['customer', custToken], ['rep', repToken]]) {
+      const cbCreate = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
+        token: tok,
+        body: { name: 'محاولة غير مصرحة', type: 'cashbox', openingBalance: 1 },
       });
-      assert.equal(cashboxRes.status, 201);
-
-      // Admin updates personal account -> MUST NOT reach customer or rep!
-      const paRes = await req(baseUrl, 'POST', '/api/personal-accounts', {
-        token: adminToken,
-        body: { ownerName: 'حساب مالك', accountName: 'حساب مالك سري', openingBalance: 1000 },
-      });
-      assert.ok(paRes.status === 201 || paRes.status === 200);
-
-      await waitFor(() => adminSse.events.filter((e) => e.event === 'data_changed').length >= 2);
-      await new Promise((r) => setTimeout(r, 120));
-
-      assert.equal(
-        custSse.events.some((e) => e.event === 'data_changed'),
-        false,
-        'Customer SSE must NOT receive admin/cashbox or personal-account events'
-      );
-      assert.equal(
-        repSse.events.some((e) => e.event === 'data_changed'),
-        false,
-        'Representative SSE must NOT receive admin/cashbox or personal-account events'
-      );
-
-      // Now Admin creates a product -> customer, rep, and admin all receive product event with role-appropriate redaction
-      const prodRes = await req(baseUrl, 'POST', '/api/products', {
-        token: adminToken,
-        body: { code: 'SSE-PRD-1', name: 'صنف بث مباشر', baseUnit: 'قطعة', purchasePrice: 10, sellingPrice: 20 },
-      });
-      assert.equal(prodRes.status, 201);
-
-      const gotAll = await waitFor(
-        () =>
-          custSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'products') &&
-          repSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'products')
-      );
-      assert.equal(gotAll, true, 'Customer and Rep must receive allowed products SSE event');
-
-      const custProdEvt = custSse.events.find((e) => e.event === 'data_changed' && e.data?.entity === 'products').data;
-      assert.equal('path' in custProdEvt, false, 'Customer SSE payload must redact internal path');
-      assert.equal('actorUserId' in custProdEvt, false, 'Customer SSE payload must redact actorUserId');
-      assert.equal('originDeviceId' in custProdEvt, false, 'Customer SSE payload must redact originDeviceId');
-
-      const repProdEvt = repSse.events.find((e) => e.event === 'data_changed' && e.data?.entity === 'products').data;
-      assert.equal('path' in repProdEvt, false, 'Rep SSE payload must redact internal path');
-      assert.equal('actorUserId' in repProdEvt, false, 'Rep SSE payload must redact actorUserId');
-    } finally {
-      adminSse.close();
-      repSse.close();
-      custSse.close();
-      await waitFor(() => getRealtimeSubscriberCount() === 0);
+      assert.equal(cbCreate.status, 403, `${label} must NOT create /api/admin/cashboxes`);
+      const paRead = await req(baseUrl, 'GET', '/api/personal-accounts', { token: tok });
+      assert.equal(paRead.status, 403, `${label} must NOT access /api/personal-accounts`);
     }
+
+    // Admin creates a product -> customer, rep, and admin can read allowed product list
+    const prodRes = await req(baseUrl, 'POST', '/api/products', {
+      token: adminToken,
+      body: { code: 'REST-PRD-1', name: 'صنف متاح', baseUnit: 'قطعة', purchasePrice: 10, sellingPrice: 20 },
+    });
+    assert.equal(prodRes.status, 201);
+
+    const custProds = await req(baseUrl, 'GET', '/api/products', { token: custToken });
+    assert.equal(custProds.status, 200);
+    const custProd = (custProds.json.products || []).find((p) => p.code === 'REST-PRD-1');
+    assert.ok(custProd, 'Customer must read allowed published product');
+    assert.equal('purchasePrice' in custProd && custProd.purchasePrice !== undefined && custProd.purchasePrice !== 0, false, 'Customer must not see wholesale purchase cost');
+
+    const repProds = await req(baseUrl, 'GET', '/api/products', { token: repToken });
+    assert.equal(repProds.status, 200);
+    assert.ok((repProds.json.products || []).some((p) => p.code === 'REST-PRD-1'), 'Rep must read allowed product');
   });
 
-  await test('Item 13b: SSE enforces 5-connection limit per (userId, deviceId) and tears down on logout/deactivate/revoke', async () => {
-    const streams = [];
-    for (let i = 0; i < 6; i += 1) {
-      const s = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(cust2Token)}`, {
-        'x-device-id': 'DEV-CAP-TEST',
-      });
-      streams.push(s);
-    }
-    const oldestEvicted = await waitFor(
-      () => streams[0].closed && streams[0].events.some((e) => e.event === 'disconnected' && e.data?.reason === 'connection_limit_exceeded')
-    );
-    assert.equal(oldestEvicted, true, '6th concurrent SSE for same user+device must evict the 1st oldest stream cleanly');
-    assert.equal(streams.slice(1).filter((s) => !s.closed).length, 5, '5 newest SSE connections remain active');
-
-    // Revoke all sessions -> all 5 remaining streams must terminate immediately
+  await test('Item 13b: Session revocation, user deactivation, and logout immediately invalidate REST access', async () => {
+    // 1) Revoke all sessions for cust2 -> token must be rejected with 401
+    const beforeRevoke = await req(baseUrl, 'GET', '/api/products', { token: cust2Token });
+    assert.equal(beforeRevoke.status, 200);
     await revokeAllUserSessions(cust2Reg.json.user.id);
-    const allRevoked = await waitFor(() => streams.slice(1).every((s) => s.closed));
-    assert.equal(allRevoked, true, 'revokeAllUserSessions must immediately close active SSE streams');
+    const afterRevoke = await req(baseUrl, 'GET', '/api/products', { token: cust2Token });
+    assert.equal(afterRevoke.status, 401, 'revokeAllUserSessions must immediately invalidate active access tokens');
 
-    // Rep SSE must close immediately on deactivation + revoke sessions
-    const repSse2 = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(repToken)}`, {
-      'x-device-id': 'DEV-REP-LIVE',
-    });
-    assert.equal(repSse2.closed, false);
+    // 2) Deactivating rep user must immediately reject REST requests
+    const repBefore = await req(baseUrl, 'GET', '/api/products', { token: repToken });
+    assert.equal(repBefore.status, 200);
     await updateAdminUser(repUserId, { isActive: false }, adminUser);
-    const repClosed = await waitFor(() => repSse2.closed);
-    assert.equal(repClosed, true, 'Deactivating user must close active SSE stream immediately');
+    const repAfter = await req(baseUrl, 'GET', '/api/products', { token: repToken });
+    assert.ok(repAfter.status === 401 || repAfter.status === 403, 'Deactivating user must block subsequent REST requests');
 
-    // Test /api/auth/logout closes SSE stream immediately
-    const custLive = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(custToken)}`, {
-      'x-device-id': 'DEV-CUST-LOGOUT',
-    });
+    // 3) /api/auth/logout must immediately invalidate access & refresh tokens
     const logoutRes = await req(baseUrl, 'POST', '/api/auth/logout', {
       token: custToken,
       body: { refreshToken: custReg.json.refreshToken },
     });
     assert.equal(logoutRes.status, 200);
-    const custClosed = await waitFor(() => custLive.closed);
-    assert.equal(custClosed, true, 'Logout must immediately close active SSE stream');
+    const afterLogout = await req(baseUrl, 'GET', '/api/products', { token: custToken });
+    assert.equal(afterLogout.status, 401, 'Logout must immediately invalidate access token');
   });
 
-  await test('Item 13c: SSE isolates customer orders between customers, enforces staff permissions, and closes streams on JWT expiry', async () => {
-    // Re-login cust1 and create a limited staff user without personal-accounts/admin permissions
+  await test('Item 13c: REST isolates customer orders between customers, enforces staff permissions, and rejects expired JWTs', async () => {
     const cust1Relogin = await req(baseUrl, 'POST', '/api/auth/login', {
       body: { username: 's4_cust_1', password: 'CustPassword#2026' },
     });
@@ -495,7 +444,7 @@ try {
     const prodForOrderRes = await req(baseUrl, 'POST', '/api/products', {
       token: adminToken,
       body: {
-        code: 'SSE-ORD-PRD',
+        code: 'REST-ORD-PRD',
         name: 'صنف طلب خاص',
         baseUnit: 'قطعة',
         purchasePrice: 10,
@@ -507,103 +456,40 @@ try {
     assert.equal(prodForOrderRes.status, 201);
     const ordProd = prodForOrderRes.json.product;
 
-    const cust1Sse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(liveCust1Token)}`, {
-      'x-device-id': 'DEV-ORD-C1',
+    // Customer 1 creates an order -> Customer 1 & permitted Sales read it, Customer 2 MUST NOT!
+    const ordRes = await req(baseUrl, 'POST', '/api/orders', {
+      token: liveCust1Token,
+      body: {
+        items: [{ productId: ordProd.id, productName: ordProd.name, unit: 'قطعة', quantity: 2, unitPrice: 25 }],
+      },
     });
-    const cust2Sse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(liveCust2Token)}`, {
-      'x-device-id': 'DEV-ORD-C2',
-    });
-    const salesSse = await openSseStream(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(salesToken)}`, {
-      'x-device-id': 'DEV-SALES-ONLY',
-    });
+    assert.equal(ordRes.status, 201);
+    const createdOrderId = ordRes.json.order?.id;
+    assert.ok(createdOrderId);
 
-    try {
-      // Customer 1 creates an order -> Customer 1 & Sales receive it, Customer 2 MUST NOT!
-      const ordRes = await req(baseUrl, 'POST', '/api/orders', {
-        token: liveCust1Token,
-        body: {
-          items: [{ productId: ordProd.id, productName: ordProd.name, unit: 'قطعة', quantity: 2, unitPrice: 25 }],
-        },
-      });
-      assert.equal(ordRes.status, 201);
+    const cust1Orders = await req(baseUrl, 'GET', '/api/orders', { token: liveCust1Token });
+    assert.equal(cust1Orders.status, 200);
+    assert.ok((cust1Orders.json.orders || []).some((o) => o.id === createdOrderId), 'Customer 1 must see own order');
 
-      const cust1GotOrder = await waitFor(
-        () =>
-          cust1Sse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders') &&
-          salesSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders')
-      );
-      assert.equal(cust1GotOrder, true, 'Owning customer & permitted sales staff must receive order SSE event');
-      await new Promise((r) => setTimeout(r, 120));
-      assert.equal(
-        cust2Sse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'orders'),
-        false,
-        'Customer 2 MUST NOT receive Customer 1 order SSE event'
-      );
+    const salesOrders = await req(baseUrl, 'GET', '/api/orders', { token: salesToken });
+    assert.equal(salesOrders.status, 200);
+    assert.ok((salesOrders.json.orders || []).some((o) => o.id === createdOrderId), 'Permitted sales staff must see customer order');
 
-      // Admin updates personal account -> non-admin sales staff WITHOUT canViewPersonalAccounts MUST NOT receive it!
-      const pa2Res = await req(baseUrl, 'POST', '/api/personal-accounts', {
-        token: adminToken,
-        body: { ownerName: 'مالك ٢', accountName: 'حساب مالك ٢', openingBalance: 100 },
-      });
-      assert.equal(pa2Res.status, 201);
-      await new Promise((r) => setTimeout(r, 120));
-      assert.equal(
-        salesSse.events.some((e) => e.event === 'data_changed' && e.data?.entity === 'personal-accounts'),
-        false,
-        'Sales staff without canViewPersonalAccounts MUST NOT receive personal-accounts SSE event'
-      );
+    const cust2Orders = await req(baseUrl, 'GET', '/api/orders', { token: liveCust2Token });
+    assert.equal(cust2Orders.status, 200);
+    assert.equal(
+      (cust2Orders.json.orders || []).some((o) => o.id === createdOrderId),
+      false,
+      'Customer 2 MUST NOT see Customer 1 order'
+    );
 
-      // Token expiration teardown test using short-lived tokenExp
-      const expEvents = [];
-      let ended = false;
-      let statusCode = 0;
-      const fakeReq = { on() {} };
-      const fakeRes = {
-        writableEnded: false,
-        status(code) {
-          statusCode = code;
-          return this;
-        },
-        json() {
-          this.writableEnded = true;
-          ended = true;
-          return this;
-        },
-        setHeader() {},
-        flushHeaders() {},
-        write(chunk) {
-          expEvents.push(String(chunk));
-        },
-        end() {
-          this.writableEnded = true;
-          ended = true;
-        },
-        on() {},
-      };
-      // 1) Already-expired tokenExp rejected cleanly with 401
-      registerRealtimeClient(fakeReq, { ...fakeRes }, {
-        sessionId: 'SID-EXP-PAST',
-        tokenExp: Math.floor(Date.now() / 1000) - 5,
-        deviceId: 'DEV-EXP-1',
-        user: { id: 'USR-EXP-1', role: 'customer', permissions: {} },
-      });
-      assert.equal(statusCode, 401);
+    // Sales staff without canViewPersonalAccounts MUST NOT access /api/personal-accounts
+    const salesPaRead = await req(baseUrl, 'GET', '/api/personal-accounts', { token: salesToken });
+    assert.equal(salesPaRead.status, 403, 'Sales staff without canViewPersonalAccounts MUST be blocked with 403');
 
-      // 2) Active stream with imminent tokenExp (~1s) connects then auto-closes with session_expired
-      registerRealtimeClient(fakeReq, fakeRes, {
-        sessionId: 'SID-EXP-TEST',
-        tokenExp: Math.floor(Date.now() / 1000) + 1,
-        deviceId: 'DEV-EXP-2',
-        user: { id: 'USR-EXP-2', role: 'customer', permissions: {} },
-      });
-      const closedByExpiry = await waitFor(() => ended && expEvents.some((c) => c.includes('session_expired')), 2000);
-      assert.equal(closedByExpiry, true, 'SSE stream must automatically terminate with session_expired once JWT tokenExp elapses');
-    } finally {
-      cust1Sse.close();
-      cust2Sse.close();
-      salesSse.close();
-      await waitFor(() => getRealtimeSubscriberCount() === 0);
-    }
+    // Invalid/malformed token rejected cleanly with 401
+    const badTokRes = await req(baseUrl, 'GET', '/api/orders', { token: 'expired.invalid.token' });
+    assert.equal(badTokRes.status, 401);
   });
 
   // ---------------------------------------------------------------------------
@@ -925,7 +811,6 @@ try {
     assert.equal(serverAppSrc.includes("addr.startsWith('fd')"), false);
   });
 } finally {
-  clearAllRealtimeClientsForTests();
   await new Promise((r) => server.close(r));
   fs.rmSync(sandboxDir, { recursive: true, force: true });
 }

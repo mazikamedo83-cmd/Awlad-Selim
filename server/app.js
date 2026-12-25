@@ -44,9 +44,8 @@ import {
 import { runSafeIdentityAuditAndBackfill } from './db/identityManager.js';
 import { getAuthStatus, bootstrapAdmin } from './db/stores/authStore.js';
 import { exportFullBackup, restoreFullBackup } from './db/stores/inventoryAdminStore.js';
-import { requireAuth, requireAuthWithQueryToken, requireAdmin, asyncHandler, errorMiddleware } from './middleware/auth.js';
+import { requireAuth, requireAdmin, asyncHandler, errorMiddleware } from './middleware/auth.js';
 import { AppError } from './utils/errors.js';
-import { registerRealtimeClient, broadcastRealtimeEvent } from './realtime/hub.js';
 import {
   resetPgModeCache,
   isPgMode,
@@ -397,30 +396,6 @@ export function createApiApp() {
     const start = Date.now();
     res.on('finish', () => {
       const cleanPath = String(req.originalUrl || req.path || '').split('?')[0];
-      const method = String(req.method || 'GET').toUpperCase();
-      if (
-        res.statusCode >= 200 &&
-        res.statusCode < 300 &&
-        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
-        !/^\/api\/auth\/(login|refresh|logout|device-heartbeat|register)/.test(cleanPath) &&
-        !/^\/api\/(database|db\/)/.test(cleanPath) &&
-        !cleanPath.endsWith('/check-duplicate') &&
-        !cleanPath.includes('/sync/dispatch/receive-preview')
-      ) {
-        const seg = cleanPath.replace(/^\/api\//, '').split('/')[0] || 'system';
-        const fallbackTargetUserId = req.auth?.user?.role === 'customer' ? String(req.auth?.user?.id || '') : '';
-        const fallbackTargetCustomerId = req.auth?.user?.role === 'customer' ? String(req.auth?.customerProfile?.id || '') : '';
-        broadcastRealtimeEvent({
-          type: 'data_changed',
-          entity: seg,
-          method,
-          path: cleanPath,
-          originDeviceId: String(req.get('x-device-id') || req.auth?.deviceId || ''),
-          actorUserId: String(req.auth?.user?.id || ''),
-          targetUserId: String(res.locals?.realtimeTargetUserId || fallbackTargetUserId || ''),
-          targetCustomerId: String(res.locals?.realtimeTargetCustomerId || fallbackTargetCustomerId || ''),
-        });
-      }
       if (process.env.NODE_ENV === 'test' || readPriorityBoolEnv(['TEJARTY_QUIET_LOGS', 'AWLAD_QUIET_LOGS']) === true) return;
       if (req.path === '/health') return;
       const ms = Date.now() - start;
@@ -535,11 +510,6 @@ export function createApiApp() {
 
   // App Links / Universal Links & Direct Device Pairing Landing Pages (must precede SPA fallback)
   app.use('/', pairingPublicPagesRouter);
-
-  // Authenticated Real-Time SSE Stream (<1s multi-device sync)
-  app.get('/api/realtime/stream', requireAuthWithQueryToken, (req, res) => {
-    registerRealtimeClient(req, res, req.auth);
-  });
 
   // Scoped Modular REST APIs
   app.use('/api', pairingApiRouter);

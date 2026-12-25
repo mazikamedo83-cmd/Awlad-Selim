@@ -448,6 +448,16 @@ export function sanitizeCashboxForViewer(cb, user) {
   const subtype = cb.subtype || undefined;
   const status = cb.status || 'active';
   const accountCode = cb.accountCode ?? cb.account_code ?? undefined;
+  const rawUpdatedAt = cb.updatedAt ?? cb.updated_at ?? cb.createdAt ?? cb.created_at ?? undefined;
+  const updatedAt =
+    rawUpdatedAt instanceof Date
+      ? rawUpdatedAt.toISOString()
+      : rawUpdatedAt
+      ? String(rawUpdatedAt)
+      : undefined;
+  const rawVersion = cb.version !== undefined && cb.version !== null ? Number(cb.version) : NaN;
+  const versionMeta = Number.isFinite(rawVersion) ? { version: rawVersion } : {};
+  const tsMeta = updatedAt ? { updatedAt } : {};
   if (canViewCashboxBalances(user)) {
     return {
       id,
@@ -463,6 +473,8 @@ export function sanitizeCashboxForViewer(cb, user) {
       isPrimary,
       isArchived,
       ...(archivedAt ? { archivedAt } : {}),
+      ...versionMeta,
+      ...tsMeta,
     };
   }
   return {
@@ -476,6 +488,8 @@ export function sanitizeCashboxForViewer(cb, user) {
     isPrimary,
     isArchived,
     balanceHidden: true,
+    ...versionMeta,
+    ...tsMeta,
   };
 }
 

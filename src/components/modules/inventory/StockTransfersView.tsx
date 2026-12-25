@@ -1472,6 +1472,8 @@ export const StockTransfersView: React.FC<StockTransfersViewProps> = ({ onNaviga
       [t('م', '#'), t('الصنف', 'Item'), t('الوحدة', 'Unit'), t('المتاح عند الطلب', 'Available at Request'), t('الكمية المحولة', 'Transferred Qty'), t('ملاحظات', 'Notes')],
       tr.items.map((it, idx) => [idx + 1, it.productName, t(it.unit), it.availableQtySnapshot, it.requestedQty, it.notes || '-']),
       {
+        printRole: 'admin',
+        docTypeCategory: 'custody',
         companyName: settings.companyName,
         docNumber: tr.transferNumber,
         dateRangeText: tr.date,

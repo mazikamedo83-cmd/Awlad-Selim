@@ -331,6 +331,8 @@ export interface Warehouse {
   isDefault: boolean;
   isRepWarehouse?: boolean;
   status?: 'active' | 'suspended'; // إيقاف المستودع وفق الصلاحيات
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface CustomerPhoneEntry {
@@ -830,6 +832,8 @@ export interface Cashbox {
   isPrimary?: boolean;
   isArchived?: boolean;
   archivedAt?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export type FinancialTransactionType =
@@ -979,6 +983,8 @@ export interface Representative {
   commissionRate?: number;
   notes?: string;
   status: 'active' | 'inactive';
+  version?: number;
+  updatedAt?: string;
 }
 
 export type RepTransferStatus = 
@@ -1205,6 +1211,7 @@ export interface ExtraSettingsConfig {
   dualInvoicePrintSettings?: {
     rep?: DualInvoiceCopyLayoutConfig;
     customer?: DualInvoiceCopyLayoutConfig;
+    admin?: DualInvoiceCopyLayoutConfig;
   };
 }
 
@@ -1227,6 +1234,20 @@ export interface DualInvoiceCopyLayoutConfig {
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
   logoSizePx: number;
+  customElements?: Array<{
+    id: string;
+    type: 'text' | 'image' | 'divider' | 'box';
+    text?: string;
+    imageUrl?: string;
+    align?: 'right' | 'center' | 'left';
+    fontSizePx?: number;
+    bold?: boolean;
+    color?: string;
+    widthPct?: number;
+    heightPx?: number;
+    visible?: boolean;
+  }>;
+  sectionOrder?: string[];
 }
 
 export type ThermalTransportMode = 'auto' | 'driver' | 'escpos_raster';
@@ -2145,6 +2166,8 @@ export interface SystemSettings {
   customerServiceWhatsapp?: string;
   customerServiceMessage?: string;
   extraSettings?: ExtraSettingsConfig;
+  version?: number;
+  updatedAt?: string;
 }
 
 // طلب تحويل أصناف عهدة مرتبط بفاتورة مبيعات للمندوب

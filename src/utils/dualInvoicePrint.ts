@@ -257,7 +257,7 @@ export function normalizeCopyPrintSettings(
   };
 }
 
-function sanitizeDesignerImageUrl(url: string | undefined): string {
+export function sanitizeDesignerImageUrl(url: string | undefined): string {
   const s = String(url || '').trim();
   if (!s) return '';
   if (s.startsWith('data:image/png;base64,') || s.startsWith('data:image/jpeg;base64,') || s.startsWith('data:image/webp;base64,')) return s;
@@ -265,7 +265,7 @@ function sanitizeDesignerImageUrl(url: string | undefined): string {
   return '';
 }
 
-function renderDesignerElementsHtml(elements: InvoiceDesignerElement[] | undefined, fallbackAlign: string): string {
+export function renderDesignerElementsHtml(elements: InvoiceDesignerElement[] | undefined, fallbackAlign: string): string {
   if (!Array.isArray(elements) || elements.length === 0) return '';
   return elements
     .filter((el) => el && el.visible !== false)

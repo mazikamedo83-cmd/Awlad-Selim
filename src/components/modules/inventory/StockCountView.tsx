@@ -395,6 +395,8 @@ export const StockCountView: React.FC = () => {
         it.reason || '-',
       ]),
       {
+        printRole: 'admin',
+        docTypeCategory: 'all',
         companyName: settings.companyName,
         docNumber: c.countNumber,
         dateRangeText: c.date,

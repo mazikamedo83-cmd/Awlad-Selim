@@ -1197,7 +1197,7 @@ async function runSuite(modeLabel, pgPool = null) {
       assert.equal(allOrders.filter((o) => String(o.requestNumber || '').startsWith('REQ-AVL-')).length, 0);
     });
 
-    await test(`[${modeLabel}] 17. Realtime SSE broadcasts admin_notifications & availability_requests on back-in-stock trigger + Schema Preservation`, async () => {
+    await test(`[${modeLabel}] 17. Back-in-stock trigger updates availability_requests & admin_notifications via REST + Schema Preservation`, async () => {
       // Close any non-closed requests for prodPepsiCan from earlier tests so Cust A creates a fresh 'new' request
       const existingPepsiReqs = (
         await req(baseUrl, 'GET', `/api/storefront/admin/availability-requests?productId=${encodeURIComponent(prodPepsiCan.id)}`, {
@@ -1208,82 +1208,37 @@ async function runSuite(modeLabel, pgPool = null) {
         if (r.status !== 'closed') {
           await req(baseUrl, 'PATCH', `/api/storefront/admin/availability-requests/${r.id}/status`, {
             token: adminToken,
-            body: { status: 'closed', notes: 'إغلاق قبل اختبار SSE' },
+            body: { status: 'closed', notes: 'إغلاق قبل اختبار التوفر' },
           });
         }
       }
 
-      // Lower Pepsi stock to 0, open a fresh 'new' request, listen to SSE while adjusting stock up
+      // Lower Pepsi stock to 0, open a fresh 'new' request, then adjust stock up and verify via REST
       await req(baseUrl, 'POST', '/api/inventory/adjust', {
         token: adminToken,
-        body: { productId: prodPepsiCan.id, warehouseId: whMainId, newQuantity: 0, reason: 'تصفير لاختبار SSE' },
+        body: { productId: prodPepsiCan.id, warehouseId: whMainId, newQuantity: 0, reason: 'تصفير لاختبار التوفر' },
       });
-      const sseReqRes = await req(baseUrl, 'POST', '/api/storefront/availability-requests', {
+      const availReqRes = await req(baseUrl, 'POST', '/api/storefront/availability-requests', {
         token: custAToken,
         body: { productId: prodPepsiCan.id, requestedQty: 2 },
       });
-      assert.equal(sseReqRes.status, 201);
-      const sseReq = sseReqRes.json.request;
-      assert.equal(sseReq.status, 'new');
+      assert.equal(availReqRes.status, 201);
+      const availReq = availReqRes.json.request;
+      assert.equal(availReq.status, 'new');
 
-      const controller = new AbortController();
-      const events = [];
-      const streamRes = await fetch(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(adminToken)}`, {
-        signal: controller.signal,
+      await req(baseUrl, 'POST', '/api/inventory/adjust', {
+        token: adminToken,
+        body: { productId: prodPepsiCan.id, warehouseId: whMainId, newQuantity: 25, reason: 'توريد سريع' },
       });
-      assert.equal(streamRes.status, 200);
-      const reader = streamRes.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
 
-      const readLoop = (async () => {
-        try {
-          while (!events.some((e) => e.entity === 'admin_notifications')) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const frames = buffer.split('\n\n');
-            buffer = frames.pop() || '';
-            for (const f of frames) {
-              if (!f.includes('event: data_changed')) continue;
-              const dl = f.split('\n').find((l) => l.startsWith('data:'));
-              if (!dl) continue;
-              const parsed = JSON.parse(dl.slice(5).trim());
-              events.push(parsed);
-            }
-          }
-        } catch {
-          // expected on abort
-        }
-      })();
-
-      try {
-        await new Promise((r) => setTimeout(r, 80));
-        await req(baseUrl, 'POST', '/api/inventory/adjust', {
-          token: adminToken,
-          body: { productId: prodPepsiCan.id, warehouseId: whMainId, newQuantity: 25, reason: 'توريد سريع SSE' },
-        });
-
-        await Promise.race([
-          readLoop,
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for SSE admin_notifications')), 4000)),
-        ]);
-      } finally {
-        controller.abort();
-        try {
-          await reader.cancel();
-        } catch {
-          // ignore
-        }
-      }
-
-      assert.ok(events.some((e) => e.entity === 'admin_notifications'));
-      assert.ok(events.some((e) => e.entity === 'availability_requests'));
-
-      const afterSse = (
+      const afterRest = (
         await req(baseUrl, 'GET', '/api/storefront/admin/availability-requests', { token: adminToken })
-      ).json.requests.find((r) => r.id === sseReq.id);
-      assert.equal(afterSse.status, 'back_in_stock');
+      ).json.requests.find((r) => r.id === availReq.id);
+      assert.equal(afterRest.status, 'back_in_stock');
+
+      const notifsRes = await req(baseUrl, 'GET', '/api/admin/notifications', { token: adminToken });
+      assert.equal(notifsRes.status, 200);
+      assert.ok(Array.isArray(notifsRes.json.notifications) && notifsRes.json.notifications.length > 0, 'Admin notifications must record back-in-stock update');
 
       // Verify schema re-initialization on PG preserves ALL rows without data loss
       if (pgPool) {

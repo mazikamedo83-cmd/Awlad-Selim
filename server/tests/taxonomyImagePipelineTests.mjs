@@ -258,66 +258,33 @@ async function runModeSuite(modeLabel, pgPool = null) {
       assert.equal(pImgRes.headers.get('content-type'), 'image/jpeg');
     });
 
-    await test(`[${modeLabel}] 3. Live delta sync & SSE data_changed broadcast propagate taxonomy image updates without reload`, async () => {
-      const sseController = new AbortController();
-      let sseBuffer = '';
-      const ssePromise = fetch(`${baseUrl}/api/realtime/stream?token=${encodeURIComponent(custToken)}`, {
-        signal: sseController.signal,
-      }).then(async (res) => {
-        assert.equal(res.status, 200);
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        try {
-          while (!sseController.signal.aborted) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            sseBuffer += decoder.decode(value, { stream: true });
-            if (sseBuffer.includes('data_changed') && sseBuffer.includes('/categories/')) {
-              sseController.abort();
-              break;
-            }
-          }
-        } catch {
-          // aborted cleanly once event received
-        }
+    await test(`[${modeLabel}] 3. Manual delta sync pull propagates taxonomy image updates without reload or SSE`, async () => {
+      const oldSince = new Date(Date.now() - 60_000).toISOString();
+      const updRes = await req(baseUrl, 'PUT', `/api/products/categories/${cat.id}`, {
+        token: adminToken,
+        body: { image: VALID_PNG },
       });
+      assert.equal(updRes.status, 200);
+      const newCatImg = updRes.json.category.image;
+      assert.notEqual(newCatImg, cat.image);
+      cat = updRes.json.category;
 
-      // Give SSE connection a brief moment to register in realtime hub
-      await new Promise((r) => setTimeout(r, 80));
+      // Customer manual delta sync must return updated productGroups and categories with new image URL
+      const deltaPull = await req(baseUrl, 'GET', `/api/sync/pull?since=${encodeURIComponent(oldSince)}`, {
+        token: custToken,
+      });
+      assert.equal(deltaPull.status, 200);
+      const syncedGrp = (deltaPull.json.productGroups || []).find((g) => g.id === grp.id);
+      const syncedCat = (deltaPull.json.categories || []).find((c) => c.id === cat.id);
+      assert.equal(syncedGrp?.image, grp.image, 'Delta pull must include latest department image');
+      assert.equal(syncedCat?.image, cat.image, 'Delta pull must include latest group image');
 
-      try {
-        const oldSince = new Date(Date.now() - 60_000).toISOString();
-        const updRes = await req(baseUrl, 'PUT', `/api/products/categories/${cat.id}`, {
-          token: adminToken,
-          body: { image: VALID_PNG },
-        });
-        assert.equal(updRes.status, 200);
-        const newCatImg = updRes.json.category.image;
-        assert.notEqual(newCatImg, cat.image);
-        cat = updRes.json.category;
-
-        // Wait up to 1.5s for live SSE data_changed delivery
-        await Promise.race([
-          ssePromise,
-          new Promise((r) => setTimeout(() => { sseController.abort(); r(); }, 1500)),
-        ]);
-        assert.ok(
-          sseBuffer.includes('event: data_changed') && sseBuffer.includes('"entity":"products"'),
-          `Expected live SSE data_changed event on /api/realtime/stream, got: ${sseBuffer.slice(0, 300)}`
-        );
-
-        // Customer delta sync must return updated productGroups and categories with new image URL
-        const deltaPull = await req(baseUrl, 'GET', `/api/sync/pull?since=${encodeURIComponent(oldSince)}`, {
-          token: custToken,
-        });
-        assert.equal(deltaPull.status, 200);
-        const syncedGrp = (deltaPull.json.productGroups || []).find((g) => g.id === grp.id);
-        const syncedCat = (deltaPull.json.categories || []).find((c) => c.id === cat.id);
-        assert.equal(syncedGrp?.image, grp.image, 'Delta pull must include latest department image');
-        assert.equal(syncedCat?.image, cat.image, 'Delta pull must include latest group image');
-      } finally {
-        sseController.abort();
-      }
+      // Verify updated image endpoint serves valid PNG bytes immediately
+      const imgRes = await fetch(`${baseUrl}${cat.image}`, {
+        headers: { Authorization: `Bearer ${custToken}` },
+      });
+      assert.equal(imgRes.status, 200);
+      assert.equal(imgRes.headers.get('content-type'), 'image/png');
     });
 
     await test(`[${modeLabel}] 4. Spoofed bytes rejected & clearImage deletes cleanly without touching products`, async () => {

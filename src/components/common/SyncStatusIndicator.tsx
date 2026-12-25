@@ -254,7 +254,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
               <div className="min-w-0">
                 <p className="text-xs font-black leading-snug">{label}</p>
                 <p className="text-[10px] opacity-85 mt-0.5">
-                  {t('مزامنة تلقائية ذكية كل 30 ثانية', 'Smart delta auto-sync every 30s')}
+                  {t('مزامنة تلقائية ذكية كل 10 ثوانٍ', 'Smart delta auto-sync every 10s')}
                 </p>
               </div>
             </div>
@@ -282,8 +282,8 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
 
               <p className="text-[10px] text-slate-500 dark:text-[#8CA4C8] leading-relaxed pt-1 border-t border-slate-100 dark:border-[#1B2F52]">
                 {t(
-                  'ملاحظة: عمليات الإرسال والاستلام والتحويلات والعهد تبقى يدوية بالكامل ولا تُنفّذ تلقائيًا.',
-                  'Note: Send/Receive dispatches, transfers, and custody handoffs remain strictly manual.'
+                  'ملاحظة: إعادة المحاولة تعالج العمليات التقنية المسموح بها فقط؛ وتبقى العمليات المالية والمخزنية والدفعات يدوية بالكامل من شاشة الإرسال والاستلام.',
+                  'Note: Retry processes allowed technical sync operations only; financial, stock, and dispatch batch operations remain strictly manual in Send & Receive.'
                 )}
               </p>
             </div>
@@ -296,7 +296,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
                 className="mt-2.5 w-full min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0B3C91] hover:bg-[#082F7A] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
               >
                 <RotateCcw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
-                <span>{t('إعادة المحاولة الآن', 'Retry now')}</span>
+                <span>{t('إعادة محاولة المزامنة التقنية', 'Retry technical sync')}</span>
               </button>
             )}
           </div>,

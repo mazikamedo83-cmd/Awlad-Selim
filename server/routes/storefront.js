@@ -7,6 +7,9 @@ import {
   getCustomerFavorites,
   setCustomerFavorites,
   toggleCustomerFavorite,
+  getCustomerCart,
+  saveCustomerCart,
+  clearCustomerCart,
 } from '../db/stores/storefrontStore.js';
 import {
   createAvailabilityRequest,
@@ -107,6 +110,54 @@ router.post(
       throw new AppError(404, 'حسابك غير مربوط بملف عميل', 'CUSTOMER_PROFILE_REQUIRED');
     }
     const result = await toggleCustomerFavorite(req.auth.customerProfile.id, req.body?.productId);
+    res.json({ ok: true, ...result });
+  })
+);
+
+// --- Persistent Customer Cart (Server-Side Revisioning & Tombstone DELETE) ---
+function assertCustomerCartOwnership(req) {
+  if (req.auth.user?.role !== 'customer') {
+    throw new AppError(403, 'سلة الشراء مخصصة لحسابات العملاء فقط', 'CUSTOMER_ONLY');
+  }
+  const profileId = String(req.auth.customerProfile?.id || '').trim();
+  if (!profileId) {
+    throw new AppError(404, 'حسابك غير مربوط بملف عميل', 'CUSTOMER_PROFILE_REQUIRED');
+  }
+  const requestedId = String(req.body?.customerId || req.query?.customerId || '').trim();
+  if (requestedId && requestedId !== profileId) {
+    throw new AppError(403, 'غير مصرح لك بالوصول إلى سلة عميل آخر', 'CUSTOMER_SCOPE_VIOLATION');
+  }
+  return profileId;
+}
+
+router.get(
+  '/cart',
+  asyncHandler(async (req, res) => {
+    const customerId = assertCustomerCartOwnership(req);
+    const cart = await getCustomerCart(customerId);
+    res.json({ ok: true, cart });
+  })
+);
+
+router.put(
+  '/cart',
+  asyncHandler(async (req, res) => {
+    const customerId = assertCustomerCartOwnership(req);
+    const mutationId = String(req.get('idempotency-key') || req.get('x-idempotency-key') || req.body?.mutationId || '').trim();
+    const result = await saveCustomerCart(customerId, {
+      ...(req.body || {}),
+      mutationId,
+    });
+    res.json({ ok: true, ...result });
+  })
+);
+
+router.delete(
+  '/cart',
+  asyncHandler(async (req, res) => {
+    const customerId = assertCustomerCartOwnership(req);
+    const mutationId = String(req.get('idempotency-key') || req.get('x-idempotency-key') || req.body?.mutationId || req.query?.mutationId || '').trim();
+    const result = await clearCustomerCart(customerId, { mutationId });
     res.json({ ok: true, ...result });
   })
 );

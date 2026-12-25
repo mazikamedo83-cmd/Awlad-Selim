@@ -7,8 +7,11 @@ import { newDb } from 'pg-mem';
 
 import {
   AUTO_SYNC_INTERVAL_MS,
+  AUTO_SYNC_FOREGROUND_MIN_GAP_MS,
   MANUAL_DISPATCH_HANDOFF_OPS,
+  AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS,
   isManualDispatchOperation,
+  isAutoDeltaPushBlocked,
   isIncomingRecordStale,
   resolveAutoSyncDisplayState,
 } from '../../src/services/autoSyncPolicy.ts';
@@ -105,8 +108,49 @@ function sleep(ms: number) {
 async function runPolicyUnitTests() {
   console.log('\n=== Client Policy Unit Tests (autoSyncPolicy.ts) ===');
 
-  await test('[Unit] Auto-sync interval is exactly 30 seconds', () => {
-    assert.equal(AUTO_SYNC_INTERVAL_MS, 30_000);
+  await test('[Unit] Auto-sync interval and foreground min gap are exactly 10 seconds', () => {
+    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
+    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
+  });
+
+  await test('[Unit] isAutoDeltaPushBlocked strictly blocks invoices, collections, treasury, custody, and stock-transfer ops', () => {
+    const blockedSamples = [
+      'create_sales_invoice',
+      'create_purchase_invoice',
+      'send_purchase_invoice',
+      'add_invoice_payment',
+      'record_customer_payment',
+      'record_order_advance',
+      'execute_cash_operation',
+      'treasury_transfer',
+      'create_treasury_transfer',
+      'rep_custody_expense',
+      'rep_custody_settlement',
+      'custody_adjustment',
+      'adjust_stock',
+      'transfer_stock',
+      'stock_transfer_execute',
+      'create_rep_transfer',
+      'confirm_rep_transfer',
+      'confirm_custody_receipt',
+    ];
+    for (const opType of blockedSamples) {
+      assert.equal(
+        isAutoDeltaPushBlocked({ operationType: opType, payload: {} }, 'representative'),
+        true,
+        `Expected ${opType} to be blocked from 10s auto-delta push`
+      );
+      assert.equal(
+        isAutoDeltaPushBlocked({ operationType: opType, payload: {} }, 'admin'),
+        true,
+        `Expected ${opType} (admin) to be blocked from 10s auto-delta push`
+      );
+    }
+    assert.ok(AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS.size >= 25);
+    // Safe catalog/profile/request sync ops remain allowed
+    assert.equal(isAutoDeltaPushBlocked({ operationType: 'update_product', payload: {} }, 'admin'), false);
+    assert.equal(isAutoDeltaPushBlocked({ operationType: 'update_customer', payload: {} }, 'representative'), false);
+    assert.equal(isAutoDeltaPushBlocked({ operationType: 'create_availability_request', payload: {} }, 'customer'), false);
   });
 
   await test('[Unit] isManualDispatchOperation excludes all manual handoff/dispatch/custody ops', () => {
@@ -614,6 +658,55 @@ async function runModeSuite(label: string) {
         );
       }
     });
+
+    await test(`[${label}] 9. Admin->Rep delta sync propagates product price updates while leaving cashboxes, custody & invoices untouched`, async () => {
+      const repBasePull = await req(baseUrl, 'GET', '/api/sync/pull', { token: repToken });
+      assert.equal(repBasePull.status, 200, JSON.stringify(repBasePull.json));
+      const repSince = repBasePull.json.serverTime;
+      const beforeInvoicesCount = Array.isArray(repBasePull.json.invoices) ? repBasePull.json.invoices.length : 0;
+      const beforeRepBalance = Number(repBasePull.json.representativeProfile?.currentBalance || 0);
+      const beforeCashboxBalances = (repBasePull.json.cashboxes || []).map((c: any) => ({
+        id: c.id,
+        balance: Number(c.currentBalance || 0),
+      }));
+
+      await sleep(30);
+      const adminUpd = await req(baseUrl, 'PUT', `/api/products/${encodeURIComponent(prodId)}`, {
+        token: adminToken,
+        body: { name: 'زيت عباد الشمس 1 لتر (سعر المندوب 10ث)', sellingPrice: 185 },
+      });
+      assert.equal(adminUpd.status, 200, JSON.stringify(adminUpd.json));
+
+      const repDelta = await req(baseUrl, 'GET', `/api/sync/pull?since=${encodeURIComponent(repSince)}`, {
+        token: repToken,
+      });
+      assert.equal(repDelta.status, 200, JSON.stringify(repDelta.json));
+      assert.equal(repDelta.json.delta, true);
+      assert.ok(
+        Array.isArray(repDelta.json.products) && repDelta.json.products.some((p: any) => p.id === prodId && Number(p.sellingPrice) === 185),
+        'Rep delta sync must receive updated product price from admin'
+      );
+      assert.equal(Number(repDelta.json.representativeProfile?.currentBalance || 0), beforeRepBalance);
+      assert.equal((repDelta.json.invoices || []).length, 0, 'Unchanged invoices must not reappear or duplicate in delta pull');
+      for (const prevCb of beforeCashboxBalances) {
+        const afterCb = (repDelta.json.cashboxes || []).find((c: any) => c.id === prevCb.id);
+        if (afterCb) {
+          assert.equal(Number(afterCb.currentBalance || 0), prevCb.balance, 'Cashbox balance must remain unchanged after delta sync');
+        }
+      }
+
+      // Subsequent unchanged delta returns 0 modified products and preserves invoice count
+      const repEmptyDelta = await req(
+        baseUrl,
+        'GET',
+        `/api/sync/pull?since=${encodeURIComponent(repDelta.json.serverTime)}`,
+        { token: repToken }
+      );
+      assert.equal(repEmptyDelta.status, 200);
+      assert.equal(repEmptyDelta.json.products.length, 0);
+      assert.equal((repEmptyDelta.json.invoices || []).length, 0);
+      assert.equal(beforeInvoicesCount, (await req(baseUrl, 'GET', '/api/sync/pull', { token: repToken })).json.invoices.length);
+    });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -634,7 +727,7 @@ try {
   await initializeSchema();
   await runModeSuite('PostgreSQL (pg-mem) Mode');
 
-  console.log(`\nALL ${passed} ACTIVATION & 30S DELTA AUTO-SYNC TESTS PASSED.`);
+  console.log(`\nALL ${passed} ACTIVATION & 10S DELTA AUTO-SYNC TESTS PASSED.`);
 } finally {
   setInjectedPool(null);
   resetPgModeCache();
