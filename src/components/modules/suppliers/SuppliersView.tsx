@@ -643,6 +643,12 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
         title={t(`سجل الموردين والمطاحن (${formatLocaleNumber(filteredSuppliers.length)})`, `Suppliers & Mills Ledger (${formatLocaleNumber(filteredSuppliers.length)})`)}
         subtitle={t('بحث، فرز، كشوف حسابات، وتسوية الدفعات المقدمة', 'Search, sort, account statements, and advance settlements')}
         data={filteredSuppliers}
+        serverEntity="suppliers"
+        serverSortMap={{
+          name: 'name',
+          code: 'code',
+          currentBalance: 'currentBalance',
+        }}
         rowKey={(s) => s.id}
         onRowClick={(s) => setStatementSupplier(s)}
         compact

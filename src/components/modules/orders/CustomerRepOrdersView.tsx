@@ -449,6 +449,16 @@ export const CustomerRepOrdersView: React.FC = () => {
         compact
         title={t(`سجل طلبات العملاء والمندوبين (${filteredOrders.length})`, `Customer & Rep Orders Log (${filteredOrders.length})`)}
         data={filteredOrders}
+        serverEntity="customer_orders"
+        serverFilters={{
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+          requesterType: requesterFilter !== 'all' ? requesterFilter : undefined,
+        }}
+        serverSortMap={{
+          createdAt: 'createdAt',
+          requestNumber: 'requestNumber',
+          totalAmount: 'totalAmount',
+        }}
         rowKey={(ord) => ord.id}
         onRowClick={(ord) => setSelectedOrderId(ord.id)}
         searchValue={search}

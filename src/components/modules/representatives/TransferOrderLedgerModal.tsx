@@ -22,6 +22,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 
 interface TransferLedgerResponse {
   transfer: {
@@ -430,32 +431,36 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('أصناف أمر التحويل', 'Transfer Order Items'),
               <Package className="w-3.5 h-3.5" />,
               data.transfer.items.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('الصنف', 'Product')}</th>
-                    <th className="p-2 text-center">{t('الوحدة', 'Unit')}</th>
-                    <th className="p-2 text-center">{t('المطلوب', 'Requested')}</th>
-                    <th className="p-2 text-center">{t('المصروف', 'Executed')}</th>
-                    <th className="p-2 text-center">{t('المستلم', 'Received')}</th>
-                    <th className="p-2 text-left">{t('السعر المرجعي', 'Ref Price')}</th>
-                    <th className="p-2 text-left">{t('الإجمالي', 'Line Total')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.transfer.items.map((it, idx) => (
-                    <tr key={it.id || `${it.productId}-${idx}`}>
-                      <td className="p-2 font-bold">{it.productName}</td>
-                      <td className="p-2 text-center">{it.unit}</td>
-                      <td className="p-2 text-center font-mono">{formatLocaleNumber(it.requestedQty)}</td>
-                      <td className="p-2 text-center font-mono">{it.executedQty != null ? formatLocaleNumber(it.executedQty) : '-'}</td>
-                      <td className="p-2 text-center font-mono font-bold text-emerald-700">{it.receivedQty != null ? formatLocaleNumber(it.receivedQty) : '-'}</td>
-                      <td className="p-2 text-left font-mono">{it.referencePrice != null ? fmtMoney(it.referencePrice) : '-'}</td>
-                      <td className="p-2 text-left font-bold text-[#011E58]">{it.lineTotal != null ? fmtMoney(it.lineTotal) : '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={data.transfer.items} getKey={(it, idx) => String(it.id || `${it.productId}-${idx}`)} resetKey={`items-${data.transfer.id}`}>
+                {(visibleItems) => (
+                  <table className="w-full text-right border-collapse">
+                    <thead className="bg-slate-50 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="p-2">{t('الصنف', 'Product')}</th>
+                        <th className="p-2 text-center">{t('الوحدة', 'Unit')}</th>
+                        <th className="p-2 text-center">{t('المطلوب', 'Requested')}</th>
+                        <th className="p-2 text-center">{t('المصروف', 'Executed')}</th>
+                        <th className="p-2 text-center">{t('المستلم', 'Received')}</th>
+                        <th className="p-2 text-left">{t('السعر المرجعي', 'Ref Price')}</th>
+                        <th className="p-2 text-left">{t('الإجمالي', 'Line Total')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {visibleItems.map((it, idx) => (
+                        <tr key={it.id || `${it.productId}-${idx}`}>
+                          <td className="p-2 font-bold">{it.productName}</td>
+                          <td className="p-2 text-center">{it.unit}</td>
+                          <td className="p-2 text-center font-mono">{formatLocaleNumber(it.requestedQty)}</td>
+                          <td className="p-2 text-center font-mono">{it.executedQty != null ? formatLocaleNumber(it.executedQty) : '-'}</td>
+                          <td className="p-2 text-center font-mono font-bold text-emerald-700">{it.receivedQty != null ? formatLocaleNumber(it.receivedQty) : '-'}</td>
+                          <td className="p-2 text-left font-mono">{it.referencePrice != null ? fmtMoney(it.referencePrice) : '-'}</td>
+                          <td className="p-2 text-left font-bold text-[#011E58]">{it.lineTotal != null ? fmtMoney(it.lineTotal) : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )}
 
             {/* Invoices */}
@@ -463,32 +468,36 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الفواتير المرتبطة (بيع / شراء)', 'Linked Invoices (Sales / Purchase)'),
               <FileText className="w-3.5 h-3.5" />,
               data.invoices.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('رقم الفاتورة', 'Invoice #')}</th>
-                    <th className="p-2">{t('النوع', 'Type')}</th>
-                    <th className="p-2">{t('الطرف', 'Party')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2 text-left">{t('الإجمالي', 'Total')}</th>
-                    <th className="p-2 text-left">{t('المدفوع', 'Paid')}</th>
-                    <th className="p-2 text-left">{t('المتبقي', 'Remaining')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.invoices.map((inv) => (
-                    <tr key={String(inv.id)}>
-                      <td className="p-2 font-mono font-bold text-[#003589]">{String(inv.invoiceNumber || '')}</td>
-                      <td className="p-2">{inv.type === 'purchase' ? t('شراء', 'Purchase') : t('بيع', 'Sales')}</td>
-                      <td className="p-2">{String(inv.partyName || '')}</td>
-                      <td className="p-2 font-mono">{String(inv.date || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(inv.grandTotal || 0))}</td>
-                      <td className="p-2 text-left text-emerald-700">{fmtMoney(Number(inv.paidAmount || 0))}</td>
-                      <td className="p-2 text-left text-rose-700">{fmtMoney(Number(inv.remainingAmount || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={data.invoices} getKey={(inv) => String(inv.id)} resetKey={`inv-${data.transfer.id}`}>
+                {(visibleInvoices) => (
+                  <table className="w-full text-right border-collapse">
+                    <thead className="bg-slate-50 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="p-2">{t('رقم الفاتورة', 'Invoice #')}</th>
+                        <th className="p-2">{t('النوع', 'Type')}</th>
+                        <th className="p-2">{t('الطرف', 'Party')}</th>
+                        <th className="p-2">{t('التاريخ', 'Date')}</th>
+                        <th className="p-2 text-left">{t('الإجمالي', 'Total')}</th>
+                        <th className="p-2 text-left">{t('المدفوع', 'Paid')}</th>
+                        <th className="p-2 text-left">{t('المتبقي', 'Remaining')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {visibleInvoices.map((inv) => (
+                        <tr key={String(inv.id)}>
+                          <td className="p-2 font-mono font-bold text-[#003589]">{String(inv.invoiceNumber || '')}</td>
+                          <td className="p-2">{inv.type === 'purchase' ? t('شراء', 'Purchase') : t('بيع', 'Sales')}</td>
+                          <td className="p-2">{String(inv.partyName || '')}</td>
+                          <td className="p-2 font-mono">{String(inv.date || '')}</td>
+                          <td className="p-2 text-left font-bold">{fmtMoney(Number(inv.grandTotal || 0))}</td>
+                          <td className="p-2 text-left text-emerald-700">{fmtMoney(Number(inv.paidAmount || 0))}</td>
+                          <td className="p-2 text-left text-rose-700">{fmtMoney(Number(inv.remainingAmount || 0))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )}
 
             {/* Payments & Deposits */}
@@ -496,70 +505,95 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('التحصيلات والتوريدات والتحويلات المالية', 'Collections, Deposits & Transfers'),
               <Wallet className="w-3.5 h-3.5" />,
               data.invoicePayments.length + data.orderAdvancePayments.length + data.repTransfers.length + data.treasuryTransfers.length + data.custodyLedger.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('النوع', 'Type')}</th>
-                    <th className="p-2">{t('الرقم', 'Doc #')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2">{t('البيان', 'Details')}</th>
-                    <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
-                    <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.invoicePayments.map((p) => (
-                    <tr key={`pay-${String(p.id)}`}>
-                      <td className="p-2 font-bold">{t('تحصيل فاتورة', 'Invoice Payment')}</td>
-                      <td className="p-2 font-mono">{String(p.invoiceNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(p.date || '')}</td>
-                      <td className="p-2">{String(p.notes || p.paymentMethod || '')}</td>
-                      <td className="p-2 text-left font-bold text-emerald-700">{fmtMoney(Number(p.amount || 0))}</td>
-                      <td className="p-2 text-center">{t('مسجل', 'Posted')}</td>
-                    </tr>
-                  ))}
-                  {data.orderAdvancePayments.map((a) => (
-                    <tr key={`adv-${String(a.id)}`}>
-                      <td className="p-2 font-bold">{t('دفعة مقدمة', 'Advance Payment')}</td>
-                      <td className="p-2 font-mono">{String(a.paymentNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(a.date || '')}</td>
-                      <td className="p-2">{String(a.notes || '')}</td>
-                      <td className="p-2 text-left font-bold text-emerald-700">{fmtMoney(Number(a.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(a.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.repTransfers.map((rt) => (
-                    <tr key={`rt-${String(rt.id)}`}>
-                      <td className="p-2 font-bold">{t('تحويل/توريد مندوب', 'Rep Transfer')}</td>
-                      <td className="p-2 font-mono">{String(rt.transferNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(rt.date || '')}</td>
-                      <td className="p-2">{`${String(rt.senderName || '')} ← ${String(rt.receiverName || '')}`}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(rt.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(rt.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.treasuryTransfers.map((tt) => (
-                    <tr key={`tt-${String(tt.id)}`}>
-                      <td className="p-2 font-bold">{t('تحويل خزينة/عهدة', 'Treasury Transfer')}</td>
-                      <td className="p-2 font-mono">{String(tt.transferNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(tt.transferDate || '')}</td>
-                      <td className="p-2">{String(tt.notes || tt.transferType || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(tt.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(tt.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.custodyLedger.map((cl) => (
-                    <tr key={`cl-${String(cl.id)}`}>
-                      <td className="p-2 font-bold">{t('دفتر العهدة المالية', 'Custody Ledger')}</td>
-                      <td className="p-2 font-mono">{String(cl.entryNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(cl.entryDate || '')}</td>
-                      <td className="p-2">{`${String(cl.entryType || '')} ${cl.notes ? `- ${String(cl.notes)}` : ''}`}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(cl.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(cl.direction || '')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              (() => {
+                const combinedPayments = [
+                  ...data.invoicePayments.map((p) => ({ kind: 'pay' as const, key: `pay-${String(p.id)}`, row: p })),
+                  ...data.orderAdvancePayments.map((a) => ({ kind: 'adv' as const, key: `adv-${String(a.id)}`, row: a })),
+                  ...data.repTransfers.map((rt) => ({ kind: 'rt' as const, key: `rt-${String(rt.id)}`, row: rt })),
+                  ...data.treasuryTransfers.map((tt) => ({ kind: 'tt' as const, key: `tt-${String(tt.id)}`, row: tt })),
+                  ...data.custodyLedger.map((cl) => ({ kind: 'cl' as const, key: `cl-${String(cl.id)}`, row: cl })),
+                ];
+                return (
+                  <InfiniteScrollSection items={combinedPayments} getKey={(x) => x.key} resetKey={`pays-${data.transfer.id}`}>
+                    {(visibleRows) => (
+                      <table className="w-full text-right border-collapse">
+                        <thead className="bg-slate-50 text-[11px] text-slate-600">
+                          <tr>
+                            <th className="p-2">{t('النوع', 'Type')}</th>
+                            <th className="p-2">{t('الرقم', 'Doc #')}</th>
+                            <th className="p-2">{t('التاريخ', 'Date')}</th>
+                            <th className="p-2">{t('البيان', 'Details')}</th>
+                            <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
+                            <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 tabular-nums">
+                          {visibleRows.map(({ kind, key, row }) => {
+                            if (kind === 'pay') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2 font-bold">{t('تحصيل فاتورة', 'Invoice Payment')}</td>
+                                  <td className="p-2 font-mono">{String(row.invoiceNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{String(row.notes || row.paymentMethod || '')}</td>
+                                  <td className="p-2 text-left font-bold text-emerald-700">{fmtMoney(Number(row.amount || 0))}</td>
+                                  <td className="p-2 text-center">{t('مسجل', 'Posted')}</td>
+                                </tr>
+                              );
+                            }
+                            if (kind === 'adv') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2 font-bold">{t('دفعة مقدمة', 'Advance Payment')}</td>
+                                  <td className="p-2 font-mono">{String(row.paymentNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{String(row.notes || '')}</td>
+                                  <td className="p-2 text-left font-bold text-emerald-700">{fmtMoney(Number(row.amount || 0))}</td>
+                                  <td className="p-2 text-center">{String(row.status || '')}</td>
+                                </tr>
+                              );
+                            }
+                            if (kind === 'rt') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2 font-bold">{t('تحويل/توريد مندوب', 'Rep Transfer')}</td>
+                                  <td className="p-2 font-mono">{String(row.transferNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{`${String(row.senderName || '')} ← ${String(row.receiverName || '')}`}</td>
+                                  <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
+                                  <td className="p-2 text-center">{String(row.status || '')}</td>
+                                </tr>
+                              );
+                            }
+                            if (kind === 'tt') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2 font-bold">{t('تحويل خزينة/عهدة', 'Treasury Transfer')}</td>
+                                  <td className="p-2 font-mono">{String(row.transferNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.transferDate || '')}</td>
+                                  <td className="p-2">{String(row.notes || row.transferType || '')}</td>
+                                  <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
+                                  <td className="p-2 text-center">{String(row.status || '')}</td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <tr key={key}>
+                                <td className="p-2 font-bold">{t('دفتر العهدة المالية', 'Custody Ledger')}</td>
+                                <td className="p-2 font-mono">{String(row.entryNumber || '')}</td>
+                                <td className="p-2 font-mono">{String(row.entryDate || '')}</td>
+                                <td className="p-2">{`${String(row.entryType || '')} ${row.notes ? `- ${String(row.notes)}` : ''}`}</td>
+                                <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
+                                <td className="p-2 text-center">{String(row.direction || '')}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </InfiniteScrollSection>
+                );
+              })()
             )}
 
             {/* Expenses */}
@@ -567,40 +601,53 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('المصروفات ومصروفات العهدة', 'Expenses & Custody Expenses'),
               <Receipt className="w-3.5 h-3.5" />,
               data.expenses.length + data.custodyExpenses.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('الرقم', 'Doc #')}</th>
-                    <th className="p-2">{t('التصنيف', 'Category')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2">{t('الوصف', 'Description')}</th>
-                    <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
-                    <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.expenses.map((ex) => (
-                    <tr key={`ex-${String(ex.id)}`}>
-                      <td className="p-2 font-mono">{String(ex.voucherNumber || '')}</td>
-                      <td className="p-2 font-bold">{String(ex.category || '')}</td>
-                      <td className="p-2 font-mono">{String(ex.date || '')}</td>
-                      <td className="p-2">{String(ex.notes || '')}</td>
-                      <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(ex.amount || 0))}</td>
-                      <td className="p-2 text-center">{t('مرحل', 'Posted')}</td>
-                    </tr>
-                  ))}
-                  {data.custodyExpenses.map((ce) => (
-                    <tr key={`ce-${String(ce.id)}`}>
-                      <td className="p-2 font-mono">{String(ce.expenseNumber || '')}</td>
-                      <td className="p-2 font-bold">{String(ce.category || '')}</td>
-                      <td className="p-2 font-mono">{String(ce.expenseDate || '')}</td>
-                      <td className="p-2">{String(ce.description || '')}</td>
-                      <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(ce.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(ce.status || '')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              (() => {
+                const combinedExpenses = [
+                  ...data.expenses.map((ex) => ({ kind: 'ex' as const, key: `ex-${String(ex.id)}`, row: ex })),
+                  ...data.custodyExpenses.map((ce) => ({ kind: 'ce' as const, key: `ce-${String(ce.id)}`, row: ce })),
+                ];
+                return (
+                  <InfiniteScrollSection items={combinedExpenses} getKey={(x) => x.key} resetKey={`exp-${data.transfer.id}`}>
+                    {(visibleRows) => (
+                      <table className="w-full text-right border-collapse">
+                        <thead className="bg-slate-50 text-[11px] text-slate-600">
+                          <tr>
+                            <th className="p-2">{t('الرقم', 'Doc #')}</th>
+                            <th className="p-2">{t('التصنيف', 'Category')}</th>
+                            <th className="p-2">{t('التاريخ', 'Date')}</th>
+                            <th className="p-2">{t('الوصف', 'Description')}</th>
+                            <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
+                            <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 tabular-nums">
+                          {visibleRows.map(({ kind, key, row }) =>
+                            kind === 'ex' ? (
+                              <tr key={key}>
+                                <td className="p-2 font-mono">{String(row.voucherNumber || '')}</td>
+                                <td className="p-2 font-bold">{String(row.category || '')}</td>
+                                <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                <td className="p-2">{String(row.notes || '')}</td>
+                                <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(row.amount || 0))}</td>
+                                <td className="p-2 text-center">{t('مرحل', 'Posted')}</td>
+                              </tr>
+                            ) : (
+                              <tr key={key}>
+                                <td className="p-2 font-mono">{String(row.expenseNumber || '')}</td>
+                                <td className="p-2 font-bold">{String(row.category || '')}</td>
+                                <td className="p-2 font-mono">{String(row.expenseDate || '')}</td>
+                                <td className="p-2">{String(row.description || '')}</td>
+                                <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(row.amount || 0))}</td>
+                                <td className="p-2 text-center">{String(row.status || '')}</td>
+                              </tr>
+                            )
+                          )}
+                        </tbody>
+                      </table>
+                    )}
+                  </InfiniteScrollSection>
+                );
+              })()
             )}
 
             {/* Returns & Return Requests */}
@@ -608,60 +655,82 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('المرتجعات وطلبات الإرجاع', 'Returns & Return Requests'),
               <RotateCcw className="w-3.5 h-3.5" />,
               data.returns.length + data.salesReturnRequests.length + data.purchaseReturnRequests.length + data.custodyReturnRequests.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('النوع', 'Type')}</th>
-                    <th className="p-2">{t('الرقم', 'Doc #')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2">{t('السبب / البيان', 'Reason')}</th>
-                    <th className="p-2 text-left">{t('القيمة', 'Amount')}</th>
-                    <th className="p-2 text-center">{t('التسوية / الحالة', 'Refund / Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.returns.map((r) => (
-                    <tr key={`ret-${String(r.id)}`}>
-                      <td className="p-2 font-bold">{r.type === 'purchase_return' ? t('مرتجع شراء', 'Purchase Return') : t('مرتجع بيع', 'Sales Return')}</td>
-                      <td className="p-2 font-mono">{String(r.returnNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(r.date || '')}</td>
-                      <td className="p-2">{String(r.reason || r.notes || '')}</td>
-                      <td className="p-2 text-left font-bold text-amber-700">{fmtMoney(Number(r.grandTotal || 0))}</td>
-                      <td className="p-2 text-center">{r.refundType === 'cash' ? t('رد نقدي', 'Cash') : t('خصم رصيد', 'Balance')}</td>
-                    </tr>
-                  ))}
-                  {data.salesReturnRequests.map((r) => (
-                    <tr key={`srr-${String(r.id)}`}>
-                      <td className="p-2">{t('طلب مرتجع بيع', 'Sales Return Req')}</td>
-                      <td className="p-2 font-mono">{String(r.requestNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(r.date || '')}</td>
-                      <td className="p-2">{String(r.reason || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(r.grandTotal || 0))}</td>
-                      <td className="p-2 text-center">{String(r.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.purchaseReturnRequests.map((r) => (
-                    <tr key={`prr-${String(r.id)}`}>
-                      <td className="p-2">{t('طلب مرتجع شراء', 'Purchase Return Req')}</td>
-                      <td className="p-2 font-mono">{String(r.requestNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(r.date || '')}</td>
-                      <td className="p-2">{String(r.reason || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(r.grandTotal || 0))}</td>
-                      <td className="p-2 text-center">{String(r.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.custodyReturnRequests.map((r) => (
-                    <tr key={`crr-${String(r.id)}`}>
-                      <td className="p-2">{t('طلب إرجاع عهدة للمخزن', 'Custody Return Req')}</td>
-                      <td className="p-2 font-mono">{String(r.requestNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(r.date || '')}</td>
-                      <td className="p-2">{String(r.reason || '')}</td>
-                      <td className="p-2 text-left">-</td>
-                      <td className="p-2 text-center">{String(r.status || '')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              (() => {
+                const combinedReturns = [
+                  ...data.returns.map((r) => ({ kind: 'ret' as const, key: `ret-${String(r.id)}`, row: r })),
+                  ...data.salesReturnRequests.map((r) => ({ kind: 'srr' as const, key: `srr-${String(r.id)}`, row: r })),
+                  ...data.purchaseReturnRequests.map((r) => ({ kind: 'prr' as const, key: `prr-${String(r.id)}`, row: r })),
+                  ...data.custodyReturnRequests.map((r) => ({ kind: 'crr' as const, key: `crr-${String(r.id)}`, row: r })),
+                ];
+                return (
+                  <InfiniteScrollSection items={combinedReturns} getKey={(x) => x.key} resetKey={`ret-${data.transfer.id}`}>
+                    {(visibleRows) => (
+                      <table className="w-full text-right border-collapse">
+                        <thead className="bg-slate-50 text-[11px] text-slate-600">
+                          <tr>
+                            <th className="p-2">{t('النوع', 'Type')}</th>
+                            <th className="p-2">{t('الرقم', 'Doc #')}</th>
+                            <th className="p-2">{t('التاريخ', 'Date')}</th>
+                            <th className="p-2">{t('السبب / البيان', 'Reason')}</th>
+                            <th className="p-2 text-left">{t('القيمة', 'Amount')}</th>
+                            <th className="p-2 text-center">{t('التسوية / الحالة', 'Refund / Status')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 tabular-nums">
+                          {visibleRows.map(({ kind, key, row }) => {
+                            if (kind === 'ret') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2 font-bold">{row.type === 'purchase_return' ? t('مرتجع شراء', 'Purchase Return') : t('مرتجع بيع', 'Sales Return')}</td>
+                                  <td className="p-2 font-mono">{String(row.returnNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{String(row.reason || row.notes || '')}</td>
+                                  <td className="p-2 text-left font-bold text-amber-700">{fmtMoney(Number(row.grandTotal || 0))}</td>
+                                  <td className="p-2 text-center">{row.refundType === 'cash' ? t('رد نقدي', 'Cash') : t('خصم رصيد', 'Balance')}</td>
+                                </tr>
+                              );
+                            }
+                            if (kind === 'srr') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2">{t('طلب مرتجع بيع', 'Sales Return Req')}</td>
+                                  <td className="p-2 font-mono">{String(row.requestNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{String(row.reason || '')}</td>
+                                  <td className="p-2 text-left font-bold">{fmtMoney(Number(row.grandTotal || 0))}</td>
+                                  <td className="p-2 text-center">{String(row.status || '')}</td>
+                                </tr>
+                              );
+                            }
+                            if (kind === 'prr') {
+                              return (
+                                <tr key={key}>
+                                  <td className="p-2">{t('طلب مرتجع شراء', 'Purchase Return Req')}</td>
+                                  <td className="p-2 font-mono">{String(row.requestNumber || '')}</td>
+                                  <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                  <td className="p-2">{String(row.reason || '')}</td>
+                                  <td className="p-2 text-left font-bold">{fmtMoney(Number(row.grandTotal || 0))}</td>
+                                  <td className="p-2 text-center">{String(row.status || '')}</td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <tr key={key}>
+                                <td className="p-2">{t('طلب إرجاع عهدة للمخزن', 'Custody Return Req')}</td>
+                                <td className="p-2 font-mono">{String(row.requestNumber || '')}</td>
+                                <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                <td className="p-2">{String(row.reason || '')}</td>
+                                <td className="p-2 text-left">-</td>
+                                <td className="p-2 text-center">{String(row.status || '')}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </InfiniteScrollSection>
+                );
+              })()
             )}
 
             {/* Custody Operations & Settlements */}
@@ -669,40 +738,53 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('تسويات عهدة البضاعة والمال', 'Goods & Financial Custody Settlements'),
               <CheckCircle2 className="w-3.5 h-3.5" />,
               data.custodyOperations.length + data.custodySettlements.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('النوع', 'Type')}</th>
-                    <th className="p-2">{t('الرقم', 'Doc #')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2">{t('التفاصيل', 'Details')}</th>
-                    <th className="p-2 text-left">{t('الكمية / المبلغ', 'Qty / Amount')}</th>
-                    <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.custodyOperations.map((op) => (
-                    <tr key={`cop-${String(op.id)}`}>
-                      <td className="p-2 font-bold">{t('عهدة بضاعة', 'Goods Custody')} ({String(op.operationType || '')})</td>
-                      <td className="p-2 font-mono">{String(op.operationNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(op.date || '')}</td>
-                      <td className="p-2">{String(op.productName || '')}</td>
-                      <td className="p-2 text-left font-mono">{formatLocaleNumber(Number(op.baseQuantity || op.quantity || 0))}</td>
-                      <td className="p-2 text-center">{String(op.status || '')}</td>
-                    </tr>
-                  ))}
-                  {data.custodySettlements.map((st) => (
-                    <tr key={`cst-${String(st.id)}`}>
-                      <td className="p-2 font-bold">{t('تسوية مالية', 'Financial Settlement')} ({String(st.settlementType || '')})</td>
-                      <td className="p-2 font-mono">{String(st.settlementNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(st.settlementDate || '')}</td>
-                      <td className="p-2">{String(st.reason || st.notes || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(st.amount || 0))}</td>
-                      <td className="p-2 text-center">{String(st.status || '')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              (() => {
+                const combinedCustody = [
+                  ...data.custodyOperations.map((op) => ({ kind: 'cop' as const, key: `cop-${String(op.id)}`, row: op })),
+                  ...data.custodySettlements.map((st) => ({ kind: 'cst' as const, key: `cst-${String(st.id)}`, row: st })),
+                ];
+                return (
+                  <InfiniteScrollSection items={combinedCustody} getKey={(x) => x.key} resetKey={`cus-${data.transfer.id}`}>
+                    {(visibleRows) => (
+                      <table className="w-full text-right border-collapse">
+                        <thead className="bg-slate-50 text-[11px] text-slate-600">
+                          <tr>
+                            <th className="p-2">{t('النوع', 'Type')}</th>
+                            <th className="p-2">{t('الرقم', 'Doc #')}</th>
+                            <th className="p-2">{t('التاريخ', 'Date')}</th>
+                            <th className="p-2">{t('التفاصيل', 'Details')}</th>
+                            <th className="p-2 text-left">{t('الكمية / المبلغ', 'Qty / Amount')}</th>
+                            <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 tabular-nums">
+                          {visibleRows.map(({ kind, key, row }) =>
+                            kind === 'cop' ? (
+                              <tr key={key}>
+                                <td className="p-2 font-bold">{t('عهدة بضاعة', 'Goods Custody')} ({String(row.operationType || '')})</td>
+                                <td className="p-2 font-mono">{String(row.operationNumber || '')}</td>
+                                <td className="p-2 font-mono">{String(row.date || '')}</td>
+                                <td className="p-2">{String(row.productName || '')}</td>
+                                <td className="p-2 text-left font-mono">{formatLocaleNumber(Number(row.baseQuantity || row.quantity || 0))}</td>
+                                <td className="p-2 text-center">{String(row.status || '')}</td>
+                              </tr>
+                            ) : (
+                              <tr key={key}>
+                                <td className="p-2 font-bold">{t('تسوية مالية', 'Financial Settlement')} ({String(row.settlementType || '')})</td>
+                                <td className="p-2 font-mono">{String(row.settlementNumber || '')}</td>
+                                <td className="p-2 font-mono">{String(row.settlementDate || '')}</td>
+                                <td className="p-2">{String(row.reason || row.notes || '')}</td>
+                                <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
+                                <td className="p-2 text-center">{String(row.status || '')}</td>
+                              </tr>
+                            )
+                          )}
+                        </tbody>
+                      </table>
+                    )}
+                  </InfiniteScrollSection>
+                );
+              })()
             )}
 
             {/* Financial Transactions (Admin / Authorized only — already redacted server-side) */}
@@ -710,28 +792,32 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الحركات المالية المرتبطة بالخزينة', 'Linked Cashbox Transactions'),
               <ArrowLeftRight className="w-3.5 h-3.5" />,
               data.financialTransactions.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('رقم الحركة', 'Tx #')}</th>
-                    <th className="p-2">{t('التاريخ', 'Date')}</th>
-                    <th className="p-2">{t('الخزينة', 'Cashbox')}</th>
-                    <th className="p-2">{t('الوصف', 'Description')}</th>
-                    <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.financialTransactions.map((tx) => (
-                    <tr key={`tx-${String(tx.id)}`}>
-                      <td className="p-2 font-mono">{String(tx.transactionNumber || '')}</td>
-                      <td className="p-2 font-mono">{String(tx.date || '')}</td>
-                      <td className="p-2">{String(tx.cashboxName || '')}</td>
-                      <td className="p-2">{String(tx.description || '')}</td>
-                      <td className="p-2 text-left font-bold">{fmtMoney(Number(tx.amount || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={data.financialTransactions} getKey={(tx) => `tx-${String(tx.id)}`} resetKey={`tx-${data.transfer.id}`}>
+                {(visibleTx) => (
+                  <table className="w-full text-right border-collapse">
+                    <thead className="bg-slate-50 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="p-2">{t('رقم الحركة', 'Tx #')}</th>
+                        <th className="p-2">{t('التاريخ', 'Date')}</th>
+                        <th className="p-2">{t('الخزينة', 'Cashbox')}</th>
+                        <th className="p-2">{t('الوصف', 'Description')}</th>
+                        <th className="p-2 text-left">{t('المبلغ', 'Amount')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {visibleTx.map((tx) => (
+                        <tr key={`tx-${String(tx.id)}`}>
+                          <td className="p-2 font-mono">{String(tx.transactionNumber || '')}</td>
+                          <td className="p-2 font-mono">{String(tx.date || '')}</td>
+                          <td className="p-2">{String(tx.cashboxName || '')}</td>
+                          <td className="p-2">{String(tx.description || '')}</td>
+                          <td className="p-2 text-left font-bold">{fmtMoney(Number(tx.amount || 0))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )}
 
             {/* Full chronological timeline */}
@@ -739,28 +825,32 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الخط الزمني الكامل لأمر التحويل', 'Complete Chronological Timeline'),
               <Clock className="w-3.5 h-3.5" />,
               data.timeline.length,
-              <table className="w-full text-right border-collapse">
-                <thead className="bg-slate-50 text-[11px] text-slate-600">
-                  <tr>
-                    <th className="p-2">{t('الوقت / التاريخ', 'Date / Time')}</th>
-                    <th className="p-2">{t('رقم المستند', 'Doc #')}</th>
-                    <th className="p-2">{t('البيان', 'Event')}</th>
-                    <th className="p-2 text-left">{t('القيمة / الكمية', 'Amount / Qty')}</th>
-                    <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {data.timeline.map((ev, i) => (
-                    <tr key={`${ev.kind}-${ev.id}-${i}`}>
-                      <td className="p-2 font-mono text-[11px]">{ev.createdAt ? formatLocaleDateTime(ev.createdAt) : ev.date}</td>
-                      <td className="p-2 font-mono font-bold">{ev.docNumber || '-'}</td>
-                      <td className="p-2">{ev.label}</td>
-                      <td className="p-2 text-left font-mono">{ev.amount ? formatLocaleNumber(ev.amount) : '-'}</td>
-                      <td className="p-2 text-center">{ev.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={data.timeline} getKey={(ev, i) => `${ev.kind}-${ev.id}-${i}`} resetKey={`tl-${data.transfer.id}`}>
+                {(visibleEvents) => (
+                  <table className="w-full text-right border-collapse">
+                    <thead className="bg-slate-50 text-[11px] text-slate-600">
+                      <tr>
+                        <th className="p-2">{t('الوقت / التاريخ', 'Date / Time')}</th>
+                        <th className="p-2">{t('رقم المستند', 'Doc #')}</th>
+                        <th className="p-2">{t('البيان', 'Event')}</th>
+                        <th className="p-2 text-left">{t('القيمة / الكمية', 'Amount / Qty')}</th>
+                        <th className="p-2 text-center">{t('الحالة', 'Status')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {visibleEvents.map((ev, i) => (
+                        <tr key={`${ev.kind}-${ev.id}-${i}`}>
+                          <td className="p-2 font-mono text-[11px]">{ev.createdAt ? formatLocaleDateTime(ev.createdAt) : ev.date}</td>
+                          <td className="p-2 font-mono font-bold">{ev.docNumber || '-'}</td>
+                          <td className="p-2">{ev.label}</td>
+                          <td className="p-2 text-left font-mono">{ev.amount ? formatLocaleNumber(ev.amount) : '-'}</td>
+                          <td className="p-2 text-center">{ev.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )}
           </div>
         )}

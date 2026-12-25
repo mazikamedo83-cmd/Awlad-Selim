@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   Calendar,
   Plus,
@@ -398,8 +399,14 @@ export const ScheduledCollectionPanel: React.FC = () => {
           {t('لا توجد جداول تحصيل مجدول مسجلة بعد.', 'No scheduled payment plans yet.')}
         </div>
       ) : (
-        <div className="space-y-3">
-          {plans.map((plan) => (
+        <InfiniteScrollSection
+          items={plans}
+          getKey={(plan) => String(plan.id)}
+          className="space-y-3"
+        >
+          {(visiblePlans) => (
+            <div className="space-y-3">
+              {visiblePlans.map((plan) => (
             <div
               key={plan.id}
               className="bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] rounded-xl overflow-hidden shadow-xs"
@@ -523,8 +530,10 @@ export const ScheduledCollectionPanel: React.FC = () => {
                 </table>
               </div>
             </div>
-          ))}
-        </div>
+              ))}
+            </div>
+          )}
+        </InfiniteScrollSection>
       )}
 
       {/* Create Plan Modal */}

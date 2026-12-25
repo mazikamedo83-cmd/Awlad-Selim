@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   AlertCircle,
   BarChart3,
@@ -490,7 +491,12 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
         {!data?.offerPerformance?.length ? (
           <p className="text-[11px] text-slate-500 py-3 text-center">{t('لا توجد عروض مسجلة بعد', 'No offers recorded yet')}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <InfiniteScrollSection
+            items={data.offerPerformance}
+            getKey={(o) => String(o.offerId)}
+            className="overflow-x-auto max-h-[65vh] overflow-y-auto"
+          >
+            {(visibleOffers) => (
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5]">
@@ -507,7 +513,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {data.offerPerformance.map((o) => {
+                {visibleOffers.map((o) => {
                   const isOpen = expandedOfferId === o.offerId;
                   const validityLabel =
                     o.validityStatus === 'expired'
@@ -642,7 +648,8 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+            )}
+          </InfiniteScrollSection>
         )}
       </div>
     </div>

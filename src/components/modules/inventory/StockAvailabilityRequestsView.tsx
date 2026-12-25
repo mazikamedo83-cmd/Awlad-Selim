@@ -296,12 +296,32 @@ export const StockAvailabilityRequestsView: React.FC = () => {
       header: t('المخزون الفعلي / الحد الأدنى', 'Sellable Stock / Min'),
       align: 'center',
       sortable: true,
-      sortValue: (r) => Number(r.currentSellableQty ?? 0),
-      exportValue: (r) => `${r.currentSellableQty ?? 0} / ${r.currentMinStockLevel ?? 0}`,
+      sortValue: (r) => {
+        if (typeof r.currentSellableQty === 'number') return r.currentSellableQty;
+        const prod = productById.get(r.productId);
+        return prod ? computeProductSellableQtyClient(prod, warehouses) : Number(r.stockAtRequest || 0);
+      },
+      exportValue: (r) => {
+        const prod = productById.get(r.productId);
+        const q = typeof r.currentSellableQty === 'number' ? r.currentSellableQty : prod ? computeProductSellableQtyClient(prod, warehouses) : Number(r.stockAtRequest || 0);
+        const m = typeof r.currentMinStockLevel === 'number' ? r.currentMinStockLevel : prod ? Number(prod.minStockLevel || 0) : Number(r.minStockAtRequest || 0);
+        return `${q} / ${m}`;
+      },
       render: (r) => {
-        const qty = Number(r.currentSellableQty ?? 0);
-        const min = Number(r.currentMinStockLevel ?? 0);
-        const ok = Boolean(r.isCurrentlyAvailable);
+        const prod = productById.get(r.productId);
+        const qty =
+          typeof r.currentSellableQty === 'number'
+            ? r.currentSellableQty
+            : prod
+            ? computeProductSellableQtyClient(prod, warehouses)
+            : Number(r.stockAtRequest || 0);
+        const min =
+          typeof r.currentMinStockLevel === 'number'
+            ? r.currentMinStockLevel
+            : prod
+            ? Number(prod.minStockLevel || 0)
+            : Number(r.minStockAtRequest || 0);
+        const ok = typeof r.isCurrentlyAvailable === 'boolean' ? r.isCurrentlyAvailable : qty > min;
         return (
           <div className="inline-flex flex-col items-center gap-0.5">
             <span
@@ -734,6 +754,13 @@ export const StockAvailabilityRequestsView: React.FC = () => {
         columns={columns}
         data={filteredRequests}
         rowKey={(r) => r.id}
+        serverEntity="availability_requests"
+        serverFilters={{
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+          productId: selectedProductIdFilter || undefined,
+        }}
+        serverSortMap={{ requestNumber: 'requestNumber', createdAt: 'createdAt' }}
+        defaultPageSize={30}
         searchPlaceholder={t('بحث برقم الطلب، اسم العميل، الهاتف، أو اسم الصنف...', 'Search by request #, customer, phone, or product...')}
         searchFilter={(r, q) => {
           const ql = q.toLowerCase();

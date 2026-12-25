@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import {
   Landmark,
   ArrowLeftRight,
@@ -854,7 +855,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <InfiniteScrollSection items={filteredAccounts} getKey={(acc) => String(acc.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+            {(visibleAccounts) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -870,7 +872,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredAccounts.map((acc) => {
+                {visibleAccounts.map((acc) => {
                   const isPrimary = Boolean(acc.isPrimary);
                   const isArchived = Boolean(acc.isArchived);
                   return (
@@ -995,7 +997,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 )}
               </tbody>
             </table>
-          </div>
+            )}
+          </InfiniteScrollSection>
         </div>
       )}
 
@@ -1054,7 +1057,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <InfiniteScrollSection items={transfers} getKey={(trf) => String(trf.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+            {(visibleTransfers) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -1070,7 +1074,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {transfers.map((trf) => {
+                {visibleTransfers.map((trf) => {
                   const st = STATUS_LABELS[trf.status] || { label: trf.status, cls: 'bg-slate-100 text-slate-700' };
                   return (
                     <tr key={trf.id} className="hover:bg-slate-50/70">
@@ -1158,7 +1162,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 )}
               </tbody>
             </table>
-          </div>
+            )}
+          </InfiniteScrollSection>
         </div>
       )}
 
@@ -1256,7 +1261,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           {/* Pending & History Expenses */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-slate-900">مصروفات عهد المندوبين (لا تُخصم إلا بعد الاعتماد)</h3>
-            <div className="overflow-x-auto">
+            <InfiniteScrollSection items={expenses} getKey={(ex) => String(ex.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+              {(visibleExpenses) => (
               <table className="w-full text-sm text-right border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -1271,7 +1277,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {expenses.map((ex) => {
+                  {visibleExpenses.map((ex) => {
                     const st = STATUS_LABELS[ex.status] || { label: ex.status, cls: 'bg-slate-100 text-slate-700' };
                     return (
                       <tr key={ex.id}>
@@ -1332,13 +1338,15 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   )}
                 </tbody>
               </table>
-            </div>
+              )}
+            </InfiniteScrollSection>
           </div>
 
           {/* Settlements */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-slate-900">تسويات ومرتجعات العهد المالية</h3>
-            <div className="overflow-x-auto">
+            <InfiniteScrollSection items={settlements} getKey={(s) => String(s.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+              {(visibleSettlements) => (
               <table className="w-full text-sm text-right border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -1353,7 +1361,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {settlements.map((s) => {
+                  {visibleSettlements.map((s) => {
                     const st = STATUS_LABELS[s.status] || { label: s.status, cls: 'bg-slate-100 text-slate-700' };
                     return (
                       <tr key={s.id}>
@@ -1414,7 +1422,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   )}
                 </tbody>
               </table>
-            </div>
+              )}
+            </InfiniteScrollSection>
           </div>
         </div>
       )}
@@ -1561,7 +1570,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <InfiniteScrollSection items={statement.entries} getKey={(e) => String(e.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                {(visibleStatementEntries) => (
                 <table className="w-full text-sm text-right border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -1575,7 +1585,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {statement.entries.map((e) => (
+                    {visibleStatementEntries.map((e) => (
                       <tr key={e.id}>
                         <td className="p-2.5">{e.entryDate}</td>
                         <td className="p-2.5 font-mono text-xs">{e.entryNumber}</td>
@@ -1603,7 +1613,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     )}
                   </tbody>
                 </table>
-              </div>
+                )}
+              </InfiniteScrollSection>
             </>
           )}
           </>
@@ -1630,7 +1641,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <InfiniteScrollSection items={movements} getKey={(m) => String(m.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+            {(visibleMovements) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 text-xs">
@@ -1646,7 +1658,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {movements.map((m) => (
+                {visibleMovements.map((m) => (
                   <tr key={m.id} className={m.isReversal ? 'bg-red-50/40' : ''}>
                     <td className="p-2.5 text-xs">{m.entryDate}</td>
                     <td className="p-2.5 font-mono text-xs">{m.entryNumber}</td>
@@ -1664,7 +1676,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 )}
               </tbody>
             </table>
-          </div>
+            )}
+          </InfiniteScrollSection>
         </div>
       )}
 
@@ -1774,14 +1787,16 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               )}
 
               {reportSubTab === 'balances' && (
-                <div className="overflow-x-auto">
+                <InfiniteScrollSection items={reports.allCashboxesBalances} getKey={(a) => String(a.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                  {(visibleBalances) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الكود</th><th className="p-2.5">الحساب</th><th className="p-2.5">النوع</th><th className="p-2.5">الرصيد</th></tr></thead>
-                    <tbody className="divide-y">{reports.allCashboxesBalances.map((a) => (
+                    <tbody className="divide-y">{visibleBalances.map((a) => (
                       <tr key={a.id}><td className="p-2.5 font-mono text-xs">{a.accountCode}</td><td className="p-2.5 font-medium">{a.name}</td><td className="p-2.5">{SUBTYPE_LABELS[a.subtype]}</td><td className="p-2.5 font-bold">{fmtMoney(a.currentBalance)}</td></tr>
                     ))}</tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
 
               {(reportSubTab === 'transfers' || reportSubTab === 'deposits' || reportSubTab === 'bank_ops' || reportSubTab === 'in_transit') && (() => {
@@ -1791,44 +1806,51 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   : reportSubTab === 'bank_ops' ? reports.bankOperations
                   : reports.pendingInTransit;
                 return (
-                  <div className="overflow-x-auto">
+                  <InfiniteScrollSection items={list} getKey={(t) => String(t.id)} resetKey={reportSubTab} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                    {(visibleList) => (
                     <table className="w-full text-sm text-right">
                       <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الرقم</th><th className="p-2.5">التاريخ</th><th className="p-2.5">من</th><th className="p-2.5">إلى</th><th className="p-2.5">المبلغ</th><th className="p-2.5">الحالة</th></tr></thead>
-                      <tbody className="divide-y">{list.map((t) => (
+                      <tbody className="divide-y">{visibleList.map((t) => (
                         <tr key={t.id}><td className="p-2.5 font-mono text-xs">{t.transferNumber}</td><td className="p-2.5">{t.transferDate}</td><td className="p-2.5">{t.sourceCashboxName}</td><td className="p-2.5">{t.targetCashboxName}</td><td className="p-2.5 font-bold">{fmtMoney(t.amount)}</td><td className="p-2.5">{STATUS_LABELS[t.status]?.label || t.status}</td></tr>
                       ))}</tbody>
                     </table>
-                  </div>
+                    )}
+                  </InfiniteScrollSection>
                 );
               })()}
 
               {reportSubTab === 'open_custody' && (
-                <div className="overflow-x-auto">
+                <InfiniteScrollSection items={reports.openRepCustody} getKey={(r, i) => `${r.accountCode}-${i}`} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                  {(visibleCustody) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الكود</th><th className="p-2.5">المندوب / العهدة</th><th className="p-2.5">الرصيد المفتوح</th></tr></thead>
-                    <tbody className="divide-y">{reports.openRepCustody.map((r, i) => (
+                    <tbody className="divide-y">{visibleCustody.map((r, i) => (
                       <tr key={i}><td className="p-2.5 font-mono text-xs">{r.accountCode}</td><td className="p-2.5 font-medium">{r.name}</td><td className="p-2.5 font-bold text-amber-800">{fmtMoney(r.currentBalance)}</td></tr>
                     ))}</tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
 
               {reportSubTab === 'custody_moves' && (
-                <div className="overflow-x-auto">
+                <InfiniteScrollSection items={reports.repCustodyMovement} getKey={(m) => String(m.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                  {(visibleMoves) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">التاريخ</th><th className="p-2.5">المندوب</th><th className="p-2.5">النوع</th><th className="p-2.5">الاتجاه</th><th className="p-2.5">المبلغ</th><th className="p-2.5">الرصيد بعد</th></tr></thead>
-                    <tbody className="divide-y">{reports.repCustodyMovement.map((m) => (
+                    <tbody className="divide-y">{visibleMoves.map((m) => (
                       <tr key={m.id}><td className="p-2.5">{m.entryDate}</td><td className="p-2.5">{m.representativeName}</td><td className="p-2.5">{CUSTODY_ENTRY_LABELS[m.entryType] || m.entryType}</td><td className="p-2.5">{m.direction === 'in' ? 'داخل' : 'خارج'}</td><td className="p-2.5 font-bold">{fmtMoney(m.amount)}</td><td className="p-2.5">{fmtMoney(m.balanceAfter)}</td></tr>
                     ))}</tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
 
               {reportSubTab === 'reconciliations' && (
-                <div className="overflow-x-auto">
+                <InfiniteScrollSection items={reports.reconciliationVariances} getKey={(r) => String(r.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                  {(visibleReconciliations) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الرقم</th><th className="p-2.5">الخزينة</th><th className="p-2.5">دفتري</th><th className="p-2.5">فعلي</th><th className="p-2.5">الفرق</th><th className="p-2.5">النتيجة</th><th className="p-2.5">الملاحظات</th></tr></thead>
-                    <tbody className="divide-y">{reports.reconciliationVariances.map((r) => (
+                    <tbody className="divide-y">{visibleReconciliations.map((r) => (
                       <tr key={r.id}>
                         <td className="p-2.5 font-mono text-xs">{r.reconciliationNumber}</td>
                         <td className="p-2.5 font-medium">{r.cashboxName}</td>
@@ -1840,18 +1862,21 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       </tr>
                     ))}</tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
 
               {reportSubTab === 'audit' && (
-                <div className="overflow-x-auto">
+                <InfiniteScrollSection items={reports.auditLogs} getKey={(a) => String(a.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                  {(visibleAudit) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الوقت</th><th className="p-2.5">المستخدم</th><th className="p-2.5">الإجراء</th><th className="p-2.5">التفاصيل</th></tr></thead>
-                    <tbody className="divide-y">{reports.auditLogs.map((a) => (
+                    <tbody className="divide-y">{visibleAudit.map((a) => (
                       <tr key={a.id}><td className="p-2.5 font-mono text-xs">{a.timestamp?.slice(0, 19).replace('T', ' ')}</td><td className="p-2.5">{a.userName}</td><td className="p-2.5 font-mono text-xs">{a.action}</td><td className="p-2.5 text-xs">{a.details}</td></tr>
                     ))}</tbody>
                   </table>
-                </div>
+                  )}
+                </InfiniteScrollSection>
               )}
             </div>
           )}

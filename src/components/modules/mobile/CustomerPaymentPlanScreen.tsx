@@ -13,6 +13,7 @@ import { apiRequest } from '../../../services/api';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber } from '../../../i18n/translator';
 import type { InstallmentSchedule, InstallmentItem } from '../../../types';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 
 interface CustomerPaymentPlanScreenProps {
   currency: string;
@@ -194,7 +195,10 @@ export const CustomerPaymentPlanScreen: React.FC<CustomerPaymentPlanScreenProps>
           )}
         </div>
       ) : (
-        plans.map((plan) => {
+        <InfiniteScrollSection items={plans} getKey={(plan) => String(plan.id)} resetKey="customer-plans">
+          {(visiblePlans) => (
+            <div className="space-y-4">
+              {visiblePlans.map((plan) => {
           const pct = plan.totalAmount > 0 ? Math.min(100, Math.round((plan.paidAmount / plan.totalAmount) * 100)) : 0;
           return (
             <div key={plan.id} className="space-y-3">
@@ -253,8 +257,10 @@ export const CustomerPaymentPlanScreen: React.FC<CustomerPaymentPlanScreenProps>
               </div>
 
               {/* Installment Rows */}
-              <div className="space-y-2">
-                {(plan.items || []).map((item) => {
+              <InfiniteScrollSection items={plan.items || []} getKey={(item) => String(item.id)} resetKey={`plan-items-${plan.id}`}>
+                {(visibleItems) => (
+                  <div className="space-y-2">
+                    {visibleItems.map((item) => {
                   const badge = getItemBadge(item);
                   const rem = Math.max(0, Number(item.amount || 0) - Number(item.paidAmount || 0));
                   return (
@@ -320,10 +326,15 @@ export const CustomerPaymentPlanScreen: React.FC<CustomerPaymentPlanScreenProps>
                     </div>
                   );
                 })}
-              </div>
+                  </div>
+                )}
+              </InfiniteScrollSection>
             </div>
           );
-        })
+        })}
+            </div>
+          )}
+        </InfiniteScrollSection>
       )}
 
       {/* Trust / Honesty note */}

@@ -408,6 +408,11 @@ export const EmployeesView: React.FC = () => {
       <UnifiedDataTable<Employee>
         title={t(`سجل الموظفين (${formatLocaleNumber(filteredEmployees.length)})`, `Employees Directory (${formatLocaleNumber(filteredEmployees.length)})`)}
         data={filteredEmployees}
+        serverEntity="employees"
+        serverFilters={{
+          department: empDeptFilter !== 'all' ? empDeptFilter : undefined,
+          status: empStatusFilter !== 'all' ? empStatusFilter : undefined,
+        }}
         rowKey={(emp) => emp.id}
         onRowClick={canManageEmployees ? (emp) => openEditEmployeeModal(emp) : undefined}
         compact

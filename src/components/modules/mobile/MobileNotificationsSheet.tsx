@@ -1,8 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Bell, CheckCheck, X, ArrowLeft, ArrowRight } from 'lucide-react';
 import { MobileNotificationItem } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
+import { DEFAULT_INFINITE_BATCH_SIZE, useInfiniteSlice } from '../../../hooks/useInfiniteDataList';
+import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
 
 interface MobileNotificationsSheetProps {
   isOpen: boolean;
@@ -22,6 +24,23 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   onSelectNotification,
 }) => {
   const { t, dir, isRtl } = usePreferences();
+  const scrollListRef = useRef<HTMLDivElement | null>(null);
+  const {
+    visibleItems: visibleNotifications,
+    totalCount: totalNotifications,
+    loadedCount: loadedNotifications,
+    hasMore: hasMoreNotifications,
+    isLoadingMore: isLoadingMoreNotifications,
+    sentinelRef: notificationsSentinelRef,
+  } = useInfiniteSlice({
+    items: notifications,
+    getKey: (item) => String(item.id),
+    initialBatchSize: DEFAULT_INFINITE_BATCH_SIZE,
+    batchSize: DEFAULT_INFINITE_BATCH_SIZE,
+    resetKey: isOpen ? 'open' : 'closed',
+    rootRef: scrollListRef,
+    enabled: isOpen,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -84,7 +103,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+        <div ref={scrollListRef} className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {notifications.length === 0 ? (
             <div className="p-3 text-center space-y-1 text-slate-500 text-xs">
               <Bell className="w-6 h-6 text-slate-300 mx-auto" />
@@ -92,7 +111,8 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               <p>{t('تظهر هنا تحديثات الطلبات والفواتير والتحويلات المخزنية والنقدية فور حدوثها.', 'Order, invoice, stock transfer, and cash updates appear here as they happen.')}</p>
             </div>
           ) : (
-            notifications.map((item) => {
+            <>
+              {visibleNotifications.map((item) => {
               const isBackInStock = item.type === 'product_back_in_stock';
               const isUnreadItem = item.isPersistent ? item.isRead === false : item.severity === 'success' && isBackInStock;
               const badgeLabel =
@@ -179,7 +199,16 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
                   <NavArrow className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-1" />
                 </button>
               );
-            })
+              })}
+              <InfiniteScrollSentinel
+                sentinelRef={notificationsSentinelRef}
+                hasMore={hasMoreNotifications}
+                isLoadingMore={isLoadingMoreNotifications}
+                loadedCount={loadedNotifications}
+                totalCount={totalNotifications}
+                showEndMessage={totalNotifications > DEFAULT_INFINITE_BATCH_SIZE}
+              />
+            </>
           )}
         </div>
       </div>

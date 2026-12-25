@@ -49,6 +49,7 @@ import {
   OriginalSourceDocumentModal,
   OriginalSourceDocumentTarget,
 } from '../../common/OriginalSourceDocumentModal';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 
 export interface SendReceiveViewProps {
   onBack?: () => void;
@@ -913,36 +914,46 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               <span>{t('إعادة محاولة المزامنة الآن', 'Retry Outbox Sync')}</span>
             </button>
           </div>
-          <div className="divide-y divide-slate-100 dark:divide-[#1E3357] max-h-40 overflow-y-auto rounded-md border border-slate-200 dark:border-[#21375C]">
-            {technicalOutboxOps.slice(0, 12).map((op) => (
-              <div key={op.operationId} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="block font-bold text-slate-900 dark:text-[#F3F7FC] truncate">
-                    {op.summaryAr || OPERATION_LABELS[op.operationType]?.ar || op.operationType}
-                  </span>
-                  {op.lastError && (
-                    <span className="block text-[11px] font-bold text-rose-700 dark:text-rose-300 truncate">
-                      {op.lastError}
-                    </span>
-                  )}
+          <div className="max-h-52 overflow-y-auto rounded-md border border-slate-200 dark:border-[#21375C]">
+            <InfiniteScrollSection
+              items={technicalOutboxOps}
+              getKey={(op) => String(op.operationId)}
+              showEndMessage={false}
+            >
+              {(visibleOps) => (
+                <div className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                  {visibleOps.map((op) => (
+                    <div key={op.operationId} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="block font-bold text-slate-900 dark:text-[#F3F7FC] truncate">
+                          {op.summaryAr || OPERATION_LABELS[op.operationType]?.ar || op.operationType}
+                        </span>
+                        {op.lastError && (
+                          <span className="block text-[11px] font-bold text-rose-700 dark:text-rose-300 truncate">
+                            {op.lastError}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                          op.status === 'failed'
+                            ? 'bg-rose-50 border border-rose-200 text-rose-700'
+                            : op.status === 'needs_review'
+                            ? 'bg-amber-50 border border-amber-200 text-amber-800'
+                            : 'bg-slate-100 border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {op.status === 'failed'
+                          ? t('فشلت', 'Failed')
+                          : op.status === 'needs_review'
+                          ? t('تعارض', 'Conflict')
+                          : t('معلقة', 'Pending')}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                    op.status === 'failed'
-                      ? 'bg-rose-50 border border-rose-200 text-rose-700'
-                      : op.status === 'needs_review'
-                      ? 'bg-amber-50 border border-amber-200 text-amber-800'
-                      : 'bg-slate-100 border border-slate-200 text-slate-700'
-                  }`}
-                >
-                  {op.status === 'failed'
-                    ? t('فشلت', 'Failed')
-                    : op.status === 'needs_review'
-                    ? t('تعارض', 'Conflict')
-                    : t('معلقة', 'Pending')}
-                </span>
-              </div>
-            ))}
+              )}
+            </InfiniteScrollSection>
           </div>
         </div>
       )}
@@ -1604,59 +1615,63 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <p className="font-bold">{t('لا توجد أوامر تحويل مطابقة للفلاتر الحالية.', 'No transfer orders match the current filters.')}</p>
               </div>
             ) : (
-              <table className="w-full text-xs text-start border-collapse">
-                <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
-                  <tr>
-                    <th className="p-2.5 text-start">{t('رقم أمر التحويل', 'Transfer Order #')}</th>
-                    <th className="p-2.5 text-start">{t('الإنشاء', 'Created At')}</th>
-                    <th className="p-2.5 text-start">{t('المندوب', 'Rep')}</th>
-                    <th className="p-2.5 text-start">{t('الأصناف والكميات', 'Items & Qtys')}</th>
-                    <th className="p-2.5 text-center">{t('الحالة', 'Status')}</th>
-                    <th className="p-2.5 text-start">{t('الإرسال', 'Sent At')}</th>
-                    <th className="p-2.5 text-start">{t('استلام المندوب', 'Rep Received At')}</th>
-                    <th className="p-2.5 text-start">{t('تفاصيل التأكيد', 'Confirmation Details')}</th>
-                    <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
-                  {transferOrders.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
-                      <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
-                      <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.createdAt, isRtl)}</td>
-                      <td className="p-2.5 font-bold">{row.representativeName}</td>
-                      <td className="p-2.5 text-[11px] max-w-xs truncate">
-                        {(row.items || []).map((i) => `${i.productName} (${fmt(i.quantity)} ${t(i.unit)})`).join(' · ')}
-                      </td>
-                      <td className="p-2.5 text-center">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-[10px] font-bold">
-                          {t(row.status)}
-                        </span>
-                      </td>
-                      <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.sentAt, isRtl)}</td>
-                      <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.receivedAt, isRtl)}</td>
-                      <td className="p-2.5 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
-                        {row.confirmationDetails || row.receivedBy || '-'}
-                      </td>
-                      <td className="p-2.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSourceDocTarget({
-                              docType: row.docType || 'rep_item_transfer',
-                              docId: row.id,
-                              docNumber: row.documentNumber,
-                            })
-                          }
-                          className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{t('فتح المستند', 'Open Doc')}</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={transferOrders} getKey={(row) => String(row.id)} resetKey="transfer_orders">
+                {(visibleTransferOrders) => (
+                  <table className="w-full text-xs text-start border-collapse">
+                    <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
+                      <tr>
+                        <th className="p-2.5 text-start">{t('رقم أمر التحويل', 'Transfer Order #')}</th>
+                        <th className="p-2.5 text-start">{t('الإنشاء', 'Created At')}</th>
+                        <th className="p-2.5 text-start">{t('المندوب', 'Rep')}</th>
+                        <th className="p-2.5 text-start">{t('الأصناف والكميات', 'Items & Qtys')}</th>
+                        <th className="p-2.5 text-center">{t('الحالة', 'Status')}</th>
+                        <th className="p-2.5 text-start">{t('الإرسال', 'Sent At')}</th>
+                        <th className="p-2.5 text-start">{t('استلام المندوب', 'Rep Received At')}</th>
+                        <th className="p-2.5 text-start">{t('تفاصيل التأكيد', 'Confirmation Details')}</th>
+                        <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                      {visibleTransferOrders.map((row) => (
+                        <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
+                          <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
+                          <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.createdAt, isRtl)}</td>
+                          <td className="p-2.5 font-bold">{row.representativeName}</td>
+                          <td className="p-2.5 text-[11px] max-w-xs truncate">
+                            {(row.items || []).map((i) => `${i.productName} (${fmt(i.quantity)} ${t(i.unit)})`).join(' · ')}
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-[10px] font-bold">
+                              {t(row.status)}
+                            </span>
+                          </td>
+                          <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.sentAt, isRtl)}</td>
+                          <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.receivedAt, isRtl)}</td>
+                          <td className="p-2.5 text-[11px] text-slate-600 dark:text-[#A9BCD9]">
+                            {row.confirmationDetails || row.receivedBy || '-'}
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSourceDocTarget({
+                                  docType: row.docType || 'rep_item_transfer',
+                                  docId: row.id,
+                                  docNumber: row.documentNumber,
+                                })
+                              }
+                              className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{t('فتح المستند', 'Open Doc')}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )
           )}
 
@@ -1668,68 +1683,72 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <p className="font-bold">{t('لا توجد طلبات إرجاع بضاعة مطابقة للفلاتر الحالية.', 'No custody return requests match the current filters.')}</p>
               </div>
             ) : (
-              <table className="w-full text-xs text-start border-collapse">
-                <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
-                  <tr>
-                    <th className="p-2.5 text-start">{t('رقم طلب الإرجاع', 'Return #')}</th>
-                    <th className="p-2.5 text-start">{t('المندوب', 'Rep')}</th>
-                    <th className="p-2.5 text-start">{t('الأصناف المطلوبة', 'Requested Items')}</th>
-                    <th className="p-2.5 text-center">{t('المستلم فعلياً', 'Actual Received')}</th>
-                    <th className="p-2.5 text-center">{t('المعتمد', 'Approved')}</th>
-                    <th className="p-2.5 text-center">{t('المتبقي على المندوب', 'Remaining Custody')}</th>
-                    <th className="p-2.5 text-center">{t('الحالة', 'Status')}</th>
-                    <th className="p-2.5 text-start">{t('التواريخ (إرسال / مراجعة / اعتماد)', 'Sent / Reviewed / Approved')}</th>
-                    <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
-                  {custodyReturnRequests.map((req) => {
-                    const reqTotal = (req.items || []).reduce((s, i) => s + Number(i.requestedQty || 0), 0);
-                    const recTotal = (req.items || []).reduce((s, i) => s + Number(i.actualReceivedQty || 0), 0);
-                    const appTotal = (req.items || []).reduce((s, i) => s + Number(i.approvedQty || 0), 0);
-                    const remTotal = (req.items || []).reduce((s, i) => s + Number(i.remainingCustodyQty || 0), 0);
-                    return (
-                      <tr key={req.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
-                        <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{req.requestNumber}</td>
-                        <td className="p-2.5 font-bold">{req.representativeName}</td>
-                        <td className="p-2.5 text-[11px]">
-                          <strong>[{fmt(reqTotal)}]</strong>{' '}
-                          {(req.items || []).map((i) => `${i.productName} (${fmt(i.requestedQty)})`).join(' · ')}
-                        </td>
-                        <td className="p-2.5 text-center font-mono font-bold text-blue-700">{fmt(recTotal)}</td>
-                        <td className="p-2.5 text-center font-mono font-bold text-emerald-700">{fmt(appTotal)}</td>
-                        <td className="p-2.5 text-center font-mono font-bold text-amber-700">{fmt(remTotal)}</td>
-                        <td className="p-2.5 text-center">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-[10px] font-bold">
-                            {t(req.status)}
-                          </span>
-                        </td>
-                        <td className="p-2.5 text-[10px] font-mono">
-                          <div>{t('إرسال:', 'S:')} {formatIsoDateTime(req.sentAt, isRtl)}</div>
-                          {req.reviewedAt && <div>{t('مراجعة:', 'R:')} {formatIsoDateTime(req.reviewedAt, isRtl)}</div>}
-                          {req.approvedAt && <div>{t('اعتماد:', 'A:')} {formatIsoDateTime(req.approvedAt, isRtl)}</div>}
-                        </td>
-                        <td className="p-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSourceDocTarget({
-                                docType: 'custody_return_request',
-                                docId: req.id,
-                                docNumber: req.requestNumber,
-                              })
-                            }
-                            className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>{t('فتح المستند', 'Open Doc')}</span>
-                          </button>
-                        </td>
+              <InfiniteScrollSection items={custodyReturnRequests} getKey={(req) => String(req.id)} resetKey="custody_returns">
+                {(visibleReturns) => (
+                  <table className="w-full text-xs text-start border-collapse">
+                    <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
+                      <tr>
+                        <th className="p-2.5 text-start">{t('رقم طلب الإرجاع', 'Return #')}</th>
+                        <th className="p-2.5 text-start">{t('المندوب', 'Rep')}</th>
+                        <th className="p-2.5 text-start">{t('الأصناف المطلوبة', 'Requested Items')}</th>
+                        <th className="p-2.5 text-center">{t('المستلم فعلياً', 'Actual Received')}</th>
+                        <th className="p-2.5 text-center">{t('المعتمد', 'Approved')}</th>
+                        <th className="p-2.5 text-center">{t('المتبقي على المندوب', 'Remaining Custody')}</th>
+                        <th className="p-2.5 text-center">{t('الحالة', 'Status')}</th>
+                        <th className="p-2.5 text-start">{t('التواريخ (إرسال / مراجعة / اعتماد)', 'Sent / Reviewed / Approved')}</th>
+                        <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                      {visibleReturns.map((req) => {
+                        const reqTotal = (req.items || []).reduce((s, i) => s + Number(i.requestedQty || 0), 0);
+                        const recTotal = (req.items || []).reduce((s, i) => s + Number(i.actualReceivedQty || 0), 0);
+                        const appTotal = (req.items || []).reduce((s, i) => s + Number(i.approvedQty || 0), 0);
+                        const remTotal = (req.items || []).reduce((s, i) => s + Number(i.remainingCustodyQty || 0), 0);
+                        return (
+                          <tr key={req.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
+                            <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{req.requestNumber}</td>
+                            <td className="p-2.5 font-bold">{req.representativeName}</td>
+                            <td className="p-2.5 text-[11px]">
+                              <strong>[{fmt(reqTotal)}]</strong>{' '}
+                              {(req.items || []).map((i) => `${i.productName} (${fmt(i.requestedQty)})`).join(' · ')}
+                            </td>
+                            <td className="p-2.5 text-center font-mono font-bold text-blue-700">{fmt(recTotal)}</td>
+                            <td className="p-2.5 text-center font-mono font-bold text-emerald-700">{fmt(appTotal)}</td>
+                            <td className="p-2.5 text-center font-mono font-bold text-amber-700">{fmt(remTotal)}</td>
+                            <td className="p-2.5 text-center">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] text-[10px] font-bold">
+                                {t(req.status)}
+                              </span>
+                            </td>
+                            <td className="p-2.5 text-[10px] font-mono">
+                              <div>{t('إرسال:', 'S:')} {formatIsoDateTime(req.sentAt, isRtl)}</div>
+                              {req.reviewedAt && <div>{t('مراجعة:', 'R:')} {formatIsoDateTime(req.reviewedAt, isRtl)}</div>}
+                              {req.approvedAt && <div>{t('اعتماد:', 'A:')} {formatIsoDateTime(req.approvedAt, isRtl)}</div>}
+                            </td>
+                            <td className="p-2.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSourceDocTarget({
+                                    docType: 'custody_return_request',
+                                    docId: req.id,
+                                    docNumber: req.requestNumber,
+                                  })
+                                }
+                                className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>{t('فتح المستند', 'Open Doc')}</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )
           )}
 
@@ -1744,81 +1763,93 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
               ) : (
                 <>
                   {dispatchLogs.length > 0 && (
-                    <table className="w-full text-xs text-start border-collapse">
-                      <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
-                        <tr>
-                          <th className="p-2.5 text-start">{t('نوع العملية', 'Operation Type')}</th>
-                          <th className="p-2.5 text-start">{t('رقم المستند', 'Document #')}</th>
-                          <th className="p-2.5 text-start">{t('المرسل', 'Sender')}</th>
-                          <th className="p-2.5 text-start">{t('المستلم', 'Receiver')}</th>
-                          <th className="p-2.5 text-start">{t('التاريخ والوقت', 'Timestamp')}</th>
-                          <th className="p-2.5 text-center">{t('المدة', 'Duration')}</th>
-                          <th className="p-2.5 text-center">{t('نتيجة الإرسال', 'Send Result')}</th>
-                          <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
-                        {dispatchLogs.map((row) => (
-                          <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
-                            <td className="p-2.5 font-bold">{row.operationTypeLabel}</td>
-                            <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
-                            <td className="p-2.5">{row.senderName || '-'}</td>
-                            <td className="p-2.5 font-semibold">{row.receiverName || '-'}</td>
-                            <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.timestamp, isRtl)}</td>
-                            <td className="p-2.5 text-center font-mono text-[11px]">
-                              {row.durationMs != null ? formatDurationAr(row.durationMs) : '-'}
-                            </td>
-                            <td className="p-2.5 text-center">
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
-                                {row.sendResult}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSourceDocTarget({
-                                    docType: row.docType,
-                                    docId: row.docId,
-                                    docNumber: row.documentNumber,
-                                  })
-                                }
-                                className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>{t('فتح المستند', 'Open Doc')}</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <InfiniteScrollSection items={dispatchLogs} getKey={(row) => String(row.id)} resetKey="dispatch_logs">
+                      {(visibleDispatchLogs) => (
+                        <table className="w-full text-xs text-start border-collapse">
+                          <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
+                            <tr>
+                              <th className="p-2.5 text-start">{t('نوع العملية', 'Operation Type')}</th>
+                              <th className="p-2.5 text-start">{t('رقم المستند', 'Document #')}</th>
+                              <th className="p-2.5 text-start">{t('المرسل', 'Sender')}</th>
+                              <th className="p-2.5 text-start">{t('المستلم', 'Receiver')}</th>
+                              <th className="p-2.5 text-start">{t('التاريخ والوقت', 'Timestamp')}</th>
+                              <th className="p-2.5 text-center">{t('المدة', 'Duration')}</th>
+                              <th className="p-2.5 text-center">{t('نتيجة الإرسال', 'Send Result')}</th>
+                              <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                            {visibleDispatchLogs.map((row) => (
+                              <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
+                                <td className="p-2.5 font-bold">{row.operationTypeLabel}</td>
+                                <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
+                                <td className="p-2.5">{row.senderName || '-'}</td>
+                                <td className="p-2.5 font-semibold">{row.receiverName || '-'}</td>
+                                <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.timestamp, isRtl)}</td>
+                                <td className="p-2.5 text-center font-mono text-[11px]">
+                                  {row.durationMs != null ? formatDurationAr(row.durationMs) : '-'}
+                                </td>
+                                <td className="p-2.5 text-center">
+                                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                    {row.sendResult}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSourceDocTarget({
+                                        docType: row.docType,
+                                        docId: row.docId,
+                                        docNumber: row.documentNumber,
+                                      })
+                                    }
+                                    className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>{t('فتح المستند', 'Open Doc')}</span>
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </InfiniteScrollSection>
                   )}
 
-                  {localSendHistory.map((entry: SendReceiveHistoryEntry) => {
-                    const dt = splitDateTimeParts(entry.finishedAt || entry.startedAt);
-                    return (
-                      <div
-                        key={entry.id}
-                        data-testid="history-entry"
-                        className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-slate-50/40"
-                      >
-                        <div className="flex items-center gap-2">
-                          <ArrowUpCircle className="w-4 h-4 text-[#003589]" />
-                          <span className="font-bold">{t('إرسال محلي عبر شاشة الإرسال والاستلام', 'Manual Client Send Batch')}</span>
-                          {entry.detailsSummary && (
-                            <span className="text-[11px] text-slate-600">· {entry.detailsSummary}</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px] font-mono">
-                          <span>{dt ? `${dt.date}${dt.time ? ` ${dt.time}` : ''}` : ''}</span>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 border font-bold">
-                            {formatDurationAr(entry.durationMs)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {localSendHistory.length > 0 && (
+                    <InfiniteScrollSection items={localSendHistory} getKey={(entry) => String(entry.id)} resetKey="local_send_history">
+                      {(visibleHistory) => (
+                        <>
+                          {visibleHistory.map((entry: SendReceiveHistoryEntry) => {
+                            const dt = splitDateTimeParts(entry.finishedAt || entry.startedAt);
+                            return (
+                              <div
+                                key={entry.id}
+                                data-testid="history-entry"
+                                className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-slate-50/40"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <ArrowUpCircle className="w-4 h-4 text-[#003589]" />
+                                  <span className="font-bold">{t('إرسال محلي عبر شاشة الإرسال والاستلام', 'Manual Client Send Batch')}</span>
+                                  {entry.detailsSummary && (
+                                    <span className="text-[11px] text-slate-600">· {entry.detailsSummary}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px] font-mono">
+                                  <span>{dt ? `${dt.date}${dt.time ? ` ${dt.time}` : ''}` : ''}</span>
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 border font-bold">
+                                    {formatDurationAr(entry.durationMs)}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </>
+                      )}
+                    </InfiniteScrollSection>
+                  )}
                 </>
               )}
             </div>
@@ -1832,64 +1863,68 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 <p className="font-bold">{t('لا توجد عمليات استلام وتأكيد مطابقة للفلاتر الحالية.', 'No receipt confirmation logs match the current filters.')}</p>
               </div>
             ) : (
-              <table className="w-full text-xs text-start border-collapse">
-                <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
-                  <tr>
-                    <th className="p-2.5 text-start">{t('نوع العملية', 'Operation')}</th>
-                    <th className="p-2.5 text-start">{t('رقم المستند', 'Document #')}</th>
-                    <th className="p-2.5 text-center">{t('حالة الوصول والتأكيد', 'Arrival & Confirmation')}</th>
-                    <th className="p-2.5 text-center">{t('الكمية المعتمدة', 'Approved Qty')}</th>
-                    <th className="p-2.5 text-center">{t('المرفوض / المختلف عليه', 'Rejected / Disputed')}</th>
-                    <th className="p-2.5 text-start">{t('المستخدم المؤكد', 'Confirmed By')}</th>
-                    <th className="p-2.5 text-start">{t('التاريخ والوقت', 'Timestamp')}</th>
-                    <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
-                  {confirmationLogs.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
-                      <td className="p-2.5 font-bold">{row.operationTypeLabel}</td>
-                      <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
-                      <td className="p-2.5 text-center">
-                        <div className="space-y-0.5">
-                          <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
-                            {row.arrivedStatus}
-                          </span>
-                          <div className="text-[10px] text-slate-500">
-                            {row.repConfirmed && t('تأكيد المندوب', 'Rep Confirmed')}
-                            {row.repConfirmed && row.adminConfirmed ? ' · ' : ''}
-                            {row.adminConfirmed && t('اعتماد الإدارة', 'Admin Approved')}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-2.5 text-center font-mono font-bold text-emerald-700">
-                        {row.approvedQty !== undefined ? fmt(row.approvedQty) : '-'}
-                      </td>
-                      <td className="p-2.5 text-center font-mono font-bold text-rose-700">
-                        {row.rejectedOrDisputedQty !== undefined ? fmt(row.rejectedOrDisputedQty) : '0'}
-                      </td>
-                      <td className="p-2.5 font-semibold">{row.confirmedByName || '-'}</td>
-                      <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.confirmedAt, isRtl)}</td>
-                      <td className="p-2.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSourceDocTarget({
-                              docType: row.docType,
-                              docId: row.docId,
-                              docNumber: row.documentNumber,
-                            })
-                          }
-                          className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>{t('فتح المستند', 'Open Doc')}</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <InfiniteScrollSection items={confirmationLogs} getKey={(row) => String(row.id)} resetKey="confirmation_logs">
+                {(visibleConfirmationLogs) => (
+                  <table className="w-full text-xs text-start border-collapse">
+                    <thead className="bg-slate-50 dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] text-[11px] border-b border-slate-200 dark:border-[#21375C]">
+                      <tr>
+                        <th className="p-2.5 text-start">{t('نوع العملية', 'Operation')}</th>
+                        <th className="p-2.5 text-start">{t('رقم المستند', 'Document #')}</th>
+                        <th className="p-2.5 text-center">{t('حالة الوصول والتأكيد', 'Arrival & Confirmation')}</th>
+                        <th className="p-2.5 text-center">{t('الكمية المعتمدة', 'Approved Qty')}</th>
+                        <th className="p-2.5 text-center">{t('المرفوض / المختلف عليه', 'Rejected / Disputed')}</th>
+                        <th className="p-2.5 text-start">{t('المستخدم المؤكد', 'Confirmed By')}</th>
+                        <th className="p-2.5 text-start">{t('التاريخ والوقت', 'Timestamp')}</th>
+                        <th className="p-2.5 text-center">{t('المستند الأصلي', 'Source Doc')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E3357]">
+                      {visibleConfirmationLogs.map((row) => (
+                        <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#13264A]/40">
+                          <td className="p-2.5 font-bold">{row.operationTypeLabel}</td>
+                          <td className="p-2.5 font-mono font-black text-[#003589] dark:text-[#7FB2FF]">{row.documentNumber}</td>
+                          <td className="p-2.5 text-center">
+                            <div className="space-y-0.5">
+                              <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                {row.arrivedStatus}
+                              </span>
+                              <div className="text-[10px] text-slate-500">
+                                {row.repConfirmed && t('تأكيد المندوب', 'Rep Confirmed')}
+                                {row.repConfirmed && row.adminConfirmed ? ' · ' : ''}
+                                {row.adminConfirmed && t('اعتماد الإدارة', 'Admin Approved')}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-bold text-emerald-700">
+                            {row.approvedQty !== undefined ? fmt(row.approvedQty) : '-'}
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-bold text-rose-700">
+                            {row.rejectedOrDisputedQty !== undefined ? fmt(row.rejectedOrDisputedQty) : '0'}
+                          </td>
+                          <td className="p-2.5 font-semibold">{row.confirmedByName || '-'}</td>
+                          <td className="p-2.5 font-mono text-[11px]">{formatIsoDateTime(row.confirmedAt, isRtl)}</td>
+                          <td className="p-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSourceDocTarget({
+                                  docType: row.docType,
+                                  docId: row.docId,
+                                  docNumber: row.documentNumber,
+                                })
+                              }
+                              className="h-7 px-2.5 rounded bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>{t('فتح المستند', 'Open Doc')}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </InfiniteScrollSection>
             )
           )}
         </div>

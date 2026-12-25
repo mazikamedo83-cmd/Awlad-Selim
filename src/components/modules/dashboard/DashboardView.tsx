@@ -1497,9 +1497,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           title={t('أرصدة الخزائن والبنوك', 'Cashbox & Bank Balances')}
           data={cashboxes}
           rowKey={(cb) => cb.id}
+          serverEntity="cashboxes"
+          serverSortMap={{ name: 'name', currentBalance: 'currentBalance' }}
           searchable={false}
           compact
-          defaultPageSize={25}
+          defaultPageSize={30}
           exportFilename={t('أرصدة-الخزائن-والبنوك', 'cashbox-bank-balances')}
           pdfTitle={t('أرصدة الخزائن والبنوك', 'Cashbox & Bank Balances')}
           headerActions={

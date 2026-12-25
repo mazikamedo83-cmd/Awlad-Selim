@@ -424,6 +424,11 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
         <UnifiedDataTable<Cheque>
           title={`${t('سجل الشيكات البنكية', 'Bank Cheques Register')} (${formatLocaleNumber(filteredCheques.length)})`}
           data={filteredCheques}
+          serverEntity="cheques"
+          serverFilters={{
+            type: chequeTypeFilter !== 'all' ? chequeTypeFilter : undefined,
+            status: chequeStatusFilter !== 'all' ? chequeStatusFilter : undefined,
+          }}
           rowKey={(chq) => chq.id}
           onRowClick={(chq) => setPreviewCheque(chq)}
           compact
@@ -591,6 +596,9 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
             title={t('سجل جداول الأقساط التاريخية', 'Historical Installment Schedules')}
           data={installments}
           rowKey={(sch) => sch.id}
+          serverEntity="installments"
+          serverSortMap={{ scheduleNumber: 'createdAt', totalAmount: 'totalAmount', remainingAmount: 'remainingAmount' }}
+          defaultPageSize={30}
           onRowClick={(sch) => setPreviewInstallment(sch)}
           compact
           exportFilename={t('جداول-الأقساط', 'installment-schedules')}

@@ -72,6 +72,17 @@ export const DeletedInvoicesView: React.FC = () => {
 
       <UnifiedDataTable<Invoice>
         data={deletedInvoices}
+        serverEntity="deleted_invoices"
+        serverFilters={{
+          type: typeFilter !== 'all' ? typeFilter : undefined,
+        }}
+        serverDateFrom={dateFrom || undefined}
+        serverDateTo={dateTo || undefined}
+        serverSortMap={{
+          date: 'date',
+          invoiceNumber: 'invoiceNumber',
+          grandTotal: 'grandTotal',
+        }}
         compact
         rowKey={(inv) => inv.id}
         searchPlaceholder={t('بحث برقم الفاتورة أو العميل أو السبب...', 'Search by invoice #, customer, or reason...')}
