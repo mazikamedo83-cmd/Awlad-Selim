@@ -32,6 +32,22 @@ export interface InvoiceCopyPrintSettings {
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
   logoSizePx: number;
+  customElements?: InvoiceDesignerElement[];
+  sectionOrder?: string[];
+}
+
+export interface InvoiceDesignerElement {
+  id: string;
+  type: 'text' | 'image' | 'divider' | 'box';
+  text?: string;
+  imageUrl?: string;
+  align?: 'right' | 'center' | 'left';
+  fontSizePx?: number;
+  bold?: boolean;
+  color?: string;
+  widthPct?: number;
+  heightPx?: number;
+  visible?: boolean;
 }
 
 export interface LastThreePriceEntry {
@@ -218,7 +234,62 @@ export function normalizeCopyPrintSettings(
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
+    customElements: Array.isArray(raw?.customElements)
+      ? raw!.customElements
+          .filter((el): el is InvoiceDesignerElement => Boolean(el && typeof el === 'object' && el.id && ['text', 'image', 'divider', 'box'].includes(String(el.type))))
+          .map((el) => ({
+            id: String(el.id).slice(0, 64),
+            type: el.type,
+            text: typeof el.text === 'string' ? el.text.slice(0, 500) : '',
+            imageUrl: typeof el.imageUrl === 'string' ? sanitizeDesignerImageUrl(el.imageUrl.slice(0, 120000)) : '',
+            align: validAlign(el.align, 'center'),
+            fontSizePx: clamp(el.fontSizePx, 7, 26, 10),
+            bold: Boolean(el.bold),
+            color: /^#[0-9a-fA-F]{3,8}$/.test(String(el.color || '')) ? String(el.color) : '#0B224C',
+            widthPct: clamp(el.widthPct, 10, 100, 100),
+            heightPx: clamp(el.heightPx, 1, 200, el.type === 'divider' ? 1 : 48),
+            visible: el.visible !== false,
+          }))
+      : [],
+    sectionOrder: Array.isArray(raw?.sectionOrder)
+      ? raw!.sectionOrder.map((k) => String(k)).filter(Boolean).slice(0, 12)
+      : undefined,
   };
+}
+
+function sanitizeDesignerImageUrl(url: string | undefined): string {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:image/png;base64,') || s.startsWith('data:image/jpeg;base64,') || s.startsWith('data:image/webp;base64,')) return s;
+  if (s.startsWith('/') || s.startsWith('https://') || s.startsWith('http://')) return s;
+  return '';
+}
+
+function renderDesignerElementsHtml(elements: InvoiceDesignerElement[] | undefined, fallbackAlign: string): string {
+  if (!Array.isArray(elements) || elements.length === 0) return '';
+  return elements
+    .filter((el) => el && el.visible !== false)
+    .map((el) => {
+      const safeAlign = el.align === 'left' || el.align === 'right' || el.align === 'center' ? el.align : fallbackAlign;
+      const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(el.color || '')) ? String(el.color) : '#0B224C';
+      const w = Math.max(10, Math.min(100, Number(el.widthPct || 100)));
+      const style = `margin-top:6px;text-align:${safeAlign};font-size:${Math.max(7, Math.min(26, Number(el.fontSizePx || 10)))}px;font-weight:${el.bold ? '800' : '500'};color:${safeColor};word-break:break-word;`;
+      if (el.type === 'divider') {
+        const h = Math.max(1, Math.min(8, Number(el.heightPx || 1)));
+        return `<div class="designer-el" style="margin:6px auto;border-top:${h}px solid ${safeColor};width:${w}%;"></div>`;
+      }
+      if (el.type === 'box') {
+        return `<div class="designer-el" style="${style}border:1px solid ${safeColor};border-radius:4px;padding:4px 6px;background:#f8fafc;width:${w}%;margin-inline:auto;">${escapeHtml(el.text || '')}</div>`;
+      }
+      if (el.type === 'image') {
+        const safeSrc = sanitizeDesignerImageUrl(el.imageUrl);
+        if (!safeSrc) return '';
+        const h = Math.max(20, Math.min(200, Number(el.heightPx || 48)));
+        return `<div class="designer-el" style="margin:6px 0;text-align:${safeAlign};"><img src="${escapeHtml(safeSrc)}" alt="" style="max-width:${w}%;max-height:${h}px;object-fit:contain;" /></div>`;
+      }
+      return `<div class="designer-el" style="${style}width:${w}%;margin-inline:auto;">${escapeHtml(el.text || '')}</div>`;
+    })
+    .join('');
 }
 
 export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
@@ -982,7 +1053,7 @@ function basePrintCss(
   const textAlign = ps ? ps.textAlign : dir === 'ltr' ? 'left' : 'right';
   const numberAlign = ps ? ps.numberAlign : 'center';
   const wrapRule = ps && !ps.wrapText
-    ? 'white-space: nowrap; overflow: hidden;'
+    ? 'white-space: nowrap; overflow: visible;'
     : 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
 
   return `
@@ -1013,9 +1084,10 @@ function basePrintCss(
     table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
     table.invoice-table td { padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #94a3b8; text-align: ${textAlign}; vertical-align: middle; font-size: ${fontSize}; line-height: ${lineHeight}; ${ps ? `min-height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
     table.invoice-table tbody tr:nth-child(even) td { background: #f8fafc; }
-    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap !important; word-break: keep-all !important; overflow-wrap: normal !important; }
-    table.invoice-table td.num, table.invoice-table th.num { white-space: nowrap !important; word-break: keep-all !important; overflow-wrap: normal !important; ${isThermal ? 'padding-left: 1px; padding-right: 1px;' : ''} }
-    table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.9 * fontScale * 10) / 10)}px;` : ''} }
+    .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
+    .total-row .num, .dept-title .num { white-space: nowrap !important; word-break: keep-all !important; }
+    table.invoice-table td.num, table.invoice-table th.num { ${isThermal ? 'padding-left: 1.5px; padding-right: 1.5px; white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; word-break: keep-all; overflow-wrap: normal;'} }
+    table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px;` : ''} }
     .prod-cell { display: flex; align-items: center; gap: 5px; }
     .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex-shrink: 0; }
     .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
@@ -1031,11 +1103,6 @@ function basePrintCss(
     .total-row.paid { color: #047857; font-weight: 800; }
     .total-row.rem { color: #b91c1c; font-weight: 800; }
     .total-row.balance { background: #EEF3FA; padding: 3px 5px; border-radius: 3px; font-weight: 900; color: #001868; border-bottom: 0; margin-top: 2px; }
-    .price-hist-box { margin-top: ${Math.max(4, Math.round(tableToTotalsGap * 0.8))}px; border: 1px solid #94a3b8; border-radius: 4px; padding: 5px; background: #f8fafc; page-break-inside: avoid; break-inside: avoid; }
-    .price-hist-title { font-weight: 900; color: #001868; font-size: ${Math.max(7.5, Math.round(metaFontPx * 1.02 * 10) / 10)}px; margin-bottom: 3px; }
-    .price-hist-table { width: 100%; border-collapse: collapse; font-size: ${Math.max(6.5, Math.round(metaFontPx * 0.9 * 10) / 10)}px; }
-    .price-hist-table th, .price-hist-table td { border: 1px solid #cbd5e1; padding: 2px 3px; text-align: ${textAlign}; }
-    .price-hist-table th { background: #e2e8f0; color: #0f172a; font-weight: 800; }
     .doc-footer { margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${Math.max(6.8, Math.round(metaFontPx * 0.88 * 10) / 10)}px; color: #475569; page-break-inside: avoid; break-inside: avoid; }
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
@@ -1159,52 +1226,9 @@ export function buildRepPreparationHtml(
     })
     .join('');
 
-  // Optional "Last 3 actual prices for customer" — STRICTLY Rep copy ONLY
-  const lastPriceRows: Array<{ productName: string; entry: LastThreePriceEntry }> = [];
-  if (doc.lastThreePricesByProduct) {
-    const seenProd = new Set<string>();
-    for (const sec of doc.sections) {
-      for (const it of sec.items) {
-        if (seenProd.has(it.productId)) continue;
-        seenProd.add(it.productId);
-        const list = doc.lastThreePricesByProduct[it.productId];
-        if (!Array.isArray(list) || list.length === 0) continue;
-        for (const entry of list.slice(0, 3)) {
-          lastPriceRows.push({ productName: it.productName, entry });
-        }
-      }
-    }
-  }
-  const priceHistoryHtml =
-    lastPriceRows.length > 0
-      ? `<div class="price-hist-box">
-          <div class="price-hist-title">${escapeHtml(lang === 'en' ? 'Last 3 Actual Prices for Customer (Newest First)' : 'آخر 3 أسعار فعلية للعميل (الأحدث أولاً)')}</div>
-          <table class="price-hist-table">
-            <thead>
-              <tr>
-                <th>${lang === 'en' ? 'Item' : 'الصنف'}</th>
-                <th>${lang === 'en' ? 'Invoice #' : 'رقم الفاتورة'}</th>
-                <th>${lang === 'en' ? 'Date' : 'التاريخ'}</th>
-                <th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th>
-                <th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${lastPriceRows
-                .map(
-                  ({ productName, entry }) => `<tr>
-                    <td>${escapeHtml(productName)}</td>
-                    <td class="num">${escapeHtml(entry.invoiceNumber || '—')}</td>
-                    <td class="num">${escapeHtml(entry.date || '—')}</td>
-                    <td class="num">${escapeHtml(entry.quantity)} ${escapeHtml(entry.unit || '')}</td>
-                    <td class="num"><strong>${Number(entry.unitPrice || 0).toFixed(2)}</strong></td>
-                  </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>`
-      : '';
+  // Last 3 actual prices are intentionally kept ONLY inside the invoice creation UI
+  // and NEVER printed on any paper/PDF/thermal invoice copy.
+  const customElementsHtml = renderDesignerElementsHtml(repPs?.customElements, repPs?.textAlign || (dir === 'ltr' ? 'left' : 'right'));
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -1266,7 +1290,7 @@ export function buildRepPreparationHtml(
   </div>`;
   })()}
 
-  ${priceHistoryHtml}
+  ${customElementsHtml}
 
   ${!isThermal ? `
     <div class="sigs">
@@ -1424,6 +1448,8 @@ export function buildCustomerConsolidatedHtml(
       ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
   </div>
+
+  ${renderDesignerElementsHtml(custPs?.customElements, custPs?.textAlign || (dir === 'ltr' ? 'left' : 'right'))}
 
   <div class="doc-footer">
     <span>${escapeHtml(resolvedFooterText)}</span>

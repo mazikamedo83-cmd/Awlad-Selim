@@ -37,7 +37,9 @@ import {
   Receipt,
   Phone,
   MessageCircle,
+  Calendar,
 } from 'lucide-react';
+import { CustomerPaymentPlanScreen } from './CustomerPaymentPlanScreen';
 import { useAuth } from '../../../context/AuthContext';
 import { useData } from '../../../context/DataContext';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
@@ -213,7 +215,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   // Unified Account hub vs Invoices vs Statement view
-  const [accountView, setAccountView] = useState<'hub' | 'invoices' | 'statement'>('hub');
+  const [accountView, setAccountView] = useState<'hub' | 'invoices' | 'statement' | 'payment_plan'>('hub');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [cachedProductMedia, setCachedProductMedia] = useState<Record<string, string>>({});
   const [cachedMarketingMedia, setCachedMarketingMedia] = useState<Record<string, string>>({});
@@ -2865,7 +2867,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         <span className="text-sm font-black text-[#0B2A6B] dark:text-[#F3F7FC]">
                           {t('الصافي النهائي المتوقع:', 'Net Grand Total:')}
                         </span>
-                        <strong className="text-lg font-black text-[#0B3C91] dark:text-[#FACC15]">
+                        <strong className="text-lg font-black text-[#0B224C] dark:text-[#F2C94C]">
                           {formatLocaleNumber(
                             cartPreview ? cartPreview.grandTotal : cartEstimatedTotal
                           )}{' '}
@@ -3055,7 +3057,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <button
                     type="submit"
                     disabled={!isAccountActivated || isSubmitting || Boolean(activeMinOrderCheck && !activeMinOrderCheck.allowed)}
-                    className="w-full h-11 rounded-full bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-sm font-black disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-md transition-colors"
+                    className="w-full h-11 rounded-full bg-[#E8B838] hover:bg-[#D9A426] text-[#0B224C] text-sm font-black disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-md border border-[#C9961A]/30 transition-colors"
                   >
                     {!isAccountActivated
                       ? t('بانتظار تفعيل الحساب لإرسال الطلب', 'Account Activation Required')
@@ -3453,15 +3455,15 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       {/* UNIFIED ACCOUNT HUB, INVOICES & STATEMENT VIEW */}
       {activeTab === 'account' && (
         <div className="space-y-2.5">
-          {/* Pill Sub-View Navigation */}
-          <div className="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#0E1C36] p-1 rounded-2xl border border-slate-200 dark:border-[#21375C] shadow-2xs">
+          {/* Navy & Gold Sub-View Navigation */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-[#0B224C] p-1.5 rounded-2xl shadow-sm">
             <button
               type="button"
               onClick={() => setAccountView('hub')}
               className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 accountView === 'hub'
-                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
+                  ? 'bg-[#E8B838] text-[#0B224C] shadow-xs'
+                  : 'text-white/85 hover:bg-white/10'
               }`}
             >
               <UserIcon className="w-3.5 h-3.5" />
@@ -3472,8 +3474,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               onClick={() => setAccountView('invoices')}
               className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 accountView === 'invoices'
-                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
+                  ? 'bg-[#E8B838] text-[#0B224C] shadow-xs'
+                  : 'text-white/85 hover:bg-white/10'
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
@@ -3489,12 +3491,24 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               }}
               className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 accountView === 'statement'
-                  ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-[#A9BCD9] hover:bg-slate-50 dark:hover:bg-[#132544]'
+                  ? 'bg-[#E8B838] text-[#0B224C] shadow-xs'
+                  : 'text-white/85 hover:bg-white/10'
               }`}
             >
               <Wallet className="w-3.5 h-3.5" />
               <span>{t('كشف الحساب', 'Statement')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAccountView('payment_plan')}
+              className={`h-9 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                accountView === 'payment_plan'
+                  ? 'bg-[#E8B838] text-[#0B224C] shadow-xs'
+                  : 'text-white/85 hover:bg-white/10'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{t('جدول السداد', 'Schedule')}</span>
             </button>
           </div>
 
@@ -3522,6 +3536,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 } else if (section === 'statement') {
                   setAccountView('statement');
                   data.refreshCustomerStatement();
+                } else if (section === 'payment_plan') {
+                  setAccountView('payment_plan');
                 }
               }}
               onOpenNotifications={() => {
@@ -3533,6 +3549,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 if (onLogout) onLogout();
                 else logout();
               }}
+            />
+          )}
+
+          {accountView === 'payment_plan' && (
+            <CustomerPaymentPlanScreen
+              currency={data.settings.currency}
+              allowPriceView={allowPriceView}
             />
           )}
 
@@ -3681,42 +3704,42 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 const curDebt = Number(st.currentBalance || 0);
                 return (
                   <div className="space-y-2">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-px bg-slate-200 dark:bg-[#21375C] border border-slate-200 dark:border-[#21375C] rounded-md overflow-hidden text-center">
-                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('الرصيد السابق', 'Previous Balance')}</span>
-                        <strong className="font-mono text-xs text-slate-800 dark:text-[#DCE6F5] awlad-tabular">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2.5 py-2 shadow-2xs">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] block">{t('الرصيد السابق', 'Previous Balance')}</span>
+                        <strong className="font-mono text-sm font-black text-[#0B224C] dark:text-[#F3F7FC] awlad-tabular">
                           {formatLocaleNumber(st.openingBalance || 0)} {data.settings.currency}
                         </strong>
                       </div>
-                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي المبيعات والفواتير', 'Total Sales & Invoices')}</span>
-                        <strong className="font-mono text-xs text-red-700 dark:text-red-400 awlad-tabular">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2.5 py-2 shadow-2xs">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] block">{t('إجمالي المبيعات والفواتير', 'Total Sales & Invoices')}</span>
+                        <strong className="font-mono text-sm font-black text-red-700 dark:text-red-400 awlad-tabular">
                           {formatLocaleNumber(st.totalSales ?? st.totalDebit ?? 0)} {data.settings.currency}
                         </strong>
                       </div>
-                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('إجمالي التحصيلات والمدفوعات', 'Total Payments')}</span>
-                        <strong className="font-mono text-xs text-emerald-700 dark:text-emerald-400 awlad-tabular">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2.5 py-2 shadow-2xs">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] block">{t('إجمالي التحصيلات والمدفوعات', 'Total Payments')}</span>
+                        <strong className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-400 awlad-tabular">
                           {formatLocaleNumber(st.totalPaid ?? st.totalCredit ?? 0)} {data.settings.currency}
                         </strong>
                       </div>
-                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('المرتجعات والتسويات', 'Returns & Adjustments')}</span>
-                        <strong className="font-mono text-xs text-amber-700 dark:text-amber-400 awlad-tabular">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2.5 py-2 shadow-2xs">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] block">{t('المرتجعات والتسويات', 'Returns & Adjustments')}</span>
+                        <strong className="font-mono text-sm font-black text-amber-700 dark:text-amber-400 awlad-tabular">
                           {formatLocaleNumber(st.totalReturns || 0)} {data.settings.currency}
                         </strong>
                       </div>
-                      <div className="bg-white dark:bg-[#132544] px-2 py-1.5">
-                        <span className="text-[10px] text-slate-500 dark:text-[#97AECE] block">{t('آخر دفعة وتاريخها', 'Last Payment & Date')}</span>
-                        <strong className="font-mono text-[11px] text-slate-900 dark:text-[#F3F7FC] awlad-tabular block">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2.5 py-2 shadow-2xs">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-[#97AECE] block">{t('آخر دفعة وتاريخها', 'Last Payment & Date')}</span>
+                        <strong className="font-mono text-[11px] font-black text-[#0B224C] dark:text-[#F3F7FC] awlad-tabular block">
                           {st.lastPaymentDate
                             ? `${st.lastPaymentAmount != null ? `${formatLocaleNumber(st.lastPaymentAmount)} ${data.settings.currency} · ` : ''}${st.lastPaymentDate}`
                             : '—'}
                         </strong>
                       </div>
-                      <div className="bg-[#EEF3FA] dark:bg-[#172E56] px-2 py-1.5">
-                        <span className="text-[10px] font-bold text-[#011E58] dark:text-[#85B8FF] block">{t('إجمالي المديونية الحالية', 'Total Current Debt')}</span>
-                        <strong className={`font-mono text-xs awlad-tabular ${curDebt > 0 ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      <div className="rounded-xl border border-[#E8B838]/60 bg-[#0B224C] text-white px-2.5 py-2 shadow-xs">
+                        <span className="text-[10px] font-bold text-[#F2C94C] block">{t('الرصيد الحالي', 'Current Balance')}</span>
+                        <strong className={`font-mono text-sm font-black awlad-tabular ${curDebt > 0 ? 'text-[#F2C94C]' : 'text-emerald-300'}`}>
                           {formatLocaleNumber(curDebt)} {data.settings.currency}
                         </strong>
                       </div>

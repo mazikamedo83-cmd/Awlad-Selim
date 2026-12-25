@@ -13,6 +13,7 @@ import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
+import { ScheduledCollectionPanel } from './ScheduledCollectionPanel';
 
 interface ChequesViewProps {
   initialTab?: 'cheques' | 'installments';
@@ -582,10 +583,12 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
         />
       )}
 
-      {/* Installments Tab */}
+      {/* Installments Tab — Full Scheduled Collection System */}
       {activeTab === 'installments' && (
-        <UnifiedDataTable<InstallmentSchedule & { flatItems?: any }>
-          title={t('جداول متابعة الأقساط', 'Installment Schedules')}
+        <div className="space-y-4">
+          <ScheduledCollectionPanel />
+          <UnifiedDataTable<InstallmentSchedule & { flatItems?: any }>
+            title={t('سجل جداول الأقساط التاريخية', 'Historical Installment Schedules')}
           data={installments}
           rowKey={(sch) => sch.id}
           onRowClick={(sch) => setPreviewInstallment(sch)}
@@ -688,7 +691,8 @@ export const ChequesView: React.FC<ChequesViewProps> = ({ initialTab }) => {
               ),
             },
           ]}
-        />
+          />
+        </div>
       )}
 
       {/* Add Cheque Modal */}

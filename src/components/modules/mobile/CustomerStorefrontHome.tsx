@@ -625,8 +625,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
   }) => (
     <div className="flex items-center justify-between gap-2 px-0.5">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="w-1.5 h-5 rounded-full bg-[#FACC15] shrink-0" aria-hidden="true" />
-        <h2 className="text-sm sm:text-base font-black text-[#0B2A6B] dark:text-[#F3F7FC] flex items-center gap-1.5 truncate">
+        <span className="w-1.5 h-5 rounded-full bg-[#E8B838] shrink-0" aria-hidden="true" />
+        <h2 className="text-sm sm:text-base font-black text-[#0B224C] dark:text-[#F3F7FC] flex items-center gap-1.5 truncate">
           {icon}
           <span className="truncate">{title}</span>
         </h2>
@@ -635,7 +635,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
         <button
           type="button"
           onClick={onCta}
-          className="h-7 px-3 rounded-full bg-[#EEF3FB] hover:bg-[#DCE7FA] dark:bg-[#132544] dark:hover:bg-[#1A3461] text-[#0B3C91] dark:text-[#85B8FF] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+          className="h-7 px-3 rounded-full bg-[#0B224C]/8 hover:bg-[#0B224C]/15 dark:bg-[#132544] dark:hover:bg-[#1A3461] text-[#0B224C] dark:text-[#E8B838] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
         >
           <span>{ctaLabel}</span>
           <NavChevron className="w-3.5 h-3.5" />
@@ -824,22 +824,22 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
               </button>
             )
           ) : cartEntry ? (
-            <div className="flex items-center justify-between gap-1 bg-[#EEF3FA] dark:bg-[#132544] border border-[#0B3C91]/25 dark:border-[#2A436E] rounded-full p-1">
+            <div className="flex items-center justify-between gap-1 bg-[#F3F5F8] dark:bg-[#132544] border border-[#0B224C]/20 dark:border-[#2A436E] rounded-full p-1">
               <button
                 type="button"
                 onClick={() => onUpdateCartItemQty(prod.id, activeUnit, 1)}
-                className="w-7 h-7 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] text-white flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#0B224C] hover:bg-[#102A5C] text-[#E8B838] flex items-center justify-center cursor-pointer"
                 aria-label={t('زيادة الكمية', 'Increase quantity')}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-black text-[#0B2A6B] dark:text-[#85B8FF] awlad-tabular">
+              <span className="text-xs font-black text-[#0B224C] dark:text-[#E8B838] awlad-tabular">
                 {formatLocaleNumber(cartEntry.quantity)}
               </span>
               <button
                 type="button"
                 onClick={() => onUpdateCartItemQty(prod.id, activeUnit, -1)}
-                className="w-7 h-7 rounded-full bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-slate-700 dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#2A436E] text-[#0B224C] dark:text-[#DCE6F5] flex items-center justify-center cursor-pointer"
                 aria-label={t('تقليل الكمية', 'Decrease quantity')}
               >
                 <Minus className="w-3.5 h-3.5" />
@@ -852,7 +852,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                 const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                 onAddToCart(prod, activeUnit, 1, rect);
               }}
-              className="w-full h-9 rounded-full bg-[#0B3C91] hover:bg-[#082B6B] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+              className="w-full h-9 rounded-full bg-[#E8B838] hover:bg-[#D9A426] text-[#0B224C] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>{t('أضف للسلة', 'Add to cart')}</span>
@@ -1056,8 +1056,8 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
     <div className="space-y-4 pb-3">
       {/* Compact Brand Identity Strip (kept visible for Admin StorefrontManagerView phone preview when header isn't hidden) */}
       {!hideHeaderBrandIdentity && (
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-gradient-to-l from-[#0B3C91] to-[#1453B8] text-white shadow-sm border-b-2 border-[#FACC15]">
-          <div className="no-dark-surface h-10 w-10 rounded-xl bg-white border border-white/40 p-1 flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-2xl bg-gradient-to-l from-[#0B224C] via-[#102A5C] to-[#0B224C] text-white shadow-sm border-b-2 border-[#E8B838]">
+          <div className="no-dark-surface h-10 w-10 rounded-xl bg-white border border-[#E8B838]/50 p-1 flex items-center justify-center shrink-0">
             <img
               src={OFFICIAL_LOGO_PATH}
               alt={t(COMPANY_NAME_AR, COMPANY_NAME_EN)}
@@ -1066,10 +1066,10 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-              <h1 className="text-xs sm:text-sm font-black truncate">
+              <h1 className="text-xs sm:text-sm font-black truncate text-[#E8B838]">
                 {t(COMPANY_FULL_NAME_AR, COMPANY_FULL_NAME_EN)}
               </h1>
-              <span className="text-[10.5px] font-bold text-[#FACC15] truncate">
+              <span className="text-[10.5px] font-bold text-slate-200 truncate">
                 {t(COMPANY_SLOGAN_AR, COMPANY_SLOGAN_EN)}
               </span>
             </div>
@@ -1261,16 +1261,16 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="rounded-2xl overflow-hidden bg-gradient-to-l from-[#0B3C91] via-[#124EB8] to-[#082B6B] text-white p-4 sm:p-6 shadow-md border border-blue-400/20 flex flex-wrap items-center justify-between gap-4">
+                <div className="rounded-2xl overflow-hidden bg-gradient-to-l from-[#0B224C] via-[#102A5C] to-[#0B224C] text-white p-4 sm:p-6 shadow-md border-b-2 border-[#E8B838] flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1 max-w-xl">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#FACC15]">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#E8B838]">
                       <Store className="w-3.5 h-3.5" />
                       <span>{t(COMPANY_NAME_AR, COMPANY_NAME_EN)}</span>
                     </span>
                     <h2 className="text-base sm:text-xl font-black leading-snug">
                       {t('كل احتياجات تجارتك من مكان واحد وبأسعار السيرفر المحدثة', 'Everything your business needs in one place')}
                     </h2>
-                    <p className="text-xs text-blue-100">
+                    <p className="text-xs text-slate-200">
                       {t(
                         'تصفح الأقسام والشركات والمنتجات المتوفرة حالياً وأضف طلبك للسلة مباشرة.',
                         'Browse available categories, brands, and products and add directly to your cart.'
@@ -1281,7 +1281,7 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateTab('categories')}
-                      className="h-9 px-4 rounded-full bg-[#FACC15] hover:bg-[#eab308] text-[#0B2A6B] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      className="h-9 px-4 rounded-full bg-[#E8B838] hover:bg-[#D9A426] text-[#0B224C] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
                     >
                       <span>{t('تصفح الأقسام', 'Browse Categories')}</span>
                       <NavChevron className="w-3.5 h-3.5" />
@@ -1298,49 +1298,94 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
             }
 
             if (sec.key === 'categories') {
-              if (rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
+              const activeHomeGroups = (productGroups || []).filter((g) => g && g.status !== 'suspended');
+              if (activeHomeGroups.length === 0 && rootMarketingCollections.length === 0 && imageCategoryTiles.length === 0) return null;
               return (
-                <section key="categories" aria-label={t('تسوق حسب القسم', 'Shop by Category')} className="space-y-2.5">
-                  {renderSectionHeader({
-                    title: sec.title && sec.title !== 'الأقسام الرئيسية' ? t(sec.title) : t('تسوق حسب القسم', 'Shop by Category'),
-                    ctaLabel: t('عرض الكل', 'View all'),
-                    onCta: () => onNavigateTab('categories'),
-                  })}
+                <section key="categories" aria-label={t('الأقسام الرئيسية والمجموعات', 'Main Departments & Groups')} className="space-y-4">
+                  {activeHomeGroups.length > 0 && (
+                    <div className="space-y-2.5">
+                      {renderSectionHeader({
+                        title: t('الأقسام الرئيسية', 'Main Departments'),
+                        ctaLabel: t('عرض الكل', 'View all'),
+                        onCta: () => onNavigateTab('categories'),
+                      })}
+                      <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-4 lg:grid-cols-6 md:overflow-x-visible">
+                        {activeHomeGroups.slice(0, 12).map((grp) => (
+                          <button
+                            key={`grp-${grp.id}`}
+                            type="button"
+                            onClick={() => onNavigateTab('categories')}
+                            className="group w-[92px] shrink-0 md:w-full bg-white dark:bg-[#0E1C36] rounded-2xl border border-[#E2E8F0] dark:border-[#21375C] hover:border-[#D9A426] shadow-xs p-2 flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all"
+                          >
+                            <div className="w-full aspect-square rounded-xl bg-[#F3F5F8] dark:bg-[#132544] overflow-hidden flex items-center justify-center p-1.5">
+                              <ResilientImage
+                                rawUrl={grp.image}
+                                cacheKind="group"
+                                cacheId={grp.id}
+                                cachedMap={cachedTaxonomyMedia}
+                                alt={grp.name}
+                                className="w-full h-full object-contain rounded-lg group-hover:scale-105 transition-transform"
+                                fallback={<LayoutGrid className="w-7 h-7 text-[#0B224C]/55 dark:text-[#E8B838]" />}
+                              />
+                            </div>
+                            <span className="text-[11px] font-black text-[#0B224C] dark:text-[#F3F7FC] line-clamp-2 leading-tight">
+                              {grp.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                  <div className="grid grid-rows-3 grid-flow-col auto-cols-[88px] gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid-flow-row md:grid-rows-3 md:grid-cols-6 lg:grid-cols-8 md:auto-cols-auto md:overflow-x-visible">
-                    {rootMarketingCollections.map((col) => (
-                        <button
-                          key={`col-${col.id}`}
-                          type="button"
-                          onClick={() => {
-                            if (onOpenMarketingCollection) {
-                              onOpenMarketingCollection(col.id);
-                            } else {
-                              onNavigateTab('categories');
-                            }
-                          }}
-                          className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
-                        >
-                          <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
-                            <ResilientImage
-                              rawUrl={col.imageUrl}
-                              cacheKind="marketing"
-                              cachedMap={cachedMarketingMedia}
-                              alt={col.name}
-                              className="w-full h-full object-contain rounded-xl"
-                              fallback={<LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />}
-                            />
-                          </div>
-                          <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
-                            {col.name}
-                          </span>
-                        </button>
-                    ))}
+                  {rootMarketingCollections.length > 0 && (
+                    <div className="space-y-2.5">
+                      {renderSectionHeader({
+                        title: sec.title && sec.title !== 'الأقسام الرئيسية' ? t(sec.title) : t('مجموعات مميزة', 'Featured Collections'),
+                        ctaLabel: t('عرض الكل', 'View all'),
+                        onCta: () => onNavigateTab('categories'),
+                      })}
+                      <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-6 lg:grid-cols-8 md:overflow-x-visible">
+                        {rootMarketingCollections.map((col) => (
+                          <button
+                            key={`col-${col.id}`}
+                            type="button"
+                            onClick={() => {
+                              if (onOpenMarketingCollection) {
+                                onOpenMarketingCollection(col.id);
+                              } else {
+                                onNavigateTab('categories');
+                              }
+                            }}
+                            className="group w-[92px] shrink-0 md:w-full bg-white dark:bg-[#0E1C36] rounded-2xl border border-[#E2E8F0] dark:border-[#21375C] hover:border-[#D9A426] shadow-xs p-2 flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all"
+                          >
+                            <div className="w-full aspect-square rounded-xl bg-[#F3F5F8] dark:bg-[#132544] overflow-hidden flex items-center justify-center p-1.5">
+                              <ResilientImage
+                                rawUrl={col.imageUrl}
+                                cacheKind="marketing"
+                                cachedMap={cachedMarketingMedia}
+                                alt={col.name}
+                                className="w-full h-full object-contain rounded-lg"
+                                fallback={<LayoutGrid className="w-7 h-7 text-[#0B224C]/55 dark:text-[#E8B838]" />}
+                              />
+                            </div>
+                            <span className="text-[11px] font-black text-[#0B224C] dark:text-[#F3F7FC] line-clamp-2 leading-tight">
+                              {col.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                    {rootMarketingCollections.length === 0 &&
-                      imageCategoryTiles
-                        .slice(0, 24)
-                        .map((tile) => {
+                  {imageCategoryTiles.length > 0 && (
+                    <div className="space-y-2.5">
+                      {renderSectionHeader({
+                        title: t('المجموعات الأكثر طلباً', 'Top Requested Groups'),
+                        ctaLabel: t('عرض الكل', 'View all'),
+                        onCta: () => onNavigateTab('categories'),
+                      })}
+                      <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-6 lg:grid-cols-8 md:overflow-x-visible">
+                        {imageCategoryTiles.slice(0, 24).map((tile) => {
                           const isDisplay = tile.id.startsWith('disp-');
                           const taxId = isDisplay ? tile.id.replace(/^disp-/, '') : tile.id;
                           return (
@@ -1348,26 +1393,28 @@ export const CustomerStorefrontHome: React.FC<CustomerStorefrontHomeProps> = ({
                               key={tile.id}
                               type="button"
                               onClick={() => onOpenCategory(tile.rawCategoryName, tile.productIds)}
-                              className="group w-full flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                              className="group w-[92px] shrink-0 md:w-full bg-white dark:bg-[#0E1C36] rounded-2xl border border-[#E2E8F0] dark:border-[#21375C] hover:border-[#D9A426] shadow-xs p-2 flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all"
                             >
-                              <div className="w-full aspect-square rounded-2xl bg-[#EEF4FF] dark:bg-[#132544] border border-[#DCE6FA] dark:border-[#21375C] group-hover:border-[#0B3C91] shadow-2xs overflow-hidden flex items-center justify-center p-1.5 transition-all">
+                              <div className="w-full aspect-square rounded-xl bg-[#F3F5F8] dark:bg-[#132544] overflow-hidden flex items-center justify-center p-1.5">
                                 <ResilientImage
                                   rawUrl={tile.imageUrl}
                                   cacheKind={isDisplay ? 'display' : 'category'}
                                   cacheId={taxId}
                                   cachedMap={cachedTaxonomyMedia}
                                   alt={tile.name}
-                                  className="w-full h-full object-contain rounded-xl"
-                                  fallback={<LayoutGrid className="w-7 h-7 text-[#0B3C91]/70 dark:text-[#85B8FF]" />}
+                                  className="w-full h-full object-contain rounded-lg group-hover:scale-105 transition-transform"
+                                  fallback={<LayoutGrid className="w-7 h-7 text-[#0B224C]/55 dark:text-[#E8B838]" />}
                                 />
                               </div>
-                              <span className="text-[11px] font-black text-[#0B2A6B] dark:text-[#DCE6F5] line-clamp-2 leading-tight">
+                              <span className="text-[11px] font-black text-[#0B224C] dark:text-[#F3F7FC] line-clamp-2 leading-tight">
                                 {tile.name}
                               </span>
                             </button>
                           );
                         })}
-                  </div>
+                      </div>
+                    </div>
+                  )}
                 </section>
               );
             }

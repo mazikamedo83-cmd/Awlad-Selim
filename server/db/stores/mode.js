@@ -749,6 +749,7 @@ export function mapPgCustomerRow(r) {
     currentBalance: Number(r.current_balance || 0),
     creditLimit: r.credit_limit !== null && r.credit_limit !== undefined ? Number(r.credit_limit) : undefined,
     allowCredit: r.allow_credit !== false,
+    scheduledCollectionEnabled: Boolean(r.scheduled_collection_enabled),
     customerGroup: r.customer_group || undefined,
     defaultSaleChannel: r.default_sale_channel === 'retail' ? 'retail' : 'wholesale',
     priceHistory: r.price_history || {},

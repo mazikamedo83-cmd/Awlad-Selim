@@ -48,6 +48,7 @@ import {
   getEffectiveMinOrderForCustomer,
   setCustomerMinOrderOverride,
 } from '../db/stores/minOrderStore.js';
+import { getMyPaymentPlans } from '../db/stores/paymentPlansStore.js';
 
 const router = Router();
 
@@ -96,6 +97,26 @@ router.put(
         priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? updated.priceHistory : {},
       },
     });
+  })
+);
+
+// Strictly isolated payment plan (جدول السداد) for the authenticated customer
+router.get(
+  '/me/installments',
+  asyncHandler(async (req, res) => {
+    if (req.auth.user.role !== 'customer') {
+      throw new AppError(403, 'هذه النقطة مخصصة لحسابات العملاء فقط', 'CUSTOMER_ONLY');
+    }
+    const settings = await getSystemSettingsSafe();
+    if (settings.mobileConfig?.enableCustomerApp === false) {
+      throw new AppError(403, 'تطبيق العملاء متوقف حاليًا من إعدادات الإدارة', 'CUSTOMER_APP_DISABLED');
+    }
+    const cust = req.auth.customerProfile;
+    if (!cust) {
+      throw new AppError(404, req.auth.linkWarning || 'حسابك غير مربوط بملف عميل', 'CUSTOMER_PROFILE_REQUIRED');
+    }
+    const data = await getMyPaymentPlans(req.auth.user, cust.id);
+    res.json({ ok: true, ...data });
   })
 );
 
