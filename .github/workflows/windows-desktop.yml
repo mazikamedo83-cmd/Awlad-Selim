@@ -127,7 +127,7 @@ jobs:
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: AWLAD-SELIM-Windows-Installer
+          name: TEJARTY-STORE-Windows-Installer
           path: |
             dist-electron/*.exe
             dist-electron/*.zip
