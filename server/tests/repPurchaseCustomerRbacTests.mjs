@@ -814,6 +814,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
         ],
       };
 
+      // Technical /api/sync/push allows non-financial create_customer and blocks create_purchase_invoice
       const syncRes1 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: repToken,
         body: pushPayload,
@@ -821,23 +822,38 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(syncRes1.status, 200);
       assert.equal(syncRes1.json.results.length, 2);
       assert.equal(syncRes1.json.results[0].status, 'synced');
-      assert.equal(syncRes1.json.results[1].status, 'synced');
+      assert.equal(syncRes1.json.results[1].status, 'failed');
+      assert.equal(syncRes1.json.results[1].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
 
       offlineCustId = syncRes1.json.results[0].result.id;
-      const syncedPurchaseInv = syncRes1.json.results[1].result;
+
+      // Manual /api/sync/send executes create_purchase_invoice cleanly
+      const manualSendPur = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repToken,
+        body: { deviceId: pushPayload.deviceId, operations: [pushPayload.operations[1]] },
+      });
+      assert.equal(manualSendPur.status, 200);
+      assert.equal(manualSendPur.json.results[0].status, 'synced');
+      const syncedPurchaseInv = manualSendPur.json.results[0].result;
       assert.equal(syncedPurchaseInv.status, 'draft');
       assert.equal(syncedPurchaseInv.dispatchStatus, 'sent');
 
-      // Replay exact same batch -> deduplicated, zero duplicates!
+      // Replay customer on /push and purchase invoice on /send -> both deduplicated, zero duplicates!
       const syncReplay = await req(baseUrl, 'POST', '/api/sync/push', {
         token: repToken,
-        body: pushPayload,
+        body: { deviceId: pushPayload.deviceId, operations: [pushPayload.operations[0]] },
       });
       assert.equal(syncReplay.status, 200);
       assert.equal(syncReplay.json.results[0].status, 'synced');
       assert.equal(syncReplay.json.results[0].deduplicated, true);
-      assert.equal(syncReplay.json.results[1].status, 'synced');
-      assert.equal(syncReplay.json.results[1].deduplicated, true);
+
+      const manualSendReplay = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: repToken,
+        body: { deviceId: pushPayload.deviceId, operations: [pushPayload.operations[1]] },
+      });
+      assert.equal(manualSendReplay.status, 200);
+      assert.equal(manualSendReplay.json.results[0].status, 'synced');
+      assert.equal(manualSendReplay.json.results[0].deduplicated, true);
 
       // Now update customer via sync/push without shopPhoto -> preserves photo
       const syncCustUpdate = await req(baseUrl, 'POST', '/api/sync/push', {

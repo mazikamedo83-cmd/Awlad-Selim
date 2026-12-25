@@ -763,24 +763,65 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
         },
       ];
 
-      // 6A. General operations MUST continue succeeding via /api/sync/push
+      // 6A. Non-financial safe ops MUST continue succeeding via /api/sync/push;
+      //     stock-mutation ops (record_damaged_stock, transfer_stock) MUST be blocked on /push and executed via /api/sync/send.
+      const safeTechnicalOps = generalOperations.filter(
+        (op) => op.operationType === 'update_supplier' || op.operationType === 'update_product'
+      );
+      const stockMutationOps = generalOperations.filter(
+        (op) => op.operationType === 'record_damaged_stock' || op.operationType === 'transfer_stock'
+      );
+
       const pushRes1 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: adminToken,
-        body: { operations: generalOperations },
+        body: { operations: safeTechnicalOps },
       });
       assert.equal(pushRes1.status, 200);
-      assert.equal(pushRes1.json.results.length, 4);
+      assert.equal(pushRes1.json.results.length, 2);
       for (const r of pushRes1.json.results) {
-        assert.equal(r.status, 'synced', `Expected general operation ${r.operationId} to sync cleanly, got ${JSON.stringify(r)}`);
+        assert.equal(r.status, 'synced', `Expected safe technical op ${r.operationId} to sync cleanly, got ${JSON.stringify(r)}`);
       }
 
-      // Replay general operations -> MUST deduplicate without subtracting stock again
+      // Replay safe technical operations -> MUST deduplicate
       const pushRes2 = await req(baseUrl, 'POST', '/api/sync/push', {
         token: adminToken,
-        body: { operations: generalOperations },
+        body: { operations: safeTechnicalOps },
       });
       assert.equal(pushRes2.status, 200);
       for (const r of pushRes2.json.results) {
+        assert.equal(r.status, 'synced');
+        assert.equal(r.deduplicated, true, `Replay for ${r.operationId} must return deduplicated: true`);
+      }
+
+      // Stock-mutation ops MUST be blocked on technical /api/sync/push
+      const blockedStockPush = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: { operations: stockMutationOps },
+      });
+      assert.equal(blockedStockPush.status, 200);
+      assert.equal(blockedStockPush.json.results.length, 2);
+      for (const r of blockedStockPush.json.results) {
+        assert.equal(r.status, 'failed', `Stock op ${r.operationId} must be blocked on /api/sync/push`);
+        assert.equal(r.code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+      }
+
+      // Execute stock-mutation ops via manual /api/sync/send (+ replay dedup without subtracting stock again)
+      const sendStock1 = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { operations: stockMutationOps },
+      });
+      assert.equal(sendStock1.status, 200);
+      assert.equal(sendStock1.json.results.length, 2);
+      for (const r of sendStock1.json.results) {
+        assert.equal(r.status, 'synced', `Expected stock op ${r.operationId} via /api/sync/send, got ${JSON.stringify(r)}`);
+      }
+
+      const sendStock2 = await req(baseUrl, 'POST', '/api/sync/send', {
+        token: adminToken,
+        body: { operations: stockMutationOps },
+      });
+      assert.equal(sendStock2.status, 200);
+      for (const r of sendStock2.json.results) {
         assert.equal(r.status, 'synced');
         assert.equal(r.deduplicated, true, `Replay for ${r.operationId} must return deduplicated: true`);
       }

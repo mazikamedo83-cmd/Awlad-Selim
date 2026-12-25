@@ -528,7 +528,15 @@ async function runSuite(label, isPg, pgWrapper = null) {
           },
         },
       ];
-      const push1 = await req(baseUrl, 'POST', '/api/sync/push', {
+      const blockedPush = await req(baseUrl, 'POST', '/api/sync/push', {
+        token: adminToken,
+        body: { operations: ops },
+      });
+      assert.equal(blockedPush.status, 200, JSON.stringify(blockedPush.json));
+      assert.equal(blockedPush.json.results[0].status, 'failed', JSON.stringify(blockedPush.json.results[0]));
+      assert.equal(blockedPush.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+      const push1 = await req(baseUrl, 'POST', '/api/sync/send', {
         token: adminToken,
         body: { operations: ops },
       });
@@ -539,12 +547,13 @@ async function runSuite(label, isPg, pgWrapper = null) {
       const matching1 = listAfter1.json.transfers.filter((t) => t.notes === 'تحويل من طابور الأوفلاين');
       assert.equal(matching1.length, 1);
 
-      // Re-push same operationId -> zero duplicate transfers
-      const push2 = await req(baseUrl, 'POST', '/api/sync/push', {
+      // Re-send same operationId via manual /api/sync/send -> zero duplicate transfers
+      const push2 = await req(baseUrl, 'POST', '/api/sync/send', {
         token: adminToken,
         body: { operations: ops },
       });
       assert.equal(push2.status, 200);
+      assert.equal(push2.json.results[0].deduplicated, true);
       const listAfter2 = await req(baseUrl, 'GET', '/api/stock-transfers', { token: adminToken });
       const matching2 = listAfter2.json.transfers.filter((t) => t.notes === 'تحويل من طابور الأوفلاين');
       assert.equal(matching2.length, 1);
