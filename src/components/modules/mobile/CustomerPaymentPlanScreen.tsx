@@ -195,7 +195,13 @@ export const CustomerPaymentPlanScreen: React.FC<CustomerPaymentPlanScreenProps>
           )}
         </div>
       ) : (
-        <InfiniteScrollSection items={plans} getKey={(plan) => String(plan.id)} resetKey="customer-plans">
+        <InfiniteScrollSection
+          items={plans}
+          getKey={(plan) => String(plan.id)}
+          serverEntity="installments"
+          serverEnabled
+          resetKey="customer-plans"
+        >
           {(visiblePlans) => (
             <div className="space-y-4">
               {visiblePlans.map((plan) => {

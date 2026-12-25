@@ -895,6 +895,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             compact
             searchable={false}
             data={filteredSrRequests}
+            serverEntity="sales_return_requests"
+            searchValue={searchTerm}
+            serverFilters={salesReqStatusFilter !== 'all' ? { status: salesReqStatusFilter } : undefined}
             rowKey={(req) => req.id}
             onRowClick={(req) => setPreviewSalesRequest(req)}
             exportFilename="TEJARTY_STORE_SalesReturnRequests"
@@ -1120,6 +1123,9 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
             compact
             searchable={false}
             data={filteredPrRequests}
+            serverEntity="purchase_return_requests"
+            searchValue={searchTerm}
+            serverFilters={requestStatusFilter !== 'all' ? { status: requestStatusFilter } : undefined}
             rowKey={(req) => req.id}
             onRowClick={(req) => setPreviewPurchaseRequest(req)}
             exportFilename="TEJARTY_STORE_PurchaseReturnRequests"

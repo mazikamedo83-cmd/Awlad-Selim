@@ -2744,6 +2744,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   items={filteredProducts}
                   getKey={(p) => String(p.id)}
                   resetKey={`${selectedCategoryId || ''}::${selectedBrandId || ''}::${selectedMarketingCollectionId || ''}::${searchQuery}`}
+                  serverEntity="products"
+                  serverEnabled={!selectedBrandId && !selectedMarketingCollectionId}
+                  serverSearch={searchQuery}
+                  serverFilters={
+                    selectedCategoryId
+                      ? { categoryId: selectedCategoryId }
+                      : undefined
+                  }
                 >
                   {(visibleProducts) => (
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
@@ -3699,6 +3707,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <InfiniteScrollSection
               items={myOrders}
               getKey={(ord) => String(ord.id)}
+              serverEntity="customer_orders"
               className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto max-h-[70vh] overflow-y-auto"
             >
               {(visibleOrders) => (
@@ -4035,6 +4044,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <InfiniteScrollSection
                   items={myInvoices}
                   getKey={(inv) => String(inv.id)}
+                  serverEntity="sales_invoices"
                   className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-x-auto max-h-[70vh] overflow-y-auto"
                 >
                   {(visibleInvoices) => (
@@ -4238,6 +4248,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <InfiniteScrollSection
                     items={myInvoices}
                     getKey={(inv) => `st-inv-${inv.id}`}
+                    serverEntity="sales_invoices"
                     className="overflow-x-auto max-h-[50vh] overflow-y-auto border border-slate-200 dark:border-[#21375C] rounded-md"
                   >
                     {(visibleStInvoices) => (

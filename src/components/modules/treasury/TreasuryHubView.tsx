@@ -855,7 +855,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <InfiniteScrollSection items={filteredAccounts} getKey={(acc) => String(acc.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+          <InfiniteScrollSection items={filteredAccounts} getKey={(acc) => String(acc.id)} serverEntity="cashboxes" className="overflow-x-auto max-h-[65vh] overflow-y-auto">
             {(visibleAccounts) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
@@ -1057,7 +1057,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <InfiniteScrollSection items={transfers} getKey={(trf) => String(trf.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+          <InfiniteScrollSection items={transfers} getKey={(trf) => String(trf.id)} serverEntity="treasury_transfers" className="overflow-x-auto max-h-[65vh] overflow-y-auto">
             {(visibleTransfers) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
@@ -1261,7 +1261,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           {/* Pending & History Expenses */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-slate-900">مصروفات عهد المندوبين (لا تُخصم إلا بعد الاعتماد)</h3>
-            <InfiniteScrollSection items={expenses} getKey={(ex) => String(ex.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+            <InfiniteScrollSection items={expenses} getKey={(ex) => String(ex.id)} serverEntity="rep_custody_expenses" className="overflow-x-auto max-h-[60vh] overflow-y-auto">
               {(visibleExpenses) => (
               <table className="w-full text-sm text-right border-collapse">
                 <thead>
@@ -1345,7 +1345,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           {/* Settlements */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
             <h3 className="font-bold text-slate-900">تسويات ومرتجعات العهد المالية</h3>
-            <InfiniteScrollSection items={settlements} getKey={(s) => String(s.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+            <InfiniteScrollSection items={settlements} getKey={(s) => String(s.id)} serverEntity="rep_custody_settlements" className="overflow-x-auto max-h-[60vh] overflow-y-auto">
               {(visibleSettlements) => (
               <table className="w-full text-sm text-right border-collapse">
                 <thead>
@@ -1570,7 +1570,21 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                 </div>
               </div>
 
-              <InfiniteScrollSection items={statement.entries} getKey={(e) => String(e.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+              <InfiniteScrollSection
+                items={statement.entries}
+                getKey={(e) => String(e.id)}
+                serverEntity="rep_custody_ledger"
+                serverEnabled={Boolean(stmtRepId || statement.representative?.id)}
+                serverDateFrom={stmtDateFrom}
+                serverDateTo={stmtDateTo}
+                serverSearch={stmtInvoiceNo || stmtTransferNo}
+                serverFilters={{
+                  representativeId: stmtRepId || statement.representative?.id,
+                  entryType: stmtEntryType && stmtEntryType !== 'all' ? stmtEntryType : undefined,
+                }}
+                resetKey={`custody-stmt-${stmtRepId || statement.representative?.id || ''}-${stmtDateFrom}-${stmtDateTo}-${stmtEntryType}`}
+                className="overflow-x-auto max-h-[60vh] overflow-y-auto"
+              >
                 {(visibleStatementEntries) => (
                 <table className="w-full text-sm text-right border-collapse">
                   <thead>
@@ -1641,7 +1655,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </div>
           </div>
 
-          <InfiniteScrollSection items={movements} getKey={(m) => String(m.id)} className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+          <InfiniteScrollSection items={movements} getKey={(m) => String(m.id)} serverEntity="treasury_ledger" className="overflow-x-auto max-h-[65vh] overflow-y-auto">
             {(visibleMovements) => (
             <table className="w-full text-sm text-right border-collapse">
               <thead>
@@ -1846,7 +1860,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               )}
 
               {reportSubTab === 'reconciliations' && (
-                <InfiniteScrollSection items={reports.reconciliationVariances} getKey={(r) => String(r.id)} className="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                <InfiniteScrollSection items={reports.reconciliationVariances} getKey={(r) => String(r.id)} serverEntity="treasury_reconciliations" className="overflow-x-auto max-h-[60vh] overflow-y-auto">
                   {(visibleReconciliations) => (
                   <table className="w-full text-sm text-right">
                     <thead><tr className="bg-slate-50 text-xs text-slate-600"><th className="p-2.5">الرقم</th><th className="p-2.5">الخزينة</th><th className="p-2.5">دفتري</th><th className="p-2.5">فعلي</th><th className="p-2.5">الفرق</th><th className="p-2.5">النتيجة</th><th className="p-2.5">الملاحظات</th></tr></thead>

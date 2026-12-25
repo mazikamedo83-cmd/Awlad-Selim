@@ -402,6 +402,9 @@ export const ScheduledCollectionPanel: React.FC = () => {
         <InfiniteScrollSection
           items={plans}
           getKey={(plan) => String(plan.id)}
+          serverEntity="installments"
+          serverEnabled
+          resetKey="scheduled-collection-plans"
           className="space-y-3"
         >
           {(visiblePlans) => (

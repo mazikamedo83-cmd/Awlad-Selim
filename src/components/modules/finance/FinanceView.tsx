@@ -1147,6 +1147,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             title={t('حسابات العملاء التفصيلية', 'Detailed Customer Accounts')}
             subtitle={t('كشوف الحسابات والتحصيل النقدي والبنكي', 'Account statements and cash/bank collections')}
             data={filteredCustomersList}
+            serverEntity="customers"
+            serverEnabled={custDirFilter === 'all'}
             rowKey={(c) => c.id}
             onRowClick={(c) => handleOpenCustomerStatement(c)}
             compact
@@ -1306,6 +1308,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
             title={t('حسابات الموردين التفصيلية', 'Detailed Supplier Accounts')}
             subtitle={t('كشوف الحسابات وسداد المستحقات وتسوية الدفعات المقدمة', 'Account statements, payments, and advance settlements')}
             data={filteredSuppliersList}
+            serverEntity="suppliers"
+            serverEnabled={suppDirFilter === 'all'}
             rowKey={(s) => s.id}
             onRowClick={(s) => handleOpenSupplierStatement(s)}
             compact

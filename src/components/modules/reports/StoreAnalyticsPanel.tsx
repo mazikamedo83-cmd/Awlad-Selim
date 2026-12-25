@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
+import { useCursorEndpointPagination } from '../../../hooks/useCursorEndpointPagination';
 import {
   AlertCircle,
   BarChart3,
@@ -44,8 +44,28 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
   const [brandId, setBrandId] = useState<string>('all');
   const [data, setData] = useState<StoreAnalyticsResponse | null>(null);
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
+  const [offerSearch, setOfferSearch] = useState<string>('');
+  const [offerStatusFilter, setOfferStatusFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const offerPage = useCursorEndpointPagination<NonNullable<StoreAnalyticsResponse['offerPerformance']>[number]>({
+    endpoint: '/api/reports/store-analytics/offers',
+    queryParams: {
+      dateFrom: allTime ? undefined : dateFrom || undefined,
+      dateTo: allTime ? undefined : dateTo || undefined,
+      allTime: allTime ? 'true' : undefined,
+      saleChannel: saleChannel !== 'all' ? saleChannel : undefined,
+      collectionId: collectionId !== 'all' ? collectionId : undefined,
+      brandId: brandId !== 'all' ? brandId : undefined,
+      validityStatus: offerStatusFilter !== 'all' ? offerStatusFilter : undefined,
+      search: offerSearch.trim() || undefined,
+    },
+    enabled: Boolean(data),
+    pageSize: 30,
+    fallbackItems: data?.offerPerformance || [],
+    getRowKey: (o) => String(o.offerId),
+  });
 
   const loadAnalytics = useCallback(async () => {
     setIsLoading(true);
@@ -484,19 +504,41 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
 
       {/* Offer Performance Table */}
       <div className="border border-slate-300 dark:border-[#21375C] rounded p-2.5">
-        <h4 className="text-xs font-black flex items-center gap-1.5 mb-2">
-          <Percent className="w-4 h-4 text-rose-600" />
-          <span>{t('تقارير أداء العروض والخصومات والهدايا', 'Offer Performance, Discounts & Free Gift Cost')}</span>
-        </h4>
-        {!data?.offerPerformance?.length ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h4 className="text-xs font-black flex items-center gap-1.5">
+            <Percent className="w-4 h-4 text-rose-600" />
+            <span>{t('تقارير أداء العروض والخصومات والهدايا', 'Offer Performance, Discounts & Free Gift Cost')}</span>
+            <span className="text-[11px] font-mono text-slate-500">({formatLocaleNumber(offerPage.total)})</span>
+          </h4>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="text"
+              value={offerSearch}
+              onChange={(e) => setOfferSearch(e.target.value)}
+              placeholder={t('بحث باسم العرض...', 'Search offer...')}
+              className="h-7 px-2 text-xs rounded border border-slate-300 dark:border-[#21375C] bg-white dark:bg-[#132544]"
+            />
+            <select
+              value={offerStatusFilter}
+              onChange={(e) => setOfferStatusFilter(e.target.value)}
+              className="h-7 px-2 text-xs rounded border border-slate-300 dark:border-[#21375C] bg-white dark:bg-[#132544]"
+            >
+              <option value="all">{t('كل الحالات', 'All Statuses')}</option>
+              <option value="active">{t('نشط', 'Active')}</option>
+              <option value="upcoming">{t('قادم', 'Upcoming')}</option>
+              <option value="expired">{t('منتهي', 'Expired')}</option>
+              <option value="paused">{t('متوقف', 'Paused')}</option>
+              <option value="draft">{t('مسودة', 'Draft')}</option>
+            </select>
+          </div>
+        </div>
+        {!offerPage.items.length && !offerPage.isLoading ? (
           <p className="text-[11px] text-slate-500 py-3 text-center">{t('لا توجد عروض مسجلة بعد', 'No offers recorded yet')}</p>
         ) : (
-          <InfiniteScrollSection
-            items={data.offerPerformance}
-            getKey={(o) => String(o.offerId)}
-            className="overflow-x-auto max-h-[65vh] overflow-y-auto"
-          >
-            {(visibleOffers) => (
+          <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
+            {(() => {
+              const visibleOffers = offerPage.items;
+              return (
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5]">
@@ -648,8 +690,26 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                 })}
               </tbody>
             </table>
+              );
+            })()}
+            <div ref={offerPage.sentinelRef} className="h-2" />
+            {(offerPage.isLoading || offerPage.isLoadingMore) && (
+              <div className="text-center text-[11px] text-slate-500 py-2">
+                {t('جاري تحميل المزيد من العروض...', 'Loading more offers...')}
+              </div>
             )}
-          </InfiniteScrollSection>
+            {offerPage.hasMore && !offerPage.isLoadingMore && (
+              <div className="text-center py-2">
+                <button
+                  type="button"
+                  onClick={offerPage.loadMore}
+                  className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+                >
+                  {t('تحميل 30 عرضًا إضافيًا', 'Load 30 more offers')}
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

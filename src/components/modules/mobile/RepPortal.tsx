@@ -5910,6 +5910,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             searchable={false}
             title={`${t('حركة التحويلات النقدية للمندوب', 'Representative Cash Transfers')} (${formatLocaleNumber(myCashTransfers.length)})`}
             data={myCashTransfers}
+            serverEntity="rep_transfers"
             rowKey={(t) => t.id}
             emptyTitle={t('لا توجد تحويلات نقدية مسجلة حالياً', 'No cash transfers recorded yet')}
             emptySubtitle={t('ستظهر هنا التوريدات والعهد النقدية المرتبطة بك', 'Your remittances and incoming cash custody transfers will appear here')}
@@ -6448,6 +6449,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             defaultPageSize={25}
             title={`${t('جدول العملاء والمحلات', 'Customers & Shops Table')} (${formatLocaleNumber(filteredCustomers.length)})`}
             data={filteredCustomers}
+            serverEntity="customers"
             rowKey={(c) => c.id}
             emptyTitle={t('لا يوجد عملاء مطابقون لمعايير البحث أو التصفية الحالية', 'No customers match your current search or filter criteria')}
             emptySubtitle={t('جرّب تغيير البحث أو نوع التصفية من الأعلى', 'Try changing your search or filter type above')}
@@ -10226,6 +10228,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               compact
               title={`${t('عروض الأسعار المسجلة', 'Saved Price Quotes')} (${formatLocaleNumber(myQuotes.length)})`}
               data={myQuotes}
+              serverEntity="quotes"
               rowKey={(q) => q.id}
               columns={[
                 { key: 'invoiceNumber', header: t('رقم العرض', 'Quote No.'), render: (q) => <span className="font-mono font-black text-blue-950">{q.invoiceNumber}</span> },
@@ -10284,6 +10287,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           compact
           title={`${t('فواتير المبيعات', 'Sales Invoices')} (${formatLocaleNumber(myInvoices.length)})`}
           data={myInvoices}
+          serverEntity="sales_invoices"
           rowKey={(inv) => inv.id}
           emptyTitle={t('لا توجد فواتير مبيعات مسجلة حتى الآن', 'No sales invoices recorded yet')}
           columns={[
@@ -10446,6 +10450,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             compact
             title={t(`جدول فواتير الشراء (${filteredPurchases.length})`, `Purchase Invoices Table (${filteredPurchases.length})`)}
             data={filteredPurchases}
+            serverEntity="purchase_invoices"
             rowKey={(inv) => inv.id}
             emptyTitle={t('لا توجد فواتير مشتريات في هذا التصنيف', 'No purchase invoices in this category')}
             columns={[
@@ -10635,6 +10640,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               compact
               title={t(`طلبات مرتجع المبيعات النقدي (${mySalesReturnRequests.length})`, `Cash Sales Return Requests (${mySalesReturnRequests.length})`)}
               data={mySalesReturnRequests}
+              serverEntity="sales_return_requests"
               rowKey={(req) => req.id}
               columns={[
                 {
@@ -10758,6 +10764,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             compact
             title={t(`مرتجعات المبيعات المعتمدة (${mySalesReturns.length})`, `Approved Sales Returns (${mySalesReturns.length})`)}
             data={mySalesReturns}
+            serverEntity="invoice_returns"
+            serverFilters={{ type: 'sales_return' }}
             rowKey={(r) => r.id}
             emptyTitle={t('لا توجد مرتجعات مبيعات معتمدة', 'No approved sales returns')}
             columns={[
@@ -10851,6 +10859,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             compact
             title={t(`طلبات مرتجع المشتريات (${myPurchaseReturnRequests.length})`, `Purchase Return Requests (${myPurchaseReturnRequests.length})`)}
             data={myPurchaseReturnRequests}
+            serverEntity="purchase_return_requests"
             rowKey={(req) => req.id}
             emptyTitle={t('لا توجد طلبات مرتجع مشتريات مرسلة حالياً', 'No purchase return requests submitted yet')}
             columns={[
@@ -10974,6 +10983,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             compact
             title={t(`مرتجعات المشتريات المعتمدة (${myPurchaseReturns.length})`, `Approved Purchase Returns (${myPurchaseReturns.length})`)}
             data={myPurchaseReturns}
+            serverEntity="invoice_returns"
+            serverFilters={{ type: 'purchase_return' }}
             rowKey={(r) => r.id}
             emptyTitle={t('لا توجد مرتجعات مشتريات معتمدة', 'No approved purchase returns')}
             columns={[
@@ -11701,6 +11712,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 compact
                 title={t(`طلبات تحويل البضاعة (${myItemTransfers.length})`, `Stock Transfer Requests (${myItemTransfers.length})`)}
                 data={myItemTransfers}
+                serverEntity="rep_item_transfers"
                 rowKey={(tr) => tr.id}
                 emptyTitle={t('لا توجد طلبات تحويل بضاعة مسجلة', 'No stock transfer requests recorded')}
                 columns={[
@@ -11855,6 +11867,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                 compact
                 title={t(`التحويلات النقدية (${myCashTransfers.length})`, `Cash Transfers (${myCashTransfers.length})`)}
                 data={myCashTransfers}
+                serverEntity="rep_transfers"
                 rowKey={(tr) => tr.id}
                 emptyTitle={t('لا توجد تحويلات نقدية مسجلة', 'No cash transfers recorded')}
                 columns={[
@@ -11943,6 +11956,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
             <UnifiedDataTable
               compact
               data={assignedDeliveryOrders}
+              serverEntity="customer_orders"
               rowKey={(ord) => ord.id}
               emptyTitle={t('لا توجد طلبات توصيل معينة لك حالياً', 'No delivery orders currently assigned to you')}
               columns={[
@@ -12301,6 +12315,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               compact
               title={t(`طلباتي المرسلة (${mySubmittedOrders.length})`, `My Submitted Orders (${mySubmittedOrders.length})`)}
               data={mySubmittedOrders}
+              serverEntity="customer_orders"
               rowKey={(ord) => ord.id}
               columns={[
                 { key: 'requestNumber', header: t('رقم الطلب', 'Order #'), render: (ord) => <span className="font-mono font-black text-blue-950">{ord.requestNumber}</span> },
@@ -12413,6 +12428,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   searchable={false}
                   title={t(`جدول الموردين (${filteredSuppliers.length})`, `Suppliers Table (${filteredSuppliers.length})`)}
                   data={filteredSuppliers}
+                  serverEntity="suppliers"
                   rowKey={(sup) => sup.id}
                   emptyTitle={t('لا توجد بيانات موردين مطابقة للبحث', 'No suppliers match your search')}
                   columns={[
@@ -12579,6 +12595,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               defaultPageSize={25}
               title={`${t('جدول حسابات المناديب', 'Representatives Accounts Table')} (${formatLocaleNumber(filteredReps.length)})`}
               data={filteredReps}
+              serverEntity="representatives"
               rowKey={(r) => r.id}
               emptyTitle={t('لا يوجد مناديب مطابقون للبحث', 'No representatives match your search')}
               columns={[

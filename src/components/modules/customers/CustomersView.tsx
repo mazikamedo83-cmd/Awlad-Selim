@@ -1946,6 +1946,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             title={t('سجل فواتير المبيعات الصادرة للمحل', 'Shop Sales Invoices Log')}
             subtitle={t('جميع الفواتير المرتبطة بهذا العميل وإمكانية استعراضها وطباعتها', 'All invoices linked to this customer with preview & print options')}
             data={selectedCustomerInvoices}
+            serverEntity="sales_invoices"
+            serverFilters={{ customerId: selectedCustomer.id }}
             rowKey={(inv) => inv.id}
             compact
             exportFilename={`${t('فواتير_العميل', 'customer_invoices')}_${selectedCustomer.name}`}
@@ -2197,6 +2199,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             title={t('سجل بضائع المرتجعات لهذا العميل', 'Customer Returns Log')}
             subtitle={t('حركات إرجاع البضائع التالفة أو المسترجعة والتسويات المالية الناتجة عنها', 'Returned/damaged goods transactions and resulting financial settlements')}
             data={selectedCustomerReturns}
+            serverEntity="invoice_returns"
+            serverFilters={{ type: 'sales_return', partyId: selectedCustomer.id }}
             rowKey={(ret) => ret.id}
             compact
             exportFilename={`${t('مرتجعات', 'returns')}_${selectedCustomer.name}`}
@@ -2400,6 +2404,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             title={t('طلبات العميل الموحدة', 'Unified Customer Orders')}
             subtitle={t('طلبات الشراء الواردة من تطبيق العميل أو عبر المندوبين وحالتها والدفعات المقدمة عليها', 'Purchase orders received from Customer App or Reps with status and advance payments')}
             data={selectedCustomerOrders}
+            serverEntity="customer_orders"
+            serverFilters={{ customerId: selectedCustomer.id }}
             rowKey={(ord) => ord.id}
             compact
             exportFilename={`${t('طلبات', 'orders')}_${selectedCustomer.name}`}
@@ -3954,10 +3960,14 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
 
             <UnifiedDataTable
               data={previewInvoice.items}
-              rowKey={(it, idx) => `${it.productId || idx}-${idx}`}
+              rowKey={(it, idx) => `${(it as { id?: string }).id || it.productId || idx}-${idx}`}
               compact
-              searchable={false}
-              paginated={false}
+              searchable
+              paginated
+              defaultPageSize={30}
+              serverEntity="invoice_items"
+              serverEnabled={Boolean(previewInvoice.id)}
+              serverFilters={{ invoiceId: previewInvoice.id }}
               columns={[
                 { key: 'name', header: t('الصنف', 'Item'), cellClassName: 'font-bold', render: (it) => it.productName },
                 { key: 'unit', header: t('الوحدة', 'Unit'), cellClassName: 'text-slate-600', render: (it) => t(it.unit) },

@@ -12,6 +12,7 @@ import type { ItemLifecyclePayload, ItemPnlSummary } from '../../../types';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, translateSystemEntityName } from '../../../i18n/translator';
+import { useCursorEndpointPagination } from '../../../hooks/useCursorEndpointPagination';
 
 interface ItemLifecycleAndPnlPanelProps {
   lifecycle: ItemLifecyclePayload | null;
@@ -53,6 +54,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
     lifecycle ? 'timeline' : 'portfolio'
   );
   const [portfolioSearch, setPortfolioSearch] = useState('');
+  const [timelineSearch, setTimelineSearch] = useState('');
 
   const lifecycleProductId = lifecycle?.product?.id || null;
   const hasSelectedPnl = Boolean(selectedPnl);
@@ -74,6 +76,37 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
       it.barcode.toLowerCase().includes(q) ||
       it.category.toLowerCase().includes(q)
     );
+  });
+
+  const timelinePage = useCursorEndpointPagination<ItemLifecyclePayload['timeline'][number]>({
+    endpoint: '/api/reports/item-movement/page',
+    queryParams: {
+      section: 'timeline',
+      productId: lifecycleProductId || undefined,
+      search: timelineSearch.trim() || undefined,
+    },
+    enabled: Boolean(lifecycleProductId && innerTab === 'timeline'),
+    pageSize: 30,
+    fallbackItems: lifecycle?.timeline || [],
+    getRowKey: (ev) => String(ev.id),
+  });
+
+  const lossPage = useCursorEndpointPagination<ItemPnlSummary['lossTransactions'][number]>({
+    endpoint: '/api/reports/item-movement/page',
+    queryParams: { section: 'lossTransactions', productId: selectedPnl?.productId || undefined },
+    enabled: Boolean(selectedPnl?.productId && innerTab === 'pnl'),
+    pageSize: 30,
+    fallbackItems: selectedPnl?.lossTransactions || [],
+    getRowKey: (lt) => String(lt.id),
+  });
+
+  const portfolioPage = useCursorEndpointPagination<ItemPnlSummary>({
+    endpoint: '/api/reports/item-movement/page',
+    queryParams: { section: 'portfolio', search: portfolioSearch.trim() || undefined },
+    enabled: innerTab === 'portfolio' || (!lifecycle && !selectedPnl),
+    pageSize: 30,
+    fallbackItems: filteredPortfolio,
+    getRowKey: (it) => String(it.productId),
   });
 
   return (
@@ -220,11 +253,13 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
           {/* Chronological Timeline Table */}
           <UnifiedDataTable
             title={t('السجل التاريخي التسلسلي الكامل للصنف (من لحظة الإضافة حتى آخر حركة)', 'Full Chronological Item History (Creation to Latest Movement)')}
-            subtitle={`${t('عدد الأحداث:', 'Events Count:')} ${lifecycle.timeline.length}`}
+            subtitle={`${t('عدد الأحداث:', 'Events Count:')} ${timelinePage.total}`}
             compact
             maxHeightClassName="max-h-[52vh]"
-            data={lifecycle.timeline}
+            data={timelinePage.items}
             rowKey={(ev) => ev.id}
+            searchValue={timelineSearch}
+            onSearchChange={setTimelineSearch}
             searchPlaceholder={t('بحث بالمستند أو نوع الحركة أو المخزن أو الطرف...', 'Search by doc, movement type, warehouse, or party...')}
             exportFilename={`TEJARTY_STORE_Lifecycle_${lifecycle.product.code}`}
             pdfTitle={t(`السجل التاريخي للصنف: ${lifecycle.product.name}`, `Item History: ${lifecycle.product.name}`)}
@@ -371,6 +406,23 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
               },
             ]}
           />
+          <div ref={timelinePage.sentinelRef} className="h-2" />
+          {(timelinePage.isLoading || timelinePage.isLoadingMore) && (
+            <div className="text-center text-[11px] text-slate-500 py-1.5">
+              {t('جاري تحميل المزيد من الحركات...', 'Loading more movements...')}
+            </div>
+          )}
+          {timelinePage.hasMore && !timelinePage.isLoadingMore && (
+            <div className="text-center py-1.5">
+              <button
+                type="button"
+                onClick={timelinePage.loadMore}
+                className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+              >
+                {t('تحميل 30 حركة إضافية', 'Load 30 more movements')}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -457,11 +509,11 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
 
           {/* Loss-making sales & damaged breakdown */}
           <UnifiedDataTable
-            title={`${t('الحركات الخاسرة والبيع بأقل من التكلفة', 'Loss-Making & Below-Cost Transactions')} (${formatLocaleNumber(selectedPnl.lossTransactions.length)})`}
+            title={`${t('الحركات الخاسرة والبيع بأقل من التكلفة', 'Loss-Making & Below-Cost Transactions')} (${formatLocaleNumber(lossPage.total)})`}
             subtitle={`${t('إجمالي الخسائر:', 'Total Losses:')} ${fmt(selectedPnl.totalLoss)} ${t(currency)}`}
             compact
             searchable={false}
-            data={selectedPnl.lossTransactions}
+            data={lossPage.items}
             rowKey={(lt) => lt.id}
             onRowClick={(lt) => onInspectDocument(lt.docType, lt.docId)}
             rowClassName={() => 'cursor-pointer hover:bg-rose-50/70'}
@@ -546,6 +598,23 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
               },
             ]}
           />
+          <div ref={lossPage.sentinelRef} className="h-2" />
+          {(lossPage.isLoading || lossPage.isLoadingMore) && (
+            <div className="text-center text-[11px] text-slate-500 py-1.5">
+              {t('جاري تحميل المزيد من الحركات...', 'Loading more transactions...')}
+            </div>
+          )}
+          {lossPage.hasMore && !lossPage.isLoadingMore && (
+            <div className="text-center py-1.5">
+              <button
+                type="button"
+                onClick={lossPage.loadMore}
+                className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+              >
+                {t('تحميل 30 حركة إضافية', 'Load 30 more transactions')}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -563,10 +632,10 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
 
           <UnifiedDataTable<ItemPnlSummary>
             title={t('تحليل أرباح وخسائر الأصناف', 'Items Profit & Loss Analysis')}
-            subtitle={t('اضغط على أي صنف لفتح تاريخه الكامل من أول يوم', 'Click any item to open its full history from day one')}
+            subtitle={`${t('اضغط على أي صنف لفتح تاريخه الكامل من أول يوم', 'Click any item to open its full history from day one')} (${formatLocaleNumber(portfolioPage.total)})`}
             compact
             maxHeightClassName="max-h-[54vh]"
-            data={filteredPortfolio}
+            data={portfolioPage.items}
             rowKey={(item) => item.productId}
             searchValue={portfolioSearch}
             onSearchChange={setPortfolioSearch}
@@ -722,6 +791,23 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
               },
             ]}
           />
+          <div ref={portfolioPage.sentinelRef} className="h-2" />
+          {(portfolioPage.isLoading || portfolioPage.isLoadingMore) && (
+            <div className="text-center text-[11px] text-slate-500 py-1.5">
+              {t('جاري تحميل المزيد من الأصناف...', 'Loading more items...')}
+            </div>
+          )}
+          {portfolioPage.hasMore && !portfolioPage.isLoadingMore && (
+            <div className="text-center py-1.5">
+              <button
+                type="button"
+                onClick={portfolioPage.loadMore}
+                className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+              >
+                {t('تحميل 30 صنفًا إضافيًا', 'Load 30 more items')}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -2375,6 +2375,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
               : t('المجموعات المرتبطة بالأقسام الرئيسية', 'Groups by Department')
           }
           data={filteredCategoriesForTab}
+          serverEntity="categories"
+          serverFilters={
+            selectedCategoryGroupFilter !== 'all'
+              ? { groupId: selectedCategoryGroupFilter }
+              : undefined
+          }
           rowKey={(cat) => cat.id}
           compact
           searchPlaceholder={t('بحث باسم المجموعة أو القسم...', 'Search by group or department name...')}

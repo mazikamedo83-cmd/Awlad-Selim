@@ -3172,6 +3172,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             title={t('سجل الترحيل التاريخي (Migration Logs)', 'Historical Migration Logs')}
             subtitle={t('توثيق عمليات الترحيل السابقة، نسب المطابقة، عدد السجلات، وهوية المنفذ', 'Record of past migrations, match rates, record counts, and executor identity')}
             data={migrationLogs || []}
+            serverEntity="migration_logs"
             rowKey={(log) => log.id}
             searchPlaceholder={t('بحث برقم العملية أو المنفذ...', 'Search by operation ID or executor...')}
             searchFilter={(log, q) =>

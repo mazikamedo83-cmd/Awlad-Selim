@@ -1667,6 +1667,8 @@ export const StorefrontManagerView: React.FC = () => {
                 title={t('الأصناف المميزة والمخفية في التطبيق', 'Featured & Hidden App Products')}
                 subtitle={`${t('مميزة:', 'Featured:')} ${draft.featuredProductIds.length} · ${t('مخفية عن العميل:', 'Hidden from customer:')} ${draft.hiddenProductIds.length}`}
                 data={activeProducts}
+                serverEntity="products"
+                serverFilters={{ status: 'active' }}
                 rowKey={(p) => p.id}
                 searchValue={prodFilterSearch}
                 onSearchChange={setProdFilterSearch}

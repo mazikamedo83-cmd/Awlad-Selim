@@ -22,7 +22,51 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
+import { useCursorEndpointPagination } from '../../../hooks/useCursorEndpointPagination';
+
+interface TransferLedgerCursorSectionProps<T> {
+  transferId: string;
+  section: 'items' | 'invoices' | 'payments' | 'expenses' | 'returns' | 'custody' | 'transactions' | 'timeline';
+  fallbackItems: T[];
+  getKey: (item: T, index: number) => string;
+  children: (visibleItems: T[]) => React.ReactNode;
+}
+
+function TransferLedgerCursorSection<T>({
+  transferId,
+  section,
+  fallbackItems,
+  getKey,
+  children,
+}: TransferLedgerCursorSectionProps<T>) {
+  const { items, hasMore, isLoadingMore, loadMore, sentinelRef } = useCursorEndpointPagination<T>({
+    endpoint: `/api/inventory/rep-item-transfers/${encodeURIComponent(transferId)}/ledger/page`,
+    queryParams: { section },
+    enabled: Boolean(transferId),
+    pageSize: 30,
+    fallbackItems,
+    getRowKey: getKey,
+  });
+
+  return (
+    <div className="max-h-[55vh] overflow-y-auto">
+      {children(items)}
+      <div ref={sentinelRef} className="h-2" />
+      {isLoadingMore && <div className="p-2 text-center text-[11px] text-slate-500">جاري تحميل المزيد...</div>}
+      {hasMore && !isLoadingMore && (
+        <div className="p-2 text-center">
+          <button
+            type="button"
+            onClick={loadMore}
+            className="px-3 py-1 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 cursor-pointer"
+          >
+            تحميل 30 سجلًا إضافيًا
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface TransferLedgerResponse {
   transfer: {
@@ -431,7 +475,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('أصناف أمر التحويل', 'Transfer Order Items'),
               <Package className="w-3.5 h-3.5" />,
               data.transfer.items.length,
-              <InfiniteScrollSection items={data.transfer.items} getKey={(it, idx) => String(it.id || `${it.productId}-${idx}`)} resetKey={`items-${data.transfer.id}`}>
+              <TransferLedgerCursorSection transferId={data.transfer.id} section="items" fallbackItems={data.transfer.items} getKey={(it, idx) => String(it.id || `${it.productId}-${idx}`)}>
                 {(visibleItems) => (
                   <table className="w-full text-right border-collapse">
                     <thead className="bg-slate-50 text-[11px] text-slate-600">
@@ -460,7 +504,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                     </tbody>
                   </table>
                 )}
-              </InfiniteScrollSection>
+              </TransferLedgerCursorSection>
             )}
 
             {/* Invoices */}
@@ -468,7 +512,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الفواتير المرتبطة (بيع / شراء)', 'Linked Invoices (Sales / Purchase)'),
               <FileText className="w-3.5 h-3.5" />,
               data.invoices.length,
-              <InfiniteScrollSection items={data.invoices} getKey={(inv) => String(inv.id)} resetKey={`inv-${data.transfer.id}`}>
+              <TransferLedgerCursorSection transferId={data.transfer.id} section="invoices" fallbackItems={data.invoices} getKey={(inv) => String(inv.id)}>
                 {(visibleInvoices) => (
                   <table className="w-full text-right border-collapse">
                     <thead className="bg-slate-50 text-[11px] text-slate-600">
@@ -497,7 +541,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                     </tbody>
                   </table>
                 )}
-              </InfiniteScrollSection>
+              </TransferLedgerCursorSection>
             )}
 
             {/* Payments & Deposits */}
@@ -514,8 +558,23 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                   ...data.custodyLedger.map((cl) => ({ kind: 'cl' as const, key: `cl-${String(cl.id)}`, row: cl })),
                 ];
                 return (
-                  <InfiniteScrollSection items={combinedPayments} getKey={(x) => x.key} resetKey={`pays-${data.transfer.id}`}>
-                    {(visibleRows) => (
+                  <TransferLedgerCursorSection
+                    transferId={data.transfer.id}
+                    section="payments"
+                    fallbackItems={combinedPayments as unknown as Record<string, unknown>[]}
+                    getKey={(x, idx) => String((x as { key?: string; id?: string }).key || `${String((x as { _kind?: string })._kind || 'pay')}-${String((x as { id?: string }).id || idx)}`)}
+                  >
+                    {(rawRows) => {
+                      const visibleRows = rawRows.map((x, idx) =>
+                        x && 'row' in x && 'kind' in x
+                          ? (x as (typeof combinedPayments)[number])
+                          : {
+                              kind: String(x._kind || 'pay') as 'pay' | 'adv' | 'rt' | 'tt' | 'cl',
+                              key: `${String(x._kind || 'pay')}-${String(x.id || idx)}`,
+                              row: x,
+                            }
+                      );
+                      return (
                       <table className="w-full text-right border-collapse">
                         <thead className="bg-slate-50 text-[11px] text-slate-600">
                           <tr>
@@ -590,8 +649,9 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                           })}
                         </tbody>
                       </table>
-                    )}
-                  </InfiniteScrollSection>
+                      );
+                    }}
+                  </TransferLedgerCursorSection>
                 );
               })()
             )}
@@ -607,8 +667,23 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                   ...data.custodyExpenses.map((ce) => ({ kind: 'ce' as const, key: `ce-${String(ce.id)}`, row: ce })),
                 ];
                 return (
-                  <InfiniteScrollSection items={combinedExpenses} getKey={(x) => x.key} resetKey={`exp-${data.transfer.id}`}>
-                    {(visibleRows) => (
+                  <TransferLedgerCursorSection
+                    transferId={data.transfer.id}
+                    section="expenses"
+                    fallbackItems={combinedExpenses as unknown as Record<string, unknown>[]}
+                    getKey={(x, idx) => String((x as { key?: string; id?: string }).key || `${String((x as { _kind?: string })._kind || 'ex')}-${String((x as { id?: string }).id || idx)}`)}
+                  >
+                    {(rawRows) => {
+                      const visibleRows = rawRows.map((x, idx) =>
+                        x && 'row' in x && 'kind' in x
+                          ? (x as (typeof combinedExpenses)[number])
+                          : {
+                              kind: String(x._kind || 'ex') as 'ex' | 'ce',
+                              key: `${String(x._kind || 'ex')}-${String(x.id || idx)}`,
+                              row: x,
+                            }
+                      );
+                      return (
                       <table className="w-full text-right border-collapse">
                         <thead className="bg-slate-50 text-[11px] text-slate-600">
                           <tr>
@@ -644,8 +719,9 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                           )}
                         </tbody>
                       </table>
-                    )}
-                  </InfiniteScrollSection>
+                      );
+                    }}
+                  </TransferLedgerCursorSection>
                 );
               })()
             )}
@@ -663,8 +739,23 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                   ...data.custodyReturnRequests.map((r) => ({ kind: 'crr' as const, key: `crr-${String(r.id)}`, row: r })),
                 ];
                 return (
-                  <InfiniteScrollSection items={combinedReturns} getKey={(x) => x.key} resetKey={`ret-${data.transfer.id}`}>
-                    {(visibleRows) => (
+                  <TransferLedgerCursorSection
+                    transferId={data.transfer.id}
+                    section="returns"
+                    fallbackItems={combinedReturns as unknown as Record<string, unknown>[]}
+                    getKey={(x, idx) => String((x as { key?: string; id?: string }).key || `${String((x as { _kind?: string })._kind || 'ret')}-${String((x as { id?: string }).id || idx)}`)}
+                  >
+                    {(rawRows) => {
+                      const visibleRows = rawRows.map((x, idx) =>
+                        x && 'row' in x && 'kind' in x
+                          ? (x as (typeof combinedReturns)[number])
+                          : {
+                              kind: String(x._kind || 'ret') as 'ret' | 'srr' | 'prr' | 'crr',
+                              key: `${String(x._kind || 'ret')}-${String(x.id || idx)}`,
+                              row: x,
+                            }
+                      );
+                      return (
                       <table className="w-full text-right border-collapse">
                         <thead className="bg-slate-50 text-[11px] text-slate-600">
                           <tr>
@@ -727,8 +818,9 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                           })}
                         </tbody>
                       </table>
-                    )}
-                  </InfiniteScrollSection>
+                      );
+                    }}
+                  </TransferLedgerCursorSection>
                 );
               })()
             )}
@@ -744,8 +836,23 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                   ...data.custodySettlements.map((st) => ({ kind: 'cst' as const, key: `cst-${String(st.id)}`, row: st })),
                 ];
                 return (
-                  <InfiniteScrollSection items={combinedCustody} getKey={(x) => x.key} resetKey={`cus-${data.transfer.id}`}>
-                    {(visibleRows) => (
+                  <TransferLedgerCursorSection
+                    transferId={data.transfer.id}
+                    section="custody"
+                    fallbackItems={combinedCustody as unknown as Record<string, unknown>[]}
+                    getKey={(x, idx) => String((x as { key?: string; id?: string }).key || `${String((x as { _kind?: string })._kind || 'cop')}-${String((x as { id?: string }).id || idx)}`)}
+                  >
+                    {(rawRows) => {
+                      const visibleRows = rawRows.map((x, idx) =>
+                        x && 'row' in x && 'kind' in x
+                          ? (x as (typeof combinedCustody)[number])
+                          : {
+                              kind: String(x._kind || 'cop') as 'cop' | 'cst',
+                              key: `${String(x._kind || 'cop')}-${String(x.id || idx)}`,
+                              row: x,
+                            }
+                      );
+                      return (
                       <table className="w-full text-right border-collapse">
                         <thead className="bg-slate-50 text-[11px] text-slate-600">
                           <tr>
@@ -781,8 +888,9 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                           )}
                         </tbody>
                       </table>
-                    )}
-                  </InfiniteScrollSection>
+                      );
+                    }}
+                  </TransferLedgerCursorSection>
                 );
               })()
             )}
@@ -792,7 +900,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الحركات المالية المرتبطة بالخزينة', 'Linked Cashbox Transactions'),
               <ArrowLeftRight className="w-3.5 h-3.5" />,
               data.financialTransactions.length,
-              <InfiniteScrollSection items={data.financialTransactions} getKey={(tx) => `tx-${String(tx.id)}`} resetKey={`tx-${data.transfer.id}`}>
+              <TransferLedgerCursorSection transferId={data.transfer.id} section="transactions" fallbackItems={data.financialTransactions} getKey={(tx) => `tx-${String(tx.id)}`}>
                 {(visibleTx) => (
                   <table className="w-full text-right border-collapse">
                     <thead className="bg-slate-50 text-[11px] text-slate-600">
@@ -817,7 +925,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                     </tbody>
                   </table>
                 )}
-              </InfiniteScrollSection>
+              </TransferLedgerCursorSection>
             )}
 
             {/* Full chronological timeline */}
@@ -825,7 +933,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
               t('الخط الزمني الكامل لأمر التحويل', 'Complete Chronological Timeline'),
               <Clock className="w-3.5 h-3.5" />,
               data.timeline.length,
-              <InfiniteScrollSection items={data.timeline} getKey={(ev, i) => `${ev.kind}-${ev.id}-${i}`} resetKey={`tl-${data.transfer.id}`}>
+              <TransferLedgerCursorSection transferId={data.transfer.id} section="timeline" fallbackItems={data.timeline} getKey={(ev, i) => `${ev.kind}-${ev.id}-${i}`}>
                 {(visibleEvents) => (
                   <table className="w-full text-right border-collapse">
                     <thead className="bg-slate-50 text-[11px] text-slate-600">
@@ -850,7 +958,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                     </tbody>
                   </table>
                 )}
-              </InfiniteScrollSection>
+              </TransferLedgerCursorSection>
             )}
           </div>
         )}

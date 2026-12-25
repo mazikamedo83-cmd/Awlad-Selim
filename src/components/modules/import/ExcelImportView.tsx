@@ -32,6 +32,7 @@ import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
 import { Modal } from '../../common/Modal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { InfiniteScrollSection } from '../../common/InfiniteScrollSection';
 import type { NavItemKey } from '../../layout/Sidebar';
 import type {
   ExcelImportBatch,
@@ -797,7 +798,15 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                 : t('لا توجد دفعات استيراد Excel مسجلة حتى الآن.', 'No Excel import batches recorded yet.')}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <InfiniteScrollSection
+              items={batches}
+              getKey={(b) => String(b.id)}
+              serverEntity="import_batches"
+              serverEnabled
+              resetKey="excel-import-batches"
+              className="overflow-x-auto max-h-[60vh] overflow-y-auto"
+            >
+              {(visibleBatches) => (
               <table className="w-full text-sm text-start border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 text-xs">
@@ -812,7 +821,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {batches.map((b) => (
+                  {visibleBatches.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums">
                         {formatLocaleDateTime(b.createdAt)}
@@ -872,7 +881,8 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
                   ))}
                 </tbody>
               </table>
-            </div>
+              )}
+            </InfiniteScrollSection>
           )}
         </div>
       ) : (
