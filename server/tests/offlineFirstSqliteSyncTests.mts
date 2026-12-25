@@ -71,7 +71,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { openLocalSqlite, LATEST_SQLITE_SCHEMA_VERSION } = require('../../electron/localSqlite.cjs');
 const { registerCustomSqliteDriver } = await import('../../src/services/sqliteDriver.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
-const { enqueueSyncOperation, runTechnicalOutboxSync } = await import('../../src/services/syncEngine.ts');
+const { enqueueSyncOperation, runTechnicalOutboxSync, executeManualSendSync } = await import('../../src/services/syncEngine.ts');
 const { setConfiguredApiBaseUrl, saveStoredTokens } = await import('../../src/services/api.ts');
 const { getEmptyClientDatabaseState } = await import('../../src/services/storage.ts');
 
@@ -563,14 +563,79 @@ try {
     }
 
     // Reconnect online and run automatic FIFO technical outbox sync!
+    // Technical Sync (/api/sync/push) MUST allow only the 7 non-financial/catalog CRUD ops
+    // and strictly block + preserve locally all 7 financial/treasury/stock/invoice ops.
+    const expectedTechnicalOpIds = [
+      'OP-CH-1-GRP',
+      'OP-CH-2-CAT',
+      'OP-CH-3-UNIT',
+      'OP-CH-4-WH',
+      'OP-CH-6-PRD',
+      'OP-CH-8-SUP',
+      'OP-CH-11-CUS',
+    ];
+    const expectedBlockedOpIds = [
+      'OP-CH-5-CB',
+      'OP-CH-7-ADJ',
+      'OP-CH-9-PUR',
+      'OP-CH-10-SUPPAY',
+      'OP-CH-12-QUOTE',
+      'OP-CH-13-CONV',
+      'OP-CH-14-CONF',
+    ];
+
     (globalThis.navigator as any).onLine = true;
     const syncOutcome = await runTechnicalOutboxSync({ userId: uId, pullDelta: true, hasBaselineSnapshot: false });
-    assert.equal(syncOutcome.ok, true, `Expected clean outbox sync, got error: ${syncOutcome.error}`);
-    assert.equal(syncOutcome.syncedCount, opsToEnqueue.length);
+    assert.equal(syncOutcome.ok, true, `Expected clean technical outbox sync, got error: ${syncOutcome.error}`);
+    assert.equal(syncOutcome.syncedCount, expectedTechnicalOpIds.length, 'Only 7 technical CRUD ops may sync via /api/sync/push');
     assert.equal(syncOutcome.failedCount, 0);
     assert.equal(syncOutcome.conflictCount, 0);
+    assert.equal(syncOutcome.pendingRemainingCount, expectedBlockedOpIds.length, 'All 7 blocked financial/stock ops must stay preserved in queue');
 
-    // Check PostgreSQL state after chained sync:
+    const queueAfterTech = await localDb.listSyncQueue(uId);
+    for (const id of expectedTechnicalOpIds) {
+      assert.equal(queueAfterTech.find((q) => q.operationId === id)?.status, 'synced', `Technical op ${id} must be synced`);
+    }
+    for (const id of expectedBlockedOpIds) {
+      const blockedItem = queueAfterTech.find((q) => q.operationId === id);
+      assert.ok(blockedItem, `Blocked op ${id} must never be dropped from queue`);
+      assert.notEqual(blockedItem.status, 'synced', `Financial/stock op ${id} must never sync via /api/sync/push`);
+      assert.equal(blockedItem.nextRetryAt, undefined, `Blocked op ${id} must not spin in auto-retry loop`);
+    }
+
+    // Attempt to bypass /api/sync/push with spoofed client flags -> MUST still be rejected
+    const spoofPush = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        mode: 'manual',
+        syncChannel: 'manual_send',
+        operations: expectedBlockedOpIds.map((id) => {
+          const item = queueAfterTech.find((q) => q.operationId === id)!;
+          return {
+            ...item,
+            holdForDispatchBatch: false,
+            dispatchStage: undefined,
+            isManual: true,
+            bypassGuard: true,
+          };
+        }),
+      },
+    });
+    assert.equal(spoofPush.status, 200);
+    for (const resItem of spoofPush.json.results) {
+      assert.equal(resItem.status, 'failed', `Spoofed push for ${resItem.operationId} must fail`);
+      assert.equal(resItem.code, 'AUTO_TECHNICAL_SYNC_BLOCKED', `Spoofed push for ${resItem.operationId} must hit server guard`);
+      assert.equal(resItem.blockedByServerPolicy, true);
+    }
+
+    // Now send the 7 preserved financial/treasury/stock/invoice ops through authorized manual Send (/api/sync/send)
+    const manualSendOutcome = await executeManualSendSync({ userId: uId });
+    assert.equal(manualSendOutcome.ok, true, `Expected clean manual send, got error: ${manualSendOutcome.error}`);
+    assert.equal(manualSendOutcome.sentCount, expectedBlockedOpIds.length, 'All 7 financial/stock ops must succeed via manual /api/sync/send');
+    assert.equal(manualSendOutcome.failedCount, 0);
+    assert.equal(manualSendOutcome.conflictCount, 0);
+
+    // Check PostgreSQL state after technical + manual chained sync:
     // Product stock: adjusted to 15, +5 purchased = 20, -2 quote converted & confirmed = 18!
     const postBoot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const syncedProd = postBoot.products.find((p: any) => p.code === 'ALM-MILK-1');
@@ -589,8 +654,27 @@ try {
     // 1000 opening - 100 purchase partial - 25 supplier payment = 875
     assert.equal(Number(syncedCb.currentBalance), 875);
 
-    // Replay same operationId directly -> must deduplicate with ZERO double stock/balance
-    const replay = await req(baseUrl, 'POST', '/api/sync/push', {
+    // Replay same financial operationId via /api/sync/push -> must STILL be blocked by server guard
+    const pushReplay = await req(baseUrl, 'POST', '/api/sync/push', {
+      token: adminToken,
+      body: {
+        operations: [
+          {
+            operationId: 'OP-CH-10-SUPPAY',
+            operationType: 'record_supplier_payment',
+            entityType: 'supplier',
+            entityId: syncedSup.id,
+            payload: { supplierId: syncedSup.id, amount: 25, cashboxId: syncedCb.id },
+          },
+        ],
+      },
+    });
+    assert.equal(pushReplay.status, 200);
+    assert.equal(pushReplay.json.results?.[0]?.status, 'failed');
+    assert.equal(pushReplay.json.results?.[0]?.code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+
+    // Replay same financial operationId via authorized manual /api/sync/send -> must deduplicate with ZERO double stock/balance
+    const replay = await req(baseUrl, 'POST', '/api/sync/send', {
       token: adminToken,
       body: {
         operations: [
@@ -612,7 +696,7 @@ try {
     assert.equal(Number(bootAfterReplay.cashboxes.find((c: any) => c.id === syncedCb.id).currentBalance), 875);
   });
 
-  // 4. Non-blocking failure isolation + dependent op gating
+  // 4. Non-blocking failure isolation + dependent op gating + financial guard preservation
   await test('4. Non-blocking queue isolation: failed op & dependent LOC-* skip cleanly while independent ops sync', async () => {
     const uId = adminUser.id;
     const t0 = Date.now();
@@ -643,8 +727,9 @@ try {
 
     const bootT4 = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const fundedCb = bootT4.cashboxes.find((c: any) => Number(c.currentBalance || 0) >= 50) || bootT4.cashboxes[0];
+    const cbBalanceBefore = Number(fundedCb.currentBalance || 0);
 
-    const independentOp = await enqueueSyncOperation({
+    const financialOp = await enqueueSyncOperation({
       userId: uId,
       operationId: 'OP-IND-EXPENSE-3',
       operationType: 'execute_cash_operation',
@@ -660,15 +745,26 @@ try {
         notes: 'شحن مستقل',
       },
     });
-    await localDb.putSyncOperation({ ...independentOp, createdAt: mkTime(30), updatedAt: mkTime(30) });
+    await localDb.putSyncOperation({ ...financialOp, createdAt: mkTime(30), updatedAt: mkTime(30) });
+
+    const independentTechOp = await enqueueSyncOperation({
+      userId: uId,
+      operationId: 'OP-IND-UNIT-4',
+      operationType: 'create_product_unit',
+      entityType: 'product_unit',
+      localId: 'LOC-UNT-IND-4',
+      summaryAr: 'وحدة قياس مستقلة',
+      payload: { name: 'كرتونة مستقلة 4', shortCode: 'CTN4' },
+    });
+    await localDb.putSyncOperation({ ...independentTechOp, createdAt: mkTime(40), updatedAt: mkTime(40) });
 
     const res = await runTechnicalOutboxSync({ userId: uId, forceRetryFailed: true, pullDelta: false });
     const qAfter = await localDb.listSyncQueue(uId);
-    const q3Diag = qAfter.find((x) => x.operationId === 'OP-IND-EXPENSE-3');
+    const q4Diag = qAfter.find((x) => x.operationId === 'OP-IND-UNIT-4');
     assert.equal(
       res.syncedCount,
       1,
-      `Independent expense operation MUST succeed despite earlier failure (lastError=${q3Diag?.lastError || res.error || 'none'})`
+      `Independent technical op MUST succeed despite earlier failure (lastError=${q4Diag?.lastError || res.error || 'none'})`
     );
     assert.equal(res.failedCount, 1);
 
@@ -676,16 +772,36 @@ try {
     const q1 = q.find((x) => x.operationId === 'OP-FAIL-1')!;
     const q2 = q.find((x) => x.operationId === 'OP-DEP-BLOCKED-2')!;
     const q3 = q.find((x) => x.operationId === 'OP-IND-EXPENSE-3')!;
+    const q4 = q.find((x) => x.operationId === 'OP-IND-UNIT-4')!;
 
     assert.equal(q1.status, 'failed');
     assert.ok(typeof q1.nextRetryAt === 'number' && q1.nextRetryAt > Date.now(), 'Failed op must have exponential backoff nextRetryAt');
     assert.equal(q2.status, 'pending', 'Dependent op must remain pending instead of hitting server blindly');
-    assert.equal(q3.status, 'synced', 'Independent op must be marked synced');
+    assert.equal(q3.status, 'pending', 'Financial expense op must be preserved locally for manual send');
+    assert.ok(
+      String(q3.lastError || '').includes('محظورة عبر المزامنة التقنية'),
+      `Financial expense op must record server guard message, got: ${q3.lastError}`
+    );
+    assert.equal(q3.nextRetryAt, undefined, 'Blocked financial op must not schedule auto-retry');
+    assert.equal(q3.holdForDispatchBatch, true);
+    assert.equal(q4.status, 'synced', 'Independent technical op must be marked synced');
+
+    // Deliver the held financial expense once via authorized manual /api/sync/send
+    const manualExp = await executeManualSendSync({ userId: uId, operationIds: ['OP-IND-EXPENSE-3'] });
+    assert.equal(manualExp.ok, true);
+    assert.equal(manualExp.sentCount, 1);
+    const bootAfterExp = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+    assert.equal(
+      Number(bootAfterExp.cashboxes.find((c: any) => c.id === fundedCb.id).currentBalance),
+      cbBalanceBefore - 50,
+      'Manual send must post the expense exactly once'
+    );
 
     // Clean up test ops from queue for next tests
+    const qFinal = await localDb.listSyncQueue(uId);
     await localDb.saveSyncQueue(
       uId,
-      q.filter((x) => !['OP-FAIL-1', 'OP-DEP-BLOCKED-2'].includes(x.operationId))
+      qFinal.filter((x) => !['OP-FAIL-1', 'OP-DEP-BLOCKED-2'].includes(x.operationId))
     );
   });
 

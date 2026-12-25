@@ -488,7 +488,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
   );
 
   const sendableOps = useMemo(
-    () => userQueue.filter((q) => q.status === 'pending' || q.status === 'failed'),
+    () => userQueue.filter((q) => q.status === 'local' || q.status === 'pending' || q.status === 'failed'),
     [userQueue]
   );
 

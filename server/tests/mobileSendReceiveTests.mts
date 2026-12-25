@@ -443,12 +443,27 @@ try {
     const tamperedHeldPush = await req(baseUrl, 'POST', '/api/sync/push', {
       token: repToken,
       body: {
-        operations: [{ ...opWithoutBatch, holdForDispatchBatch: false, dispatchStage: undefined }],
+        mode: 'manual',
+        syncChannel: 'manual_send',
+        operations: [
+          {
+            ...opWithoutBatch,
+            holdForDispatchBatch: false,
+            dispatchStage: undefined,
+            isManual: true,
+            bypassGuard: true,
+          },
+        ],
       },
     });
     assert.equal(tamperedHeldPush.status, 200);
-    assert.equal(tamperedHeldPush.json.results[0].status, 'synced', 'Non-held rep sales invoice without server batch binding is allowed on general /api/sync/push and deduplicated');
-    assert.equal(tamperedHeldPush.json.results[0].deduplicated, true);
+    assert.equal(
+      tamperedHeldPush.json.results[0].status,
+      'failed',
+      'Financial sales invoice MUST be blocked on /api/sync/push even when holdForDispatchBatch is spoofed false'
+    );
+    assert.equal(tamperedHeldPush.json.results[0].code, 'AUTO_TECHNICAL_SYNC_BLOCKED');
+    assert.equal(tamperedHeldPush.json.results[0].blockedByServerPolicy, true);
 
     // Replay exact same held operation via authorized manual /api/sync/send to confirm zero duplicates in DB
     const dupSend = await req(baseUrl, 'POST', '/api/sync/send', {
