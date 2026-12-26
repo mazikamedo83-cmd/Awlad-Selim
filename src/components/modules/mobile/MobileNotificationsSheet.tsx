@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Bell, CheckCheck, X, ArrowLeft, ArrowRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, CheckCheck, X, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react';
 import { MobileNotificationItem } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
@@ -26,6 +26,10 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
 }) => {
   const { t, dir, isRtl } = usePreferences();
   const scrollListRef = useRef<HTMLDivElement | null>(null);
+  const previousNotificationIdsRef = useRef<Set<string> | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try { return window.localStorage.getItem('tejarty_notification_sound') !== 'off'; } catch { return true; }
+  });
   const {
     items: visibleNotifications,
     totalCount: serverTotalNotifications,
@@ -45,6 +49,39 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   });
   const totalNotifications = serverTotalNotifications ?? visibleNotifications.length;
   const loadedNotifications = visibleNotifications.length;
+
+  useEffect(() => {
+    const current = new Set((notifications || []).map((item) => String(item.id)));
+    const previous = previousNotificationIdsRef.current;
+    previousNotificationIdsRef.current = current;
+    if (!previous || !soundEnabled) return;
+    const hasNewUnread = (notifications || []).some((item) => !previous.has(String(item.id)) && item.isRead === false);
+    if (!hasNewUnread) return;
+    try {
+      const AudioContextCtor = window.AudioContext;
+      if (!AudioContextCtor) return;
+      const context = new AudioContextCtor();
+      if (context.state === 'suspended') context.resume().catch(() => {});
+      const playTone = (frequency: number, start: number) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, context.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.055, context.currentTime + start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + start + 0.22);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(context.currentTime + start);
+        oscillator.stop(context.currentTime + start + 0.24);
+      };
+      playTone(660, 0);
+      playTone(880, 0.16);
+      window.setTimeout(() => context.close().catch(() => {}), 650);
+    } catch {
+      // Sound is optional; notification delivery must never depend on audio support.
+    }
+  }, [notifications, soundEnabled]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,6 +123,19 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
             </h3>
           </div>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                try { window.localStorage.setItem('tejarty_notification_sound', next ? 'on' : 'off'); } catch {}
+              }}
+              className="h-8 w-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer"
+              aria-label={soundEnabled ? t('إيقاف صوت الإشعارات', 'Mute notification sound') : t('تشغيل صوت الإشعارات', 'Enable notification sound')}
+              title={soundEnabled ? t('الصوت مفعّل', 'Sound on') : t('الصوت مغلق', 'Sound off')}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
             {notifications.length > 0 && (
               <button
                 type="button"
