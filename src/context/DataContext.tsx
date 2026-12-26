@@ -7654,7 +7654,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const confirmRepTransferReceipt = async (transferId: string, note?: string) => {
     const idempotencyKey = generateId('CTRF');
     const trObj = (data.repTransfers || []).find((t) => t.id === transferId);
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       await queueOfflineOp({
         operationId: idempotencyKey,
         operationType: 'confirm_rep_transfer',
@@ -7690,11 +7690,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const rejectRepTransfer = async (transferId: string, reason: string) => {
+    const idempotencyKey = generateId('JTRF');
+    if (currentUser?.role === 'representative') {
+      await queueOfflineOp({
+        operationId: idempotencyKey,
+        operationType: 'reject_rep_transfer',
+        entityType: 'rep_transfer',
+        entityId: transferId,
+        localId: idempotencyKey,
+        summaryAr: 'رفض تحويل مالي وارد — بانتظار الإرسال اليدوي',
+        payload: { transferId, reason, idempotencyKey },
+      });
+      return { success: true, queuedOffline: true };
+    }
     try {
       await apiRequest(`/api/inventory/rep-transfers/${transferId}/reject`, {
         method: 'POST',
         body: { reason },
-        idempotencyKey: generateId('JTRF'),
+        idempotencyKey,
       });
       await loadRoleScopedData();
       return { success: true };
