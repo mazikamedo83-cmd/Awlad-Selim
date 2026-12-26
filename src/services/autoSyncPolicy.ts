@@ -22,9 +22,13 @@ export const MANUAL_DISPATCH_HANDOFF_OPS: ReadonlySet<string> = new Set([
   'confirm_rep_transfer',
   'reject_rep_transfer',
   'create_rep_item_transfer',
+  'create_rep_custody_return_request',
   'confirm_custody_receipt',
   'record_custody_delivery',
   'record_custody_return',
+  'custody_damaged',
+  'custody_shortage',
+  'custody_adjustment',
 ]);
 
 const REP_STOCK_TRANSFER_OPS: ReadonlySet<string> = new Set([
