@@ -55,6 +55,49 @@ const router = Router();
 
 router.use(requireAuth, requireStaff);
 
+// Representative stock/custody mutations must remain local until the explicit
+// Send & Receive batch. Incoming transfer confirmations and request creation
+// are intentionally left available; they do not dispatch representative work.
+router.use((req, _res, next) => {
+  if (req.auth?.user?.role !== 'representative') return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+
+  const path = String(req.path || '');
+  const isManualDispatch = req.method === 'POST' && path === '/rep-settlements/send-all';
+  const isIncomingCashReceipt = req.method === 'POST' && /^\\/rep-transfers\\/[^/]+\\/confirm$/.test(path);
+  const isIncomingItemReceipt =
+    req.method === 'POST' &&
+    /^\\/rep-item-transfers\\/[^/]+\\/status$/.test(path) &&
+    String(req.body?.status || '').toLowerCase() === 'received';
+  const isLocalRequest =
+    req.method === 'POST' &&
+    (path === '/rep-item-transfers' || path === '/rep-custody/return-requests');
+  const isTechnicalVanSetup = req.method === 'POST' && path === '/rep-van-warehouse';
+
+  if (isManualDispatch || isIncomingCashReceipt || isIncomingItemReceipt || isLocalRequest || isTechnicalVanSetup) {
+    return next();
+  }
+
+  const isDirectStockOrCustodyMutation =
+    (req.method === 'POST' && (
+      path === '/transfer' ||
+      path === '/adjust' ||
+      path === '/damaged' ||
+      path === '/rep-transfers' ||
+      path === '/rep-custody/deliver' ||
+      path === '/rep-custody/return' ||
+      path === '/rep-custody/adjust'
+    ));
+
+  if (!isDirectStockOrCustodyMutation) return next();
+
+  return res.status(409).json({
+    ok: false,
+    code: 'MANUAL_DISPATCH_REQUIRED',
+    error: 'لا يمكن تسجيل حركة مخزون أو عهدة مباشرة. احفظ العملية محليًا ثم أرسل كل العمليات من شاشة الإرسال والاستلام اليدوي.',
+  });
+});
+
 router.post(
   '/warehouses',
   asyncHandler(async (req, res) => {
