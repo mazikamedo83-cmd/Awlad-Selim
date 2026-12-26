@@ -1333,7 +1333,12 @@ function basePrintCss(
   const innerMm = isThermal
     ? Math.max(20, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
-  const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - innerMm) / 2) * 10) / 10) : 10;
+  // Keep a 2mm physical safety inset on BOTH sides inside the printer's nominal
+  // printable width. Thermal drivers often clip the outermost dots even when the
+  // browser preview appears centered; the 80mm XP-Q805K therefore uses 68mm CSS
+  // content width inside its nominal 72mm printable area.
+  const safeInnerMm = isThermal ? Math.max(20, innerMm - 4) : innerMm;
+  const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - safeInnerMm) / 2) * 10) / 10) : 10;
   const hasCustomSettings = Boolean(opts.printSettings);
   const ps = opts.printSettings
     ? normalizeCopyPrintSettings(opts.printSettings, opts.copyRole || 'customer')
@@ -1350,12 +1355,12 @@ function basePrintCss(
   const pageMargin = isThermal
     ? `0mm ${sideMarginMm}mm`
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
-  const maxSafeThermalInnerSide = isThermal ? Math.max(0, (innerMm - 32) / 2) : mRight;
+  const maxSafeThermalInnerSide = isThermal ? Math.max(0, (safeInnerMm - 32) / 2) : mRight;
   const innerPadRightMm = isThermal ? Math.min(hasCustomSettings ? mRight : 0.5, maxSafeThermalInnerSide) : mRight;
   const innerPadLeftMm = isThermal ? Math.min(hasCustomSettings ? mLeft : 0.5, maxSafeThermalInnerSide) : mLeft;
   const innerPadTopMm = isThermal ? (hasCustomSettings ? mTop : 1.5) : mTop;
   const innerPadBottomMm = isThermal ? Math.max(bottomFeedMm, hasCustomSettings ? mBottom : 0) : mBottom;
-  const bodyWidth = isThermal ? `${innerMm}mm` : '100%';
+  const bodyWidth = isThermal ? `${safeInnerMm}mm` : '100%';
   const basePx = ps ? ps.fontSizePx : format === 'thermal58' ? 8.5 : format === 'thermal80' ? 9.5 : 11;
   const fontSize = `${Math.round(basePx * fontScale * 10) / 10}px`;
   const headerFontPx = ps ? Math.round(ps.headerFontSizePx * fontScale * 10) / 10 : isThermal ? 13 : 18;
@@ -1399,7 +1404,10 @@ function basePrintCss(
     .meta-label { color: #475569; font-weight: 700; }
     .dept-section { margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.75))}px; }
     .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
-    table.invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
+    table.invoice-table { width: 100%; max-width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
+    table.invoice-table, table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }
+    .dept-title, .meta-grid, .summary-wrap, .totals-box, .doc-header, .doc-footer { min-width: 0; max-width: 100%; }
+    .total-row > strong, .total-row > span:last-child { min-width: 0; max-width: 62%; overflow-wrap: anywhere; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
     table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
@@ -1409,8 +1417,10 @@ function basePrintCss(
     .total-row .num, .dept-title .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }
     table.invoice-table td.num, table.invoice-table th.num { padding-left: ${isThermal ? '1.5px' : '3px'}; padding-right: ${isThermal ? '1.5px' : '3px'}; white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }
     table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px;` : ''} }
-    .prod-cell { display: flex; align-items: center; gap: 5px; }
-    .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex-shrink: 0; }
+    .prod-cell { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+    .prod-cell > div { flex: 1 1 0; min-width: 0; max-width: 100%; }
+    .prod-cell strong, .prod-cell .sub-detail { min-width: 0; max-width: 100%; }
+    .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex: 0 0 24px; }
     .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
     .gift-badge { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
     .ret-badge { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
