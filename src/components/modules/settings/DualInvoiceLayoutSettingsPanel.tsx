@@ -373,23 +373,34 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   // Pointer-based positioning: works with a mouse on desktop and touch on Android.
   // A single history entry is recorded when the user releases the pointer.
   const elementPointerDragRef = useRef<{
-    id: string; pointerId: number; startX: number; startY: number; baseX: number; baseY: number;
+    ids: string[]; pointerId: number; startX: number; startY: number;
+    bases: Record<string, { x: number; y: number }>;
   } | null>(null);
-  const [selectedDesignerElementId, setSelectedDesignerElementId] = useState<string | null>(null);
+  const [selectedDesignerElementIds, setSelectedDesignerElementIds] = useState<string[]>([]);
 
   const beginElementPointerDrag = (event: React.PointerEvent<HTMLButtonElement>, el: InvoiceDesignerElement) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.preventDefault();
     event.stopPropagation();
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    const selected = additive
+      ? (selectedDesignerElementIds.includes(el.id)
+          ? selectedDesignerElementIds.filter((id) => id !== el.id)
+          : [...selectedDesignerElementIds, el.id])
+      : selectedDesignerElementIds.includes(el.id)
+        ? selectedDesignerElementIds
+        : [el.id];
+    const dragIds = selected.includes(el.id) ? selected : [el.id];
+    setSelectedDesignerElementIds(selected.length ? selected : [el.id]);
+    const bases: Record<string, { x: number; y: number }> = {};
+    for (const item of activeDraft.customElements) {
+      if (dragIds.includes(item.id)) bases[item.id] = {
+        x: Number(item.offsetXPx || 0), y: Number(item.offsetYPx || 0),
+      };
+    }
     elementPointerDragRef.current = {
-      id: el.id,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      baseX: Number(el.offsetXPx || 0),
-      baseY: Number(el.offsetYPx || 0),
+      ids: dragIds, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, bases,
     };
-    setSelectedDesignerElementId(el.id);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -400,9 +411,13 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-    updateDesignerElement(drag.id, {
-      offsetXPx: Math.max(-500, Math.min(500, Math.round(drag.baseX + dx))),
-      offsetYPx: Math.max(-500, Math.min(500, Math.round(drag.baseY + dy))),
+    // Snap every selected element to a 5px grid while preserving their relative spacing.
+    const snap = (value: number) => Math.max(-500, Math.min(500, Math.round(value / 5) * 5));
+    updateActive({
+      customElements: activeDraft.customElements.map((item) => {
+        const base = drag.bases[item.id];
+        return base ? { ...item, offsetXPx: snap(base.x + dx), offsetYPx: snap(base.y + dy) } : item;
+      }),
     });
   };
 
@@ -903,11 +918,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     <button
                       type="button"
                       aria-label={t('اسحب لتحريك العنصر داخل الفاتورة', 'Drag to move this invoice element')}
-                      title={t('اضغط واسحب بالماوس أو باللمس لتحريك العنصر داخل الفاتورة', 'Press and drag with mouse or touch to position this element')}
+                      title={t('اسحب بالماوس أو اللمس؛ Shift/Ctrl لتحديد عدة عناصر معًا. الحركة بمحاذاة شبكة 5px.', 'Drag with mouse or touch; Shift/Ctrl adds elements to a multi-selection. Movement snaps to a 5px grid.')}
                       onPointerDown={(event) => beginElementPointerDrag(event, el)}
                       onPointerUp={finishElementPointerDrag}
                       onPointerCancel={() => { elementPointerDragRef.current = null; }}
-                      className={`h-8 w-8 rounded border inline-flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none ${selectedDesignerElementId === el.id ? 'border-[#E8B838] bg-amber-50 text-[#0B224C]' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}
+                      className={`h-8 w-8 rounded border inline-flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none ${selectedDesignerElementIds.includes(el.id) ? 'border-[#E8B838] bg-amber-50 text-[#0B224C]' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}
                       style={{ touchAction: 'none' }}
                     >
                       <GripVertical className="w-4 h-4" />
