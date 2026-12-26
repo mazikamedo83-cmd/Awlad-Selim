@@ -459,6 +459,15 @@ router.get(
   requireStaff,
   requireAnyPermission('canView', 'canManageSales', 'canAdd'),
   asyncHandler(async (req, res) => {
+    // Last-three selling prices are restricted to administrators and representatives.
+    // Sales staff may create invoices, but must not read customer price history.
+    if (!['admin', 'representative'].includes(req.auth.user.role)) {
+      return res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_PRICE_HISTORY',
+        error: 'ليس لديك صلاحية عرض سجل أسعار البيع السابقة للعميل',
+      });
+    }
     if (
       req.auth.user.role !== 'admin' &&
       req.auth.user.permissions?.canViewCustomerPriceHistory === false
