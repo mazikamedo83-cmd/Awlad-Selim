@@ -3460,7 +3460,10 @@ export function evaluateCartPricingAndOffers({
         }, 0)
       );
     } else if (bundle.discountType === 'percent' && Number(bundle.discountValue || 0) > 0) {
-      bundleTargetTotal = round2(bundleRegularTotal * (1 - Number(bundle.discountValue) / 100));
+      // A malformed percentage above 100 must never create a negative bundle
+      // target (which would silently turn the bundle into a fully free bundle).
+      const safeBundlePercent = Math.min(100, Math.max(0, Number(bundle.discountValue) || 0));
+      bundleTargetTotal = round2(bundleRegularTotal * (1 - safeBundlePercent / 100));
     } else if (bundle.discountType === 'fixed_amount' && Number(bundle.discountValue || 0) > 0) {
       bundleTargetTotal = round2(Math.max(0, bundleRegularTotal - Number(bundle.discountValue) * maxSets));
     }
