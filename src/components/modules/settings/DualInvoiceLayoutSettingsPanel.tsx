@@ -226,7 +226,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           numberAlign: d.numberAlign,
           wrapText: d.wrapText,
           showTotalPieces: d.showTotalPieces,
-          showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
+          showLastThreePrices: d.showLastThreePrices,
           customElements: d.customElements,
           paperLayouts: d.paperLayouts,
         },
@@ -739,17 +739,15 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           />
           <span>{t('إظهار إجمالي عدد القطع في الفاتورة والطباعة', 'Show Total Pieces Count in Invoice & Print')}</span>
         </label>
-        {activeRole === 'rep' && (
-          <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#132544] font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={activeDraft.showLastThreePrices}
-              onChange={(e) => updateActive({ showLastThreePrices: e.target.checked })}
-              className="rounded border-slate-300"
-            />
-            <span>{t('إظهار آخر 3 أسعار شراء فعلية (اختياري لنسخة المندوب)', 'Show Last 3 Actual Prices (Optional, Rep Copy)')}</span>
-          </label>
-        )}
+        <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#132544] font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={activeDraft.showLastThreePrices}
+            onChange={(e) => updateActive({ showLastThreePrices: e.target.checked })}
+            className="rounded border-slate-300"
+          />
+          <span>{t('إظهار آخر 3 أسعار بيع فعلية (اختياري)', 'Show Last 3 Actual Sale Prices (Optional)')}</span>
+        </label>
       </div>
 
       {/* Repeating Table Column Order, Visibility & Widths */}
