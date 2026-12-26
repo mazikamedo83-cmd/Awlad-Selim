@@ -35,9 +35,9 @@ test('1. DataContext disables all automatic background push/pull and preserves e
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain explicitly disabled');
   assert.ok(policy.includes('isAutoDeltaPushBlocked'), 'Financial/manual operation guard must remain available for legacy callers');
   assert.ok(eng.includes('technicalSyncLocks.get(params.userId)'), 'syncEngine must prevent concurrent sync cycles per user');
-  assert.ok(!/setInterval\\s*\\(/.test(eng), 'syncEngine must not register automatic intervals');
-  assert.ok(!/subscribeNetworkStatus\\s*\\(/.test(eng), 'syncEngine must not subscribe to reconnect events');
-  assert.ok(!/subscribeAppForeground\\s*\\(/.test(eng), 'syncEngine must not subscribe to foreground events');
+  assert.ok(!/setInterval\s*\\(/.test(eng), 'syncEngine must not register automatic intervals');
+  assert.ok(!/subscribeNetworkStatus\s*\\(/.test(eng), 'syncEngine must not subscribe to reconnect events');
+  assert.ok(!/subscribeAppForeground\s*\\(/.test(eng), 'syncEngine must not subscribe to foreground events');
 });
 test('2. SSE is completely removed from DataContext, api.ts, server/app.js, and server/realtime/hub.js', () => {
   const ctx = read('src/context/DataContext.tsx');
