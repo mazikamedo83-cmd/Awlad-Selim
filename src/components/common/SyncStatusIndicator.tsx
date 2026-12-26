@@ -254,7 +254,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
               <div className="min-w-0">
                 <p className="text-xs font-black leading-snug">{label}</p>
                 <p className="text-[10px] opacity-85 mt-0.5">
-                  {t('مزامنة تلقائية ذكية كل 10 ثوانٍ', 'Smart delta auto-sync every 10s')}
+                  {t('المزامنة اليدوية فقط', 'Manual sync only')}
                 </p>
               </div>
             </div>
