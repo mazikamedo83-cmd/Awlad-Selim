@@ -1,0 +1,26 @@
+name: TEJARTY STORE - Unified Test & Verification
+
+on:
+  push:
+    branches:
+      - '**'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.aistudio/**'
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tejarty-unified-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  full-verification:
+    name: Full CI + PostgreSQL 16/18 Verification
+    uses: ./.github/workflows/ci.yml

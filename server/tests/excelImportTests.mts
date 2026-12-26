@@ -382,7 +382,7 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
           rows: prodRows,
         },
       });
-      assert.equal(resProd.status, 201);
+      assert.equal(resProd.status, 201, `Product import failed: ${JSON.stringify(resProd.json)}`);
       assert.equal(resProd.json.createdCount, 1000);
 
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
