@@ -73,7 +73,6 @@ interface CopyDraftStrings {
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
   showTotalPieces: boolean;
-  showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
   paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
@@ -106,7 +105,6 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   numberAlign: cfg.numberAlign,
   wrapText: cfg.wrapText,
   showTotalPieces: cfg.showTotalPieces !== false,
-  showLastThreePrices: cfg.showLastThreePrices === true,
   customElements: Array.isArray(cfg.customElements) ? cfg.customElements.map((el) => ({ ...el })) : [],
   paperLayouts: cfg.paperLayouts ? { ...cfg.paperLayouts } : undefined,
 });
@@ -226,7 +224,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           numberAlign: d.numberAlign,
           wrapText: d.wrapText,
           showTotalPieces: d.showTotalPieces,
-          showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
           customElements: d.customElements,
           paperLayouts: d.paperLayouts,
         },
@@ -728,7 +725,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </label>
       </div>
 
-      {/* Mandatory Total Pieces & Optional Last 3 Prices */}
+      {/* Mandatory Total Pieces */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#132544] font-bold text-[#011E58] dark:text-[#85B8FF] cursor-pointer">
           <input
@@ -739,17 +736,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           />
           <span>{t('إظهار إجمالي عدد القطع في الفاتورة والطباعة', 'Show Total Pieces Count in Invoice & Print')}</span>
         </label>
-        {activeRole === 'rep' && (
-          <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#132544] font-bold text-slate-700 dark:text-[#CBD9EE] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={activeDraft.showLastThreePrices}
-              onChange={(e) => updateActive({ showLastThreePrices: e.target.checked })}
-              className="rounded border-slate-300"
-            />
-            <span>{t('إظهار آخر 3 أسعار شراء فعلية (اختياري لنسخة المندوب)', 'Show Last 3 Actual Prices (Optional, Rep Copy)')}</span>
-          </label>
-        )}
       </div>
 
       {/* Repeating Table Column Order, Visibility & Widths */}

@@ -116,16 +116,17 @@ function ensureJsonTreasuryState(db) {
     if (!Number.isFinite(Number(db.sequences[k]))) db.sequences[k] = 0;
   }
 
-  // Upgrade legacy cashbox rows lazily without mutating balances or deleting history.
-  // cb-in-transit is NEVER auto-created on fresh databases; existing historical rows are treated as normal manageable non-primary cashboxes.
+  // Upgrade legacy cashbox rows lazily without changing balances or deleting ledger history.
+  // Historical in-transit accounts remain visible for audit, but are system-protected and suspended.
   let cbIdx = db.cashboxes.length;
   for (const cb of db.cashboxes) {
     if (!cb.subtype) cb.subtype = deriveSubtype('', cb.type);
-    if (cb.id === IN_TRANSIT_ACCOUNT_ID || cb.subtype === 'in_transit') {
-      cb.isSystem = false;
+    if (cb.id === IN_TRANSIT_ACCOUNT_ID || String(cb.subtype || '').toLowerCase() === 'in_transit') {
+      cb.subtype = 'in_transit';
+      cb.isSystem = true;
       cb.isPrimary = false;
       cb.isDefault = false;
-      if (cb.subtype === 'in_transit') cb.subtype = 'sub_cashbox';
+      cb.status = 'suspended';
     }
     if (!cb.status) cb.status = 'active';
     if (!Array.isArray(cb.allowedUserIds)) cb.allowedUserIds = [];
@@ -143,7 +144,11 @@ function ensureJsonTreasuryState(db) {
       (c.status || 'active') === 'active' &&
       c.id !== IN_TRANSIT_ACCOUNT_ID &&
       !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase());
+    const drawer = db.cashboxes.find((c) =>
+      String(c.name || '').trim() === 'الدرج' && isEligible(c)
+    );
     const chosen =
+      drawer ||
       db.cashboxes.find((c) => Boolean(c.isPrimary) && isEligible(c)) ||
       db.cashboxes.find((c) => Boolean(c.isDefault) && isEligible(c)) ||
       db.cashboxes.find(isEligible) ||
