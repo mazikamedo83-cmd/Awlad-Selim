@@ -289,12 +289,20 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         image.onload = () => resolve();
         image.onerror = () => reject(new Error('المتصفح لا يدعم تحويل محتوى الفاتورة إلى صورة؛ جرّب الحفظ من متصفح آخر'));
       });
+      // Keep large/long invoices within a predictable canvas memory budget.
+      // A fixed 2x scale can allocate hundreds of megapixels for long receipts.
+      const maxCanvasPixels = 16_000_000;
+      const requestedScale = 2;
+      const scale = Math.min(requestedScale, Math.sqrt(maxCanvasPixels / (width * height)));
+      if (!Number.isFinite(scale) || scale < 0.25) {
+        throw new Error('الفاتورة طويلة جدًا لتصديرها كصورة واحدة؛ قلّل المحتوى أو صدّر نسخة أقصر');
+      }
       const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(width * 2);
-      canvas.height = Math.ceil(height * 2);
+      canvas.width = Math.max(1, Math.ceil(width * scale));
+      canvas.height = Math.max(1, Math.ceil(height * scale));
       const context = canvas.getContext('2d');
       if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير JPG');
-      context.scale(2, 2);
+      context.scale(scale, scale);
       context.fillStyle = '#fff';
       context.fillRect(0, 0, width, height);
       context.drawImage(image, 0, 0, width, height);
