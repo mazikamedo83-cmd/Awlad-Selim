@@ -254,12 +254,21 @@ function normalizeBundleItems(raw) {
     if (!Number.isFinite(quantity) || quantity <= 0) {
       throw new AppError(400, 'كمية أحد أصناف الباقة غير صالحة', 'INVALID_BUNDLE_ITEM_QUANTITY');
     }
-    const hasOfferUnitPrice =
+    const offerUnitPriceProvided =
       entry.offerUnitPrice !== undefined &&
       entry.offerUnitPrice !== null &&
-      entry.offerUnitPrice !== '' &&
+      entry.offerUnitPrice !== '';
+    const hasOfferUnitPrice =
+      offerUnitPriceProvided &&
       Number.isFinite(Number(entry.offerUnitPrice)) &&
       Number(entry.offerUnitPrice) >= 0;
+    if (offerUnitPriceProvided && !hasOfferUnitPrice) {
+      throw new AppError(
+        400,
+        'سعر عرض أحد أصناف الباقة غير صالح؛ يجب أن يكون رقمًا يساوي صفرًا أو أكبر',
+        'INVALID_BUNDLE_ITEM_OFFER_PRICE'
+      );
+    }
     const offerUnitPrice = hasOfferUnitPrice ? round2(Number(entry.offerUnitPrice)) : undefined;
     // A blank unit matches every unit in the pricing engine. It therefore
     // overlaps any explicit unit for the same product and could allocate the
