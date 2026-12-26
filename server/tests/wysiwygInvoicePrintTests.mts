@@ -170,6 +170,21 @@ await test('1. Sales invoice dual print dispatches EXACT preRenderedHtml from pr
   assert.ok(captured[0].html.includes('tejarty-store-logo.png'));
 });
 
+// Thermal roll safety: keep all generated content inside the XP-Q805K's physical print area.
+await test('0b. Thermal 80mm print HTML reserves physical edge safety and constrains table/flex content', () => {
+  const invoice = makeSalesInvoice();
+  const bundle = buildDualInvoiceDocuments(invoice, { lang: 'ar', currencyLabel: 'ج.م', groupBy: 'company' });
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'thermal80', lang: 'ar' });
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
+  for (const html of [repHtml, customerHtml]) {
+    assert.ok(html.includes('size: 80mm auto; margin: 0mm 6mm'), '80mm roll must reserve 6mm side margins for physical print-head safety');
+    assert.ok(html.includes('width: 68mm; max-width: 68mm'), '80mm invoice body must stay within 68mm safe width');
+    assert.ok(html.includes('table.invoice-table, table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }'));
+    assert.ok(html.includes('.prod-cell > div { flex: 1 1 0; min-width: 0; max-width: 100%; }'));
+    assert.ok(html.includes('overflow-wrap: anywhere'));
+  }
+});
+
 // Scenario 1b: Single reprint also sends EXACT preRenderedHtml
 await test('1b. Single copy reprint sends exact preRenderedHtml without rebuilding', async () => {
   const invoice = makeSalesInvoice();
