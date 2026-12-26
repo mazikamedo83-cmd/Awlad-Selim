@@ -1013,6 +1013,8 @@ async function runSuiteA_JsonLedgerHttp() {
             canManageSales: true,
             canManageReps: false,
             canManageTransfers: false,
+            // Last-3 price history requires an explicit administrator grant for any employee.
+            canViewCustomerPriceHistory: true,
           },
         },
       });
