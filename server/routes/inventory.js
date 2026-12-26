@@ -64,10 +64,17 @@ router.use((req, _res, next) => {
 
   const path = String(req.path || '');
   const isManualDispatch = req.method === 'POST' && path === '/rep-settlements/send-all';
-  const isIncomingCashReceipt = req.method === 'POST' && /^\\/rep-transfers\\/[^/]+\\/confirm$/.test(path);
+  const pathParts = path.split('/').filter(Boolean);
+  const isIncomingCashReceipt =
+    req.method === 'POST' &&
+    pathParts.length === 3 &&
+    pathParts[0] === 'rep-transfers' &&
+    pathParts[2] === 'confirm';
   const isIncomingItemReceipt =
     req.method === 'POST' &&
-    /^\\/rep-item-transfers\\/[^/]+\\/status$/.test(path) &&
+    pathParts.length === 3 &&
+    pathParts[0] === 'rep-item-transfers' &&
+    pathParts[2] === 'status' &&
     String(req.body?.status || '').toLowerCase() === 'received';
   const isLocalRequest =
     req.method === 'POST' &&
