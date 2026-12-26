@@ -397,6 +397,7 @@ router.put(
   ...requireMarketingManager,
   asyncHandler(async (req, res) => {
     const result = await updateMarketingOffer(req.params.id, req.body || {}, req.auth.user);
+    if (result?.offer) await notifyCustomersAboutPublishedOffer(result.offer, req.auth.user?.id);
     emitMarketingSyncBroadcast(req, `/offers/${req.params.id}`);
     res.json({ ok: true, ...result });
   })
