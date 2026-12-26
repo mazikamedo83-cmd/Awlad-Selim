@@ -619,7 +619,10 @@ async function executeSyncCycle(params: {
       // Explicit send with 0 pending ops still verifies reachability cleanly
       report(35, tr('جاري التحقق من عدم وجود عمليات معلقة...', 'Checking for any pending operations...'));
       try {
-        await apiRequest('/api/sync/push', {
+        // Keep the explicit manual Send workflow on its dedicated endpoint,
+        // even when the local queue is empty. The technical /push endpoint is
+        // reserved for technical sync and must not be used by manual dispatch.
+        await apiRequest(includeHeldBatches ? '/api/sync/send' : '/api/sync/push', {
           method: 'POST',
           body: { operations: [] },
         });
