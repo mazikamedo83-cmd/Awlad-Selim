@@ -54,14 +54,11 @@ const router = Router();
 
 router.use(requireAuth);
 
- // Representatives stage business transactions locally and dispatch them only
- // through the explicit Send & Receive batch. Keep incoming purchase receipt
- // decisions available as the manual receive step.
- router.use((req, _res, next) => {
-   if (req.auth?.user?.role !== 'representative') return next();
-   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
- 
-   if (false) return next();
+// Representatives stage customer collections locally and dispatch them only
+// through the explicit Send & Receive batch.
+router.use((req, _res, next) => {
+  if (req.auth?.user?.role !== 'representative') return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
    throw new AppError(
      409,
      'لا يمكن تسجيل العملية مباشرة. احفظها محليًا ثم أرسل كل العمليات من شاشة الإرسال والاستلام اليدوي.',
