@@ -103,7 +103,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
   } = useData();
   const { currentUser } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'presets' | 'identities' | 'audit'>(initialTab || 'users');
+  const [activeTab, setActiveTab] = useState<'users' | 'presets' | 'identities' | 'audit'>(initialTab === 'presets' ? 'users' : (initialTab || 'users'));
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [activeStatusFilter, setActiveStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -725,15 +725,6 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
           {t('حسابات المستخدمين', 'User Accounts')} ({users.length})
         </button>
         <button
-          onClick={() => setActiveTab('presets')}
-          className={`pb-1.5 transition-colors border-b-2 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'presets' ? 'border-[#003589] text-[#011E58]' : 'border-transparent text-slate-500'
-          }`}
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span>{t('قوالب الصلاحيات التلقائية (المندوب / العميل)', 'Auto Permission Presets (Rep / Customer)')}</span>
-        </button>
-        <button
           onClick={() => {
             setActiveTab('identities');
             setIsLoadingIdentities(true);
@@ -1002,7 +993,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
       )}
 
       {/* Presets Tab */}
-      {activeTab === 'presets' && (
+      {activeTab === 'users' && (
         <div className="space-y-2 text-xs">
           <div className="px-2.5 py-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-950 flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
