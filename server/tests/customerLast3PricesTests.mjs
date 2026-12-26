@@ -173,6 +173,7 @@ async function runModeSuite(modeName, usePgMem = false) {
           canAdd: true,
           canEdit: true,
           canManageSales: true,
+          canViewCustomerPriceHistory: true,
         },
       },
     });
