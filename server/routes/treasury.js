@@ -62,8 +62,12 @@ router.use((req, _res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
 
   const isManualBatchDispatch = req.method === 'POST' && req.path === '/sync/batch';
+  const transferPathParts = String(req.path || '').split('/').filter(Boolean);
   const isIncomingTransferReceipt =
-    req.method === 'POST' && /^\\/transfers\\/[^/]+\\/confirm-receipt$/.test(req.path);
+    req.method === 'POST' &&
+    transferPathParts.length === 3 &&
+    transferPathParts[0] === 'transfers' &&
+    transferPathParts[2] === 'confirm-receipt';
 
   if (isManualBatchDispatch || isIncomingTransferReceipt) return next();
 
