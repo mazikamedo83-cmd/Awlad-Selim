@@ -151,35 +151,38 @@ async function idbSet(storeName: string, key: string, value: any): Promise<void>
     lsSet(`${storeName}:${key}`, value);
     return;
   }
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     try {
       const tx = db.transaction(storeName, 'readwrite');
       const store = tx.objectStore(storeName);
       store.put(value, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => {
-        lsSet(`${storeName}:${key}`, value);
-        resolve();
-      };
-    } catch {
-      lsSet(`${storeName}:${key}`, value);
-      resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB write transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB write transaction aborted'));
+    } catch (error) {
+      reject(error);
     }
   });
 }
 
 async function idbRemove(storeName: string, key: string): Promise<void> {
   const db = await openIdb();
-  lsRemove(`${storeName}:${key}`);
-  if (!db) return;
-  await new Promise<void>((resolve) => {
+  if (!db) {
+    lsRemove(`${storeName}:${key}`);
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
     try {
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
+      tx.oncomplete = () => {
+        lsRemove(`${storeName}:${key}`);
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB delete transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB delete transaction aborted'));
+    } catch (error) {
+      reject(error);
     }
   });
 }
