@@ -1640,7 +1640,6 @@ export function buildRepPreparationHtml(
       ${showTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
       <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
       ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
       <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
       ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
@@ -1843,7 +1842,6 @@ export function buildCustomerConsolidatedHtml(
       ${showCustomerTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
       <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
       ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
       <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
       ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
