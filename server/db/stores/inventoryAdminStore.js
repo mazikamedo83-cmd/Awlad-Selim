@@ -6035,7 +6035,7 @@ export async function createSupplier(payload, actor) {
   const code = String(payload.code || `S-${Date.now().toString().slice(-5)}`).trim();
   const opening = round2(payload.openingBalance || 0);
   const now = nowIso();
-  const phone = assertValidEgyptianPhone(payload.phone, { required: true });
+  const phone = assertValidEgyptianPhone(payload.phone);
   const secondaryPhone = assertValidEgyptianPhone(payload.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
   const normPhone = phone;
   let resolvedIdentityId;
@@ -7732,7 +7732,7 @@ export async function addRepresentative(payload, actor) {
   const id = generateServerId('REP');
   const opening = round2(payload.openingBalance || 0);
   const now = nowIso();
-  const phone = assertValidEgyptianPhone(payload.phone, { required: true });
+  const phone = assertValidEgyptianPhone(payload.phone);
   if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (payload.userId) {
@@ -8001,7 +8001,7 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
-        allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+        allowPhoneOverlap: false,
       });
       await client.query(
         `INSERT INTO employees (id, code, full_name, job_title, department, phone, normalized_phone, national_id, user_id, hire_date, status, notes)
