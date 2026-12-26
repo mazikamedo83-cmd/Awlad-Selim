@@ -213,27 +213,37 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    await sqlite.kvSet(namespace, key, value).catch(() => {});
+    // SQLite is the configured durable store; never hide a failed write.
+    await sqlite.kvSet(namespace, key, value);
+    return;
   }
+
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    await electronDb.set(namespace, key, value).catch(() => {});
+    const result = await electronDb.set(namespace, key, value);
+    if (!result?.ok) throw new Error('Electron offline database rejected the key/value write');
+    return;
   }
-  if (!sqlite) {
-    await idbSet(STORE_KV, `${namespace}::${key}`, value);
-  }
+
+  await idbSet(STORE_KV, namespace + '::' + key, value);
 }
 
 export async function removeKV(namespace: string, key: string): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    await sqlite.kvRemove(namespace, key).catch(() => {});
+    // Avoid an IndexedDB-only fallback: a stale SQLite value would still win on reads.
+    await sqlite.kvRemove(namespace, key);
+    return;
   }
+
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    await electronDb.remove(namespace, key).catch(() => {});
+    const result = await electronDb.remove(namespace, key);
+    if (!result?.ok) throw new Error('Electron offline database rejected the key/value removal');
+    return;
   }
-  await idbRemove(STORE_KV, `${namespace}::${key}`);
+
+  await idbRemove(STORE_KV, namespace + '::' + key);
 }
 
 export async function getMeta<T = any>(key: string): Promise<T | null> {
