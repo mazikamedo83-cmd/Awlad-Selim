@@ -180,7 +180,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
 
         {settingsOpen && (
           <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 dark:bg-[#122746] space-y-2 text-xs">
-            <p className="font-black text-slate-800 dark:text-white">{t('تفضيلات الإشعارات على هذا الجهاز', 'Notification preferences on this device')}</p>
+            <p className="font-black text-slate-800 dark:text-white">{t('تفضيلات الإشعارات لحسابك', 'Account notification preferences')}</p>
             {[
               { label: t('صوت الإشعارات', 'Notification sound'), value: soundEnabled, key: 'soundEnabled' as const },
               { label: t('اهتزاز الجهاز', 'Device vibration'), value: vibrationEnabled, key: 'vibrationEnabled' as const },
