@@ -43,6 +43,8 @@ for (const pgEnvKey of [
 // Lightweight browser globals stub for client-side modules
 const memStorage = new Map<string, string>();
 const localStorageMock = {
+  get length() { return memStorage.size; },
+  key: (index: number) => Array.from(memStorage.keys())[index] ?? null,
   getItem: (k: string) => (memStorage.has(k) ? memStorage.get(k)! : null),
   setItem: (k: string, v: string) => {
     memStorage.set(k, String(v));
@@ -230,6 +232,15 @@ try {
   await test('2. Unified localDb + sqliteRepository: atomic outbox/entity commit, SQL search & persistence across restart', async () => {
     const mainDbPath = path.join(sqliteDir, 'awlad_selim.sqlite');
     const userId = 'USR-SQLITE-LOCAL';
+
+    // Legacy browser data must be copied once, without replacing pre-existing SQLite rows.
+    memStorage.set('awlad_selim_ldb_kv:legacy_migration::legacy_key', JSON.stringify({ source: 'indexeddb' }));
+    memStorage.set('awlad_selim_ldb_kv:legacy_migration::existing_key', JSON.stringify({ source: 'stale-browser' }));
+    memStorage.set('awlad_selim_ldb_media:legacy-media', JSON.stringify('data:image/png;base64,TEVHQUNZ'));
+    memStorage.set('awlad_selim_ldb_media:existing-media', JSON.stringify('data:image/png;base64,U1RBTEU='));
+    engine.kvSet('legacy_migration', 'existing_key', { source: 'sqlite' });
+    engine.writeMedia('existing-media', 'data:image/png;base64,U1FMSVRF');
+
     const baseState = getEmptyClientDatabaseState();
     await localDb.saveSnapshot({
       userId,
@@ -239,6 +250,11 @@ try {
       user: { id: userId, username: 'local_admin', fullName: 'مدير محلي', role: 'admin', isActive: true, permissions: { all: true } } as any,
       data: { dbState: baseState, customerStatement: null },
     });
+
+    assert.deepEqual(await localDb.getKV('legacy_migration', 'legacy_key'), { source: 'indexeddb' });
+    assert.deepEqual(await localDb.getKV('legacy_migration', 'existing_key'), { source: 'sqlite' });
+    assert.equal(await localDb.readMedia('legacy-media'), 'data:image/png;base64,TEVHQUNZ');
+    assert.equal(await localDb.readMedia('existing-media'), 'data:image/png;base64,U1FMSVRF');
 
     const prod: any = {
       id: 'LOC-PRD-SQL-1',
