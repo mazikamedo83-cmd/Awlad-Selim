@@ -138,8 +138,8 @@
       "build/icon.*",
       "package.json"
     ],
-    "asar": false,
-    "compression": "store",
+    "asar": true,
+    "compression": "normal",
     "win": {
       "target": [
         {
