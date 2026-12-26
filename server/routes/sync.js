@@ -1335,6 +1335,9 @@ const MANUAL_DISPATCH_HANDOFF_OPS = new Set([
   'confirm_custody_receipt',
   'record_custody_delivery',
   'record_custody_return',
+  'custody_damaged',
+  'custody_shortage',
+  'custody_adjustment',
 ]);
 
 // Financial, invoice, collection, treasury, custody, and stock-mutation operations.
