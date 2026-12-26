@@ -168,6 +168,22 @@ await saveAndRestoreEnv(async () => {
     assert.equal(isStrictPostgresMode(), true, 'AWLAD_REQUIRE_POSTGRES=true works regardless of NODE_ENV');
   });
 
+  await test('1b. TEJARTY identity, PostgreSQL defaults, and Android compatibility identifiers remain stable', async () => {
+    const pgSource = fs.readFileSync(path.resolve('server/db/postgres.js'), 'utf8');
+    const capacitor = fs.readFileSync(path.resolve('capacitor.config.ts'), 'utf8');
+    const androidGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+    const packageJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+
+    assert.ok(pgSource.includes("'tejarty_store_app'"), 'PostgreSQL application role default must remain stable');
+    assert.ok(pgSource.includes("'tejarty_store'"), 'PostgreSQL database default must remain stable');
+    assert.ok(capacitor.includes("ANDROID_APP_ID = 'com.awladselim.erp'"), 'Existing Android applicationId must remain compatible');
+    assert.ok(androidGradle.includes('applicationId "com.awladselim.erp"'), 'Gradle applicationId must match the compatibility identifier');
+    assert.equal(packageJson.name, 'tejarty-store');
+    assert.equal(packageJson.build.appId, 'com.tejartystore.app');
+    assert.equal(packageJson.build.productName, 'TEJARTY STORE');
+    assert.ok(capacitor.includes("appName: 'تجارتي ستور - TEJARTY STORE'"));
+  });
+
   await test('2. Startup refuses cleanly when Strict Mode is enabled without PostgreSQL config & creates ZERO JSON files', async () => {
     delete process.env.AWLAD_ELECTRON;
     delete process.env.DATABASE_URL;
