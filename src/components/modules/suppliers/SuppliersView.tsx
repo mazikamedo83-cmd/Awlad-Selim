@@ -14,6 +14,7 @@ import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentAc
 import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { SuppliersTruckIcon } from '../../common/AppIcons';
+import { getEgyptianPhoneValidationMessage, normalizeEgyptianPhone } from '../../../utils/egyptianPhone';
 import { UnifiedDataTable, UnifiedColumn } from '../../common/UnifiedDataTable';
 import type { NavItemKey } from '../../layout/Sidebar';
 
@@ -237,13 +238,19 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
       setSupplierFormError(t('يرجى إدخال اسم المورد أو الشركة.', 'Please enter the supplier or company name.'));
       return;
     }
+    const phoneError = getEgyptianPhoneValidationMessage(formData.phone, true);
+    if (phoneError) {
+      setSupplierFormError(t(phoneError, 'Enter a valid 11-digit Egyptian mobile number.'));
+      return;
+    }
+    const normalizedPhone = normalizeEgyptianPhone(formData.phone);
 
     setIsSavingSupplier(true);
     try {
       if (editingSupplier) {
         await updateSupplier(editingSupplier.id, {
           name: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           address: formData.address.trim(),
           notes: formData.notes.trim(),
         });
@@ -252,7 +259,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
           printData: buildSupplierCardPrintData(
             formData.code.trim(),
             formData.name.trim(),
-            formData.phone.trim(),
+            normalizedPhone,
             formData.address.trim(),
             editingSupplier.currentBalance
           ),
@@ -270,7 +277,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
         const created = await addSupplier({
           code: formData.code.trim(),
           name: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           address: formData.address.trim(),
           notes: formData.notes.trim(),
           openingBalance: openingBal,
@@ -281,7 +288,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
           printData: buildSupplierCardPrintData(
             finalCode,
             formData.name.trim(),
-            formData.phone.trim(),
+            normalizedPhone,
             formData.address.trim(),
             created?.currentBalance ?? openingBal
           ),
