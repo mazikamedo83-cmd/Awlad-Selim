@@ -2577,6 +2577,14 @@ export async function requestCustomerSupportContactApi(payload?: {
   });
 }
 
+export async function getNotificationPreferencesApi(): Promise<{ ok: boolean; preferences: Record<string, boolean> }> {
+  return apiRequest('/api/notifications/preferences', { method: 'GET' });
+}
+
+export async function saveNotificationPreferencesApi(preferences: Record<string, boolean>): Promise<{ ok: boolean; preferences: Record<string, boolean> }> {
+  return apiRequest('/api/notifications/preferences', { method: 'PUT', body: { preferences } });
+}
+
 export async function getUnifiedNotificationsApi(params?: {
   unreadOnly?: boolean;
   limit?: number;
