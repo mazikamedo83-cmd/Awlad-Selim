@@ -61,7 +61,7 @@ export function resolveCapacitorAppId(
 
 const config: CapacitorConfig = {
   appId: resolveCapacitorAppId(),
-  appName: 'تجارتي ستور - TEJARTY STORE',
+  appName: 'TEJARTY STORE',
   webDir: 'dist',
   server: {
     androidScheme: 'https',
