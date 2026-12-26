@@ -1,47 +1,77 @@
-name: Generate Android Signing Key (One Time)
+name: TEJARTY STORE - Generate Android Signing Key (One Time)
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type GENERATE to create the TEJARTY STORE release signing key"
+        description: "Select GENERATE to create a new production signing key. Do this only once."
         required: true
-        type: string
+        type: choice
+        options:
+          - "NO"
+          - "GENERATE"
 
 permissions:
   contents: read
 
+concurrency:
+  group: tejarty-android-signing-key
+  cancel-in-progress: false
+
 jobs:
   generate:
+    name: Generate one-time Android release keystore
     if: ${{ inputs.confirm == 'GENERATE' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Generate private release keystore
+      - name: Generate and validate private release keystore
         shell: bash
         run: |
           set -euo pipefail
-          STORE_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -v \
-            -keystore tejarty-release.jks \
+          STORE_PASS="$(openssl rand -hex 32)"
+          KEY_PASS="$(openssl rand -hex 32)"
+          KEYSTORE="tejarty-release.jks"
+
+          keytool -genkeypair -noprompt -v \
+            -keystore "$KEYSTORE" \
+            -storetype JKS \
             -storepass "$STORE_PASS" \
             -keypass "$KEY_PASS" \
             -alias tejarty \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Egypt, ST=Egypt, C=EG"
-          base64 -w 0 tejarty-release.jks > ANDROID_KEYSTORE_BASE64.txt
+
+          keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASS" -alias tejarty >/dev/null
+          test -s "$KEYSTORE"
+
+          base64 -w 0 "$KEYSTORE" > ANDROID_KEYSTORE_BASE64.txt
           {
-            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS"
-            echo "ANDROID_KEY_ALIAS=tejarty"
-            echo "ANDROID_KEY_PASSWORD=$KEY_PASS"
+            printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$STORE_PASS"
+            printf 'ANDROID_KEY_ALIAS=tejarty\n'
+            printf 'ANDROID_KEY_PASSWORD=%s\n' "$KEY_PASS"
           } > ANDROID_SIGNING_CREDENTIALS.txt
-          chmod 600 tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
-      - name: Package signing materials
-        run: zip -j TEJARTY-ANDROID-SIGNING-KEY.zip tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
-      - name: Upload one-time private artifact
+
+          chmod 600 "$KEYSTORE" ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+          echo "Keystore generated and validated. Secret values are intentionally not printed."
+          echo "Fingerprint:"
+          keytool -list -v -keystore "$KEYSTORE" -storepass "$STORE_PASS" -alias tejarty 2>/dev/null | grep -E 'SHA256:'
+
+      - name: Package signing materials for private one-time retrieval
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip -j -9 TEJARTY-ANDROID-SIGNING-KEY.zip \
+            tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+          sha256sum TEJARTY-ANDROID-SIGNING-KEY.zip
+
+      - name: Upload private signing artifact (expires after one day)
         uses: actions/upload-artifact@v4
         with:
           name: TEJARTY-ANDROID-SIGNING-KEY-ONE-TIME
           path: TEJARTY-ANDROID-SIGNING-KEY.zip
           retention-days: 1
           if-no-files-found: error
+
+      - name: Remove signing material from runner
+        if: always()
+        run: rm -f tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt TEJARTY-ANDROID-SIGNING-KEY.zip
