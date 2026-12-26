@@ -142,14 +142,6 @@ export interface InvoiceDesignerElement {
   visible?: boolean;
 }
 
-export interface LastThreePriceEntry {
-  date: string;
-  unitPrice: number;
-  quantity: number;
-  unit: string;
-  invoiceNumber: string;
-}
-
 /**
  * Computes total actual pieces/quantity across all active (non-cancelled) invoice line items.
  * Example: [8, 1, 7, 5, 2] => 23 (NOT 5 distinct items). Supports decimal quantities safely.
@@ -689,8 +681,6 @@ export interface DualInvoiceBuildContext {
   /** Optional customer account balances for printing only (never mutates DB balances) */
   previousBalance?: number;
   currentBalance?: number;
-  /** Optional last 3 actual selling prices per product for this customer (Rep invoice ONLY — NEVER Customer copy) */
-  lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   /** Optional issue timestamp & cashier/user name */
   issueTime?: string;
   issuedBy?: string;
@@ -760,8 +750,6 @@ export interface RepPreparationInvoice {
   issuedBy?: string;
   isReprint?: boolean;
   notes?: string;
-  /** Optional last 3 actual confirmed prices for this customer per product (Rep copy ONLY) */
-  lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   currencyLabel: string;
 }
 
