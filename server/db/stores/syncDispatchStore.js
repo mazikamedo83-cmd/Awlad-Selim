@@ -1057,6 +1057,12 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
         });
       }
     }
+    const completedSnapshot = (pendingBatch.operationsSnapshot || []).map((op) =>
+      op.dispatchExecutionMode === 'staged' ? { ...op, status: 'synced', dispatchStage: 'تم الاستلام' } : op
+    );
+    const completedDocSummary = (pendingBatch.docSummary || []).map((item) =>
+      item.status === 'pending_receipt' ? { ...item, status: 'synced' } : item
+    );
     let result;
     if (await isPgMode()) {
       result = await withTransaction(async (client) => {
@@ -1082,8 +1088,10 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
                receipt_notes = CASE WHEN $6 <> '' THEN $6 ELSE receipt_notes END,
                error_message = '',
                rejection_reason = '',
+               operations_snapshot = $8::jsonb,
+               doc_summary = $9::jsonb,
                updated_at = $7::timestamptz
-           WHERE id = $8 AND receipt_status <> 'تم الاستلام'`,
+           WHERE id = $10 AND receipt_status <> 'تم الاستلام'`,
           [
             actor.id,
             actor.fullName || actor.username,
@@ -1092,6 +1100,8 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
             discrepancyDetails ? JSON.stringify(discrepancyDetails) : null,
             receiptNotes,
             now,
+            JSON.stringify(completedSnapshot),
+            JSON.stringify(completedDocSummary),
             batchId,
           ]
         );
@@ -1128,6 +1138,8 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
         if (receiptNotes) target.receiptNotes = receiptNotes;
         target.errorMessage = '';
         target.rejectionReason = '';
+        target.operationsSnapshot = completedSnapshot;
+        target.docSummary = completedDocSummary;
         target.updatedAt = now;
         return { deduplicated: false, batch: sanitizeJsonBatchForViewer(target, actor) };
       });
