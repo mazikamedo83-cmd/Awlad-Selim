@@ -67,6 +67,9 @@ router.use((req, res, next) => {
   const isIncomingCashReceipt =
     req.method === 'POST' && parts.length === 3 &&
     parts[0] === 'rep-transfers' && parts[2] === 'confirm';
+  const isIncomingCashRejection =
+    req.method === 'POST' && parts.length === 3 &&
+    parts[0] === 'rep-transfers' && parts[2] === 'reject';
   const isIncomingItemReceipt =
     req.method === 'POST' && parts.length === 3 &&
     parts[0] === 'rep-item-transfers' && parts[2] === 'status' &&
@@ -76,7 +79,7 @@ router.use((req, res, next) => {
     (path === '/rep-item-transfers' || path === '/rep-custody/return-requests');
   const isTechnicalVanSetup = req.method === 'POST' && path === '/rep-van-warehouse';
 
-  if (isManualDispatch || isIncomingCashReceipt || isIncomingItemReceipt || isLocalRequest || isTechnicalVanSetup) {
+  if (isManualDispatch || isIncomingCashReceipt || isIncomingCashRejection || isIncomingItemReceipt || isLocalRequest || isTechnicalVanSetup) {
     return next();
   }
 
