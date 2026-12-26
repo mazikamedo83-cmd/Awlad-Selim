@@ -61,8 +61,12 @@ router.use(requireAuth);
  router.use((req, _res, next) => {
    if (req.auth?.user?.role !== 'representative') return next();
    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const invoicePathParts = String(req.path || '').split('/').filter(Boolean);
   const isIncomingPurchaseReceipt =
-    req.method === 'POST' && /^\\/purchase\\/[^/]+\\/(receive|reject)$/.test(req.path);
+    req.method === 'POST' &&
+    invoicePathParts.length === 3 &&
+    invoicePathParts[0] === 'purchase' &&
+    ['receive', 'reject'].includes(invoicePathParts[2]);
  
    if (isIncomingPurchaseReceipt) return next();
    throw new AppError(
