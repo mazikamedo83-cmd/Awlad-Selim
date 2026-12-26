@@ -199,6 +199,29 @@ async function findSyncOpDeduplication(userId, operationId) {
   ) || null;
 }
 
+async function updateSyncOpLog(userId, operationId, patch) {
+  if (!userId || !operationId) return;
+  if (await isPgMode()) {
+    const pool = getPool();
+    await pool.query(
+      `UPDATE sync_operation_logs
+       SET status = $1, response_json = $2::jsonb,
+           entity_id = COALESCE($3, entity_id)
+       WHERE user_id = $4 AND operation_id = $5`,
+      [patch.status, JSON.stringify(patch.responseJson || {}), patch.entityId || null, userId, operationId]
+    );
+    return;
+  }
+  await withJsonTransaction((db) => {
+    const row = (db.syncOperationLogs || []).find((item) => item.userId === userId && item.operationId === operationId);
+    if (row) {
+      row.status = patch.status;
+      row.responseJson = patch.responseJson || {};
+      if (patch.entityId) row.entityId = patch.entityId;
+    }
+  });
+}
+
 async function recordSyncOpLog(entry) {
   const id = generateServerId('SYNL');
   const now = nowIso();
@@ -1857,6 +1880,7 @@ router.post(
       applySingleOperation,
       findSyncOpDeduplication,
       recordSyncOpLog,
+      updateSyncOpLog,
       checkSyncPushRbacPrecheck,
     });
     res.json({ ok: true, ...result });
@@ -2793,6 +2817,7 @@ async function executeUnifiedManualReceive(req, options = {}) {
           applySingleOperation,
           findSyncOpDeduplication,
           recordSyncOpLog,
+          updateSyncOpLog,
           checkSyncPushRbacPrecheck,
         }
       );
