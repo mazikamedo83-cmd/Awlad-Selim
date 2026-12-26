@@ -52,6 +52,18 @@ test('2. Screen refresh is local-only and never performs an implicit Receive', (
   assert.ok(!refreshBlock.includes('/api/admin/bootstrap'), 'Screen refresh must never pull the admin bootstrap');
 });
 
+test('3. Customer reconnect retries media only and never replays pending cart writes', () => {
+  const portal = read('src/components/modules/mobile/CustomerPortal.tsx');
+  const start = portal.indexOf('const handleOnline = () =>');
+  const end = portal.indexOf('const handlePageHide', start);
+  assert.ok(start !== -1 && end > start, 'Customer online handler must exist');
+  const onlineBlock = portal.slice(start, end);
+  assert.ok(onlineBlock.includes('clearTaxonomyMediaFailures'), 'Reconnect should clear media retry cooldowns');
+  assert.ok(onlineBlock.includes('setFailedImageIds'), 'Reconnect should allow failed images to retry');
+  assert.ok(!onlineBlock.includes('executePendingCartSyncForCustomer'), 'Reconnect must never sync customer cart writes');
+  assert.ok(!onlineBlock.includes('flushPendingCartSave'), 'Reconnect must not flush pending cart writes');
+});
+
 test('2. SSE is completely removed from DataContext, api.ts, server/app.js, and server/realtime/hub.js', () => {
   const ctx = read('src/context/DataContext.tsx');
   const api = read('src/services/api.ts');
