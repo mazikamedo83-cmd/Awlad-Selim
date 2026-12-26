@@ -2,7 +2,6 @@ name: Build TEJARTY STORE Windows Release
 
 on:
   workflow_call:
-  workflow_dispatch:
 
 permissions:
   contents: read
