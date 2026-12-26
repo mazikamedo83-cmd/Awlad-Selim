@@ -2234,7 +2234,7 @@ async function attachPreviousCustomerSalePrices(rows, actor) {
          SELECT * FROM UNNEST(
            $1::text[], $2::text[], $3::text[], $4::text[],
            $5::date[], $6::timestamptz[], $7::numeric[], $8::text[]
-         ) AS t(row_id, customer_id, product_id, invoice_id, current_date, current_created_at, unit_factor, unit)
+         ) AS t(row_id, customer_id, product_id, invoice_id, current_invoice_date, current_created_at, unit_factor, unit)
        ),
        ranked AS (
          SELECT t.row_id, ii.unit_price, ii.quantity, ii.unit, i.date, i.invoice_number,
@@ -2251,7 +2251,7 @@ async function attachPreviousCustomerSalePrices(rows, actor) {
          WHERE i.type = 'sales'
            AND i.status = 'confirmed'
            AND i.id <> t.invoice_id
-           AND ROW(i.date, i.created_at, i.id) < ROW(t.current_date, t.current_created_at, t.invoice_id)
+           AND ROW(i.date, i.created_at, i.id) < ROW(t.current_invoice_date, t.current_created_at, t.invoice_id)
            AND COALESCE(i.offer_discount_total, 0) = 0
            AND COALESCE(i.cart_offer_discount, 0) = 0
            AND i.cart_offer_id IS NULL
