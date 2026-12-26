@@ -106,6 +106,9 @@ type SortColumnKey =
   | 'quantity'
   | 'unit'
   | 'priceOrTotal'
+  | 'previousPrice1'
+  | 'previousPrice2'
+  | 'previousPrice3'
   | 'valueOrPaid'
   | 'movementOrRemaining'
   | 'employeeName'
@@ -127,6 +130,9 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'quantity', label: 'الكمية', labelEn: 'Qty', align: 'center' },
   { key: 'unit', label: 'الوحدة', labelEn: 'Unit', align: 'center' },
   { key: 'priceOrTotal', label: 'السعر', labelEn: 'Price', align: 'center' },
+  { key: 'previousPrice1', label: 'السعر السابق 1', labelEn: 'Previous Price 1', align: 'center' },
+  { key: 'previousPrice2', label: 'السعر السابق 2', labelEn: 'Previous Price 2', align: 'center' },
+  { key: 'previousPrice3', label: 'السعر السابق 3', labelEn: 'Previous Price 3', align: 'center' },
   { key: 'valueOrPaid', label: 'القيمة', labelEn: 'Value', align: 'center' },
   { key: 'movementOrRemaining', label: 'الحركة', labelEn: 'Movement', align: 'right' },
   { key: 'employeeName', label: 'الموظف', labelEn: 'Employee', align: 'center' },
@@ -193,20 +199,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const { currentUser, hasPermission } = useAuth();
   const { t, dir, isRtl, language } = usePreferences();
   const isRepRole = currentUser?.role === 'representative';
-  const visibleColumns = useMemo(
-    () =>
-      isRepRole
-        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'cashboxName')
-        : TABLE_COLUMNS,
-    [isRepRole]
-  );
-  const visibleColSpan = visibleColumns.length;
   const currency = t(settings.currency || 'ج.م');
 
   const [viewMode, setViewMode] = useState<'unified_grid' | 'item_lifecycle' | 'store_analytics'>(
     initialTab === 'item_movement' ? 'item_lifecycle' : initialTab === 'store_analytics' ? 'store_analytics' : 'unified_grid'
   );
   const [reportType, setReportType] = useState<ComprehensiveReportTypeKey>('sales_invoices');
+  const visibleColumns = useMemo(() => {
+    let columns = TABLE_COLUMNS.filter((column) =>
+      reportType === 'sales_items' || !['previousPrice1', 'previousPrice2', 'previousPrice3'].includes(column.key)
+    );
+    if (isRepRole) columns = columns.filter((column) => !['profit', 'profitPercent', 'cashboxName'].includes(column.key));
+    return columns;
+  }, [isRepRole, reportType]);
+  const visibleColSpan = visibleColumns.length;
   const [periodPreset, setPeriodPreset] = useState<'today' | 'this_month' | 'prev_month' | 'this_year' | 'prev_year' | 'all_time' | 'custom'>(
     initialTab === 'item_movement' ? 'all_time' : 'today'
   );
@@ -1852,6 +1858,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {fmtMoney(r.priceOrTotal)}
                               </td>
+                              {reportType === 'sales_items' && (
+                                <>
+                                  <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.previousPrice1 == null ? '-' : fmtMoney(r.previousPrice1)}</td>
+                                  <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.previousPrice2 == null ? '-' : fmtMoney(r.previousPrice2)}</td>
+                                  <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.previousPrice3 == null ? '-' : fmtMoney(r.previousPrice3)}</td>
+                                </>
+                              )}
                               {/* 5. القيمة / مدفوع */}
                               <td className={`px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap ${valueCellHighlight}`}>
                                 {fmtMoney(r.valueOrPaid)}
