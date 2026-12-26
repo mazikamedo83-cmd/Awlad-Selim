@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, X, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react';
+import { Bell, CheckCheck, X, ArrowLeft, ArrowRight, Volume2, VolumeX, Settings2 } from 'lucide-react';
 import { MobileNotificationItem } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
@@ -30,6 +30,11 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try { return window.localStorage.getItem('tejarty_notification_sound') !== 'off'; } catch { return true; }
   });
+  const [vibrationEnabled, setVibrationEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_vibration') === 'on'; } catch { return false; } });
+  const [orderAlertsEnabled, setOrderAlertsEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_orders') !== 'off'; } catch { return true; } });
+  const [marketingAlertsEnabled, setMarketingAlertsEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_marketing') !== 'off'; } catch { return true; } });
+  const [quietHoursEnabled, setQuietHoursEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_quiet_hours') === 'on'; } catch { return false; } });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const {
     items: visibleNotifications,
     totalCount: serverTotalNotifications,
@@ -55,8 +60,19 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
     const previous = previousNotificationIdsRef.current;
     previousNotificationIdsRef.current = current;
     if (!previous || !soundEnabled) return;
-    const hasNewUnread = (notifications || []).some((item) => !previous.has(String(item.id)) && item.isRead === false);
-    if (!hasNewUnread) return;
+    const hour = new Date().getHours();
+    const quietNow = quietHoursEnabled && (hour >= 22 || hour < 8);
+    const hasNewUnread = (notifications || []).some((item) => {
+      if (previous.has(String(item.id)) || item.isRead !== false) return false;
+      const type = String(item.type || '').toLowerCase();
+      const marketing = type.includes('offer') || type.includes('marketing') || type.includes('promotion');
+      const order = type.includes('order') || type.includes('invoice') || type.includes('delivery');
+      return (!marketing || marketingAlertsEnabled) && (!order || orderAlertsEnabled);
+    });
+    if (!hasNewUnread || quietNow) return;
+    if (vibrationEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try { navigator.vibrate([80, 45, 80]); } catch {}
+    }
     try {
       const AudioContextCtor = window.AudioContext;
       if (!AudioContextCtor) return;
@@ -81,7 +97,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
     } catch {
       // Sound is optional; notification delivery must never depend on audio support.
     }
-  }, [notifications, soundEnabled]);
+  }, [notifications, soundEnabled, vibrationEnabled, orderAlertsEnabled, marketingAlertsEnabled, quietHoursEnabled]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -123,6 +139,9 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
             </h3>
           </div>
           <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setSettingsOpen((value) => !value)} className="h-8 w-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer" aria-label={t('إعدادات الإشعارات', 'Notification settings')}>
+              <Settings2 className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -157,6 +176,28 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
           </div>
         </div>
 
+        {settingsOpen && (
+          <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 dark:bg-[#122746] space-y-2 text-xs">
+            <p className="font-black text-slate-800 dark:text-white">{t('تفضيلات الإشعارات على هذا الجهاز', 'Notification preferences on this device')}</p>
+            {[
+              { label: t('صوت الإشعارات', 'Notification sound'), value: soundEnabled, set: setSoundEnabled, key: 'tejarty_notification_sound' },
+              { label: t('اهتزاز الجهاز', 'Device vibration'), value: vibrationEnabled, set: setVibrationEnabled, key: 'tejarty_notification_vibration' },
+              { label: t('تنبيهات الطلبات والفواتير', 'Orders and invoices'), value: orderAlertsEnabled, set: setOrderAlertsEnabled, key: 'tejarty_notification_orders' },
+              { label: t('تنبيهات العروض والتسويق', 'Offers and marketing'), value: marketingAlertsEnabled, set: setMarketingAlertsEnabled, key: 'tejarty_notification_marketing' },
+              { label: t('عدم الإزعاج من 10 مساءً إلى 8 صباحًا', 'Do not disturb, 10 PM–8 AM'), value: quietHoursEnabled, set: setQuietHoursEnabled, key: 'tejarty_notification_quiet_hours' },
+            ].map((setting) => (
+              <label key={setting.key} className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+                <span className="text-slate-700 dark:text-slate-200">{setting.label}</span>
+                <input type="checkbox" checked={setting.value} onChange={(event) => {
+                  const next = event.target.checked;
+                  setting.set(next);
+                  try { window.localStorage.setItem(setting.key, next ? 'on' : 'off'); } catch {}
+                }} className="h-4 w-4 accent-blue-700" />
+              </label>
+            ))}
+            <p className="text-[10px] text-slate-500">{t('الإعدادات دي خاصة بالجهاز الحالي. عدم الإزعاج بيوقف الصوت والاهتزاز فقط، والإشعارات بتفضل محفوظة داخل التطبيق.', 'These settings apply to this device. Do not disturb mutes sound and vibration; notifications remain available in the app.')}</p>
+          </div>
+        )}
         <div ref={scrollListRef} className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {notifications.length === 0 ? (
             <div className="p-3 text-center space-y-1 text-slate-500 text-xs">
