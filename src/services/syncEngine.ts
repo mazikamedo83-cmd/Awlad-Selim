@@ -1733,7 +1733,7 @@ export async function sendDispatchBatchToServer(params: {
       batch: SyncDispatchBatch;
       opResults?: Array<{
         operationId: string;
-        status: 'synced' | 'failed' | 'needs_review';
+        status: 'synced' | 'pending_receipt' | 'failed' | 'needs_review';
         error?: string;
         conflictId?: string;
         conflict?: SyncConflictRecord;
@@ -1762,13 +1762,25 @@ export async function sendDispatchBatchToServer(params: {
     const updatedQueue = queue.map((q) => {
       if (!orderedOps.some((o) => o.operationId === q.operationId)) return q;
       const r = resultMap.get(q.operationId);
-      if (!r || r.status === 'synced') {
+      if (!r || r.status === 'pending_receipt') {
+        return {
+          ...q,
+          status: 'pending' as const,
+          holdForDispatchBatch: true,
+          dispatchBatchId: serverBatch.id,
+          dispatchStage: 'في انتظار الاستلام' as SyncDispatchBatchStatus,
+          lastError: undefined,
+          nextRetryAt: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      if (r.status === 'synced') {
         return {
           ...q,
           status: 'synced' as const,
           holdForDispatchBatch: false,
           dispatchBatchId: serverBatch.id,
-          dispatchStage: 'تم الإرسال' as SyncDispatchBatchStatus,
+          dispatchStage: 'تم الاستلام' as SyncDispatchBatchStatus,
           lastError: undefined,
           nextRetryAt: undefined,
           updatedAt: new Date().toISOString(),
@@ -1807,7 +1819,7 @@ export async function sendDispatchBatchToServer(params: {
     const opResultsList = Array.isArray(res.opResults) ? res.opResults : [];
     const batchFailedCount = opResultsList.filter((r) => r.status === 'failed').length;
     const batchConflictCount = opResultsList.filter((r) => r.status === 'needs_review').length;
-    const batchSyncedCount = Math.max(0, orderedOps.length - batchFailedCount - batchConflictCount);
+    const batchSyncedCount = 0;
     const batchAllClean = batchFailedCount === 0 && batchConflictCount === 0;
 
     await recordSyncRefreshSummary('last_send_summary', userId, {
@@ -1826,7 +1838,7 @@ export async function sendDispatchBatchToServer(params: {
     onProgress?.({
       percent: 100,
       stage: batchAllClean
-        ? tr('اكتمل الإرسال بنجاح', 'Sent successfully')
+        ? tr('تم إرسال الدفعة وهي في انتظار استلام الإدارة', 'Batch sent and awaiting admin receipt')
         : tr('تم إرسال الدفعة مع وجود عمليات تحتاج مراجعة', 'Batch sent with items needing review'),
     });
 
