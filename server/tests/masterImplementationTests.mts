@@ -79,13 +79,6 @@ try {
     currencyLabel: 'ج.م',
     customerPhone: '01000000000',
     customerAddress: 'شارع الجمهورية',
-    lastThreePricesByProduct: {
-      'p-1': [
-        { date: '2026-12-01', invoiceNumber: 'INV-OLD-1', unitPrice: 120, quantity: 2, unit: 'كرتونة' },
-        { date: '2026-12-05', invoiceNumber: 'INV-OLD-2', unitPrice: 122, quantity: 3, unit: 'كرتونة' },
-        { date: '2026-12-10', invoiceNumber: 'INV-OLD-3', unitPrice: 124, quantity: 1, unit: 'كرتونة' },
-      ],
-    },
   });
 
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, { companyName: 'تجارتي ستور' }, { format: 'thermal80' });
