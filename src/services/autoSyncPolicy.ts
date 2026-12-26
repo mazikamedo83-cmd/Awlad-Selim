@@ -9,9 +9,10 @@
  * so both client and server enforce identical separation.
  */
 
-// Retained as zero-valued compatibility exports: no timer-based business sync is permitted.
-export const AUTO_SYNC_INTERVAL_MS = 0;
-export const AUTO_SYNC_FOREGROUND_MIN_GAP_MS = 0;
+// Background polling is permitted only for technical deltas. Callers must still
+// apply isAutoDeltaPushBlocked before queue submission; manual dispatch is never polled.
+export const AUTO_SYNC_INTERVAL_MS = 10_000;
+export const AUTO_SYNC_FOREGROUND_MIN_GAP_MS = 10_000;
 
 /**
  * Operations belonging exclusively to the manual Branch <-> Representative
