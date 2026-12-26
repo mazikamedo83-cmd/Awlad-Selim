@@ -368,6 +368,8 @@ async function runFullModeAudit(modeName) {
             canManageAccounts: true,
             canViewReports: true,
             canManageInventory: true,
+            // Price history is no longer role-implied; the manager grants it explicitly.
+            canViewCustomerPriceHistory: true,
           },
         },
       });
