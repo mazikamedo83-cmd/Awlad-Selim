@@ -1,0 +1,47 @@
+name: Generate Android Signing Key (One Time)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type GENERATE to create the TEJARTY STORE release signing key"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: ${{ inputs.confirm == 'GENERATE' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate private release keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -v \
+            -keystore tejarty-release.jks \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -alias tejarty \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Zagazig, ST=Sharqia, C=EG"
+          base64 -w 0 tejarty-release.jks > ANDROID_KEYSTORE_BASE64.txt
+          {
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS"
+            echo "ANDROID_KEY_ALIAS=tejarty"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS"
+          } > ANDROID_SIGNING_CREDENTIALS.txt
+          chmod 600 tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+      - name: Package signing materials
+        run: zip -j TEJARTY-ANDROID-SIGNING-KEY.zip tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+      - name: Upload one-time private artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEJARTY-ANDROID-SIGNING-KEY-ONE-TIME
+          path: TEJARTY-ANDROID-SIGNING-KEY.zip
+          retention-days: 1
+          if-no-files-found: error
