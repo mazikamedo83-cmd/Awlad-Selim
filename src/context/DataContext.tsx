@@ -4505,23 +4505,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic background push/pull is intentionally disabled.
-  // Business data is synchronized only through the explicit Send / Receive workflow.
-  // Keep passive connectivity monitoring so the UI can show online/offline state.
+  // Technical-only background synchronization runs every 10 seconds.
+  // Financial, stock, custody, and manual dispatch operations remain excluded;
+  // representative Send / Receive is still handled only by the manual workflow.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
     let disposed = false;
+    const runTechnicalTick = () => {
+      if (disposed || autoSyncAuthStoppedRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void triggerTechnicalOutboxSync({
+        pullDelta: true,
+        silent: true,
+        skipFinancialAndManualOps: true,
+        syncChannel: 'technical_delta',
+      });
+    };
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
       if (disposed) return;
       setIsServerReachable(connected);
       setNetworkStatus(connected ? 'connected' : 'disconnected');
-      if (!connected) setLastAutoSyncError(null);
+      if (!connected) {
+        setLastAutoSyncError(null);
+        return;
+      }
+      runTechnicalTick();
     });
+    runTechnicalTick();
+    const intervalId = window.setInterval(runTechnicalTick, AUTO_SYNC_INTERVAL_MS);
     return () => {
       disposed = true;
+      window.clearInterval(intervalId);
       unsubscribeNet();
     };
-  }, [isAuthenticated, currentUser?.id, isInitialLoaded]);
+  }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
