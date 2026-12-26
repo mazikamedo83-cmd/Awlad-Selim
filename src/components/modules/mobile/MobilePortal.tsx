@@ -47,7 +47,7 @@ import {
 } from '../../../utils/branding';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleNumber, formatLocaleTime } from '../../../i18n/translator';
-import { getStoredTokens } from '../../../services/api';
+import { getStoredTokens, getNotificationPreferencesApi, saveNotificationPreferencesApi } from '../../../services/api';
 import { registerAndroidBackButton } from '../../../services/native';
 import { MobileNotificationItem } from '../../../types';
 import { CustomerPortal, CustomerTabKey } from './CustomerPortal';
@@ -104,6 +104,7 @@ export const MobilePortal: React.FC = () => {
     soundEnabled: boolean;
     dispatchAlerts: boolean;
     orderAlerts: boolean;
+    marketingAlerts: boolean;
   }>(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(notifStorageKey) : null;
@@ -113,12 +114,13 @@ export const MobilePortal: React.FC = () => {
           soundEnabled: parsed.soundEnabled !== false,
           dispatchAlerts: parsed.dispatchAlerts !== false,
           orderAlerts: parsed.orderAlerts !== false,
+          marketingAlerts: parsed.marketingAlerts !== false,
         };
       }
     } catch {
       // ignore storage errors
     }
-    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true };
+    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true, marketingAlerts: true };
   });
 
   useEffect(() => {
@@ -131,6 +133,7 @@ export const MobilePortal: React.FC = () => {
             soundEnabled: parsed.soundEnabled !== false,
             dispatchAlerts: parsed.dispatchAlerts !== false,
             orderAlerts: parsed.orderAlerts !== false,
+            marketingAlerts: parsed.marketingAlerts !== false,
           });
         }
       } catch {
@@ -149,12 +152,27 @@ export const MobilePortal: React.FC = () => {
     };
   }, [notifStorageKey]);
 
-  const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts') => {
+  useEffect(() => {
+    if (!currentUser?.id || isOfflineSession) return;
+    let active = true;
+    getNotificationPreferencesApi().then(({ preferences }) => {
+      if (!active || !preferences) return;
+      setNotifPrefs((prev) => {
+        const next = { ...prev, ...preferences };
+        try { window.localStorage.setItem(notifStorageKey, JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser?.id, isOfflineSession, notifStorageKey]);
+
+  const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts' | 'marketingAlerts') => {
     setNotifPrefs((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       try {
         window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
         window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
+        if (key === 'marketingAlerts' || key === 'orderAlerts' || key === 'soundEnabled') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
       } catch {
         // ignore storage errors
       }
@@ -1042,6 +1060,10 @@ export const MobilePortal: React.FC = () => {
                       onChange={() => toggleNotifPref('orderAlerts')}
                       className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer"
                     />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 px-1.5 py-1 rounded bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] cursor-pointer">
+                    <span className="font-bold text-[11px] text-slate-700 dark:text-[#DCE6F5]">{t('تنبيهات العروض والخصومات الجديدة', 'New Offers & Promotions')}</span>
+                    <input type="checkbox" checked={notifPrefs.marketingAlerts} onChange={() => toggleNotifPref('marketingAlerts')} className="w-4 h-4 accent-[#003589] dark:accent-[#3B82F6] cursor-pointer" />
                   </label>
                 </div>
               </div>
