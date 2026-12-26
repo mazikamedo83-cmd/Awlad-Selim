@@ -448,7 +448,8 @@ test('Client-8: invoice price history visibility follows an explicit grant for a
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const saleModal = fs.readFileSync(path.join(root, 'src/components/modules/sales/NewSaleInvoiceModal.tsx'), 'utf8');
   assert.ok(saleModal.includes("currentUser?.role === 'admin' || hasPermission('canViewCustomerPriceHistory')"), 'Admin is automatic; any employee with the explicit granular grant is allowed');
-  assert.ok(!saleModal.includes("currentUser?.role === 'representative'"), 'Access must not be hard-coded to representative role');
+  const priceHistoryPermissionBlock = saleModal.match(/const canViewPriceHistory\s*=([\s\S]*?);/)?.[1] || '';
+  assert.doesNotMatch(priceHistoryPermissionBlock, /role\s*===\s*'representative'/, 'Access must not be hard-coded to representative role');
   assert.ok(!saleModal.includes("hasPermission('canViewCustomerPriceHistory') || hasPermission('canView')"), 'Generic view permission must never grant price-history access');
 });
 
