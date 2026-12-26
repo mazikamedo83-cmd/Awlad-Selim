@@ -10073,7 +10073,13 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
 }
 
 export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey = '') {
-  if (actor.role !== 'admin' && !actor.permissions?.canManageInventory && !actor.permissions?.canApprove && !actor.permissions?.canManageTransfers) {
+  if (
+    actor.role !== 'representative' &&
+    actor.role !== 'admin' &&
+    !actor.permissions?.canManageInventory &&
+    !actor.permissions?.canApprove &&
+    !actor.permissions?.canManageTransfers
+  ) {
     throw new AppError(403, 'ليس لديك صلاحية تسجيل تسويات أو توالف عهدة المناديب', 'FORBIDDEN_CUSTODY_ADJUSTMENT');
   }
   const rep = await resolveTargetRepAndVan(payload.representativeId, actor);
