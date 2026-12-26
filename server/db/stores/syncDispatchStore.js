@@ -1046,6 +1046,10 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
             'DISPATCH_OPERATION_PROCESSING_REVIEW'
           );
         }
+        if (deps.checkSyncPushRbacPrecheck) {
+          const rbacFailure = deps.checkSyncPushRbacPrecheck(op, senderAuth);
+          if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
+        }
         if (!deps.updateSyncOpLog) {
           throw new AppError(503, 'حماية منع التكرار غير متاحة؛ لم يتم ترحيل الدفعة', 'DISPATCH_IDEMPOTENCY_UNAVAILABLE');
         }
@@ -1059,10 +1063,6 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
           status: 'processing',
           responseJson: { dispatchBatchId: pendingBatch.id, stage: 'receipt_apply_started' },
         });
-        if (deps.checkSyncPushRbacPrecheck) {
-          const rbacFailure = deps.checkSyncPushRbacPrecheck(op, senderAuth);
-          if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
-        }
         const result = await deps.applySingleOperation(op, senderAuth);
         registerCreatedLocalIdMapping(op, result, localIdMap);
         await deps.updateSyncOpLog(pendingBatch.senderUserId, op.operationId, {
