@@ -2,6 +2,9 @@ name: TEJARTY STORE - Build & Release Trial Packages (Windows EXE & Android APK)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/complete-first-three-audit-items-20261226
 
 permissions:
   contents: read
