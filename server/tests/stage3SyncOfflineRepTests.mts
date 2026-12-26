@@ -362,7 +362,6 @@ try {
           canEdit: true,
           canManageSales: true,
           canCreatePurchase: true,
-          canManagePurchases: true,
           canSend: true,
           canReceive: true,
         },
