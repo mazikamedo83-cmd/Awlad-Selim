@@ -1033,7 +1033,7 @@ export async function executeManualSendSync(params: {
   const selectedSet = operationIds && operationIds.length > 0 ? new Set(operationIds) : null;
   const targetOps = queue
     .filter((item) => {
-      if (item.status === 'synced') return false;
+      if (item.status === 'synced' || item.holdForDispatchBatch || item.dispatchStage === 'في انتظار الاستلام') return false;
       if (selectedSet && !selectedSet.has(item.operationId)) return false;
       return true;
     })
