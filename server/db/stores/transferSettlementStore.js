@@ -1862,6 +1862,13 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
                  AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
               [transferRow.id, transferRow.request_number, docId]
             );
+            await client.query(
+              `UPDATE treasury_ledger_entries
+               SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+               WHERE related_doc_id = $3
+                 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+              [transferRow.id, transferRow.request_number, docId]
+            );
           }
         }
       }
@@ -2087,6 +2094,12 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             if (String(tx.relatedDocId || '') === docId && !tx.linkedRepTransferId) {
               tx.linkedRepTransferId = transferObj.id;
               tx.linkedRepTransferNumber = transferObj.requestNumber;
+            }
+          }
+          for (const entry of db.treasuryLedgerEntries || []) {
+            if (String(entry.relatedDocId || '') === docId && !entry.linkedRepTransferId) {
+              entry.linkedRepTransferId = transferObj.id;
+              entry.linkedRepTransferNumber = transferObj.requestNumber;
             }
           }
         }
