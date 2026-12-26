@@ -245,7 +245,10 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       const width = Math.max(800, Math.ceil(content.scrollWidth || 800));
       const height = Math.max(600, Math.ceil(content.scrollHeight || 600));
       const serialized = new XMLSerializer().serializeToString(content);
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><xhtml:div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;min-height:${height}px;background:#fff;">${serialized}</xhtml:div></foreignObject></svg>`;
+      const inlineStyles = Array.from(parsed.head.querySelectorAll('style'))
+        .map((style) => style.outerHTML)
+        .join('');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><xhtml:div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;min-height:${height}px;background:#fff;">${inlineStyles}${serialized}</xhtml:div></foreignObject></svg>`;
       const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
       try {
         const image = new Image();
