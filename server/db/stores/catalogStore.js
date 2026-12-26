@@ -560,6 +560,16 @@ export async function createCustomer(payload, actor) {
 }
 
 function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
+  // Validate only phone values supplied by this update. Legacy stored values must not
+  // block unrelated edits; untouched values remain available for gradual cleanup.
+  if (Array.isArray(updates.phones)) {
+    for (const entry of updates.phones) {
+      assertValidEgyptianPhone(typeof entry === 'string' ? entry : entry?.number ?? entry?.phone, { fieldLabel: 'رقم هاتف العميل' });
+    }
+  } else {
+    if (updates.phone !== undefined) assertValidEgyptianPhone(updates.phone, { fieldLabel: 'رقم هاتف العميل' });
+    if (updates.secondaryPhone !== undefined) assertValidEgyptianPhone(updates.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  }
   let nextPhones;
   if (Array.isArray(updates.phones)) {
     nextPhones = normalizeCustomerPhonesList(updates.phones, '', '');
@@ -663,9 +673,6 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
-      for (const entry of nextPhones || []) {
-        assertValidEgyptianPhone(entry?.number ?? entry?.phone, { fieldLabel: 'رقم هاتف العميل' });
-      }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
         : updates.creditLimit !== undefined
