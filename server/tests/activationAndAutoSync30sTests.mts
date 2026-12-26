@@ -108,9 +108,9 @@ function sleep(ms: number) {
 async function runPolicyUnitTests() {
   console.log('\n=== Client Policy Unit Tests (autoSyncPolicy.ts) ===');
 
-  await test('[Unit] Automatic business sync timers are disabled', () => {
-    assert.equal(AUTO_SYNC_INTERVAL_MS, 0);
-    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 0);
+  await test('[Unit] Background polling is fixed at 10 seconds for technical-only sync', () => {
+    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
+    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
   });
 
   await test('[Unit] isAutoDeltaPushBlocked strictly blocks invoices, collections, treasury, custody, and stock-transfer ops', () => {
