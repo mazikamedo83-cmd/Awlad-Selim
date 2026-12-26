@@ -4534,91 +4534,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic 10-second Delta Sync scheduler (Windows & Android, offline-first).
-  // Strictly polls incremental changes (?since=) and pushes only safe non-financial/non-dispatch operations.
-  // NEVER touches manual Send/Receive dispatch batches, invoices, collections, treasury/cashboxes, or custody approvals.
+  // Automatic background push/pull is intentionally disabled.
+  // Business data is synchronized only through the explicit Send / Receive workflow.
+  // Keep passive connectivity monitoring so the UI can show online/offline state.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
     let disposed = false;
-
-    const runAutoDeltaTick = (forceFull = false) => {
-      if (disposed || autoSyncAuthStoppedRef.current) return;
-      if (isDbUnavailableRef.current) return;
-      if (typeof window !== 'undefined' && Boolean((window as any).awladDesktop?.offlineMode)) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setIsServerReachable(false);
-        setNetworkStatus('disconnected');
-        return;
-      }
-      if (isSyncingRef.current || technicalSyncPromiseRef.current) return;
-      void triggerTechnicalOutboxSync({
-        forceRetryFailed: false,
-        pullDelta: true,
-        forceFullPull: forceFull,
-        silent: true,
-        skipFinancialAndManualOps: true,
-        syncChannel: 'technical_delta',
-      });
-    };
-
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
       if (disposed) return;
-      const wasOffline = !isServerReachableRef.current;
       setIsServerReachable(connected);
-      if (!connected) {
-        setNetworkStatus('disconnected');
-        setLastAutoSyncError(null);
-      } else {
-        setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
-        if (wasOffline) {
-          runAutoDeltaTick(false);
-        }
-      }
+      setNetworkStatus(connected ? 'connected' : 'disconnected');
+      if (!connected) setLastAutoSyncError(null);
     });
-
-    const unsubscribeFg = subscribeAppForeground(() => {
-      if (disposed) return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
-    });
-
-    const handleVisibility = () => {
-      if (disposed || document.visibilityState !== 'visible') return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
-
-    const handleBrowserOnline = () => {
-      if (disposed) return;
-      setIsServerReachable(true);
-      runAutoDeltaTick(false);
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleBrowserOnline);
-    }
-
-    const intervalId = window.setInterval(() => {
-      runAutoDeltaTick(false);
-    }, AUTO_SYNC_INTERVAL_MS);
-
     return () => {
       disposed = true;
-      window.clearInterval(intervalId);
       unsubscribeNet();
-      unsubscribeFg();
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleBrowserOnline);
-      }
     };
-  }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
+  }, [isAuthenticated, currentUser?.id, isInitialLoaded]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
