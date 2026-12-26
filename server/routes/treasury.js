@@ -53,6 +53,27 @@ function requireStaffOrRep(req, _res, next) {
 
 router.use(requireStaffOrRep);
 
+// Representative financial mutations must be part of the explicit Send & Receive batch.
+// The only direct treasury mutation retained for representatives is confirming receipt
+// of an incoming admin-created transfer; outgoing balances/collections/expenses are
+// staged locally and reach the server through the manual batch endpoint.
+router.use((req, _res, next) => {
+  if (req.auth?.user?.role !== 'representative') return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+
+  const isManualBatchDispatch = req.method === 'POST' && req.path === '/sync/batch';
+  const isIncomingTransferReceipt =
+    req.method === 'POST' && /^\\/transfers\\/[^/]+\\/confirm-receipt$/.test(req.path);
+
+  if (isManualBatchDispatch || isIncomingTransferReceipt) return next();
+
+  throw new AppError(
+    409,
+    'لا يمكن إرسال أو تسجيل حركة مالية مباشرة. احفظ الحركة محليًا ثم أرسل كل العمليات من شاشة الإرسال والاستلام اليدوي.',
+    'MANUAL_DISPATCH_REQUIRED'
+  );
+});
+
 function getIdemKey(req) {
   const raw = req.get('Idempotency-Key') || req.get('X-Idempotency-Key') || req.body?.idempotencyKey || '';
   return String(raw || '').trim() || null;
