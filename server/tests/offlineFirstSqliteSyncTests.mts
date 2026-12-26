@@ -345,6 +345,27 @@ try {
     assert.equal(queueAfterRestart[0].operationId, 'OP-SQLITE-ATOMIC-1');
     const prodAfterRestart = await localDb.searchProductsLocal('6220001112223', { limit: 10 });
     assert.equal(prodAfterRestart.length, 1);
+
+    // Media writes/reads must obey the configured SQLite backend rather than
+    // silently falling back to a stale legacy store after a SQLite failure.
+    await localDb.writeMedia('migration-media-test', 'data:image/png;base64,QUJD');
+    assert.equal(await localDb.readMedia('migration-media-test'), 'data:image/png;base64,QUJD');
+
+    const healthyAdapter = createAdapterForEngine(engine);
+    registerCustomSqliteDriver({
+      ...healthyAdapter,
+      async writeMedia() { throw new Error('simulated SQLite media write failure'); },
+      async readMedia() { throw new Error('simulated SQLite media read failure'); },
+    });
+    await assert.rejects(
+      () => localDb.writeMedia('migration-media-failure', 'data:image/png;base64,REVG'),
+      /simulated SQLite media write failure/
+    );
+    await assert.rejects(
+      () => localDb.readMedia('migration-media-test'),
+      /simulated SQLite media read failure/
+    );
+    registerCustomSqliteDriver(healthyAdapter);
   });
 
   // Boot real Express server + pg-mem PostgreSQL schema
