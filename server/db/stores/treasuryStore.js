@@ -3619,6 +3619,15 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup) return dup;
       }
+      // Keep client UUID deduplication anchored to the business row as well as
+      // the generic idempotency store, so retries remain safe after cache cleanup.
+      if (clientUuid) {
+        const dupRow = await client.query(
+          `SELECT * FROM rep_custody_settlements WHERE client_uuid = $1 LIMIT 1`,
+          [clientUuid]
+        );
+        if (dupRow.rows[0]) return mapPgCustodySettlement(dupRow.rows[0]);
+      }
       const repProfile = await resolveRepProfilePg(client, actor);
       const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
         ? repProfile?.id
@@ -3652,6 +3661,11 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
     if (scopedIdem) {
       const dup = findJsonIdempotency(scopedIdem);
       if (dup) return dup;
+    }
+    // The settlement itself is the durable deduplication source in JSON mode.
+    if (clientUuid) {
+      const dupRow = db.repCustodySettlements.find((row) => row.clientUuid === clientUuid);
+      if (dupRow) return dupRow;
     }
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
     const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
