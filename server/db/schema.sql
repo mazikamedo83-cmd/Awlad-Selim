@@ -44,10 +44,13 @@ CREATE TABLE IF NOT EXISTS users (
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   last_login TIMESTAMPTZ,
   permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+  notification_preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
   shortcuts JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notification_preferences JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- 1b. جلسات المستخدمين النشطة (User Sessions & Refresh Tokens)
 CREATE TABLE IF NOT EXISTS user_sessions (
