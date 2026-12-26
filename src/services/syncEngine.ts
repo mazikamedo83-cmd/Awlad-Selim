@@ -1157,7 +1157,13 @@ export async function executeManualSendSync(params: {
         completed: offset,
         total: targetOps.length,
       });
-      const res = await sendManualSyncApi(resolvedChunk);
+      const operationSignature = chunk.map((op) => op.operationId).join('|');
+      let operationHash = 2166136261;
+      for (let i = 0; i < operationSignature.length; i += 1) {
+        operationHash = Math.imul(operationHash ^ operationSignature.charCodeAt(i), 16777619);
+      }
+      const manualBatchKey = `MAN-${userId.slice(0, 16)}-${chunk.length}-${(operationHash >>> 0).toString(16)}`;
+      const res = await sendManualSyncApi(resolvedChunk, manualBatchKey);
       latestRes = res;
       if (Array.isArray(res.results)) {
         const chunkById = new Map(chunk.map((op) => [op.operationId, op]));
