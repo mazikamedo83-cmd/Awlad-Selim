@@ -251,7 +251,10 @@ async function runGroupD_StaticRegressionTests() {
     assert.ok(!ctx.includes('runAutoDeltaTick'));
     assert.ok(!ctx.includes('window.setInterval'));
     assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'));
-    assert.ok(!ctx.includes('pullDelta: true'));
+    // No automatic trigger may call the delta pull. Manual receive is allowed to pull a delta.
+    const manualReceiveStart = ctx.indexOf('executeManualReceiveConfirm');
+    assert.ok(manualReceiveStart > 0, 'manual receive handler must remain available');
+    assert.ok(!ctx.slice(0, manualReceiveStart).includes('pullDelta: true'), 'background code before the manual receive handler must not request delta pulls');
     assert.ok(ctx.includes('executeManualSendSync'));
     assert.ok(ctx.includes('executeManualReceiveConfirm'));
     assert.ok(ctx.includes('الإرسال التلقائي ملغى'));
