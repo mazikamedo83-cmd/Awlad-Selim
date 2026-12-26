@@ -4519,7 +4519,7 @@ export async function getRepFinancialCustodyStatement(actor, filters = {}) {
 // =========================================================================
 
 export async function listMoneyMovements(actor, filters = {}) {
-  const { dateFrom, dateTo, cashboxId, representativeId, entryType, search } = filters;
+  const { dateFrom, dateTo, cashboxId, representativeId, entryType, linkedRepTransferId, linkedRepTransferNumber, search } = filters;
   const visibleAccounts = await listTreasuryAccounts(actor, { includeSystem: true, includeSuspended: true });
   const visibleIds = new Set(visibleAccounts.map((a) => a.id));
 
@@ -4545,7 +4545,15 @@ export async function listMoneyMovements(actor, filters = {}) {
     }
     if (entryType) {
       params.push(entryType);
-      wheres.push(`entry_type = $${params.length}`);
+      wheres.push(`entry_type = ${params.length}`);
+    }
+    if (linkedRepTransferId) {
+      params.push(linkedRepTransferId);
+      wheres.push(`linked_rep_transfer_id = ${params.length}`);
+    }
+    if (linkedRepTransferNumber) {
+      params.push(`%${String(linkedRepTransferNumber).trim()}%`);
+      wheres.push(`linked_rep_transfer_number ILIKE ${params.length}`);
     }
     const whereSql = wheres.length ? `WHERE ${wheres.join(' AND ')}` : '';
     const res = await pool.query(
@@ -4555,7 +4563,7 @@ export async function listMoneyMovements(actor, filters = {}) {
     let rows = res.rows.map(mapPgLedgerEntry).filter((r) => visibleIds.has(r.cashboxId));
     if (search) {
       const q = String(search).trim().toLowerCase();
-      rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
+      rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.linkedRepTransferId || ''} ${r.linkedRepTransferNumber || ''} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
     }
     return rows;
   }
@@ -4570,9 +4578,14 @@ export async function listMoneyMovements(actor, filters = {}) {
   if (cashboxId) rows = rows.filter((r) => r.cashboxId === cashboxId);
   if (representativeId) rows = rows.filter((r) => r.representativeId === representativeId);
   if (entryType) rows = rows.filter((r) => r.entryType === entryType);
+  if (linkedRepTransferId) rows = rows.filter((r) => r.linkedRepTransferId === linkedRepTransferId);
+  if (linkedRepTransferNumber) {
+    const q = String(linkedRepTransferNumber).trim().toLowerCase();
+    rows = rows.filter((r) => String(r.linkedRepTransferNumber || '').toLowerCase().includes(q));
+  }
   if (search) {
     const q = String(search).trim().toLowerCase();
-    rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
+    rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.linkedRepTransferId || ''} ${r.linkedRepTransferNumber || ''} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
   }
   return rows;
 }
