@@ -26,6 +26,8 @@ export const GRANULAR_LEGACY_FALLBACKS = Object.freeze({
   canDeleteCustomer: ['canDelete'],
   canViewCustomerStatement: ['canView'],
   canViewCustomerBalance: ['canView'],
+  // Sensitive history: no legacy fallback; grant only when explicitly enabled by admin.
+  canViewCustomerPriceHistory: [],
   canRecordCustomerCollection: ['canManageAccounts'],
   canEditCustomerCollection: ['canManageAccounts'],
   canCancelCustomerCollection: ['canManageAccounts'],
