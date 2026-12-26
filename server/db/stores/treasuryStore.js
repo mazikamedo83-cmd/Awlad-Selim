@@ -147,10 +147,12 @@ function ensureJsonTreasuryState(db) {
     const drawer = db.cashboxes.find((c) =>
       String(c.name || '').trim() === 'الدرج' && isEligible(c)
     );
+    // Keep an explicitly selected primary cashbox stable across reads. The drawer is
+    // the initial/default choice only; it must not silently override an admin selection.
     const chosen =
-      drawer ||
       db.cashboxes.find((c) => Boolean(c.isPrimary) && isEligible(c)) ||
       db.cashboxes.find((c) => Boolean(c.isDefault) && isEligible(c)) ||
+      drawer ||
       db.cashboxes.find(isEligible) ||
       null;
     for (const c of db.cashboxes) {
