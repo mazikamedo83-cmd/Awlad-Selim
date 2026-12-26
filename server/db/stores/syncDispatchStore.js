@@ -1039,7 +1039,10 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
           registerCreatedLocalIdMapping(op, previous.response_json || previous.responseJson || {}, localIdMap);
           continue;
         }
-        if (deps.checkSyncPushRbacPrecheck) await deps.checkSyncPushRbacPrecheck(op, senderAuth);
+        if (deps.checkSyncPushRbacPrecheck) {
+          const rbacFailure = deps.checkSyncPushRbacPrecheck(op, senderAuth);
+          if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
+        }
         const result = await deps.applySingleOperation(op, senderAuth);
         registerCreatedLocalIdMapping(op, result, localIdMap);
         await deps.recordSyncOpLog({
@@ -1138,8 +1141,8 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
       userId: actor.id,
       userName: actor.fullName || actor.username,
       action: discrepancyDetails
-        ? `استلام دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) مع تسجيل ملاحظة/اعتراض دون إعادة ترحيل`
-        : `استلام وتأكيد دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) دون إعادة ترحيل`,
+        ? `استلام دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) بعد ترحيل العمليات مع تسجيل ملاحظة/اعتراض`
+        : `استلام وتأكيد دفعة المندوب رقم ${result.batch.batchNumber} (${result.batch.senderName}) وترحيل عملياتها`,
       module: 'إرسال واستلام المندوبين',
       recordId: batchId,
       notes: receiptNotes || `المستلم الفعلي: ${actor.fullName}`,
