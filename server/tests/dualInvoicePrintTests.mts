@@ -606,6 +606,27 @@ await test('17. Structural verification of Windows Electron IPC, Android NativeP
   assert.ok(salesViewTsx.includes('طباعة الفاتورة'));
 });
 
+// Total pieces is a mandatory field even when older saved settings explicitly disabled it.
+await test('Mandatory total pieces: both generated copies ignore legacy showTotalPieces=false', () => {
+  const inv = makeInvoice({
+    id: 'inv-mandatory-pieces',
+    items: [
+      makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 4, unitPrice: 30, total: 120 }),
+    ],
+    subtotal: 120,
+    grandTotal: 120,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, baseContext);
+  const legacyHidden = { ...settings, dualInvoicePrintSettings: {
+    rep: { showTotalPieces: false },
+    customer: { showTotalPieces: false },
+  } };
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, legacyHidden, { format: 'thermal80', lang: 'ar' });
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, legacyHidden, { format: 'thermal80', lang: 'ar' });
+  assert.ok(repHtml.includes('إجمالي عدد القطع'), 'Rep copy must always include total pieces');
+  assert.ok(customerHtml.includes('إجمالي عدد القطع'), 'Customer copy must always include total pieces');
+});
+
 // Price history belongs to the live invoice editor only; it must never enter print/preview templates.
 test('Print-privacy: invoice print module has no last-three-prices payload or rendering path', () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
