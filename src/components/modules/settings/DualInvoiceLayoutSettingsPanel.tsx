@@ -1089,8 +1089,8 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     <span>{t('إزاحة X px', 'Offset X')}</span>
                     <input
                       type="number"
-                      min="-120"
-                      max="120"
+                      min="-500"
+                      max="500"
                       value={el.offsetXPx ?? 0}
                       onChange={(e) => updateDesignerElement(el.id, { offsetXPx: Number(e.target.value) || 0 })}
                       className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
@@ -1100,8 +1100,8 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     <span>{t('إزاحة Y px', 'Offset Y')}</span>
                     <input
                       type="number"
-                      min="-80"
-                      max="80"
+                      min="-500"
+                      max="500"
                       value={el.offsetYPx ?? 0}
                       onChange={(e) => updateDesignerElement(el.id, { offsetYPx: Number(e.target.value) || 0 })}
                       className="h-8 rounded border border-slate-300 px-1.5 font-mono text-center bg-white dark:bg-[#081326]"
