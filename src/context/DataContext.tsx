@@ -7656,11 +7656,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const trObj = (data.repTransfers || []).find((t) => t.id === transferId);
     if (isCurrentlyOffline() && currentUser) {
       await queueOfflineOp({
+        operationId: idempotencyKey,
         operationType: 'confirm_rep_transfer',
         entityType: 'rep_transfer',
         entityId: transferId,
         summaryAr: `تأكيد استلام تحويل مالي محليًا (${trObj?.transferNumber || transferId})`,
-        payload: { transferId, note },
+        payload: { transferId, note, idempotencyKey },
       });
       return { success: true, queuedOffline: true };
     }
@@ -7675,11 +7676,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       if (shouldAllowOfflineFallback(err) && currentUser) {
         await queueOfflineOp({
+          operationId: idempotencyKey,
           operationType: 'confirm_rep_transfer',
           entityType: 'rep_transfer',
           entityId: transferId,
           summaryAr: `تأكيد استلام تحويل مالي محليًا (${trObj?.transferNumber || transferId})`,
-          payload: { transferId, note },
+          payload: { transferId, note, idempotencyKey },
         });
         return { success: true, queuedOffline: true };
       }
