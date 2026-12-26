@@ -70,16 +70,16 @@ router.use((req, res, next) => {
   const isIncomingCashRejection =
     req.method === 'POST' && parts.length === 3 &&
     parts[0] === 'rep-transfers' && parts[2] === 'reject';
-  const isIncomingItemReceipt =
+  const isIncomingItemDecision =
     req.method === 'POST' && parts.length === 3 &&
     parts[0] === 'rep-item-transfers' && parts[2] === 'status' &&
-    String(req.body?.status || '').toLowerCase() === 'received';
+    ['received', 'rejected'].includes(String(req.body?.status || '').toLowerCase());
   const isLocalRequest =
     req.method === 'POST' &&
     (path === '/rep-item-transfers' || path === '/rep-custody/return-requests');
   const isTechnicalVanSetup = req.method === 'POST' && path === '/rep-van-warehouse';
 
-  if (isManualDispatch || isIncomingCashReceipt || isIncomingCashRejection || isIncomingItemReceipt || isLocalRequest || isTechnicalVanSetup) {
+  if (isManualDispatch || isIncomingCashReceipt || isIncomingCashRejection || isIncomingItemDecision || isLocalRequest || isTechnicalVanSetup) {
     return next();
   }
 
