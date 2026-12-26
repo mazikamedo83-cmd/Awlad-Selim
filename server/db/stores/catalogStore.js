@@ -2256,8 +2256,8 @@ export async function repairUnlinkedCustomerUsers(actor) {
          LEFT JOIN customers c ON c.user_id = u.id
          WHERE u.role = 'customer' AND c.id IS NULL`
       );
-      const unlinkedCustsRes = await client.query(`SELECT * FROM customers WHERE user_id IS NULL`);
-      const unlinkedCustomers = unlinkedCustsRes.rows.map(mapPgCustomerRow);
+      const allCustomersRes = await client.query(`SELECT * FROM customers`);
+      const allCustomers = allCustomersRes.rows.map(mapPgCustomerRow);
       const createdOrLinked = [];
       const ambiguousConflicts = [];
 
@@ -2265,26 +2265,32 @@ export async function repairUnlinkedCustomerUsers(actor) {
         const u = unlinkedRes.rows[idx];
         const normUserPhone = normalizePhoneDigits(u.phone);
         const matches = normUserPhone
-          ? unlinkedCustomers.filter(
-              (c) =>
-                !c.userId &&
-                (normalizePhoneDigits(c.phone) === normUserPhone ||
-                  normalizePhoneDigits(c.secondaryPhone) === normUserPhone)
-            )
+          ? allCustomers.filter((c) => customerMatchesPhoneDigits(c, normUserPhone))
           : [];
+        const unlinkedMatches = matches.filter((c) => !c.userId);
 
-        if (matches.length === 1) {
-          const target = matches[0];
+        if (matches.length === 1 && unlinkedMatches.length === 1) {
+          const target = unlinkedMatches[0];
           await client.query(`UPDATE customers SET user_id = $1, updated_at = $2 WHERE id = $3`, [u.id, now, target.id]);
           target.userId = u.id;
           createdOrLinked.push({ userId: u.id, username: u.username, customerId: target.id, code: target.code, action: 'linked_existing' });
-        } else if (matches.length > 1) {
+        } else if (matches.length > 0) {
           ambiguousConflicts.push({
             userId: u.id,
             username: u.username,
             phone: u.phone || '',
             candidateCustomerIds: matches.map((m) => m.id),
-            reason: 'رقم الهاتف مطابق لأكثر من ملف عميل في الدليل - يتطلب تحديداً يدوياً',
+            reason: matches.length > 1
+              ? 'رقم الهاتف مطابق لأكثر من ملف عميل في الدليل - يتطلب تحديداً يدوياً'
+              : 'رقم الهاتف مرتبط بالفعل بملف عميل آخر - لا يمكن إنشاء ملف مكرر تلقائياً',
+          });
+        } else if (u.phone && !/^01[0125][0-9]{8}$/.test(normalizePhoneDigits(u.phone))) {
+          ambiguousConflicts.push({
+            userId: u.id,
+            username: u.username,
+            phone: u.phone || '',
+            candidateCustomerIds: [],
+            reason: 'رقم الهاتف غير صالح؛ يلزم تصحيحه قبل إنشاء ملف العميل',
           });
         } else {
           const custId = generateServerId('CUS');
@@ -2332,26 +2338,32 @@ export async function repairUnlinkedCustomerUsers(actor) {
       const u = unlinked[idx];
       const normUserPhone = normalizePhoneDigits(u.phone);
       const matches = normUserPhone
-        ? (db.customers || []).filter(
-            (c) =>
-              !c.userId &&
-              (normalizePhoneDigits(c.phone) === normUserPhone ||
-                normalizePhoneDigits(c.secondaryPhone) === normUserPhone)
-          )
+        ? (db.customers || []).filter((c) => customerMatchesPhoneDigits(c, normUserPhone))
         : [];
+      const unlinkedMatches = matches.filter((c) => !c.userId);
 
-      if (matches.length === 1) {
-        const target = matches[0];
+      if (matches.length === 1 && unlinkedMatches.length === 1) {
+        const target = unlinkedMatches[0];
         target.userId = u.id;
         target.updatedAt = now;
         createdOrLinked.push({ userId: u.id, username: u.username, customerId: target.id, code: target.code, action: 'linked_existing' });
-      } else if (matches.length > 1) {
+      } else if (matches.length > 0) {
         ambiguousConflicts.push({
           userId: u.id,
           username: u.username,
           phone: u.phone || '',
           candidateCustomerIds: matches.map((m) => m.id),
-          reason: 'رقم الهاتف مطابق لأكثر من ملف عميل في الدليل - يتطلب تحديداً يدوياً',
+          reason: matches.length > 1
+            ? 'رقم الهاتف مطابق لأكثر من ملف عميل في الدليل - يتطلب تحديداً يدوياً'
+            : 'رقم الهاتف مرتبط بالفعل بملف عميل آخر - لا يمكن إنشاء ملف مكرر تلقائياً',
+        });
+      } else if (u.phone && !/^01[0125][0-9]{8}$/.test(normalizePhoneDigits(u.phone))) {
+        ambiguousConflicts.push({
+          userId: u.id,
+          username: u.username,
+          phone: u.phone || '',
+          candidateCustomerIds: [],
+          reason: 'رقم الهاتف غير صالح؛ يلزم تصحيحه قبل إنشاء ملف العميل',
         });
       } else {
         const custId = generateServerId('CUS');
