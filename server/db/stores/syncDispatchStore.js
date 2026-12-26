@@ -962,7 +962,36 @@ export async function markDispatchBatchReceiving(batchId, actor) {
   return { batch: await getRawDispatchBatchById(batchId, actor), alreadyConfirmed: false };
 }
 
-export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
+async function resolveDispatchSenderAuthContext(batch) {
+  let sender = null;
+  if (await isPgMode()) {
+    const pool = getPool();
+    const res = await pool.query(
+      `SELECT id, full_name, username, role, job_title, is_active, permissions FROM users WHERE id = $1 LIMIT 1`,
+      [batch.senderUserId]
+    );
+    sender = res.rows[0] ? mapPgUserRow(res.rows[0]) : null;
+  } else {
+    const db = readJsonDatabase();
+    sender = (db.users || []).find((u) => u.id === batch.senderUserId) || null;
+  }
+  if (!sender || sender.isActive === false) {
+    throw new AppError(409, 'حساب مرسل الدفعة غير موجود أو معطل؛ لا يمكن ترحيل عملياته', 'DISPATCH_SENDER_UNAVAILABLE');
+  }
+  const representativeProfile = sender.role === 'representative'
+    ? await getRepresentativeByUserId(sender.id)
+    : null;
+  if (sender.role === 'representative' && !representativeProfile) {
+    throw new AppError(409, 'ملف المندوب المرسل غير متاح؛ لم يتم ترحيل الدفعة', 'DISPATCH_REP_PROFILE_MISSING');
+  }
+  return {
+    user: sender,
+    representativeProfile,
+    deviceId: batch.deviceId || undefined,
+  };
+}
+
+export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, deps = null) {
   const actor = actorOrAuth?.user || actorOrAuth;
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'تأكيد استلام الدفعات متاح لموظفي الإدارة والمستلم المخول فقط', 'FORBIDDEN_DISPATCH_CONFIRM');
@@ -988,10 +1017,43 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
   const receiptNotes = String(body?.receiptNotes || discrepancyNote || '').trim();
   const now = nowIso();
 
-  // IMPORTANT: Confirmation updates ONLY the dispatch batch receipt status & audit log.
-  // Accounting, customer balances, cashbox balances, custody, and stock were already
-  // committed idempotently when the operations were accepted by the server!
   return withDispatchKeyLock([`batch:${batchId}`], async () => {
+    const pendingBatch = await getRawDispatchBatchById(batchId, actor);
+    if (!pendingBatch) throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
+    if (!canUserConfirmDispatchBatch(pendingBatch, actor)) {
+      throw new AppError(403, 'ليس لديك صلاحية تأكيد استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_CONFIRM');
+    }
+    if (pendingBatch.receiptStatus === 'تم الاستلام') return { deduplicated: true, batch: pendingBatch };
+
+    const stagedOps = (pendingBatch.operationsSnapshot || []).filter((op) => op.dispatchExecutionMode === 'staged');
+    if (stagedOps.length > 0) {
+      if (!deps?.applySingleOperation || !deps?.findSyncOpDeduplication || !deps?.recordSyncOpLog) {
+        throw new AppError(503, 'مسار ترحيل دفعة الإرسال غير مكتمل؛ لم يتم تأكيد الاستلام', 'DISPATCH_EXECUTOR_UNAVAILABLE');
+      }
+      const senderAuth = await resolveDispatchSenderAuthContext(pendingBatch);
+      const localIdMap = new Map();
+      for (const storedOp of stagedOps) {
+        const op = resolveChainedLocalIdsInOp(storedOp, localIdMap);
+        const previous = await deps.findSyncOpDeduplication(pendingBatch.senderUserId, op.operationId);
+        if (previous && (previous.status === 'synced' || previous.status === 'deduplicated')) {
+          registerCreatedLocalIdMapping(op, previous.response_json || previous.responseJson || {}, localIdMap);
+          continue;
+        }
+        if (deps.checkSyncPushRbacPrecheck) await deps.checkSyncPushRbacPrecheck(op, senderAuth);
+        const result = await deps.applySingleOperation(op, senderAuth);
+        registerCreatedLocalIdMapping(op, result, localIdMap);
+        await deps.recordSyncOpLog({
+          operationId: op.operationId,
+          userId: pendingBatch.senderUserId,
+          deviceId: op.deviceId || senderAuth.deviceId || null,
+          operationType: op.operationType,
+          entityType: op.entityType || 'unknown',
+          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
+          status: 'synced',
+          responseJson: result || {},
+        });
+      }
+    }
     let result;
     if (await isPgMode()) {
       result = await withTransaction(async (client) => {
