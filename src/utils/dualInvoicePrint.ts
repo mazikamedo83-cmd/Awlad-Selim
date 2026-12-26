@@ -1333,11 +1333,10 @@ function basePrintCss(
   const innerMm = isThermal
     ? Math.max(20, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
-  // Keep a 2mm physical safety inset on BOTH sides inside the printer's nominal
-  // printable width. Thermal drivers often clip the outermost dots even when the
-  // browser preview appears centered; the 80mm XP-Q805K therefore uses 68mm CSS
-  // content width inside its nominal 72mm printable area.
-  const safeInnerMm = isThermal ? Math.max(20, innerMm - 4) : innerMm;
+  // Use the printer's full rated printable width. The XP-Q805K accepts 72mm
+  // on an 80mm roll, leaving a narrow, balanced 4mm paper margin per side.
+  // Do not subtract another inset here: that created visibly oversized margins.
+  const safeInnerMm = innerMm;
   const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - safeInnerMm) / 2) * 10) / 10) : 10;
   const hasCustomSettings = Boolean(opts.printSettings);
   const ps = opts.printSettings
