@@ -6727,6 +6727,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticPurchase, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCreatePurchaseInvoice();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCreatePurchaseInvoice();
     }
