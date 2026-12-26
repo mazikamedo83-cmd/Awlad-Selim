@@ -504,6 +504,52 @@ async function runComprehensiveScenario(modeLabel) {
       assert.equal(docRes.json.document.id, opId);
       assert.equal(docRes.json.document.productId, p1Id);
     });
+
+    await test(`[${modeLabel}] Sales-item report and source details expose the three previous actual customer prices`, async () => {
+      const laterSale = await req(baseUrl, 'POST', '/api/invoices/sales', {
+        token: adminToken,
+        body: {
+          date: '2026-11-21',
+          customerId: custId,
+          customerName: 'سوبر ماركت النور',
+          warehouseId: whId,
+          warehouseName: 'مخزن السلام',
+          cashboxId: cbId,
+          paymentType: 'cash',
+          paidAmount: 300,
+          items: [
+            { productId: p1Id, productName: 'أرز بسمتي ذهبي', unit: 'شيكارة', unitFactor: 5, quantity: 1, unitPrice: 300, purchasePriceAtTime: 42, discount: 0, total: 300 },
+          ],
+        },
+      });
+      assert.equal(laterSale.status, 201);
+      const laterSaleId = laterSale.json.invoice.id;
+
+      const report = await req(
+        baseUrl,
+        'GET',
+        '/api/reports/comprehensive?reportType=sales_items&dateFrom=2026-11-21&dateTo=2026-11-21',
+        { token: adminToken }
+      );
+      assert.equal(report.status, 200);
+      const rows = (report.json.report?.sections || []).flatMap((section) => section.rows || []);
+      const saleRow = rows.find((row) => row.docId === laterSaleId && row.productId === p1Id);
+      assert.ok(saleRow, 'Later sale row must be present in the sales items report');
+      assert.equal(Number(saleRow.previousPrice1), 280);
+      assert.equal(saleRow.previousPrice2, null);
+      assert.equal(saleRow.previousPrice3, null);
+
+      const detail = await req(
+        baseUrl,
+        'GET',
+        `/api/reports/source-document?docType=sales_invoice&docId=${encodeURIComponent(laterSaleId)}`,
+        { token: adminToken }
+      );
+      assert.equal(detail.status, 200);
+      assert.equal(Number(detail.json.document.items[0].previousPrice1), 280);
+      assert.equal(detail.json.document.items[0].previousPrice2, null);
+      assert.equal(detail.json.document.items[0].previousPrice3, null);
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
