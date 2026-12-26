@@ -1853,7 +1853,12 @@ router.post(
     if (req.auth.user?.role === 'customer') {
       throw new AppError(403, 'غير مصرح للعملاء بتأكيد استلام دفعات المزامنة', 'FORBIDDEN_STAFF_ONLY');
     }
-    const result = await confirmDispatchBatchReceipt(req.params.batchId, req.body || {}, req.auth);
+    const result = await confirmDispatchBatchReceipt(req.params.batchId, req.body || {}, req.auth, {
+      applySingleOperation,
+      findSyncOpDeduplication,
+      recordSyncOpLog,
+      checkSyncPushRbacPrecheck,
+    });
     res.json({ ok: true, ...result });
   })
 );
@@ -2876,7 +2881,13 @@ async function executeUnifiedManualReceive(req, options = {}) {
           notes: branchRepsOnly ? 'تم الاستلام من شاشة الفرع (استلام من المندوبين)' : 'تم تأكيد الاستلام عبر شاشة الإرسال والاستلام',
           idempotencyKey: `${baseIdemKey}:batch:${batchId}`,
         },
-        req.auth
+        req.auth,
+        {
+          applySingleOperation,
+          findSyncOpDeduplication,
+          recordSyncOpLog,
+          checkSyncPushRbacPrecheck,
+        }
       );
       if (!resBatch?.deduplicated) {
         confirmedBatchesCount++;
