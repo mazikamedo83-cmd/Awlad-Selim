@@ -380,7 +380,7 @@ try {
           canView: true,
           canAdd: true,
           canCreatePurchase: true,
-          canManagePurchases: true,
+          canSend: true,
         },
       },
     });
