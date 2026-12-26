@@ -244,13 +244,16 @@ function mapPgCollectionRow(row) {
 
 function normalizeBundleItems(raw) {
   if (!Array.isArray(raw)) return [];
-  const items = [];
+  const itemsByProductUnit = new Map();
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object') continue;
     const productId = String(entry.productId || '').trim();
     if (!productId) continue;
     const unit = String(entry.unit || '').trim();
     const quantity = round3(Math.max(0.001, Number(entry.quantity || 1)));
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new AppError(400, 'كمية أحد أصناف الباقة غير صالحة', 'INVALID_BUNDLE_ITEM_QUANTITY');
+    }
     const hasOfferUnitPrice =
       entry.offerUnitPrice !== undefined &&
       entry.offerUnitPrice !== null &&
@@ -258,14 +261,27 @@ function normalizeBundleItems(raw) {
       Number.isFinite(Number(entry.offerUnitPrice)) &&
       Number(entry.offerUnitPrice) >= 0;
     const offerUnitPrice = hasOfferUnitPrice ? round2(Number(entry.offerUnitPrice)) : undefined;
-    items.push({
+    const key = `${productId}::${unit}`;
+    const existing = itemsByProductUnit.get(key);
+    if (existing) {
+      if (existing.offerUnitPrice !== offerUnitPrice) {
+        throw new AppError(
+          400,
+          'لا يمكن تحديد أكثر من سعر عرض لنفس الصنف والوحدة داخل الباقة',
+          'CONFLICTING_BUNDLE_ITEM_PRICES'
+        );
+      }
+      existing.quantity = round3(existing.quantity + quantity);
+      continue;
+    }
+    itemsByProductUnit.set(key, {
       productId,
       ...(unit ? { unit } : {}),
       quantity,
       ...(offerUnitPrice !== undefined ? { offerUnitPrice } : {}),
     });
   }
-  return items;
+  return Array.from(itemsByProductUnit.values());
 }
 
 /**
