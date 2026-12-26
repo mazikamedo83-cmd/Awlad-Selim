@@ -641,7 +641,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           batch: existing,
           opResults: existing.operationIds.map((opId) => ({
             operationId: opId,
-            status: 'pending_receipt',
+            status: (existing.operationsSnapshot || []).some((op) => op.dispatchExecutionMode === 'staged') ? 'pending_receipt' : 'synced',
             deduplicated: true,
           })),
         };
@@ -863,7 +863,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
                 batch: raceExisting,
                 opResults: raceExisting.operationIds.map((opId) => ({
                   operationId: opId,
-                  status: 'pending_receipt',
+                  status: (raceExisting.operationsSnapshot || []).some((op) => op.dispatchExecutionMode === 'staged') ? 'pending_receipt' : 'synced',
                   deduplicated: true,
                 })),
               };
