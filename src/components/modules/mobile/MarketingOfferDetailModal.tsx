@@ -279,6 +279,19 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                     ...(prod.units || []).map((u) => u.name).filter((n) => n && n !== prod.baseUnit),
                   ];
                   const promo = resolvePromo(prod, unitName);
+                  const bundleItem = offer.offerType === 'bundle'
+                    ? (offer.bundleItems || []).find((item) => item.productId === prod.id && (!item.unit || item.unit === unitName))
+                    : null;
+                  // Bundle component prices are campaign-owned values only. Never leak
+                  // regular product pricing or unrelated product promotions into a bundle.
+                  const showBundlePrice = offer.offerType === 'bundle' &&
+                    offer.showBundleItemPrices === true &&
+                    bundleItem?.offerUnitPrice !== undefined &&
+                    bundleItem?.offerUnitPrice !== null &&
+                    Number.isFinite(Number(bundleItem.offerUnitPrice));
+                  const displayPrice = offer.offerType === 'bundle'
+                    ? (showBundlePrice ? Number(bundleItem.offerUnitPrice) : null)
+                    : promo.effectivePrice;
                   const prodImg = resolveProductMediaUrl(prod, cachedProductMedia);
                   const available = isProductAvailableForStorefront(prod, warehouses);
                   const existingReq = availabilityRequests.find(
@@ -336,12 +349,12 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             ) : (
                               <span className="text-[10px] font-bold text-slate-500">{t(unitName)}</span>
                             )}
-                            {allowPriceView && (
+                            {allowPriceView && displayPrice !== null && (
                               <span className="text-xs font-black text-[#003589] dark:text-[#85B8FF] awlad-tabular">
-                                {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
+                                {formatLocaleNumber(displayPrice)} {t(currency)}
                               </span>
                             )}
-                            {allowPriceView && promo.hasPromo && (
+                            {allowPriceView && offer.offerType !== 'bundle' && promo.hasPromo && (
                               <>
                                 <span className="text-[10px] text-slate-400 line-through awlad-tabular">
                                   {formatLocaleNumber(promo.regularPrice)}
