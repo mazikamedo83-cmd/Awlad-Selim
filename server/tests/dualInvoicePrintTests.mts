@@ -620,7 +620,7 @@ await test('Mandatory total pieces: both generated copies ignore legacy showTota
   const legacyHidden = { ...settings, extraSettings: { dualInvoicePrintSettings: {
     rep: { showTotalPieces: false },
     customer: { showTotalPieces: false },
-  } } };
+  } } } as Parameters<typeof buildRepPreparationHtml>[1];
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, legacyHidden, { format: 'thermal80', lang: 'ar' });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, legacyHidden, { format: 'thermal80', lang: 'ar' });
   assert.ok(repHtml.includes('إجمالي عدد القطع'), 'Rep copy must always include total pieces');
