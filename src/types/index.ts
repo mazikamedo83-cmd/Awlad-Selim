@@ -3551,6 +3551,10 @@ export interface ComprehensiveReportRow {
   baseQuantity?: number;
   unit: string;
   priceOrTotal: number;
+  previousPrice1?: number | null;
+  previousPrice2?: number | null;
+  previousPrice3?: number | null;
+  previousPriceHistory?: Array<{ price: number; quantity: number; unit: string; date: string; invoiceNumber: string }>;
   valueOrPaid: number;
   movementOrRemaining: string | number;
   employeeId?: string;
