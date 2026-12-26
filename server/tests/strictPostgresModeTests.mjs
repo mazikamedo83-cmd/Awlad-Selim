@@ -880,7 +880,7 @@ await saveAndRestoreEnv(async () => {
       assertNoJsonLedgerFiles('after Test 13 packaged env check');
     });
 
-    await test('14. Schema init omits retired employee HR tables/column, safely archives pre-existing HR rows, and preserves financials & customer order advances', async () => {
+    await test('14. Schema init preserves legacy HR tables/columns and all historical rows while keeping fresh schema clean', async () => {
       // 14a: Fresh PG database never creates retired HR tables or employees.basic_salary, while keeping order_advance_payments
       const tblRes = await togglePool.query(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
@@ -977,19 +977,28 @@ await saveAndRestoreEnv(async () => {
       const upgradeRes = await initializeSchema(legacyPool);
       assert.equal(upgradeRes.success, true, upgradeRes.error);
 
-      // Retired tables & column must be gone cleanly
+      // Existing legacy tables and columns must remain available and queryable
       const postTbls = new Set(
         (await legacyPool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)).rows.map((r) => r.table_name)
       );
-      assert.equal(postTbls.has('payrolls'), false);
-      assert.equal(postTbls.has('attendance'), false);
-      assert.equal(postTbls.has('advances_deductions'), false);
+      assert.equal(postTbls.has('payrolls'), true);
+      assert.equal(postTbls.has('attendance'), true);
+      assert.equal(postTbls.has('advances_deductions'), true);
       const postEmpCols = new Set(
         (await legacyPool.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'employees'`)).rows.map((r) => r.column_name)
       );
-      assert.equal(postEmpCols.has('basic_salary'), false);
+      assert.equal(postEmpCols.has('basic_salary'), true);
 
-      // Historical data & 1:1 link & customer advances must be 100% preserved + legacy HR archived in audit_logs
+      const payrollKept = await legacyPool.query(`SELECT id, net_salary FROM payrolls WHERE id = 'pay-1'`);
+      assert.equal(payrollKept.rows.length, 1, 'Legacy payroll row must remain queryable');
+      const attendanceKept = await legacyPool.query(`SELECT id FROM attendance WHERE id = 'att-1'`);
+      assert.equal(attendanceKept.rows.length, 1, 'Legacy attendance row must remain queryable');
+      const advancesKept = await legacyPool.query(`SELECT id FROM advances_deductions WHERE id = 'adv-1'`);
+      assert.equal(advancesKept.rows.length, 1, 'Legacy advances row must remain queryable');
+      const salaryKept = await legacyPool.query(`SELECT basic_salary FROM employees WHERE id = 'emp-leg'`);
+      assert.equal(Number(salaryKept.rows[0].basic_salary), 4500, 'Legacy employee salary must remain intact');
+
+      // Historical business data and legacy HR rows must remain 100% preserved and queryable
       const empKept = await legacyPool.query(`SELECT id, user_id, full_name FROM employees WHERE id = 'emp-leg'`);
       assert.equal(empKept.rows.length, 1);
       assert.equal(empKept.rows[0].user_id, 'usr-leg');
@@ -1000,7 +1009,7 @@ await saveAndRestoreEnv(async () => {
       const archiveAudit = await legacyPool.query(
         `SELECT record_id, old_values FROM audit_logs WHERE record_id = 'schema-v15-hr-cleanup'`
       );
-      assert.equal(archiveAudit.rows.length, 1, 'Legacy HR rows must be archived into audit_logs before dropping tables');
+      assert.equal(archiveAudit.rows.length, 1, 'Legacy HR rows may be additionally archived without dropping source tables');
       assert.equal(archiveAudit.rows[0].old_values.payrollsCount, 1);
       assert.equal(archiveAudit.rows[0].old_values.advancesDeductionsCount, 1);
       assert.equal(archiveAudit.rows[0].old_values.attendanceCount, 1);
