@@ -1,6 +1,7 @@
 name: TEJARTY STORE CI Verification (TypeScript, Security & PostgreSQL)
 
 on:
+  workflow_call:
   push:
     branches:
       - '**'
