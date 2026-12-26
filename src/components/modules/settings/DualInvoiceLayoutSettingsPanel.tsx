@@ -370,6 +370,42 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     });
   };
 
+  // Pointer-based positioning: works with a mouse on desktop and touch on Android.
+  // A single history entry is recorded when the user releases the pointer.
+  const elementPointerDragRef = useRef<{
+    id: string; pointerId: number; startX: number; startY: number; baseX: number; baseY: number;
+  } | null>(null);
+  const [selectedDesignerElementId, setSelectedDesignerElementId] = useState<string | null>(null);
+
+  const beginElementPointerDrag = (event: React.PointerEvent<HTMLButtonElement>, el: InvoiceDesignerElement) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.stopPropagation();
+    elementPointerDragRef.current = {
+      id: el.id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      baseX: Number(el.offsetXPx || 0),
+      baseY: Number(el.offsetYPx || 0),
+    };
+    setSelectedDesignerElementId(el.id);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const finishElementPointerDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = elementPointerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    elementPointerDragRef.current = null;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    updateDesignerElement(drag.id, {
+      offsetXPx: Math.max(-500, Math.min(500, Math.round(drag.baseX + dx))),
+      offsetYPx: Math.max(-500, Math.min(500, Math.round(drag.baseY + dy))),
+    });
+  };
+
   const duplicateDesignerElement = (id: string) => {
     const src = activeDraft.customElements.find((e) => e.id === id);
     if (!src) return;
@@ -866,7 +902,18 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-black text-[#0B224C] dark:text-white">
-                    <GripVertical className="w-4 h-4 text-slate-400 cursor-grab" />
+                    <button
+                      type="button"
+                      aria-label={t('اسحب لتحريك العنصر داخل الفاتورة', 'Drag to move this invoice element')}
+                      title={t('اضغط واسحب بالماوس أو باللمس لتحريك العنصر داخل الفاتورة', 'Press and drag with mouse or touch to position this element')}
+                      onPointerDown={(event) => beginElementPointerDrag(event, el)}
+                      onPointerUp={finishElementPointerDrag}
+                      onPointerCancel={() => { elementPointerDragRef.current = null; }}
+                      className={`h-8 w-8 rounded border inline-flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none ${selectedDesignerElementId === el.id ? 'border-[#E8B838] bg-amber-50 text-[#0B224C]' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}
+                      style={{ touchAction: 'none' }}
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </button>
                     <span>
                       {el.type === 'field'
                         ? t('حقل مرتبط ببيانات النظام', 'Data-Bound Field')
