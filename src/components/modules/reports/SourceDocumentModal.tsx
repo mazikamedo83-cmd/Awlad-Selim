@@ -31,6 +31,7 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
 
   const doc = data?.document || {};
   const isInvoice = data?.docType === 'sales_invoice' || data?.docType === 'purchase_invoice';
+  const isSalesInvoice = data?.docType === 'sales_invoice';
   const isReturn = data?.docType === 'sales_return' || data?.docType === 'purchase_return';
   const isDamaged = data?.docType === 'damaged_voucher';
   const fmt2 = (v: unknown) => formatLocaleNumber(Number(v || 0), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -54,7 +55,7 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
             {data && onPrint && canPrintDoc && (
               <button
                 type="button"
-                onClick={() => onPrint(data)}
+                onClick={() => onPrint({ ...data, document: { ...doc, items: Array.isArray(doc.items) ? doc.items.map((item: any) => { const { previousPrice1, previousPrice2, previousPrice3, previousPriceHistory, ...printItem } = item; return printItem; }) : doc.items } })
                 className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white text-[#011E58] hover:bg-[#EEF3FA] text-xs font-black cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -162,6 +163,9 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
                         <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('الوحدة', 'Unit')}</th>
                         <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('الكمية', 'Qty')}</th>
                         {!isDamaged && <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('السعر', 'Price')}</th>}
+                        {isSalesInvoice && <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('السعر السابق 1', 'Previous Price 1')}</th>}
+                        {isSalesInvoice && <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('السعر السابق 2', 'Previous Price 2')}</th>}
+                        {isSalesInvoice && <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('السعر السابق 3', 'Previous Price 3')}</th>}
                         {isInvoice && <th className="p-1.5 px-2 border-e border-slate-700 text-center">{t('الخصم', 'Discount')}</th>}
                         {!isDamaged && <th className="p-1.5 px-2 text-center">{t('الإجمالي', 'Total')}</th>}
                         {isDamaged && <th className="p-1.5 px-2 text-center">{t('التكلفة / الخسارة', 'Cost / Loss')}</th>}
@@ -175,6 +179,9 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
                           <td className="p-1.5 px-2 border-e border-slate-200 text-center">{t(it.unit)}</td>
                           <td className="p-1.5 px-2 border-e border-slate-200 text-center font-bold">{formatLocaleNumber(it.quantity)}</td>
                           {!isDamaged && <td className="p-1.5 px-2 border-e border-slate-200 text-center font-mono">{fmt2(it.unitPrice)}</td>}
+                          {isSalesInvoice && <td className="p-1.5 px-2 border-e border-slate-200 text-center font-mono">{it.previousPrice1 == null ? '-' : fmt2(it.previousPrice1)}</td>}
+                          {isSalesInvoice && <td className="p-1.5 px-2 border-e border-slate-200 text-center font-mono">{it.previousPrice2 == null ? '-' : fmt2(it.previousPrice2)}</td>}
+                          {isSalesInvoice && <td className="p-1.5 px-2 border-e border-slate-200 text-center font-mono">{it.previousPrice3 == null ? '-' : fmt2(it.previousPrice3)}</td>}
                           {isInvoice && <td className="p-1.5 px-2 border-e border-slate-200 text-center font-mono text-rose-600">{fmt2(it.discount)}</td>}
                           {!isDamaged && <td className="p-1.5 px-2 text-center font-mono font-bold text-slate-900">{fmt2(it.total)}</td>}
                           {isDamaged && <td className="p-1.5 px-2 text-center font-mono font-bold text-rose-700">{fmt2(it.totalLoss)}</td>}
