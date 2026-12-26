@@ -1835,6 +1835,7 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           else if (op.kind === 'expense' && String(op.key || '').startsWith('custody_expense:')) tbl = 'rep_custody_expenses';
           else if (op.kind === 'expense' && String(op.key || '').startsWith('expense_income:')) tbl = 'expenses_incomes';
           else if (op.kind === 'transfer') tbl = 'rep_transfers';
+          let documentBelongsToThisTransfer = false;
           if (tbl) {
             const upd = await client.query(
               `UPDATE ${tbl}
@@ -1843,18 +1844,25 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
               [transferRow.id, transferRow.request_number, docId]
             );
             if (upd.rowCount > 0) linkedDocsCount++;
+            documentBelongsToThisTransfer =
+              upd.rowCount > 0 ||
+              Boolean((await client.query(
+                `SELECT id FROM ${tbl} WHERE id = $1 AND linked_rep_transfer_id = $2 LIMIT 1`,
+                [docId, transferRow.id]
+              )).rows[0]);
           }
 
-          // Link the matching financial journal row as well. The operational
-          // document and its cashbox journal entry must be traceable to the
-          // same transfer batch; otherwise the transfer ledger appears partial.
-          await client.query(
-            `UPDATE financial_transactions
-             SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-             WHERE related_doc_id = $3
-               AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-            [transferRow.id, transferRow.request_number, docId]
-          );
+          // Link the matching financial journal row only when its source
+          // document is already attached to this transfer, never across batches.
+          if (documentBelongsToThisTransfer) {
+            await client.query(
+              `UPDATE financial_transactions
+               SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+               WHERE related_doc_id = $3
+                 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+              [transferRow.id, transferRow.request_number, docId]
+            );
+          }
         }
       }
 
@@ -2070,12 +2078,16 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           rec.linkedRepTransferNumber = transferObj.requestNumber;
           linkedDocsCount++;
         }
+        const documentBelongsToThisTransfer =
+          Boolean(rec && rec.linkedRepTransferId === transferObj.id);
         // Keep the corresponding cashbox journal row attached to the same
         // transfer in JSON mode, matching the PostgreSQL settlement path.
-        for (const tx of db.financialTransactions || []) {
-          if (String(tx.relatedDocId || '') === docId && !tx.linkedRepTransferId) {
-            tx.linkedRepTransferId = transferObj.id;
-            tx.linkedRepTransferNumber = transferObj.requestNumber;
+        if (documentBelongsToThisTransfer) {
+          for (const tx of db.financialTransactions || []) {
+            if (String(tx.relatedDocId || '') === docId && !tx.linkedRepTransferId) {
+              tx.linkedRepTransferId = transferObj.id;
+              tx.linkedRepTransferNumber = transferObj.requestNumber;
+            }
           }
         }
       }
