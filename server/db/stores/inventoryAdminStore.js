@@ -69,6 +69,7 @@ import {
   sanitizeEffectivePermissionsForRole,
   GRANULAR_PERMISSION_SPEC,
   normalizeCustomerPhonesList,
+  assertValidEgyptianPhone,
   mapPgUserRow,
   mapPgCustomerRow,
   mapPgSupplierRow,
@@ -290,7 +291,6 @@ import {
   getRepresentativeByUserId,
   getSystemSettingsSafe,
   normalizePhoneDigits,
-  assertValidEgyptianPhone,
   normalizeCustomerRecordShape,
   customerMatchesPhoneDigits,
 } from './catalogStore.js';
