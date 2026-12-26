@@ -25,7 +25,8 @@
     "cap:ios": "npx cap sync ios",
     "test:pg:real": "AWLAD_REQUIRE_POSTGRES=true node server/tests/postgresRealIntegrationTests.mjs",
     "test:pg:matrix": "bash scripts/run-pg-matrix-local.sh",
-    "test:sync-audit": "node --import tsx server/tests/auditClosureSecurityAndMergeTests.mts && node --import tsx server/tests/manualSyncOnlyGuardTests.mts && node --import tsx server/tests/activationAndAutoSync30sTests.mts"
+    "test:sync-audit": "node --import tsx server/tests/auditClosureSecurityAndMergeTests.mts && node --import tsx server/tests/manualSyncOnlyGuardTests.mts && node --import tsx server/tests/activationAndAutoSync30sTests.mts",
+    "test:project-constants": "node server/tests/strictPostgresModeTests.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
