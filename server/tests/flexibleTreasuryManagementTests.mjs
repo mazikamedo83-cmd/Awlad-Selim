@@ -477,7 +477,7 @@ async function runLegacyInTransitUnlockTest() {
     );
     await assert.rejects(
       () => updateTreasuryAccount('cb-in-transit', { status: 'active', isPrimary: true }, actor),
-      /INVALID_PRIMARY_CASHBOX|أموال بالطريق/
+      /INVALID_PRIMARY_CASHBOX|أموال بالطريق|يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية/
     );
   });
 
