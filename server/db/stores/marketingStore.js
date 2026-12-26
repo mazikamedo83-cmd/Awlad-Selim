@@ -1738,8 +1738,8 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           target_product_ids = $25, target_collection_ids = $26, target_brand_ids = $27, target_customer_ids = $28, target_customer_groups = $29,
           starts_at = $30, ends_at = $31, is_active = $32, is_published = $33, sort_order = $34,
           updated_by = $35, updated_at = $36,
-          allow_repeat = $38, max_repeat_count = $39, show_bundle_item_prices = $40
-         WHERE id = $41`,
+          allow_repeat = $37, max_repeat_count = $38, show_bundle_item_prices = $39
+         WHERE id = $40`,
         [
           normalized.internalName,
           normalized.title,
