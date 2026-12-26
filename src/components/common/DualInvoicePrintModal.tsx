@@ -239,50 +239,81 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
   const handleExportJpg = async () => {
     if (!activeHtml || !invoice) return;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.tabIndex = -1;
+    frame.style.cssText = 'position:fixed;left:-20000px;top:0;width:1200px;height:800px;border:0;opacity:0;pointer-events:none;';
+    let svgUrl = '';
+    let jpgUrl = '';
     try {
-      const parsed = new DOMParser().parseFromString(activeHtml, 'text/html');
-      const content = parsed.body;
-      const width = Math.max(800, Math.ceil(content.scrollWidth || 800));
-      const height = Math.max(600, Math.ceil(content.scrollHeight || 600));
-      const serialized = new XMLSerializer().serializeToString(content);
-      const inlineStyles = Array.from(parsed.head.querySelectorAll('style'))
+      const loaded = new Promise<void>((resolve, reject) => {
+        frame.onload = () => resolve();
+        frame.onerror = () => reject(new Error('تعذر تجهيز معاينة الفاتورة للتصدير'));
+      });
+      frame.srcdoc = activeHtml;
+      document.body.appendChild(frame);
+      await loaded;
+      const exportDocument = frame.contentDocument;
+      if (!exportDocument?.body) throw new Error('تعذر قراءة محتوى الفاتورة للتصدير');
+      if (exportDocument.fonts?.ready) await exportDocument.fonts.ready;
+      const images = Array.from(exportDocument.images);
+      await Promise.all(images.map(async (image) => {
+        if (image.complete && image.naturalWidth > 0) return;
+        if (typeof image.decode === 'function') {
+          try { await image.decode(); } catch { /* Keep exporting; a failed optional image must not hang export. */ }
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          image.onload = () => resolve();
+          image.onerror = () => resolve();
+        });
+      }));
+
+      const content = exportDocument.body;
+      const root = exportDocument.documentElement;
+      const width = Math.max(800, content.scrollWidth, content.offsetWidth, root.scrollWidth, root.offsetWidth);
+      const height = Math.max(600, content.scrollHeight, content.offsetHeight, root.scrollHeight, root.offsetHeight);
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width > 20000 || height > 30000) {
+        throw new Error('أبعاد الفاتورة أكبر من الحد المسموح لتصدير الصورة');
+      }
+      const serialized = content.innerHTML;
+      const inlineStyles = Array.from(exportDocument.head.querySelectorAll('style, link[rel="stylesheet"]'))
         .map((style) => style.outerHTML)
         .join('');
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><xhtml:div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;min-height:${height}px;background:#fff;">${inlineStyles}${serialized}</xhtml:div></foreignObject></svg>`;
-      const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-      try {
-        const image = new Image();
-        image.decoding = 'async';
-        image.src = svgUrl;
-        await new Promise<void>((resolve, reject) => {
-          image.onload = () => resolve();
-          image.onerror = () => reject(new Error('تعذر تحويل معاينة الفاتورة إلى صورة'));
-        });
-        const canvas = document.createElement('canvas');
-        canvas.width = width * 2;
-        canvas.height = height * 2;
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير JPG');
-        context.scale(2, 2);
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, width, height);
-        context.drawImage(image, 0, 0, width, height);
-        const jpg = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('فشل إنشاء ملف JPG')), 'image/jpeg');
-        });
-        const jpgUrl = URL.createObjectURL(jpg);
-        const link = document.createElement('a');
-        link.href = jpgUrl;
-        link.download = `TEJARTY-${activeTab === 'rep' ? 'REP' : 'CUSTOMER'}-${invoice.invoiceNumber || invoice.id}.jpg`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(jpgUrl), 1000);
-      } finally {
-        URL.revokeObjectURL(svgUrl);
-      }
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><xhtml:div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:${width}px;min-height:${height}px;background:#fff;overflow:hidden;">${inlineStyles}${serialized}</xhtml:div></foreignObject></svg>`;
+      svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = svgUrl;
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('المتصفح لا يدعم تحويل محتوى الفاتورة إلى صورة؛ جرّب الحفظ من متصفح آخر'));
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(width * 2);
+      canvas.height = Math.ceil(height * 2);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير JPG');
+      context.scale(2, 2);
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(image, 0, 0, width, height);
+      const jpg = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('فشل إنشاء ملف JPG')), 'image/jpeg', 0.94);
+      });
+      jpgUrl = URL.createObjectURL(jpg);
+      const link = document.createElement('a');
+      link.href = jpgUrl;
+      link.download = `TEJARTY-${activeTab === 'rep' ? 'REP' : 'CUSTOMER'}-${invoice.invoiceNumber || invoice.id}.jpg`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'تعذر تصدير الفاتورة كصورة JPG');
+    } finally {
+      frame.remove();
+      if (svgUrl) URL.revokeObjectURL(svgUrl);
+      if (jpgUrl) window.setTimeout(() => URL.revokeObjectURL(jpgUrl), 1000);
     }
   };
 
