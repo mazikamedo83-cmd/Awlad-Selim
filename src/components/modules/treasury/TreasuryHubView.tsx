@@ -1594,7 +1594,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       <th className="p-2.5">التاريخ</th>
                       <th className="p-2.5">رقم الحركة</th>
                       <th className="p-2.5">البيان</th>
-                  <th className="p-2.5">تحويل المندوب المرتبط</th>
+
                       <th className="p-2.5">داخل (+)</th>
                       <th className="p-2.5">خارج (-)</th>
                       <th className="p-2.5">الرصيد</th>
@@ -1671,6 +1671,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   <th className="p-2.5">دائن (-)</th>
                   <th className="p-2.5">الرصيد بعد</th>
                   <th className="p-2.5">البيان</th>
+                  <th className="p-2.5">تحويل المندوب المرتبط</th>
                   <th className="p-2.5">أرباح وخسائر؟</th>
                   <th className="p-2.5">المستخدم</th>
                 </tr>
