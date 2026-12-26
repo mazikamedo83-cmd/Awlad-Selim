@@ -456,20 +456,21 @@ async function runLegacyInTransitUnlockTest() {
     await pool.query(`DELETE FROM schema_migrations WHERE version = '09n_v35_flexible_primary_cashboxes'`);
     await initializeSchema();
 
-    const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
+    const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, status, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
     assert.ok(row, 'Legacy row must be preserved');
     assert.equal(Number(row.current_balance), 750.25, 'Legacy balance must remain untouched');
-    assert.equal(row.is_system, false, 'Legacy cb-in-transit must be unlocked (is_system=false)');
-    assert.equal(row.subtype, 'sub_cashbox', 'Legacy cb-in-transit must be converted to sub_cashbox');
+    assert.equal(row.is_system, true, 'Legacy in-transit must remain system-protected');
+    assert.equal(row.subtype, 'in_transit', 'Legacy subtype must remain in_transit');
+    assert.equal(row.status, 'suspended', 'Legacy in-transit must remain suspended');
+    assert.equal(row.is_primary, false);
+    assert.equal(row.is_default, false);
 
-    // Now test renaming & transferring out using normal treasury APIs
     const actor = {
       id: 'usr-admin-leg',
       fullName: 'مدير النظام',
       role: 'admin',
       permissions: { canCreateCashbox: true, canCreateTreasuryTransfer: true, canConfirmTreasuryReceipt: true, canViewAllCashboxes: true },
     };
-    // Verify legacy cb-in-transit cannot be made primary even after unlock (suspended or active)
     await assert.rejects(
       () => setPrimaryTreasuryAccount('cb-in-transit', actor),
       /INVALID_PRIMARY_CASHBOX|PRIMARY_MUST_BE_ACTIVE|أموال بالطريق|تفعيل الخزنة/
@@ -478,9 +479,6 @@ async function runLegacyInTransitUnlockTest() {
       () => updateTreasuryAccount('cb-in-transit', { status: 'active', isPrimary: true }, actor),
       /INVALID_PRIMARY_CASHBOX|أموال بالطريق/
     );
-
-    const renamed = await updateTreasuryAccount('cb-in-transit', { name: 'خزنة تسوية قديمة' }, actor);
-    assert.equal(renamed.name, 'خزنة تسوية قديمة');
   });
 
   await runTest('pg-mem: Active legacy cb-in-transit flagged primary is demoted in favor of real operational cashbox', async () => {
@@ -498,13 +496,15 @@ async function runLegacyInTransitUnlockTest() {
     await pool.query(`DELETE FROM schema_migrations WHERE version = '09n_v35_flexible_primary_cashboxes'`);
     await initializeSchema();
 
-    const rows = (await pool.query(`SELECT id, is_primary, is_default, subtype, is_system, current_balance FROM cashboxes ORDER BY id ASC`)).rows;
+    const rows = (await pool.query(`SELECT id, is_primary, is_default, subtype, is_system, status, current_balance FROM cashboxes ORDER BY id ASC`)).rows;
     const transitRow = rows.find((r) => r.id === 'cb-in-transit');
     const realRow = rows.find((r) => r.id === 'cb-real-1');
     assert.ok(transitRow && realRow);
     assert.equal(transitRow.is_primary, false, 'Legacy cb-in-transit MUST NOT stay primary');
     assert.equal(transitRow.is_default, false, 'Legacy cb-in-transit MUST NOT stay default');
-    assert.equal(transitRow.subtype, 'sub_cashbox');
+    assert.equal(transitRow.subtype, 'in_transit');
+    assert.equal(transitRow.is_system, true, 'Legacy in-transit remains system-protected');
+    assert.equal(transitRow.status, 'suspended', 'Legacy in-transit remains suspended');
     assert.equal(Number(transitRow.current_balance), 500, 'Legacy balance preserved intact');
     assert.equal(realRow.is_primary, true, 'Real operational cashbox MUST be promoted to primary');
     assert.equal(realRow.is_default, true, 'Real operational cashbox MUST be synced with is_default');
