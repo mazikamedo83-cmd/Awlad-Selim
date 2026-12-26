@@ -408,4 +408,20 @@ await test('7. DualInvoicePrintModal wires exact preview HTML and format key cle
   assert.ok(!pdfExpSrc.includes("width = '0'"));
 });
 
+// Scenario 8: Invoice designer supports direct mouse/touch resizing without losing drag placement.
+await test('8. Invoice designer exposes a pointer resize handle and persists width/height through the existing element model', () => {
+  const designerSrc = fs.readFileSync(
+    path.join(root, 'src/components/modules/settings/DualInvoiceLayoutSettingsPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(designerSrc.includes('beginElementResize'), 'Resize pointer handler must exist');
+  assert.ok(designerSrc.includes('finishElementResize'), 'Resize completion handler must exist');
+  assert.ok(designerSrc.includes('onPointerDown={(event) => beginElementResize(event, el)}'));
+  assert.ok(designerSrc.includes('onPointerUp={finishElementResize}'));
+  assert.ok(designerSrc.includes('MoveDiagonal2'), 'Visible diagonal resize affordance must exist');
+  assert.ok(designerSrc.includes('updateDesignerElement(resize.id, { widthPct, heightPx })'));
+  assert.ok(designerSrc.includes('Math.max(5, Math.min(100'), 'Width must be clamped to printable bounds');
+  assert.ok(designerSrc.includes('Math.max(16, Math.min(800'), 'Height must be clamped to safe bounds');
+});
+
 console.log(`\nALL ${passed} WYSIWYG INVOICE PRINTING TESTS PASSED!`);
