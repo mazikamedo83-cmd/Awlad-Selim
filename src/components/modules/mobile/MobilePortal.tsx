@@ -105,6 +105,8 @@ export const MobilePortal: React.FC = () => {
     dispatchAlerts: boolean;
     orderAlerts: boolean;
     marketingAlerts: boolean;
+    vibrationEnabled: boolean;
+    quietHoursEnabled: boolean;
   }>(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(notifStorageKey) : null;
@@ -115,12 +117,14 @@ export const MobilePortal: React.FC = () => {
           dispatchAlerts: parsed.dispatchAlerts !== false,
           orderAlerts: parsed.orderAlerts !== false,
           marketingAlerts: parsed.marketingAlerts !== false,
+          vibrationEnabled: parsed.vibrationEnabled === true,
+          quietHoursEnabled: parsed.quietHoursEnabled === true,
         };
       }
     } catch {
       // ignore storage errors
     }
-    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true, marketingAlerts: true };
+    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true, marketingAlerts: true, vibrationEnabled: false, quietHoursEnabled: false };
   });
 
   useEffect(() => {
@@ -134,6 +138,8 @@ export const MobilePortal: React.FC = () => {
             dispatchAlerts: parsed.dispatchAlerts !== false,
             orderAlerts: parsed.orderAlerts !== false,
             marketingAlerts: parsed.marketingAlerts !== false,
+            vibrationEnabled: parsed.vibrationEnabled === true,
+            quietHoursEnabled: parsed.quietHoursEnabled === true,
           });
         }
       } catch {
@@ -166,7 +172,7 @@ export const MobilePortal: React.FC = () => {
     return () => { active = false; };
   }, [currentUser?.id, isOfflineSession, notifStorageKey]);
 
-  const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts' | 'marketingAlerts') => {
+  const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => {
     setNotifPrefs((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       try {
@@ -175,7 +181,7 @@ export const MobilePortal: React.FC = () => {
         if (key === 'orderAlerts') window.localStorage.setItem('tejarty_notification_orders', next.orderAlerts ? 'on' : 'off');
         if (key === 'marketingAlerts') window.localStorage.setItem('tejarty_notification_marketing', next.marketingAlerts ? 'on' : 'off');
         window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-        if (key === 'marketingAlerts' || key === 'orderAlerts' || key === 'soundEnabled') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
+        if (key !== 'dispatchAlerts') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
       } catch {
         // ignore storage errors
       }
@@ -899,6 +905,8 @@ export const MobilePortal: React.FC = () => {
         unreadCount={data.unreadNotificationCount}
         onMarkAllRead={data.markNotificationsRead}
         onSelectNotification={handleSelectNotification}
+        notificationPreferences={notifPrefs}
+        onNotificationPreferenceChange={toggleNotifPref}
       />
 
       <MobileServerModal
