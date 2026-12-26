@@ -104,6 +104,7 @@ import {
   recordRepCustodyDelivery,
   recordRepCustodyReturn,
   recordRepCustodyAdjustment,
+  createRepCustodyReturnRequest,
   recordDamagedStock,
   transferStock,
   createSupplier,
@@ -965,6 +966,19 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       throw new AppError(403, 'ليس لديك صلاحية إرجاع عهدة المندوب للمخزن', 'FORBIDDEN');
     }
     return recordRepCustodyReturn(payload, user, opId);
+  }
+
+  if (opType === 'create_rep_custody_return_request') {
+    if (
+      user.role !== 'representative' &&
+      user.role !== 'admin' &&
+      !user.permissions?.canManageTransfers &&
+      !user.permissions?.canManageReps &&
+      !user.permissions?.canManageInventory
+    ) {
+      throw new AppError(403, 'ليس لديك صلاحية إنشاء طلب إرجاع عهدة', 'FORBIDDEN');
+    }
+    return createRepCustodyReturnRequest(payload, user, opId);
   }
 
   if (['custody_damaged', 'custody_shortage', 'custody_adjustment'].includes(opType)) {
