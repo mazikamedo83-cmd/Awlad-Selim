@@ -2628,6 +2628,8 @@ CREATE TABLE IF NOT EXISTS treasury_ledger_entries (
   related_doc_type VARCHAR(48) DEFAULT '',
   related_doc_id VARCHAR(64) DEFAULT '',
   related_doc_number VARCHAR(64) DEFAULT '',
+  linked_rep_transfer_id VARCHAR(64),
+  linked_rep_transfer_number VARCHAR(64) DEFAULT '',
   representative_id VARCHAR(64),
   is_reversal BOOLEAN NOT NULL DEFAULT FALSE,
   reversal_of_entry_id VARCHAR(64),
@@ -2641,6 +2643,9 @@ CREATE TABLE IF NOT EXISTS treasury_ledger_entries (
 CREATE INDEX IF NOT EXISTS idx_treasury_ledger_cashbox ON treasury_ledger_entries(cashbox_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_treasury_ledger_journal ON treasury_ledger_entries(journal_group_id);
 CREATE INDEX IF NOT EXISTS idx_treasury_ledger_doc ON treasury_ledger_entries(related_doc_type, related_doc_id);
+ALTER TABLE treasury_ledger_entries ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE treasury_ledger_entries ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64) NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_treasury_ledger_rep_transfer ON treasury_ledger_entries(linked_rep_transfer_id);
 CREATE INDEX IF NOT EXISTS idx_treasury_ledger_date ON treasury_ledger_entries(entry_date DESC);
 
 -- دفتر حركات العهد المالية للمندوبين (كشف حساب العهدة المعتمد بدون تكرار)
