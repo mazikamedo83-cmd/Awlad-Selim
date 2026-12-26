@@ -237,7 +237,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
 
-  const handleExportPng = async () => {
+  const handleExportJpg = async () => {
     if (!activeHtml || !invoice) return;
     try {
       const parsed = new DOMParser().parseFromString(activeHtml, 'text/html');
@@ -262,27 +262,27 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         canvas.width = width * 2;
         canvas.height = height * 2;
         const context = canvas.getContext('2d');
-        if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير PNG');
+        if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير JPG');
         context.scale(2, 2);
         context.fillStyle = '#fff';
         context.fillRect(0, 0, width, height);
         context.drawImage(image, 0, 0, width, height);
-        const png = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('فشل إنشاء ملف PNG')), 'image/png');
+        const jpg = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('فشل إنشاء ملف JPG')), 'image/jpeg');
         });
-        const pngUrl = URL.createObjectURL(png);
+        const jpgUrl = URL.createObjectURL(jpg);
         const link = document.createElement('a');
-        link.href = pngUrl;
-        link.download = `TEJARTY-${activeTab === 'rep' ? 'REP' : 'CUSTOMER'}-${invoice.invoiceNumber || invoice.id}.png`;
+        link.href = jpgUrl;
+        link.download = `TEJARTY-${activeTab === 'rep' ? 'REP' : 'CUSTOMER'}-${invoice.invoiceNumber || invoice.id}.jpg`;
         document.body.appendChild(link);
         link.click();
         link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+        window.setTimeout(() => URL.revokeObjectURL(jpgUrl), 1000);
       } finally {
         URL.revokeObjectURL(svgUrl);
       }
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'تعذر تصدير الفاتورة كصورة PNG');
+      window.alert(error instanceof Error ? error.message : 'تعذر تصدير الفاتورة كصورة JPG');
     }
   };
 
@@ -535,11 +535,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => void handleExportPng()}
+              onClick={() => void handleExportJpg()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3.5 py-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              <span>{t('حفظ النسخة الحالية PNG', 'Save Current Copy as PNG')}</span>
+              <span>{t('حفظ النسخة الحالية JPG', 'Save Current Copy as JPG')}</span>
             </button>
             <button
               type="button"
