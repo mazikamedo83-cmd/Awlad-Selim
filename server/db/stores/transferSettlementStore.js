@@ -786,6 +786,8 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
       [targetRepId]
     );
     for (const cl of clRes.rows) {
+      // Invoice-backed custody rows mirror invoice_payments; include only standalone custody collections.
+      if (cl.related_invoice_id) continue;
       if (transferOrder && cl.linked_rep_transfer_id && cl.linked_rep_transfer_id !== transferOrder.id) continue;
       const key = `custody_collection:${cl.id}`;
       if (alreadySentKeys.has(key)) continue;
@@ -1118,6 +1120,8 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
 
     for (const cl of db.repCustodyLedger || []) {
       if (cl.representativeId !== targetRepId || cl.entryType !== 'collection_in') continue;
+      // Invoice-backed custody rows mirror invoicePayments and must not be sent twice.
+      if (cl.relatedInvoiceId) continue;
       if (transferOrder && cl.linkedRepTransferId && cl.linkedRepTransferId !== transferOrder.id) continue;
       const key = `custody_collection:${cl.id}`;
       if (alreadySentKeys.has(key)) continue;
