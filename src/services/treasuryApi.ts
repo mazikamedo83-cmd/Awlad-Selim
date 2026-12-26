@@ -201,6 +201,8 @@ export interface TreasuryLedgerMovement {
   relatedDocType: string;
   relatedDocNumber: string;
   representativeId: string | null;
+  linkedRepTransferId?: string | null;
+  linkedRepTransferNumber?: string;
   isReversal: boolean;
   description: string;
   createdByName: string;
