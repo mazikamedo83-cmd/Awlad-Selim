@@ -11,7 +11,7 @@ process.env.JWT_SECRET = 'test_jwt_secret_key_for_identity_and_filters_suite_202
 
 const { createApiApp, initializeServerRuntime } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
-const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { resetPgModeCache, normalizeCustomerPhoneDigits, normalizeCustomerPhonesList, assertValidEgyptianPhone } = await import('../db/stores/mode.js');
 const { runSafeIdentityAuditAndBackfill } = await import('../db/identityManager.js');
 const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
@@ -892,6 +892,20 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
+  await test('Egyptian phone validation accepts canonical Egyptian formats and rejects invalid numbers', async () => {
+    assert.equal(assertValidEgyptianPhone('01012345678'), '01012345678');
+    assert.equal(assertValidEgyptianPhone('٠١٠١٢٣٤٥٦٧٨'), '01012345678');
+    assert.equal(assertValidEgyptianPhone('+20 10 1234 5678'), '01012345678');
+    assert.equal(assertValidEgyptianPhone('00201012345678'), '01012345678');
+    assert.equal(normalizeCustomerPhoneDigits('٠١٠ ١٢٣٤ ٥٦٧٨'), '01012345678');
+    assert.throws(() => assertValidEgyptianPhone('0101234567'), { code: 'INVALID_EGYPTIAN_PHONE' });
+    assert.throws(() => assertValidEgyptianPhone('01912345678'), { code: 'INVALID_EGYPTIAN_PHONE' });
+    assert.throws(() => assertValidEgyptianPhone('', { required: true }), { code: 'PHONE_REQUIRED' });
+    const phones = normalizeCustomerPhonesList(['01012345678', '+20 10 1234 5678', '٠١٠١٢٣٤٥٦٧٨']);
+    assert.equal(phones.length, 1);
+    assert.equal(phones[0].number, '01012345678');
+  });
+
   setInjectedPool(null);
   resetPgModeCache();
   await runSuite('JSON Ledger', null);
