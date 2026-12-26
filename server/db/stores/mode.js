@@ -676,10 +676,12 @@ export function normalizeCustomerPhonesList(inputPhones, fallbackPrimary = '', f
     const digits = normalizeCustomerPhoneDigits(num) || num;
     if (seenDigits.has(digits)) return;
     seenDigits.add(digits);
+    // Store the canonical digit-only form, not the user's display formatting.
+    // This makes equivalent inputs (Arabic digits, spaces, +20, 0020) compare and persist identically.
     entries.push({
       id: String(id || `ph-${entries.length + 1}`),
-      number: num,
-      phone: num,
+      number: digits,
+      phone: digits,
       label: String(label || (entries.length === 0 ? 'رئيسي' : `رقم ${entries.length + 1}`)).trim(),
       isPrimary: Boolean(isPrimary),
     });
