@@ -1137,7 +1137,7 @@ export async function executeManualSendSync(params: {
   });
 
   try {
-    const chunkSize = 100;
+    const chunkSize = 1000; // Send the entire pending queue in one explicit manual batch.
     const allResults: ServerSendSyncResponse['results'] = [];
     let latestRes: ServerSendSyncResponse | null = null;
 
