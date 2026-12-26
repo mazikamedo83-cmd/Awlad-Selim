@@ -393,12 +393,11 @@ export async function importLocalMigrationBundle(params: {
         if (v !== null && typeof v === 'object') return JSON.stringify(v);
         return v;
       });
-      // Non-destructive upsert: preserve any already-present target row in sync_outbox so
-      // local operations created on the new app are never overwritten or dropped.
-      const sql =
-        table === 'sync_outbox'
-          ? `INSERT OR IGNORE INTO ${safeTable} (${colList}) VALUES (${placeholders})`
-          : `INSERT OR REPLACE INTO ${safeTable} (${colList}) VALUES (${placeholders})`;
+      // Preserve every pre-existing target row. SQLite REPLACE deletes the conflicting
+      // row before inserting and can cascade-delete dependent business records; migration
+      // must never overwrite newer target data or trigger destructive FK side effects.
+      // INSERT OR IGNORE makes the import additive and safe to retry across all whitelisted tables.
+      const sql = `INSERT OR IGNORE INTO ${safeTable} (${colList}) VALUES (${placeholders})`;
       steps.push({ kind: 'execute', sql, params: values });
       countForTable++;
     }
