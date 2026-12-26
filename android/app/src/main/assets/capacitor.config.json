@@ -1,6 +1,6 @@
 {
 	"appId": "com.awladselim.erp",
-	"appName": "تجارتي ستور - TEJARTY STORE",
+	"appName": "TEJARTY STORE",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https"
