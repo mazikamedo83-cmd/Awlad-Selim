@@ -271,7 +271,7 @@ export const CORE_REQUIRED_COLUMNS = {
     'updated_at',
   ],
   treasury_transfers: ['id', 'transfer_number', 'transfer_type', 'source_cashbox_id', 'target_cashbox_id', 'amount', 'status', 'affects_pnl', 'linked_rep_transfer_id', 'linked_rep_transfer_number'],
-  treasury_ledger_entries: ['id', 'entry_number', 'journal_group_id', 'cashbox_id', 'debit', 'credit', 'balance_after', 'affects_pnl'],
+  treasury_ledger_entries: ['id', 'entry_number', 'journal_group_id', 'cashbox_id', 'debit', 'credit', 'balance_after', 'affects_pnl', 'linked_rep_transfer_id', 'linked_rep_transfer_number'],
   rep_custody_ledger: ['id', 'entry_number', 'representative_id', 'custody_cashbox_id', 'entry_type', 'direction', 'amount', 'balance_after', 'linked_rep_transfer_id', 'linked_rep_transfer_number'],
   rep_custody_expenses: ['id', 'expense_number', 'representative_id', 'custody_cashbox_id', 'amount', 'status', 'linked_rep_transfer_id', 'linked_rep_transfer_number'],
   rep_custody_settlements: ['id', 'settlement_number', 'representative_id', 'custody_cashbox_id', 'settlement_type', 'amount', 'status', 'linked_rep_transfer_id', 'linked_rep_transfer_number'],
