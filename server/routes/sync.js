@@ -2165,6 +2165,23 @@ router.post(
       }
 
       const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
+
+      // Manual dispatch is an explicit transport channel, not an authorization bypass.
+      // Apply the same server-side role/permission checks used by technical sync before
+      // deduplication or any business mutation.
+      const rbacFailure = checkSyncPushRbacPrecheck(op, req.auth);
+      if (rbacFailure) {
+        results.push({
+          operationId: String(op.operationId),
+          status: 'failed',
+          code: rbacFailure.code,
+          error: rbacFailure.message,
+          blockedByRbac: true,
+          syncChannel: 'manual_send',
+        });
+        continue;
+      }
+
       const existing = await findSyncOpDeduplication(user.id, op.operationId);
       if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
         const existingResult = existing.response_json || existing.responseJson || {};
