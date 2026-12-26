@@ -73,6 +73,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { openLocalSqlite, LATEST_SQLITE_SCHEMA_VERSION } = require('../../electron/localSqlite.cjs');
 const { registerCustomSqliteDriver } = await import('../../src/services/sqliteDriver.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
+const { exportLocalMigrationBundle, importLocalMigrationBundle } = await import('../../src/services/androidMigrationBundle.ts');
 const { enqueueSyncOperation, runTechnicalOutboxSync, executeManualSendSync } = await import('../../src/services/syncEngine.ts');
 const { setConfiguredApiBaseUrl, saveStoredTokens } = await import('../../src/services/api.ts');
 const { getEmptyClientDatabaseState } = await import('../../src/services/storage.ts');
@@ -338,6 +339,21 @@ try {
       customers: [cust],
       invoices: [inv],
     });
+
+    // A migration bundle from an older device must never replace a newer target row.
+    const sourceDbPath = path.join(sqliteDir, 'migration_source.sqlite');
+    const sourceEngine = openLocalSqlite({ dbPath: sourceDbPath, backupsDir: path.join(sqliteDir, 'source_backups') });
+    const sourceAdapter = createAdapterForEngine(sourceEngine);
+    sourceEngine.execute(
+      `INSERT INTO products (id, code, barcode, name, category_id, group_id, base_unit, purchase_price, selling_price, min_stock_level, status, stock_json, version, updated_at, deleted_at, sync_status, raw_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [prod.id, prod.code, prod.barcode, 'اسم قديم من الجهاز السابق', null, null, prod.baseUnit, 70, 85, 5, 'active', JSON.stringify({ 'WH-MAIN': 40 }), 1, '2026-11-01T00:00:00Z', 'synced', JSON.stringify({ ...prod, name: 'اسم قديم من الجهاز السابق' })]
+    );
+    const exported = await exportLocalMigrationBundle({ driver: sourceAdapter });
+    await importLocalMigrationBundle({ driver: createAdapterForEngine(engine), rawJson: exported.json });
+    const preservedAfterMigration = await engine.queryOne('SELECT name FROM products WHERE id = ?', [prod.id]);
+    assert.equal(preservedAfterMigration?.name, prod.name, 'Migration must preserve newer target product rows on ID conflicts');
+    sourceEngine.close();
 
     const prodHits = await localDb.searchProductsLocal('عافية', { limit: 10 });
     assert.equal(prodHits.length, 1);
