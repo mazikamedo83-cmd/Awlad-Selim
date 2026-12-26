@@ -252,21 +252,40 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       });
       frame.srcdoc = activeHtml;
       document.body.appendChild(frame);
-      await loaded;
+      const waitWithTimeout = async <T,>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
+        let timeoutId: number | undefined;
+        try {
+          return await Promise.race([
+            promise,
+            new Promise<T>((_, reject) => {
+              timeoutId = window.setTimeout(() => reject(new Error(label)), timeoutMs);
+            }),
+          ]);
+        } finally {
+          if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+        }
+      };
+      await waitWithTimeout(loaded, 12000, 'انتهت مهلة تجهيز معاينة الفاتورة للتصدير');
       const exportDocument = frame.contentDocument;
       if (!exportDocument?.body) throw new Error('تعذر قراءة محتوى الفاتورة للتصدير');
-      if (exportDocument.fonts?.ready) await exportDocument.fonts.ready;
+      if (exportDocument.fonts?.ready) {
+        await waitWithTimeout(exportDocument.fonts.ready, 8000, 'انتهت مهلة تحميل خطوط الفاتورة');
+      }
       const images = Array.from(exportDocument.images);
       await Promise.all(images.map(async (image) => {
         if (image.complete && image.naturalWidth > 0) return;
         if (typeof image.decode === 'function') {
-          try { await image.decode(); } catch { /* Keep exporting; a failed optional image must not hang export. */ }
+          try {
+            await waitWithTimeout(image.decode(), 6000, 'انتهت مهلة تحميل صورة في الفاتورة');
+          } catch {
+            // A missing optional image must not block exporting the remaining invoice content.
+          }
           return;
         }
-        await new Promise<void>((resolve) => {
+        await waitWithTimeout(new Promise<void>((resolve) => {
           image.onload = () => resolve();
           image.onerror = () => resolve();
-        });
+        }), 6000, 'انتهت مهلة تحميل صورة في الفاتورة').catch(() => undefined);
       }));
 
       const content = exportDocument.body;
