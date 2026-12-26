@@ -761,17 +761,15 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </label>
       </div>
 
-      {/* Mandatory Total Pieces */}
+      {/* Total pieces is a required business field on BOTH rep and customer copies. */}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-2 h-8 px-2.5 rounded-md border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#132544] font-bold text-[#011E58] dark:text-[#85B8FF] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={activeDraft.showTotalPieces}
-            onChange={(e) => updateActive({ showTotalPieces: e.target.checked })}
-            className="rounded border-slate-300"
-          />
-          <span>{t('إظهار إجمالي عدد القطع في الفاتورة والطباعة', 'Show Total Pieces Count in Invoice & Print')}</span>
-        </label>
+        <div
+          role="note"
+          className="inline-flex items-center gap-2 min-h-8 px-2.5 rounded-md border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#132544] font-bold text-[#011E58] dark:text-[#85B8FF]"
+        >
+          <span aria-hidden="true">✓</span>
+          <span>{t('إجمالي عدد القطع يظهر إلزاميًا في فاتورة المندوب والعميل', 'Total pieces count is required on both Rep and Customer invoices')}</span>
+        </div>
       </div>
 
       {/* Repeating Table Column Order, Visibility & Widths */}
