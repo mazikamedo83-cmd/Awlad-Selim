@@ -4352,6 +4352,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return technicalSyncPromiseRef.current;
       }
 
+      const effectiveSyncChannel = options?.syncChannel || 'technical_delta';
+      // Retry is a technical-only channel by definition; callers cannot accidentally
+      // re-enable financial, stock, or manual dispatch operations by omitting a flag.
+      const effectiveSkipFinancialAndManualOps =
+        effectiveSyncChannel === 'retry_technical' || Boolean(options?.skipFinancialAndManualOps);
+
       const job = (async () => {
         const userId = currentUser.id;
         isSyncingRef.current = true;
@@ -4364,7 +4370,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const hasTechDue = preQueue.some(
             (q) =>
               !isManualDispatchOperation(q, currentUser.role) &&
-              !(options?.skipFinancialAndManualOps && isAutoDeltaPushBlocked(q, currentUser.role)) &&
+              !(effectiveSkipFinancialAndManualOps && isAutoDeltaPushBlocked(q, currentUser.role)) &&
               q.status !== 'synced' &&
               q.status !== 'needs_review' &&
               (options?.forceRetryFailed || q.status !== 'failed' || !q.nextRetryAt || Date.now() >= q.nextRetryAt)
@@ -4387,8 +4393,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             forceFullPull: shouldForceFull,
             marketingVersion: Number(snapshotMetaRef.current.publishedMarketing?.version || 0) || undefined,
             hasBaselineSnapshot: hasBaseline,
-            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps),
-            syncChannel: options?.syncChannel || 'technical_delta',
+            skipFinancialAndManualOps: effectiveSkipFinancialAndManualOps,
+            syncChannel: effectiveSyncChannel,
           });
 
           if (outcome.authRevoked) {
