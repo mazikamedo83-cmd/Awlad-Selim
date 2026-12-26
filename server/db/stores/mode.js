@@ -642,7 +642,11 @@ export function mapPgUserRow(r) {
 }
 
 export function normalizeCustomerPhoneDigits(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
+  const ascii = String(raw || '').replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    return String(code >= 0x06F0 ? code - 0x06F0 : code - 0x0660);
+  });
+  let d = ascii.replace(/\D/g, '');
   if (!d) return '';
   if (d.startsWith('0020') && d.length >= 13) d = '0' + d.slice(4);
   else if (d.startsWith('20') && d.length >= 12) d = '0' + d.slice(2);
