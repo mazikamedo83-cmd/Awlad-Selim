@@ -4605,6 +4605,26 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
     const isRepCanPurchaseDoc = Boolean(actor?.permissions?.canCreatePurchase || actor?.permissions?.canManagePurchases);
     if (!inv || (isRep && inv.type === 'purchase' && !isRepCanPurchaseDoc)) return null;
     const safeInv = isRep ? sanitizeInvoiceForRepresentative(inv) : inv;
+    if (safeInv.type === 'sales' && safeInv.customerId && Array.isArray(safeInv.items)) {
+      const historyRows = safeInv.items.map((item, index) => ({
+        rowId: `source-${safeInv.id}-${index}`,
+        docId: safeInv.id,
+        customerId: safeInv.customerId,
+        productId: item.productId,
+        unitFactor: Number(item.unitFactor || 1),
+        unit: item.unit || '',
+        rawDate: safeInv.date,
+        rawCreatedAt: safeInv.createdAt || safeInv.date,
+      }));
+      await attachPreviousCustomerSalePrices(historyRows, actor);
+      safeInv.items = safeInv.items.map((item, index) => ({
+        ...item,
+        previousPrice1: historyRows[index].previousPrice1,
+        previousPrice2: historyRows[index].previousPrice2,
+        previousPrice3: historyRows[index].previousPrice3,
+        previousPriceHistory: historyRows[index].previousPriceHistory,
+      }));
+    }
     const relatedAudits = isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === safeInv.id);
     return {
       docType: safeInv.type === 'sales' ? 'sales_invoice' : 'purchase_invoice',
