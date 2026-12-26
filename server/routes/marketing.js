@@ -54,7 +54,7 @@ async function notifyCustomersAboutPublishedOffer(offer, actorUserId = '') {
   if (await isPgMode()) {
     const pool = getPool();
     const result = await pool.query(
-      `SELECT c.id AS customer_id, c.user_id, c.name, c.customer_group, c.governorate, c.area
+      `SELECT c.id AS customer_id, c.user_id, c.name, c.customer_group, c.governorate, c.area, u.notification_preferences
        FROM customers c
        JOIN users u ON u.id = c.user_id
        WHERE c.status = 'active'
@@ -68,9 +68,10 @@ async function notifyCustomersAboutPublishedOffer(offer, actorUserId = '') {
     const users = new Map((db.users || []).filter((u) => u.isActive !== false && u.role === 'customer').map((u) => [u.id, u]));
     recipients = (db.customers || [])
       .filter((c) => c.status === 'active' && (!c.accountStatus || c.accountStatus === 'active') && c.userId && users.has(c.userId))
-      .map((c) => ({ customer_id: c.id, user_id: c.userId, name: c.name, customer_group: c.customerGroup, governorate: c.governorate, area: c.area }));
+      .map((c) => ({ customer_id: c.id, user_id: c.userId, name: c.name, customer_group: c.customerGroup, governorate: c.governorate, area: c.area, notification_preferences: users.get(c.userId)?.notificationPreferences || {} }));
   }
-  const targetIds = Array.isArray(offer.targetCustomerIds) ? offer.targetCustomerIds.map(String) : [];
+  recipients = recipients.filter((customer) => customer.notification_preferences?.marketingAlerts !== false);
+  const targetIds = Array.isArray(offer.targetCustomerIds ? offer.targetCustomerIds.map(String) : [];
   const targetGroups = Array.isArray(offer.targetCustomerGroups) ? offer.targetCustomerGroups.map((v) => String(v).trim().toLowerCase()) : [];
   recipients = recipients.filter((customer) => {
     if (!targetIds.length && !targetGroups.length) return true;
