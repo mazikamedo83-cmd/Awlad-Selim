@@ -16,6 +16,23 @@
   ; Must precede any reference to shared application data directories.
   SetShellVarContext all
 
+  ; Localize installed shortcuts using the Windows UI language.
+  ; Arabic primary language ID is 0x01; all other languages use English.
+  Delete "$DESKTOP\تجارتي ستور.lnk"
+  Delete "$DESKTOP\TEJARTY STORE.lnk"
+  Delete "$SMPROGRAMS\تجارتي ستور.lnk"
+  Delete "$SMPROGRAMS\TEJARTY STORE.lnk"
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  IntOp $1 $0 & 0x03ff
+  StrCmp $1 1 tejarty_arabic_shortcuts
+    CreateShortCut "$DESKTOP\TEJARTY STORE.lnk" "$INSTDIR\TEJARTY STORE.exe"
+    CreateShortCut "$SMPROGRAMS\TEJARTY STORE.lnk" "$INSTDIR\TEJARTY STORE.exe"
+    Goto tejarty_shortcuts_done
+  tejarty_arabic_shortcuts:
+    CreateShortCut "$DESKTOP\تجارتي ستور.lnk" "$INSTDIR\TEJARTY STORE.exe"
+    CreateShortCut "$SMPROGRAMS\تجارتي ستور.lnk" "$INSTDIR\TEJARTY STORE.exe"
+  tejarty_shortcuts_done:
+
   DetailPrint "Preparing shared TEJARTY STORE directories..."
   CreateDirectory "$APPDATA\TEJARTY STORE"
   CreateDirectory "$APPDATA\TEJARTY STORE\config"
@@ -50,6 +67,12 @@
 
 !macro customUnInstall
   SetShellVarContext all
+
+  ; Remove either localized shortcut variant without touching user data.
+  Delete "$DESKTOP\تجارتي ستور.lnk"
+  Delete "$DESKTOP\TEJARTY STORE.lnk"
+  Delete "$SMPROGRAMS\تجارتي ستور.lnk"
+  Delete "$SMPROGRAMS\TEJARTY STORE.lnk"
 
   ; Gracefully stop and remove ONLY scheduled tasks registered by this application.
   DetailPrint "Removing TEJARTY STORE background server scheduled tasks..."
