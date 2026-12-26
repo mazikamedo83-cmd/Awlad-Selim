@@ -460,7 +460,7 @@ router.get(
   requireAnyPermission('canView', 'canManageSales', 'canAdd'),
   asyncHandler(async (req, res) => {
     // Every staff role, including employees, is governed by this explicit granular permission.
-    if (!hasStoreGranularPermission(req.auth.user, 'canViewCustomerPriceHistory', 'canView')) {
+    if (!hasStoreGranularPermission(req.auth.user, 'canViewCustomerPriceHistory')) {
       return res.status(403).json({
         ok: false,
         code: 'FORBIDDEN_PRICE_HISTORY',
