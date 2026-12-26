@@ -7892,7 +7892,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const product = data.products.find((p) => p.id === payload.productId);
       await queueOfflineOp({
         operationId: generateId('CADJ'),
-        operationType: 'execute_cash_operation',
+        operationType: payload.operationType,
         entityType: 'rep_custody_operation',
         entityId: payload.productId,
         summaryAr: `تسوية عهدة محلية (${product?.name || payload.productId}): ${payload.quantity}`,
