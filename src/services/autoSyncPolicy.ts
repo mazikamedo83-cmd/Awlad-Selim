@@ -279,7 +279,6 @@ export function mergeRecordsPreservingLocal<T extends Record<string, any>>(
 ): T[] {
   const existing = Array.isArray(existingList) ? existingList : [];
   const incoming = Array.isArray(incomingList) ? incomingList : [];
-  if (incoming.length === 0) return existing;
 
   const protectedIds = options?.protectedIds;
   const preserveMissing = options?.preserveMissing !== false;
