@@ -21,15 +21,16 @@ function test(name: string, fn: () => void) {
 
 console.log('\n=== Manual-Only Sync Guard Verification Suite ===');
 
-test('1. DataContext disables all automatic background push/pull and preserves explicit manual Send/Receive', () => {
+test('1. DataContext runs a ten-second technical-only tick and preserves explicit manual Send/Receive', () => {
   const ctx = read('src/context/DataContext.tsx');
   const policy = read('src/services/autoSyncPolicy.ts');
   const eng = read('src/services/syncEngine.ts');
-  assert.ok(ctx.includes('Automatic background push/pull is intentionally disabled'), 'DataContext must document manual-only synchronization');
+  assert.ok(ctx.includes('Technical-only background synchronization runs every 10 seconds'), 'DataContext must document technical-only polling');
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not retain an automatic delta tick');
-  assert.ok(!ctx.includes('window.setInterval'), 'DataContext must not schedule periodic sync');
-  assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must not import or schedule the automatic interval');
-  assert.ok(!/pullDelta:\s*true/.test(ctx.slice(0, ctx.indexOf('const retryFailedOutboxOps'))), 'No background delta pull may be scheduled before the explicit retry handler');
+  assert.ok(ctx.includes('window.setInterval(runTechnicalTick, AUTO_SYNC_INTERVAL_MS)'), 'DataContext must schedule the technical tick');
+  assert.ok(ctx.includes('skipFinancialAndManualOps: true'), 'Background tick must exclude financial and manual operations');
+  assert.ok(ctx.includes("syncChannel: 'technical_delta'"), 'Background tick must use the technical channel');
+  assert.ok(policy.includes('AUTO_SYNC_INTERVAL_MS = 10_000'), 'Policy interval must be 10 seconds');
   assert.ok(ctx.includes('executeManualSendSync'), 'Explicit manual Send implementation must remain available');
   assert.ok(ctx.includes('executeManualReceiveConfirm'), 'Explicit manual Receive confirmation must remain available');
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain explicitly disabled');
