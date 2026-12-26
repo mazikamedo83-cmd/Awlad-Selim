@@ -21,6 +21,7 @@ import {
   CUSTOMER_DEFAULT_PERMISSIONS,
   resolveDefaultPermissionsForRole,
   normalizeCustomerPhonesList,
+  normalizeCustomerPhoneDigits,
   assertValidEgyptianPhone,
   mapPgCustomerRow,
   mapPgProductRow,
@@ -388,6 +389,17 @@ export async function createCustomer(payload, actor) {
           throw new AppError(409, 'حساب المستخدم المختار مرتبط مسبقًا بعميل آخر', 'USER_ALREADY_LINKED');
         }
       }
+      const candidatePhoneDigits = new Set(normalizedPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+      if (candidatePhoneDigits.size > 0) {
+        const existingPhones = await client.query('SELECT id, name, code, phone, secondary_phone, phones FROM customers');
+        const duplicate = (existingPhones.rows || []).find((row) => {
+          const existingNumbers = normalizeCustomerPhonesList(row.phones, row.phone || '', row.secondary_phone || '');
+          return existingNumbers.some((entry) => candidatePhoneDigits.has(normalizeCustomerPhoneDigits(entry.number)));
+        });
+        if (duplicate) {
+          throw new AppError(409, `رقم الهاتف مسجل مسبقًا للعميل (${duplicate.name} - ${duplicate.code}).`, 'DUPLICATE_CUSTOMER_PHONE');
+        }
+      }
       await client.query(
         `INSERT INTO customers (id, code, user_id, assigned_rep_id, allowed_rep_ids, name, phone, normalized_phone, secondary_phone, phones, shop_name, shop_photo, photo, address, governorate, area, city, geo_coordinates, latitude, longitude, location_captured_at, opening_balance, current_balance, credit_limit, allow_credit, customer_group, default_sale_channel, price_history, notes, status, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)`,
@@ -439,24 +451,6 @@ export async function createCustomer(payload, actor) {
         matchByUniquePhone: false,
         now,
       });
-      const normCustPh = normalizePhoneDigitsShared(primaryPhone);
-      if (normCustPh) {
-        const dupCustPhones = await client.query(
-          `SELECT id, name, code, phone FROM customers WHERE normalized_phone = $1 AND id <> $2 LIMIT 3`,
-          [normCustPh, id]
-        );
-        if (dupCustPhones.rows.length > 0) {
-          await logIdentityConflictPgTx(client, {
-            conflictType: 'shared_customer_phone_notice',
-            severity: 'warning',
-            identifierKey: `customer:phone:${normCustPh}`,
-            candidateRecords: [
-              { entityType: 'customer', id, name, code, phone: primaryPhone, identityId: custIdentityId },
-              ...dupCustPhones.rows.map((dc) => ({ entityType: 'customer', id: dc.id, name: dc.name, code: dc.code, phone: dc.phone })),
-            ],
-          });
-        }
-      }
       const r = await client.query('SELECT * FROM customers WHERE id = $1', [id]);
       const mapped = mapPgCustomerRow(r.rows[0]);
       if (!mapped.identityId) mapped.identityId = custIdentityId;
@@ -479,6 +473,16 @@ export async function createCustomer(payload, actor) {
     }
     if (db.customers.some((c) => c.code === code)) {
       throw new AppError(409, 'كود العميل مستخدم مسبقًا', 'DUPLICATE_CODE');
+    }
+    const candidatePhoneDigits = new Set(normalizedPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+    if (candidatePhoneDigits.size > 0) {
+      const duplicate = (db.customers || []).find((customer) => {
+        const existingNumbers = normalizeCustomerPhonesList(customer.phones, customer.phone || '', customer.secondaryPhone || '');
+        return existingNumbers.some((entry) => candidatePhoneDigits.has(normalizeCustomerPhoneDigits(entry.number)));
+      });
+      if (duplicate) {
+        throw new AppError(409, `رقم الهاتف مسجل مسبقًا للعميل (${duplicate.name} - ${duplicate.code}).`, 'DUPLICATE_CUSTOMER_PHONE');
+      }
     }
     const item = normalizeCustomerRecordShape({
       id,
