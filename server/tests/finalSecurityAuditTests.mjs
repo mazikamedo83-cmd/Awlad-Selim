@@ -1682,6 +1682,7 @@ async function runFullModeAudit(modeName) {
               canManageSales: true,
               canCreatePurchase: true,
               canViewReports: true,
+              canViewCustomerPriceHistory: true,
             },
           },
         });
