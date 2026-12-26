@@ -1710,7 +1710,8 @@ export function buildCustomerConsolidatedHtml(
     }
   }
   const hasInvoiceWideMixedUnits = anyRowMixedUnits || distinctUnits.size > 1;
-  const showCustomerTotalPieces = showTotalPiecesSetting && !hasInvoiceWideMixedUnits;
+  // Always show the aggregate quantity requested for both invoice copies, including mixed-unit invoices.
+  const showCustomerTotalPieces = showTotalPiecesSetting;
   const pieceWord = lang === 'en' ? 'pcs' : 'قطعة';
   const resolvedTotalPieces = Number.isFinite(Number(doc.totalPieces))
     ? Number(doc.totalPieces)
