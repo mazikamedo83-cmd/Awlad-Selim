@@ -1,6 +1,9 @@
 name: Build TEJARTY STORE Android Production Release
 
 on:
+  push:
+    branches:
+      - feat/complete-first-three-audit-items-20261226
   workflow_dispatch:
 
 permissions:
