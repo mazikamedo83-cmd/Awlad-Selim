@@ -4169,7 +4169,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         `CREATE INDEX IF NOT EXISTS idx_cashboxes_employee ON cashboxes(employee_id)`,
         `CREATE INDEX IF NOT EXISTS idx_cashboxes_branch ON cashboxes(branch_id)`,
         `UPDATE cashboxes SET subtype = 'bank' WHERE type = 'bank' AND (subtype IS NULL OR subtype = '' OR subtype = 'main_cashbox')`,
-        `UPDATE cashboxes SET is_system = FALSE, subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = TRUE OR subtype = 'in_transit')`,
+        `UPDATE cashboxes SET is_system = TRUE, status = 'suspended', subtype = 'in_transit' WHERE id = 'cb-in-transit' AND (COALESCE(is_system, FALSE) = FALSE OR status <> 'suspended' OR subtype <> 'in_transit')`,
         `CREATE TABLE IF NOT EXISTS treasury_transfers (
           id VARCHAR(64) PRIMARY KEY,
           transfer_number VARCHAR(64) UNIQUE NOT NULL,
