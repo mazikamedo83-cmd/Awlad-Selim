@@ -523,9 +523,8 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
   };
 
   const isPermissionLockedForRole = (key: keyof UserPermissions, targetRole: UserRole): boolean => {
-    if (targetRole === 'representative') {
-      return ADMIN_ONLY_PERMISSION_KEYS.has(key);
-    }
+    // Customer portal accounts remain restricted; all employee roles (including
+    // representatives) expose the complete granular permission registry.
     if (targetRole === 'customer') {
       return ADMIN_ONLY_PERMISSION_KEYS.has(key) || !CUSTOMER_ALLOWED_PERMISSION_KEYS.has(key);
     }
