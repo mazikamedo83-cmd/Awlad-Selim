@@ -290,6 +290,7 @@ import {
   getRepresentativeByUserId,
   getSystemSettingsSafe,
   normalizePhoneDigits,
+  assertValidEgyptianPhone,
   normalizeCustomerRecordShape,
   customerMatchesPhoneDigits,
 } from './catalogStore.js';
@@ -6033,8 +6034,9 @@ export async function createSupplier(payload, actor) {
   const code = String(payload.code || `S-${Date.now().toString().slice(-5)}`).trim();
   const opening = round2(payload.openingBalance || 0);
   const now = nowIso();
-  const phone = String(payload.phone || '').trim();
-  const normPhone = normalizePhoneDigits(phone);
+  const phone = assertValidEgyptianPhone(payload.phone, { required: true });
+  const secondaryPhone = assertValidEgyptianPhone(payload.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  const normPhone = phone;
   let resolvedIdentityId;
 
   if (await isPgMode()) {
@@ -6042,7 +6044,7 @@ export async function createSupplier(payload, actor) {
       await assertNoSameRoleDuplicatesPgTx(client, {
         entityType: 'supplier',
         phone,
-        allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+        allowPhoneOverlap: false,
       });
       await client.query(
         `INSERT INTO suppliers (
@@ -6055,7 +6057,7 @@ export async function createSupplier(payload, actor) {
           payload.name,
           payload.companyName || '',
           phone,
-          payload.secondaryPhone || null,
+          secondaryPhone || null,
           normPhone,
           payload.address || '',
           payload.governorate || '',
@@ -6073,7 +6075,7 @@ export async function createSupplier(payload, actor) {
         roleKey: 'supplier',
         fullName: payload.name,
         phone,
-        secondaryPhone: payload.secondaryPhone || '',
+        secondaryPhone,
         address: payload.address || '',
         notes: payload.notes || '',
         identityType: payload.companyName ? 'organization' : 'person',
@@ -6150,13 +6152,14 @@ export async function updateSupplier(id, updates, actor) {
           allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
         });
       }
-      const nextPhone = updates.phone !== undefined ? String(updates.phone || '') : cur.phone;
+      const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : cur.phone;
+      const nextSecondaryPhone = updates.secondaryPhone !== undefined ? assertValidEgyptianPhone(updates.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' }) : cur.secondary_phone || '';
       await client.query(
         `UPDATE suppliers SET
           name = COALESCE($1, name),
           company_name = COALESCE($2, company_name),
           phone = $3,
-          secondary_phone = COALESCE($4, secondary_phone),
+          secondary_phone = $4,
           normalized_phone = $5,
           address = COALESCE($6, address),
           governorate = COALESCE($7, governorate),
@@ -6171,7 +6174,7 @@ export async function updateSupplier(id, updates, actor) {
           updates.name ?? null,
           updates.companyName ?? null,
           nextPhone,
-          updates.secondaryPhone ?? null,
+          nextSecondaryPhone || null,
           normalizePhoneDigits(nextPhone),
           updates.address ?? null,
           updates.governorate ?? null,
@@ -6189,7 +6192,7 @@ export async function updateSupplier(id, updates, actor) {
         roleKey: 'supplier',
         fullName: updates.name ?? cur.name,
         phone: nextPhone || '',
-        secondaryPhone: updates.secondaryPhone ?? cur.secondary_phone ?? '',
+        secondaryPhone: nextSecondaryPhone,
         address: updates.address ?? cur.address ?? '',
         notes: updates.notes ?? cur.notes ?? '',
         explicitIdentityId: updates.identityId || cur.identity_id || null,
@@ -7950,7 +7953,7 @@ export async function addEmployee(payload, actor = null) {
   const code = String(cleanPayload.code || `E-${Date.now().toString().slice(-4)}`).trim();
   const hireDate = cleanPayload.hireDate || todayIso();
   const status = cleanPayload.status || 'active';
-  const phone = String(cleanPayload.phone || '').trim();
+  const phone = assertValidEgyptianPhone(cleanPayload.phone, { required: true });
   const nationalId = String(cleanPayload.nationalId || '').trim();
   const linkedUserId = String(cleanPayload.userId || '').trim() || null;
   const now = nowIso();
@@ -8133,15 +8136,17 @@ export async function updateEmployee(id, updates, actor = null) {
         const dup = await client.query('SELECT id FROM employees WHERE LOWER(code) = LOWER($1) AND id <> $2 LIMIT 1', [nextCode, id]);
         if (dup.rows[0]) throw new AppError(409, 'كود الموظف مستخدم مسبقًا', 'DUPLICATE_EMPLOYEE_CODE');
       }
-      const nextPhone = updates.phone ?? cur.phone ?? '';
+      const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       const nextNationalId = updates.nationalId ?? cur.national_id ?? '';
-      await assertNoSameRoleDuplicatesPgTx(client, {
-        entityType: 'employee',
-        excludeEntityId: id,
-        phone: nextPhone,
-        nationalId: nextNationalId,
-        allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
-      });
+      if (updates.phone !== undefined) {
+        await assertNoSameRoleDuplicatesPgTx(client, {
+          entityType: 'employee',
+          excludeEntityId: id,
+          phone: nextPhone,
+          nationalId: nextNationalId,
+          allowPhoneOverlap: false,
+        });
+      }
       const hasUserUpdate = updates.userId !== undefined;
       const nextUserId = hasUserUpdate ? (String(updates.userId || '').trim() || null) : (cur.user_id || null);
       const userLinkChanged = (cur.user_id || null) !== (nextUserId || null);
@@ -8237,15 +8242,17 @@ export async function updateEmployee(id, updates, actor = null) {
       const cur = db.employees[idx];
       empName = String(updates.name ?? cur.name).trim();
       if (!empName) throw new AppError(400, 'اسم الموظف مطلوب', 'INVALID_EMPLOYEE_NAME');
-      const nextPhone = updates.phone ?? cur.phone ?? '';
+      const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       const nextNationalId = updates.nationalId ?? cur.nationalId ?? '';
-      assertNoSameRoleDuplicatesJsonTx(db, {
-        entityType: 'employee',
-        excludeEntityId: id,
-        phone: nextPhone,
-        nationalId: nextNationalId,
-        allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
-      });
+      if (updates.phone !== undefined) {
+        assertNoSameRoleDuplicatesJsonTx(db, {
+          entityType: 'employee',
+          excludeEntityId: id,
+          phone: nextPhone,
+          nationalId: nextNationalId,
+          allowPhoneOverlap: false,
+        });
+      }
       const hasUserUpdate = updates.userId !== undefined;
       const nextUserId = hasUserUpdate ? (String(updates.userId || '').trim() || undefined) : cur.userId;
       const userLinkChanged = (cur.userId || null) !== (nextUserId || null);
