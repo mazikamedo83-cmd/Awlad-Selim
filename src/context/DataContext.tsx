@@ -3141,6 +3141,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Read-only initial/CRUD & Pull-to-Refresh screen data loader
   // Strictly NEVER invokes Send/Receive-Confirm or executes financial/custody transfers.
   // Deduplicated with single-flight promise lock so rapid pulls never overlap.
+  // Screen refresh is strictly local-only. Network Receive is available only from the explicit
+  // Send / Receive controls, so refreshing a screen never silently pulls server business data.
   const refreshScreenData = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     if (!isAuthenticated || !currentUser) {
       setIsInitialLoaded(true);
@@ -3153,79 +3155,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const job = (async (): Promise<{ ok: boolean; error?: string }> => {
       setIsRefreshing(true);
       try {
-        if (currentUser.role === 'customer') {
-          const outcome = await runSyncCycle({ userId: currentUser.id, forceAll: false, mode: 'receive_only', silent: true });
-          await refreshQueueAndConflictsFromLocal(currentUser.id);
-          if (outcome.authRevoked) {
-            await handleServerAuthRevoked(outcome.revokeReason);
-            return { ok: false, error: outcome.revokeReason };
+        const [snapshot, queue] = await Promise.all([
+          localDb.getSnapshot(currentUser.id),
+          localDb.listSyncQueue(currentUser.id),
+        ]);
+
+        if (snapshot?.data?.dbState) {
+          baselineDbStateRef.current = snapshot.data.dbState;
+          setData(overlayPendingQueueOnState(snapshot.data.dbState, queue));
+          if (snapshot.data.customerStatement) {
+            setCustomerStatement(snapshot.data.customerStatement);
           }
-          setIsServerReachable(outcome.serverReachable);
-          if (outcome.serverReachable && outcome.ok && outcome.pullData) {
-            await applyServerPullPayload(outcome.pullData, currentUser);
-            setNetworkStatus(outcome.conflictCount > 0 || outcome.failedCount > 0 ? 'pending' : 'connected');
-            setLastError(null);
-            setLastRefreshError(null);
-            return { ok: true };
+          if (snapshot.data.publishedStorefront) {
+            setPublishedStorefront(snapshot.data.publishedStorefront);
           }
-          const errMsg = outcome.error
-            ? tr(outcome.error)
-            : tr('تعذر تحديث بيانات الشاشة — بقيت بياناتك المحلية محفوظة', 'Could not refresh screen data — your local data remains saved');
-          if (!outcome.serverReachable) {
-            setNetworkStatus('disconnected');
-          } else if (isDbUnavailableRef.current) {
-            setNetworkStatus('error');
-            setLastError(errMsg);
-          } else {
-            const q = await localDb.listSyncQueue(currentUser.id);
-            const hasPending = q.some((item) => item.status !== 'synced');
-            setNetworkStatus(hasPending ? 'pending' : 'connected');
+          if (snapshot.data.publishedMarketing) {
+            setPublishedMarketing(snapshot.data.publishedMarketing);
           }
-          setLastRefreshError(errMsg);
-          return { ok: false, error: errMsg };
+          if (Array.isArray(snapshot.data.stockAvailabilityRequests)) {
+            setStockAvailabilityRequests(
+              mergeAvailabilityRequestsWithQueue(
+                snapshot.data.stockAvailabilityRequests,
+                queue,
+                snapshot.data.dbState.products || [],
+                currentUser
+              )
+            );
+          }
+          if (Array.isArray(snapshot.data.adminNotifications)) {
+            setAdminNotifications(snapshot.data.adminNotifications);
+            setAdminNotificationsUnreadCount(snapshot.data.adminNotifications.filter((n) => !n.isRead).length);
+          }
+          setIsUsingOfflineCache(true);
+          setLastCacheTimestamp(snapshot.cachedAt || null);
         }
 
-        const bootRes = await apiRequest<{ ok: boolean; data: any }>('/api/admin/bootstrap');
-        if (bootRes?.data) {
-          const payload = {
-            scope: currentUser.role === 'representative' ? 'representative' : 'staff',
-            serverTime: new Date().toISOString(),
-            user: currentUser,
-            ...bootRes.data,
-          };
-          await applyServerPullPayload(payload, currentUser);
-          setIsServerReachable(true);
-          const q = await localDb.listSyncQueue(currentUser.id);
-          const hasPending = q.some((item) => item.status !== 'synced');
-          setNetworkStatus(hasPending ? 'pending' : 'connected');
-          setLastError(null);
-          setLastRefreshError(null);
-          return { ok: true };
-        }
+        await refreshQueueAndConflictsFromLocal(currentUser.id);
+        const hasPending = queue.some((item) => item.status !== 'synced');
+        setNetworkStatus(hasPending ? 'pending' : (typeof navigator !== 'undefined' && navigator.onLine === false ? 'disconnected' : 'connected'));
+        setLastRefreshError(null);
         return { ok: true };
       } catch (err: any) {
-        const code = String(err?.code || '');
-        if (err?.status === 401 || code === 'SESSION_REVOKED' || code === 'INVALID_TOKEN' || code === 'DEVICE_REVOKED') {
-          await handleServerAuthRevoked(err?.message);
-          return { ok: false, error: err?.message };
-        }
-        const networkDown = isNetworkFailure(err);
         const errMsg = err?.message
           ? tr(err.message)
-          : tr('تعذر تحديث البيانات حالياً — يرجى إعادة المحاولة', 'Could not refresh data right now — please retry');
-        setIsServerReachable(!networkDown);
-        const isDbErr = err?.status === 503 || code === 'DATABASE_UNAVAILABLE' || isDbUnavailableRef.current;
-        if (networkDown) {
-          setNetworkStatus('disconnected');
-        } else if (isDbErr) {
-          setNetworkStatus('error');
-          setLastError(errMsg);
-        } else {
-          // Do not hijack Send/Receive status with "تعذر المزامنة والإرسال والاستلام" on background screen read errors
-          const q = await localDb.listSyncQueue(currentUser.id).catch(() => []);
-          const hasPending = q.some((item) => item.status !== 'synced');
-          setNetworkStatus(hasPending ? 'pending' : 'connected');
-        }
+          : tr('تعذر تحديث العرض المحلي حالياً', 'Could not refresh local view right now');
         setLastRefreshError(errMsg);
         return { ok: false, error: errMsg };
       } finally {
@@ -3237,7 +3210,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     refreshPromiseRef.current = job;
     return job;
-  }, [isAuthenticated, currentUser, applyServerPullPayload, refreshQueueAndConflictsFromLocal, handleServerAuthRevoked]);
+  }, [isAuthenticated, currentUser, refreshQueueAndConflictsFromLocal]);
 
   const loadRoleScopedData = useCallback(async () => {
     await refreshScreenData();
