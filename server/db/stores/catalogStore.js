@@ -21,6 +21,7 @@ import {
   CUSTOMER_DEFAULT_PERMISSIONS,
   resolveDefaultPermissionsForRole,
   normalizeCustomerPhonesList,
+  assertValidEgyptianPhone,
   mapPgCustomerRow,
   mapPgProductRow,
   mapPgUserRow,
@@ -346,6 +347,12 @@ export async function createCustomer(payload, actor) {
   const now = nowIso();
   const userId = payload.userId || null;
 
+  assertValidEgyptianPhone(payload.phone, { required: false });
+  assertValidEgyptianPhone(payload.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  for (const entry of Array.isArray(payload.phones) ? payload.phones : []) {
+    const value = typeof entry === 'string' ? entry : entry?.number ?? entry?.phone;
+    assertValidEgyptianPhone(value);
+  }
   const normalizedPhones = Array.isArray(payload.phones)
     ? normalizeCustomerPhonesList(payload.phones, payload.phone || '', payload.secondaryPhone || '')
     : normalizeCustomerPhonesList([], payload.phone || '', payload.secondaryPhone || '');
@@ -656,6 +663,9 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+      for (const entry of nextPhones || []) {
+        assertValidEgyptianPhone(entry?.number ?? entry?.phone, { fieldLabel: 'رقم هاتف العميل' });
+      }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
         : updates.creditLimit !== undefined
