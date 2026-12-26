@@ -3353,20 +3353,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLastSuccessfulSyncAt(snap.serverTime || lastSyncMeta || snap.cachedAt || null);
         autoSyncAuthStoppedRef.current = false;
         setIsInitialLoaded(true);
-        // If a customer logs in with an empty/stale cached storefront (e.g. right after account activation),
-        // immediately pull fresh authoritative catalog, images, prices, and customer profile in the background.
-        const cachedCustomerNeedsRefresh =
-          currentUser.role === 'customer' &&
-          (!Array.isArray(snap.data.dbState.products) ||
-            snap.data.dbState.products.length === 0 ||
-            snap.customerProfile?.accountStatus !== 'active');
-        if (onlineNow && cachedCustomerNeedsRefresh && !cancelled) {
-          void loadRoleScopedData();
-        }
+        // No remote business-data pull on login/foreground. The user must explicitly press Receive.
       } else {
-        // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
+        // A missing local snapshot is not permission to pull business data automatically.
+        // Keep the workspace ready; the explicit Receive action performs the initial baseline.
         autoSyncAuthStoppedRef.current = false;
-        await loadRoleScopedData();
+        setIsUsingOfflineCache(true);
+        setLastCacheTimestamp(null);
+        setIsInitialLoaded(true);
       }
     };
 
