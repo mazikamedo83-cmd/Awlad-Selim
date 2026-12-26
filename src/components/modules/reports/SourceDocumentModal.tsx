@@ -262,7 +262,7 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
           {data && onPrint && canPrintDoc && (
             <button
               type="button"
-              onClick={() => onPrint(data)}
+              onClick={() => onPrint({ ...data, document: { ...doc, items: Array.isArray(doc.items) ? doc.items.map((item: any) => Object.fromEntries(Object.entries(item).filter(([key]) => !['previousPrice1', 'previousPrice2', 'previousPrice3', 'previousPriceHistory'].includes(key)))) : doc.items } })}
               className="h-8 px-3 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
