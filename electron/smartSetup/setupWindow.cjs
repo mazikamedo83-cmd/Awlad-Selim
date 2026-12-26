@@ -1,4 +1,4 @@
-const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createStageRunner } = require('./orchestrator.cjs');
@@ -29,6 +29,7 @@ async function openSmartSetupWindow({
   onCompletedLaunchMain = null,
 } = {}) {
   const logoDataUrl = loadLogoDataUrl(appRoot);
+  const setupLang = String(app.getLocale() || 'ar').toLowerCase().startsWith('en') ? 'en' : 'ar';
   const iconIco = path.join(appRoot, 'build', 'icon.ico');
   const iconPng = path.join(appRoot, 'build', 'icon.png');
   const chosenIcon = process.platform === 'win32' && fs.existsSync(iconIco) ? iconIco : iconPng;
@@ -43,7 +44,7 @@ async function openSmartSetupWindow({
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f1f5f9',
-    title: 'تجهيز وتثبيت نظام تجارتي ستور - TEJARTY STORE',
+    title: setupLang === 'en' ? 'Install and configure TEJARTY STORE' : 'تجهيز وتثبيت تجارتي ستور',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'setupPreload.cjs'),
@@ -200,7 +201,7 @@ async function openSmartSetupWindow({
     setupWin = null;
   });
 
-  await setupWin.loadFile(path.join(__dirname, 'setupUi.html'));
+  await setupWin.loadFile(path.join(__dirname, 'setupUi.html'), { query: { lang: setupLang } });
   return {
     getWindow: () => setupWin,
     getState: () => latestState,
