@@ -1189,6 +1189,18 @@ export async function executeManualSendSync(params: {
     const updatedQueue = queue.map((item) => {
       const r = resultMap.get(item.operationId);
       if (!r) return item;
+      if (r.status === 'pending_receipt') {
+        return {
+          ...item,
+          status: 'pending' as const,
+          holdForDispatchBatch: true,
+          dispatchBatchId: r.dispatchBatchId || item.dispatchBatchId,
+          dispatchStage: 'في انتظار الاستلام' as any,
+          lastError: undefined,
+          nextRetryAt: undefined,
+          updatedAt: nowIso,
+        };
+      }
       if (r.status === 'synced') {
         return {
           ...item,
@@ -1237,6 +1249,8 @@ export async function executeManualSendSync(params: {
 
     const durationMs = Math.max(1, Math.round(nowPerfMs() - startedPerf));
     const syncedResults = allResults.filter((r) => r.status === 'synced');
+    const pendingReceiptResults = allResults.filter((r) => r.status === 'pending_receipt');
+    const sentAcceptedCount = syncedResults.length + pendingReceiptResults.length;
     const deduplicatedCount = syncedResults.filter((r) => r.deduplicated).length;
     const failedCount = allResults.filter((r) => r.status === 'failed').length;
     const conflictCount = allResults.filter((r) => r.status === 'needs_review').length;
@@ -1252,7 +1266,7 @@ export async function executeManualSendSync(params: {
     if (allSucceeded && syncedResults.length > 0) {
       await recordSyncRefreshSummary('last_send_summary', userId, {
         at: latestRes?.sentAt || latestRes?.syncState?.lastSendAt || nowIso,
-        count: syncedResults.length,
+        count: sentAcceptedCount,
         failedCount: 0,
         conflictCount: 0,
         durationMs,
@@ -1274,26 +1288,26 @@ export async function executeManualSendSync(params: {
       id: buildHistoryId('SND'),
       userId,
       type: 'send',
-      status: allSucceeded ? 'success' : syncedResults.length > 0 ? 'partial' : 'failed',
+      status: allSucceeded ? 'success' : sentAcceptedCount > 0 ? 'partial' : 'failed',
       startedAt: startedIso,
       finishedAt: nowIso,
       durationMs,
-      count: syncedResults.length,
+      count: sentAcceptedCount,
       failedCount,
       conflictCount,
       error: failReason,
       detailsSummary:
-        syncedResults.length > 0
-          ? tr(`تم إرسال ${syncedResults.length} عملية`, `Sent ${syncedResults.length} operation(s)`)
+        sentAcceptedCount > 0
+          ? tr(`تم إرسال ${sentAcceptedCount} عملية وهي في انتظار استلام الإدارة`, `Sent ${sentAcceptedCount} operation(s), awaiting admin receipt`)
           : undefined,
     });
 
-    onProgress?.({ percent: 100, stage: tr('اكتمل الإرسال', 'Sending completed'), completed: targetOps.length, total: targetOps.length });
+    onProgress?.({ percent: 100, stage: pendingReceiptResults.length > 0 ? tr('تم الإرسال — في انتظار استلام الإدارة', 'Sent — awaiting admin receipt') : tr('اكتمل الإرسال', 'Sending completed'), completed: targetOps.length, total: targetOps.length });
 
     return {
       ok: allSucceeded,
       serverReachable: true,
-      sentCount: syncedResults.length,
+      sentCount: sentAcceptedCount,
       deduplicatedCount,
       failedCount,
       conflictCount,
