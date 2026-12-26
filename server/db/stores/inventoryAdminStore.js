@@ -7732,6 +7732,7 @@ export async function addRepresentative(payload, actor) {
   const id = generateServerId('REP');
   const opening = round2(payload.openingBalance || 0);
   const now = nowIso();
+  const phone = assertValidEgyptianPhone(payload.phone, { required: true });
   if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (payload.userId) {
@@ -7742,14 +7743,14 @@ export async function addRepresentative(payload, actor) {
           const nextCurrent = Math.abs(Number(cur.opening_balance || 0)) < 0.001 && Math.abs(Number(cur.current_balance || 0)) < 0.001 ? opening : Number(cur.current_balance || 0);
           await client.query(
             `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), opening_balance = $5, current_balance = $6, commission_rate = $7, notes = COALESCE($8, notes), status = COALESCE($9, status) WHERE id = $10`,
-            [payload.name || null, payload.phone || null, normalizePhoneDigits(payload.phone || '') || null, payload.vehicleNumber || null, nextOpening, nextCurrent, Number(payload.commissionRate ?? cur.commission_rate ?? 0), payload.notes || null, payload.status || cur.status || 'active', cur.id]
+            [payload.name || null, phone || null, normalizePhoneDigits(phone) || null, payload.vehicleNumber || null, nextOpening, nextCurrent, Number(payload.commissionRate ?? cur.commission_rate ?? 0), payload.notes || null, payload.status || cur.status || 'active', cur.id]
           );
           await attachRecordToIdentityPgTx(client, {
             entityType: 'representative',
             entityId: cur.id,
             roleKey: 'representative',
             fullName: payload.name || cur.name,
-            phone: payload.phone || cur.phone || '',
+            phone: phone || cur.phone || '',
             explicitIdentityId: payload.identityId || cur.identity_id || null,
             linkedUserId: payload.userId || null,
             linkedEmployeeId: payload.employeeId || null,
@@ -7760,6 +7761,7 @@ export async function addRepresentative(payload, actor) {
           }
           return {
             ...payload,
+            phone,
             id: cur.id,
             identityId: cur.identity_id || null,
             warehouseId: cur.warehouse_id || payload.warehouseId || undefined,
@@ -7768,24 +7770,24 @@ export async function addRepresentative(payload, actor) {
           };
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (phone) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
-          phone: payload.phone,
+          phone,
           allowPhoneOverlap: false,
         });
       }
       await client.query(
         `INSERT INTO representatives (id, user_id, name, phone, normalized_phone, vehicle_number, opening_balance, current_balance, commission_rate, notes, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10)`,
-        [id, payload.userId || null, payload.name, payload.phone || '', normalizePhoneDigits(payload.phone || ''), payload.vehicleNumber || '', opening, Number(payload.commissionRate || 0), payload.notes || '', payload.status || 'active']
+        [id, payload.userId || null, payload.name, phone, normalizePhoneDigits(phone), payload.vehicleNumber || '', opening, Number(payload.commissionRate || 0), payload.notes || '', payload.status || 'active']
       );
       const idnId = await attachRecordToIdentityPgTx(client, {
         entityType: 'representative',
         entityId: id,
         roleKey: 'representative',
         fullName: payload.name,
-        phone: payload.phone || '',
+        phone: phone,
         explicitIdentityId: payload.identityId || null,
         linkedUserId: payload.userId || null,
         linkedEmployeeId: payload.employeeId || null,
@@ -7806,6 +7808,7 @@ export async function addRepresentative(payload, actor) {
           db.representatives[idx] = {
             ...cur,
             ...payload,
+            phone,
             id: cur.id,
             warehouseId: cur.warehouseId || payload.warehouseId,
             openingBalance: canUpdateBal ? opening : cur.openingBalance,
@@ -7827,21 +7830,21 @@ export async function addRepresentative(payload, actor) {
           return;
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (phone) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
-          phone: payload.phone,
+          phone,
           allowPhoneOverlap: false,
         });
       }
-      newRepObj = { ...payload, id, openingBalance: opening, currentBalance: opening };
+      newRepObj = { ...payload, phone, id, openingBalance: opening, currentBalance: opening };
       db.representatives.push(newRepObj);
       newRepObj.identityId = attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: id,
         roleKey: 'representative',
         fullName: payload.name,
-        phone: payload.phone || '',
+        phone: phone,
         explicitIdentityId: payload.identityId || null,
         linkedUserId: payload.userId || null,
         linkedEmployeeId: payload.employeeId || null,
@@ -7861,20 +7864,21 @@ export async function updateRepresentative(id, updates, actor = null) {
       const existing = await client.query('SELECT * FROM representatives WHERE id = $1 FOR UPDATE', [id]);
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
+      const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       if (updates.phone !== undefined) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: nextPhone,
+          allowPhoneOverlap: false,
         });
       }
       await client.query(
         `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id), opening_balance = COALESCE($10, opening_balance), current_balance = COALESCE($11, current_balance) WHERE id = $12`,
         [
           updates.name ?? null,
-          updates.phone ?? null,
-          updates.phone !== undefined ? normalizePhoneDigits(updates.phone) : null,
+          updates.phone !== undefined ? nextPhone : null,
+          updates.phone !== undefined ? normalizePhoneDigits(nextPhone) : null,
           updates.vehicleNumber ?? null,
           updates.commissionRate ?? null,
           updates.status ?? null,
@@ -7891,7 +7895,7 @@ export async function updateRepresentative(id, updates, actor = null) {
         entityId: id,
         roleKey: 'representative',
         fullName: updates.name ?? cur.name,
-        phone: updates.phone ?? cur.phone ?? '',
+        phone: nextPhone,
         explicitIdentityId: updates.identityId || cur.identity_id || null,
         linkedUserId: updates.userId ?? cur.user_id ?? null,
         linkedEmployeeId: updates.employeeId || null,
@@ -7903,12 +7907,13 @@ export async function updateRepresentative(id, updates, actor = null) {
     });
   } else {
     await withJsonTransaction((db) => {
+      const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       if (updates.phone !== undefined) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: nextPhone,
+          allowPhoneOverlap: false,
         });
       }
       let targetRep = null;
