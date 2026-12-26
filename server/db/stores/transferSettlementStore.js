@@ -1844,6 +1844,17 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             );
             if (upd.rowCount > 0) linkedDocsCount++;
           }
+
+          // Link the matching financial journal row as well. The operational
+          // document and its cashbox journal entry must be traceable to the
+          // same transfer batch; otherwise the transfer ledger appears partial.
+          await client.query(
+            `UPDATE financial_transactions
+             SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+             WHERE related_doc_id = $3
+               AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+            [transferRow.id, transferRow.request_number, docId]
+          );
         }
       }
 
@@ -2058,6 +2069,14 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           rec.linkedRepTransferId = transferObj.id;
           rec.linkedRepTransferNumber = transferObj.requestNumber;
           linkedDocsCount++;
+        }
+        // Keep the corresponding cashbox journal row attached to the same
+        // transfer in JSON mode, matching the PostgreSQL settlement path.
+        for (const tx of db.financialTransactions || []) {
+          if (String(tx.relatedDocId || '') === docId && !tx.linkedRepTransferId) {
+            tx.linkedRepTransferId = transferObj.id;
+            tx.linkedRepTransferNumber = transferObj.requestNumber;
+          }
         }
       }
     }
