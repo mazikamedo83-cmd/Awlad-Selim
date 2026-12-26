@@ -56,6 +56,20 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   const loadedNotifications = visibleNotifications.length;
 
   useEffect(() => {
+    const syncPreferences = () => {
+      try {
+        setSoundEnabled(window.localStorage.getItem('tejarty_notification_sound') !== 'off');
+        setVibrationEnabled(window.localStorage.getItem('tejarty_notification_vibration') === 'on');
+        setOrderAlertsEnabled(window.localStorage.getItem('tejarty_notification_orders') !== 'off');
+        setMarketingAlertsEnabled(window.localStorage.getItem('tejarty_notification_marketing') !== 'off');
+        setQuietHoursEnabled(window.localStorage.getItem('tejarty_notification_quiet_hours') === 'on');
+      } catch {}
+    };
+    window.addEventListener('awlad-notif-prefs-changed', syncPreferences);
+    return () => window.removeEventListener('awlad-notif-prefs-changed', syncPreferences);
+  }, []);
+
+  useEffect(() => {
     const current = new Set((notifications || []).map((item) => String(item.id)));
     const previous = previousNotificationIdsRef.current;
     previousNotificationIdsRef.current = current;
