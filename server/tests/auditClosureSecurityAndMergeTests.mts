@@ -227,7 +227,23 @@ async function runGroupC_LocalMergeTests() {
     assert.equal(mergedSettings.companyName, 'شركتي المحلية غير المرسلة');
   });
 
-  await test('[C4] Newer server updates flow cleanly when NO pending edit exists', () => {
+  await test('[C4] Empty server snapshots preserve existing and pending local entities', () => {
+    const pending = new Set(['CB-EMPTY', 'WH-EMPTY', 'REP-EMPTY']);
+    for (const id of pending) {
+      const local = [{ id, name: 'تعديل محلي غير مرسل', version: 2 }];
+      const merged = mergeRecordsPreservingLocal(local, [], { protectedIds: new Set([id]), preserveMissing: false });
+      assert.equal(merged.length, 1);
+      assert.equal(merged[0].name, 'تعديل محلي غير مرسل');
+    }
+    const noPending = mergeRecordsPreservingLocal(
+      [{ id: 'SERVER-REMOVED', name: 'سجل قديم' }],
+      [],
+      { preserveMissing: false }
+    );
+    assert.equal(noPending.length, 0, 'Full snapshot may remove records only when no local pending protection applies');
+  });
+
+  await test('[C5] Newer server updates flow cleanly when NO pending edit exists', () => {
     const emptyQueue: SyncQueueItem[] = [];
     const localCbs = [{ id: 'CB-1', name: 'قديم', type: 'cashbox', currentBalance: 100, version: 2, updatedAt: '2026-12-25T08:00:00.000Z', isDefault: true }];
     const serverCbs = [{ id: 'CB-1', name: 'محدث من السيرفر', type: 'cashbox', currentBalance: 999, version: 3, updatedAt: '2026-12-25T09:00:00.000Z', isDefault: true }];
@@ -245,19 +261,17 @@ async function runGroupC_LocalMergeTests() {
 async function runGroupD_StaticRegressionTests() {
   console.log('\n=== D. Static & Policy Regression Tests ===');
 
-  await test('[D1] Background synchronization is disabled; explicit manual Send/Receive remains available', () => {
+  await test('[D1] Ten-second background tick is technical-only; manual Send/Receive stays separate', () => {
     const ctx = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
-    assert.ok(ctx.includes('Automatic background push/pull is intentionally disabled'));
-    assert.ok(!ctx.includes('runAutoDeltaTick'));
-    assert.ok(!ctx.includes('window.setInterval'));
-    assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'));
-    // No automatic trigger may call the delta pull. Manual receive is allowed to pull a delta.
-    const manualReceiveStart = ctx.indexOf('executeManualReceiveConfirm');
-    assert.ok(manualReceiveStart > 0, 'manual receive handler must remain available');
-    assert.ok(!ctx.slice(0, manualReceiveStart).includes('pullDelta: true'), 'background code before the manual receive handler must not request delta pulls');
+    assert.ok(ctx.includes('Technical-only background synchronization runs every 10 seconds'));
+    assert.ok(ctx.includes('window.setInterval(runTechnicalTick, AUTO_SYNC_INTERVAL_MS)'));
+    assert.ok(ctx.includes('skipFinancialAndManualOps: true'));
+    assert.ok(ctx.includes("syncChannel: 'technical_delta'"));
     assert.ok(ctx.includes('executeManualSendSync'));
     assert.ok(ctx.includes('executeManualReceiveConfirm'));
     assert.ok(ctx.includes('الإرسال التلقائي ملغى'));
+    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
+    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
   });
 
   await test('[D2] SSE remains completely removed from src/, server/, and electron/', () => {
