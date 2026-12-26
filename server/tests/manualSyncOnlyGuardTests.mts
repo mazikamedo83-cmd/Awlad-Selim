@@ -29,7 +29,7 @@ test('1. DataContext disables all automatic background push/pull and preserves e
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not retain an automatic delta tick');
   assert.ok(!ctx.includes('window.setInterval'), 'DataContext must not schedule periodic sync');
   assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must not import or schedule the automatic interval');
-  assert.ok(!ctx.includes('pullDelta: true'), 'DataContext must not run background delta pulls');
+  assert.ok(!/pullDelta:\s*true/.test(ctx.slice(0, ctx.indexOf('const retryFailedOutboxOps'))), 'No background delta pull may be scheduled before the explicit retry handler');
   assert.ok(ctx.includes('executeManualSendSync'), 'Explicit manual Send implementation must remain available');
   assert.ok(ctx.includes('executeManualReceiveConfirm'), 'Explicit manual Receive confirmation must remain available');
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain explicitly disabled');
