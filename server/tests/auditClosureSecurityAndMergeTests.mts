@@ -245,16 +245,16 @@ async function runGroupC_LocalMergeTests() {
 async function runGroupD_StaticRegressionTests() {
   console.log('\n=== D. Static & Policy Regression Tests ===');
 
-  await test('[D1] Auto-sync timer remains strictly 10 seconds in both policy and DataContext.tsx', () => {
-    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
-    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
+  await test('[D1] Background synchronization is disabled; explicit manual Send/Receive remains available', () => {
     const ctx = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
-    assert.ok(ctx.includes('window.setInterval(() => {\n      runAutoDeltaTick(false);\n    }, AUTO_SYNC_INTERVAL_MS);') || ctx.includes('runAutoDeltaTick(false);'));
-    assert.ok(ctx.includes('}, AUTO_SYNC_INTERVAL_MS);'));
-    assert.ok(
-      ctx.includes('skipFinancialAndManualOps: true,\n      syncChannel: \'retry_technical\','),
-      'retryFailedOutboxOps must set skipFinancialAndManualOps: true and syncChannel: retry_technical'
-    );
+    assert.ok(ctx.includes('Automatic background push/pull is intentionally disabled'));
+    assert.ok(!ctx.includes('runAutoDeltaTick'));
+    assert.ok(!ctx.includes('window.setInterval'));
+    assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'));
+    assert.ok(!ctx.includes('pullDelta: true'));
+    assert.ok(ctx.includes('executeManualSendSync'));
+    assert.ok(ctx.includes('executeManualReceiveConfirm'));
+    assert.ok(ctx.includes('الإرسال التلقائي ملغى'));
   });
 
   await test('[D2] SSE remains completely removed from src/, server/, and electron/', () => {
