@@ -11,8 +11,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Full CI + PostgreSQL 16/18 verification gate
+    uses: ./.github/workflows/ci.yml
+
   build-windows:
     name: Windows x64 Release (Setup & Portable EXE)
+    needs: verify
     runs-on: windows-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -208,6 +213,7 @@ jobs:
 
   build-android-test:
     name: Android Test APK (Debug Signed)
+    needs: verify
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
