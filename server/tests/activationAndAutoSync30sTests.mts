@@ -108,9 +108,9 @@ function sleep(ms: number) {
 async function runPolicyUnitTests() {
   console.log('\n=== Client Policy Unit Tests (autoSyncPolicy.ts) ===');
 
-  await test('[Unit] Auto-sync interval and foreground min gap are exactly 10 seconds', () => {
-    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
-    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
+  await test('[Unit] Automatic business sync timers are disabled', () => {
+    assert.equal(AUTO_SYNC_INTERVAL_MS, 0);
+    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 0);
   });
 
   await test('[Unit] isAutoDeltaPushBlocked strictly blocks invoices, collections, treasury, custody, and stock-transfer ops', () => {
@@ -138,12 +138,12 @@ async function runPolicyUnitTests() {
       assert.equal(
         isAutoDeltaPushBlocked({ operationType: opType, payload: {} }, 'representative'),
         true,
-        `Expected ${opType} to be blocked from 10s auto-delta push`
+        `Expected ${opType} to be blocked from automatic delta push`
       );
       assert.equal(
         isAutoDeltaPushBlocked({ operationType: opType, payload: {} }, 'admin'),
         true,
-        `Expected ${opType} (admin) to be blocked from 10s auto-delta push`
+        `Expected ${opType} (admin) to be blocked from automatic delta push`
       );
     }
     assert.ok(AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS.size >= 25);
