@@ -41,8 +41,8 @@ jobs:
         with:
           name: TEJARTY-STORE-Windows-Test-${{ github.run_number }}
           path: |
-            dist-electron/TEJARTY-STORE-Setup-${{ github.event.repository.name == '' && '3.0.0' || '3.0.0' }}.exe
-            dist-electron/TEJARTY-STORE-Portable-${{ github.event.repository.name == '' && '3.0.0' || '3.0.0' }}.exe
+            dist-electron/TEJARTY-STORE-Setup-*.exe
+            dist-electron/TEJARTY-STORE-Portable-*.exe
           if-no-files-found: error
           retention-days: 14
 
