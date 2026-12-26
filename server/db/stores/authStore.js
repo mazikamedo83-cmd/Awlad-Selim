@@ -48,6 +48,7 @@ import {
   resolveDefaultPermissionsForRole,
   sanitizeEffectivePermissionsForRole,
   normalizeCustomerPhonesList,
+  assertValidEgyptianPhone,
   mapPgUserRow,
   mapPgCustomerRow,
   isoTimestamp,
@@ -1342,6 +1343,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
   if (!phone) {
     throw new AppError(400, 'يرجى إدخال رقم الهاتف للتسجيل', 'PHONE_REQUIRED');
   }
+  assertValidEgyptianPhone(phone, { required: true });
+  for (const entry of regPhones) assertValidEgyptianPhone(entry.number);
 
   if (cleanDeviceId) {
     await checkDeviceAuthGuardInternal(cleanDeviceId);
