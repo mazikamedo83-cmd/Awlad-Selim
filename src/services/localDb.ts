@@ -451,7 +451,9 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.writeMedia) {
-    await sqlite.writeMedia(mediaKey, dataUrl).catch(() => {});
+    // SQLite is authoritative when configured. Surface failures instead of silently
+    // reporting a successful save while the media was not persisted.
+    await sqlite.writeMedia(mediaKey, dataUrl);
     return;
   }
   const electronDb = getElectronOfflineBridge();
@@ -465,8 +467,9 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.readMedia) {
-    const val = await sqlite.readMedia(mediaKey).catch(() => null);
-    if (val) return val;
+    // Do not resurrect stale IndexedDB/Electron media when SQLite is authoritative.
+    // A missing row is a real miss; adapter failures must remain visible to callers.
+    return await sqlite.readMedia(mediaKey);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
