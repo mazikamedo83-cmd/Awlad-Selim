@@ -12,6 +12,7 @@ import {
   Redo2,
   RotateCcw,
   GripVertical,
+  MoveDiagonal2,
   Type,
   Square,
   Minus as DividerIcon,
@@ -377,6 +378,37 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     bases: Record<string, { x: number; y: number }>;
   } | null>(null);
   const [selectedDesignerElementIds, setSelectedDesignerElementIds] = useState<string[]>([]);
+  const elementResizeRef = useRef<{
+    id: string; pointerId: number; startX: number; startY: number; widthPct: number; heightPx: number;
+  } | null>(null);
+
+  const beginElementResize = (event: React.PointerEvent<HTMLButtonElement>, el: InvoiceDesignerElement) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedDesignerElementIds([el.id]);
+    elementResizeRef.current = {
+      id: el.id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      widthPct: Number(el.widthPct ?? 50),
+      heightPx: Number(el.heightPx ?? 40),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const finishElementResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const resize = elementResizeRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    elementResizeRef.current = null;
+    const dx = event.clientX - resize.startX;
+    const dy = event.clientY - resize.startY;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    const widthPct = Math.max(5, Math.min(100, Math.round((resize.widthPct + dx * 0.2) * 2) / 2));
+    const heightPx = Math.max(16, Math.min(800, Math.round((resize.heightPx + dy) / 5) * 5));
+    updateDesignerElement(resize.id, { widthPct, heightPx });
+  };
 
   const beginElementPointerDrag = (event: React.PointerEvent<HTMLButtonElement>, el: InvoiceDesignerElement) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -926,6 +958,18 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                       style={{ touchAction: 'none' }}
                     >
                       <GripVertical className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('اسحب لتغيير حجم العنصر بالماوس', 'Drag to resize this element')}
+                      title={t('اسحب لتغيير العرض والارتفاع مباشرة بالماوس', 'Drag to resize width and height with the mouse')}
+                      onPointerDown={(event) => beginElementResize(event, el)}
+                      onPointerUp={finishElementResize}
+                      onPointerCancel={() => { elementResizeRef.current = null; }}
+                      className="h-8 w-8 rounded border border-slate-200 text-slate-500 hover:bg-amber-50 hover:text-amber-800 inline-flex items-center justify-center cursor-nwse-resize touch-none select-none"
+                      style={{ touchAction: 'none' }}
+                    >
+                      <MoveDiagonal2 className="w-4 h-4" />
                     </button>
                     <span>
                       {el.type === 'field'
