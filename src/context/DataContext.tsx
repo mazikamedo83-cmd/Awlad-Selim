@@ -70,6 +70,7 @@ import {
   subscribeNetworkStatus,
 } from '../services/native';
 import {
+  AUTO_SYNC_INTERVAL_MS,
   AutoSyncDisplayState,
   CASHBOX_DIRECT_EDIT_OPS,
   REPRESENTATIVE_DIRECT_EDIT_OPS,
