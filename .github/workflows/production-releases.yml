@@ -1,0 +1,25 @@
+name: TEJARTY STORE Unified Production Releases
+
+on:
+  push:
+    branches:
+      - feat/complete-first-three-audit-items-20261226
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unified-production-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows Production Release
+    uses: ./.github/workflows/windows-build.yml
+    secrets: inherit
+
+  android:
+    name: Android Production Release
+    uses: ./.github/workflows/android-release.yml
+    secrets: inherit
