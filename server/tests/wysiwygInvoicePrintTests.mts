@@ -177,8 +177,8 @@ await test('0b. Thermal 80mm print HTML reserves physical edge safety and constr
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'thermal80', lang: 'ar' });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
   for (const html of [repHtml, customerHtml]) {
-    assert.ok(html.includes('size: 80mm auto; margin: 0mm 6mm'), '80mm roll must reserve 6mm side margins for physical print-head safety');
-    assert.ok(html.includes('width: 68mm; max-width: 68mm'), '80mm invoice body must stay within 68mm safe width');
+    assert.ok(html.includes('size: 80mm auto; margin: 0mm 4mm'), '80mm roll must use the rated 72mm printable width with 4mm paper margins');
+    assert.ok(html.includes('width: 72mm; max-width: 72mm'), '80mm invoice body must use the full 72mm printable width');
     assert.ok(html.includes('table.invoice-table, table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }'));
     assert.ok(html.includes('.prod-cell > div { flex: 1 1 0; min-width: 0; max-width: 100%; }'));
     assert.ok(html.includes('overflow-wrap: anywhere'));
