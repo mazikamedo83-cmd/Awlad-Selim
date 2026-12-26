@@ -261,7 +261,7 @@ async function runModeSuite(modeName, usePgMem = false) {
     });
     assert.equal(custLogin.status, 200);
 
-    await test(`${modeName}: Scenarios 1-4 - Admin, Sales Staff, and Rep create sales and see identical unified last 3 prices`, async () => {
+    await test(`${modeName}: Scenarios 1-4 - Admin and Rep read last 3 prices; Sales Staff is denied`, async () => {
       // 1. Admin creates Sale #1 for cust1 + prodA on 2026-11-01
       const s1 = await req(baseUrl, 'POST', '/api/invoices/sales', {
         token: adminToken,
@@ -325,14 +325,14 @@ async function runModeSuite(modeName, usePgMem = false) {
       });
       assert.equal(s4.status, 201);
 
-      // Verify Admin, Sales Staff, and Rep ALL get IDENTICAL last 3 operations for (cust1, prodA)
+      // Verify Admin and Rep can read the same history; Sales Staff must be denied.
       const [hAdmin, hSales, hRep] = await Promise.all([
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: adminToken }),
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: salesToken }),
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: repToken }),
       ]);
       assert.equal(hAdmin.status, 200);
-      assert.equal(hSales.status, 200);
+      assert.equal(hSales.status, 403, 'Sales staff must not read customer selling-price history');
       assert.equal(hRep.status, 200);
 
       // Customer role must still be rejected (403)
@@ -342,10 +342,8 @@ async function runModeSuite(modeName, usePgMem = false) {
       assert.equal(hCustDenied.status, 403);
 
       const adminList = hAdmin.json.priceHistory[prodA.id];
-      const salesList = hSales.json.priceHistory[prodA.id];
       const repList = hRep.json.priceHistory[prodA.id];
 
-      assert.deepEqual(salesList, adminList, 'Sales staff must see exact same history as Admin');
       assert.deepEqual(repList, adminList, 'Representative must see exact same history as Admin');
       assert.equal(adminList.length, 3, 'Must return strictly last 3 actual selling operations');
 
@@ -398,7 +396,7 @@ async function runModeSuite(modeName, usePgMem = false) {
 
       // Product never sold to Customer 1 -> empty
       const neverHist = await req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodNever.id}`, { token: salesToken });
-      assert.equal(neverHist.status, 200);
+      assert.equal(neverHist.status, 403, 'Sales staff must not read even an empty customer price history');
       assert.deepEqual(neverHist.json.priceHistory[prodNever.id] || [], []);
     });
 
