@@ -67,12 +67,9 @@ import {
 import {
   getOrCreatePersistentDeviceId,
   isWindowsDesktopApp,
-  subscribeAppForeground,
   subscribeNetworkStatus,
 } from '../services/native';
 import {
-  AUTO_SYNC_FOREGROUND_MIN_GAP_MS,
-  AUTO_SYNC_INTERVAL_MS,
   AutoSyncDisplayState,
   CASHBOX_DIRECT_EDIT_OPS,
   REPRESENTATIVE_DIRECT_EDIT_OPS,
