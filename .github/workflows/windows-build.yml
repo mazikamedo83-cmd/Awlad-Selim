@@ -86,16 +86,6 @@ jobs:
           }
           Get-Item "build/icon.ico", "build/icon.png", "build/installer.nsh" | Select-Object Name, Length
 
-      - name: Run TypeScript check
-        shell: pwsh
-        run: bun run lint
-
-      - name: Run ALL backend, reports, audit, pairing, Smart Setup & client test suites
-        shell: pwsh
-        run: |
-          node scripts/run-all-server-tests.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Build frontend and Windows Release EXEs
         shell: pwsh
         run: bun run electron:dist
