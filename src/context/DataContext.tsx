@@ -5702,6 +5702,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalTransfer();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalTransfer();
     }
@@ -5733,6 +5736,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalAdjust();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalAdjust();
     }
