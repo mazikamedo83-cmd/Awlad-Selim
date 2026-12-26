@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>إعداد وتجهيز نظام تجارتي ستور - TEJARTY STORE</title>
+  <title>تجارتي ستور</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -381,8 +381,8 @@
       <div class="brand">
         <img id="brandLogo" class="brand-logo" alt="شعار تجارتي ستور" />
         <div>
-          <h1 class="brand-title">تجارتي ستور — TEJARTY STORE</h1>
-          <p class="brand-sub">شركة تجارتي ستور لتجارة الجملة والتوزيع — نظام التثبيت والتهيئة الذكية على Windows</p>
+          <h1 id="brandTitle" class="brand-title">تجارتي ستور</h1>
+          <p id="brandSubtitle" class="brand-sub">نظام التثبيت والتهيئة الذكية لتجارتي ستور</p>
         </div>
       </div>
       <span id="versionBadge" class="version-badge">v3.0.0</span>
@@ -474,6 +474,16 @@
   </div>
 
   <script>
+    const setupLang = new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'ar';
+    document.documentElement.lang = setupLang;
+    document.documentElement.dir = setupLang === 'en' ? 'ltr' : 'rtl';
+    document.title = setupLang === 'en' ? 'TEJARTY STORE Setup' : 'إعداد تجارتي ستور';
+    document.getElementById('brandTitle').textContent = setupLang === 'en' ? 'TEJARTY STORE' : 'تجارتي ستور';
+    document.getElementById('brandSubtitle').textContent = setupLang === 'en'
+      ? 'Smart installation and configuration for TEJARTY STORE on Windows'
+      : 'نظام التثبيت والتهيئة الذكية لتجارتي ستور على Windows';
+    document.getElementById('brandLogo').alt = setupLang === 'en' ? 'TEJARTY STORE logo' : 'شعار تجارتي ستور';
+
     const STATUS_LABELS = {
       pending: 'قيد الانتظار',
       running: 'جارٍ التنفيذ',
