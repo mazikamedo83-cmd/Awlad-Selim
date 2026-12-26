@@ -6,6 +6,8 @@ on:
       - feat/complete-first-three-audit-items-20261226
   workflow_dispatch:
 
+# Production-signed Android artifacts are built only on this audited delivery branch.
+
 permissions:
   contents: read
 
