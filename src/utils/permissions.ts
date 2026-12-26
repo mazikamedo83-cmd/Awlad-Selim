@@ -47,6 +47,7 @@ export const PERMISSION_SECTIONS: PermissionSectionDef[] = [
       { key: 'canDeleteCustomer', labelAr: 'حذف عميل', labelEn: 'Delete Customer', legacyFallback: ['canDelete'] },
       { key: 'canViewCustomerStatement', labelAr: 'مشاهدة كشف الحساب', labelEn: 'View Statement', legacyFallback: ['canView'] },
       { key: 'canViewCustomerBalance', labelAr: 'مشاهدة المديونية', labelEn: 'View Balance/Debt', legacyFallback: ['canView'] },
+      { key: 'canViewCustomerPriceHistory', labelAr: 'عرض آخر 3 أسعار بيع للعميل', labelEn: 'View Last 3 Customer Selling Prices' },
       { key: 'canRecordCustomerCollection', labelAr: 'تسجيل تحصيل', labelEn: 'Record Collection', legacyFallback: ['canManageAccounts'] },
       { key: 'canEditCustomerCollection', labelAr: 'تعديل تحصيل', labelEn: 'Edit Collection', legacyFallback: ['canManageAccounts'] },
       { key: 'canCancelCustomerCollection', labelAr: 'إلغاء تحصيل (عكس/تسوية)', labelEn: 'Reverse/Cancel Collection', legacyFallback: ['canManageAccounts'] },
