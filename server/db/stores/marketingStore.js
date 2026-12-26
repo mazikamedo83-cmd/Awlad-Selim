@@ -261,6 +261,19 @@ function normalizeBundleItems(raw) {
       Number.isFinite(Number(entry.offerUnitPrice)) &&
       Number(entry.offerUnitPrice) >= 0;
     const offerUnitPrice = hasOfferUnitPrice ? round2(Number(entry.offerUnitPrice)) : undefined;
+    // A blank unit matches every unit in the pricing engine. It therefore
+    // overlaps any explicit unit for the same product and could allocate the
+    // same cart quantity twice. Reject that ambiguous bundle definition.
+    for (const configured of itemsByProductUnit.values()) {
+      if (configured.productId !== productId) continue;
+      if (configured.unit !== unit && (!configured.unit || !unit)) {
+        throw new AppError(
+          400,
+          'لا يمكن تكرار الصنف نفسه بوحدة عامة ووحدة محددة داخل الباقة',
+          'OVERLAPPING_BUNDLE_ITEM_UNITS'
+        );
+      }
+    }
     const key = `${productId}::${unit}`;
     const existing = itemsByProductUnit.get(key);
     if (existing) {
