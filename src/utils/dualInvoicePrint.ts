@@ -112,7 +112,6 @@ export interface InvoiceCopyPrintSettings {
   wrapText: boolean;
   logoSizePx: number;
   showTotalPieces?: boolean;
-  showLastThreePrices?: boolean;
   customElements?: InvoiceDesignerElement[];
   sectionOrder?: string[];
   paperLayouts?: Partial<Record<DualPrintFormat, Partial<Omit<InvoiceCopyPrintSettings, 'paperLayouts'>>>>;
@@ -212,7 +211,6 @@ export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
   wrapText: true,
   logoSizePx: 40,
   showTotalPieces: true,
-  showLastThreePrices: true,
 };
 
 export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
@@ -239,7 +237,6 @@ export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
   wrapText: true,
   logoSizePx: 38,
   showTotalPieces: true,
-  showLastThreePrices: false,
 };
 
 export interface InvoicePrintFinancials {
@@ -426,7 +423,6 @@ export function normalizeCopyPrintSettings(
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
-    showLastThreePrices: raw?.showLastThreePrices === true,
     customElements: Array.isArray(raw?.customElements)
       ? raw!.customElements
           .filter((el): el is InvoiceDesignerElement =>
@@ -615,35 +611,6 @@ export function renderDesignerElementsHtml(
       return `<div class="designer-el" style="${style}">${escapeHtml(composedText)}</div>`;
     })
     .join('');
-}
-
-function renderLastThreePricesHtml(
-  lastThreePricesByProduct: Record<string, LastThreePriceEntry[]> | undefined,
-  lang: 'ar' | 'en',
-  currencyLabel: string
-): string {
-  if (!lastThreePricesByProduct || typeof lastThreePricesByProduct !== 'object') return '';
-  const entries = Object.entries(lastThreePricesByProduct).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
-  if (entries.length === 0) return '';
-  const rows = entries
-    .map(([prodKey, list]) =>
-      list
-        .slice(0, 3)
-        .map(
-          (e) =>
-            `<tr><td>${escapeHtml(prodKey)}</td><td class="num">${escapeHtml(e.date)}</td><td class="num">${Number(e.unitPrice || 0).toFixed(2)} ${escapeHtml(currencyLabel)}</td><td class="num">${escapeHtml(e.quantity)} ${escapeHtml(e.unit || '')}</td><td class="num">${escapeHtml(e.invoiceNumber)}</td></tr>`
-        )
-        .join('')
-    )
-    .join('');
-  if (!rows) return '';
-  return `<div class="dept-section" style="margin-top:6px;">
-    <div class="dept-title"><span>${lang === 'en' ? 'Last 3 Actual Purchase Prices' : 'آخر 3 أسعار شراء فعلية'}</span></div>
-    <table class="invoice-table">
-      <thead><tr><th>${lang === 'en' ? 'Item' : 'الصنف'}</th><th class="num">${lang === 'en' ? 'Date' : 'التاريخ'}</th><th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th><th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th><th class="num">${lang === 'en' ? 'Invoice #' : 'الفاتورة'}</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-  </div>`;
 }
 
 export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
@@ -1314,7 +1281,6 @@ export function buildDualInvoiceDocuments(
       itemsCount,
       totalPieces,
       notes: invoice.notes || undefined,
-      lastThreePricesByProduct: context.lastThreePricesByProduct,
     },
     customerInvoice: {
       kind: 'customer_consolidated',
@@ -1621,9 +1587,6 @@ export function buildRepPreparationHtml(
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
   // Last 3 actual prices are OFF by default (preserving privacy test) and only printed if explicitly enabled in designer settings
-  const lastThreePricesHtml = repPs?.showLastThreePrices === true
-    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
-    : '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -1691,7 +1654,6 @@ export function buildRepPreparationHtml(
   })()}
 
   ${elsTotals}
-  ${lastThreePricesHtml}
 
   ${!isThermal ? `
     <div class="sigs">
