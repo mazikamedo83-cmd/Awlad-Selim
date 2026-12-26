@@ -241,7 +241,7 @@ export const REP_DEFAULT_PERMISSIONS = {
   canReceive: true,
   canEditSalePrice: true,
   canApplyDiscount: true,
-  canViewCustomerPriceHistory: true,
+  canViewCustomerPriceHistory: false,
 };
 
 export const CUSTOMER_PRESET_ALLOWED_KEYS = new Set([
@@ -499,7 +499,7 @@ export function getDefaultPermissionsForRole(role) {
         canReceive: true,
         canEditSalePrice: true,
         canApplyDiscount: true,
-        canViewCustomerPriceHistory: true,
+        canViewCustomerPriceHistory: false,
       };
     case 'warehouse':
       return {
@@ -529,7 +529,7 @@ export function getDefaultPermissionsForRole(role) {
         canManageAccounts: true,
         canApprove: true,
         canReviewRepInvoices: true,
-        canViewCustomerPriceHistory: true,
+        canViewCustomerPriceHistory: false,
       };
     case 'manager':
       return {
