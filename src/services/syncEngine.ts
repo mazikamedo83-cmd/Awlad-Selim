@@ -1269,7 +1269,7 @@ export async function executeManualSendSync(params: {
     if (latestRes?.syncState) {
       await saveStoredUserSyncState(userId, latestRes.syncState);
     }
-    if (allSucceeded && syncedResults.length > 0) {
+    if (allSucceeded && sentAcceptedCount > 0) {
       await recordSyncRefreshSummary('last_send_summary', userId, {
         at: latestRes?.sentAt || latestRes?.syncState?.lastSendAt || nowIso,
         count: sentAcceptedCount,
