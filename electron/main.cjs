@@ -1195,7 +1195,9 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
     minHeight: 680,
     show: false,
     backgroundColor: '#f8fafc',
-    title: 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال',
+    title: String(app.getLocale() || '').toLowerCase().startsWith('en')
+      ? 'TEJARTY STORE - Accounting & Business Management'
+      : 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
