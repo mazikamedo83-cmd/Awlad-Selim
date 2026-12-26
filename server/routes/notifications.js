@@ -9,10 +9,52 @@ import {
   getNotificationDeliveries,
 } from '../utils/notificationService.js';
 import { requireAuth, asyncHandler } from '../middleware/auth.js';
+import { getPool } from '../db/postgres.js';
+import { isPgMode } from '../db/stores/mode.js';
+import { readJsonDatabase, withJsonTransaction } from '../db/jsonLedger.js';
 
 const router = Router();
 
 router.use(requireAuth);
+router.get('/preferences', asyncHandler(async (req, res) => {
+  const userId = String(req.auth?.user?.id || '').trim();
+  let preferences = {};
+  if (await isPgMode()) {
+    const result = await getPool().query('SELECT notification_preferences FROM users WHERE id = $1::varchar LIMIT 1', [userId]);
+    preferences = result.rows[0]?.notification_preferences || {};
+  } else {
+    const db = await readJsonDatabase();
+    const user = (db.users || []).find((item) => String(item.id) === userId);
+    preferences = user?.notificationPreferences || {};
+  }
+  res.json({ ok: true, preferences });
+}));
+
+router.put('/preferences', asyncHandler(async (req, res) => {
+  const userId = String(req.auth?.user?.id || '').trim();
+  const input = req.body?.preferences && typeof req.body.preferences === 'object' ? req.body.preferences : {};
+  const allowed = ['marketingAlerts', 'orderAlerts', 'soundEnabled', 'vibrationEnabled', 'quietHoursEnabled'];
+  const clean = {};
+  for (const key of allowed) if (typeof input[key] === 'boolean') clean[key] = input[key];
+  let preferences = {};
+  if (await isPgMode()) {
+    const result = await getPool().query(
+      `UPDATE users SET notification_preferences = COALESCE(notification_preferences, '{}'::jsonb) || $2::jsonb, updated_at = NOW()
+       WHERE id = $1::varchar RETURNING notification_preferences`,
+      [userId, JSON.stringify(clean)]
+    );
+    preferences = result.rows[0]?.notification_preferences || {};
+  } else {
+    await withJsonTransaction((db) => {
+      const user = (db.users || []).find((item) => String(item.id) === userId);
+      if (!user) return;
+      user.notificationPreferences = { ...(user.notificationPreferences || {}), ...clean };
+      preferences = user.notificationPreferences;
+    });
+  }
+  res.json({ ok: true, preferences });
+}));
+
 
 router.get(
   '/',
