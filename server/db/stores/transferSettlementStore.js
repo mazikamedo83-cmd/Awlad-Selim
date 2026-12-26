@@ -2269,7 +2269,7 @@ export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
       pool.query(`SELECT * FROM rep_item_transfers ORDER BY created_at DESC`),
       pool.query(`SELECT * FROM rep_item_transfer_items`),
       pool.query(`SELECT linked_rep_transfer_id, amount FROM invoice_payments WHERE linked_rep_transfer_id IS NOT NULL`),
-      pool.query(`SELECT linked_rep_transfer_id, amount FROM rep_custody_ledger WHERE linked_rep_transfer_id IS NOT NULL AND entry_type = 'collection_in'`),
+      pool.query(`SELECT linked_rep_transfer_id, related_invoice_id, amount FROM rep_custody_ledger WHERE linked_rep_transfer_id IS NOT NULL AND entry_type = 'collection_in'`),
       pool.query(`SELECT id, linked_rep_transfer_id, amount FROM expenses_incomes WHERE linked_rep_transfer_id IS NOT NULL AND type = 'expense'`),
       pool.query(`SELECT linked_rep_transfer_id, linked_expense_income_id, amount FROM rep_custody_expenses WHERE status NOT IN ('rejected', 'cancelled')`),
       pool.query(`SELECT linked_rep_transfer_id, grand_total, refund_type FROM invoice_returns WHERE linked_rep_transfer_id IS NOT NULL AND type = 'sales_return'`),
@@ -2299,7 +2299,11 @@ export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
       map.set(id, round2((map.get(id) || 0) + Number(val || 0)));
     };
     for (const r of payRes.rows) addSum(collectionsByTransfer, r.linked_rep_transfer_id, r.amount);
-    for (const r of clRes.rows) addSum(collectionsByTransfer, r.linked_rep_transfer_id, r.amount);
+    for (const r of clRes.rows) {
+      // Invoice-backed collections are already counted from invoice_payments.
+      // Count custody-only collections here to avoid doubling the report total.
+      if (!r.related_invoice_id) addSum(collectionsByTransfer, r.linked_rep_transfer_id, r.amount);
+    }
     for (const r of expRes.rows) {
       if (linkedExpIdsPg.has(String(r.id))) continue;
       addSum(expensesByTransfer, r.linked_rep_transfer_id, r.amount);
@@ -2352,7 +2356,10 @@ export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
     }
     for (const p of db.invoicePayments || []) addSum(collectionsByTransfer, p.linkedRepTransferId, p.amount);
     for (const cl of db.repCustodyLedger || []) {
-      if (cl.entryType === 'collection_in') addSum(collectionsByTransfer, cl.linkedRepTransferId, cl.amount);
+      // Invoice-backed collections are already counted from invoicePayments.
+      if (cl.entryType === 'collection_in' && !cl.relatedInvoiceId) {
+        addSum(collectionsByTransfer, cl.linkedRepTransferId, cl.amount);
+      }
     }
     for (const e of db.expenseIncomes || []) {
       if (e.type === 'expense' && !linkedExpIdsJson.has(String(e.id))) addSum(expensesByTransfer, e.linkedRepTransferId, e.amount);
