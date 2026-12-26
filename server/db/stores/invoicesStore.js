@@ -2681,7 +2681,7 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
           paymentMethod: safeOverrides.paymentMethod || 'cash',
           paidAmount: safeOverrides.paidAmount ?? 0,
           discountTotal: repActor ? quote.discountTotal : (safeOverrides.discountTotal ?? quote.discountTotal),
-          taxTotal: repActor ? quote.taxTotal : (safeOverrides.taxTotal ?? quote.taxTotal),
+          taxTotal: 0, // TEJARTY invoices are tax-free; never inherit client/legacy quote tax.
           date: safeOverrides.date || todayIso(),
           status: safeOverrides.status === 'draft' ? 'draft' : 'confirmed',
           items: repActor ? quote.items : (safeOverrides.items || quote.items),
@@ -2797,7 +2797,7 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
           paymentMethod: safeOverrides.paymentMethod || 'cash',
           paidAmount: safeOverrides.paidAmount ?? 0,
           discountTotal: repActor ? quote.discountTotal : (safeOverrides.discountTotal ?? quote.discountTotal),
-          taxTotal: repActor ? quote.taxTotal : (safeOverrides.taxTotal ?? quote.taxTotal),
+          taxTotal: 0, // TEJARTY invoices are tax-free; never inherit client/legacy quote tax.
           date: safeOverrides.date || todayIso(),
           status: safeOverrides.status === 'draft' ? 'draft' : 'confirmed',
           items: repActor ? quote.items : (safeOverrides.items || quote.items),
