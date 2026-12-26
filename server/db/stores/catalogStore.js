@@ -677,6 +677,19 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+      if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+        const candidatePhoneDigits = new Set(nextPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+        if (candidatePhoneDigits.size > 0) {
+          const existingPhones = await client.query('SELECT id, name, code, phone, secondary_phone, phones FROM customers WHERE id <> $1', [customerId]);
+          const duplicate = (existingPhones.rows || []).find((row) => {
+            const existingNumbers = normalizeCustomerPhonesList(row.phones, row.phone || '', row.secondary_phone || '');
+            return existingNumbers.some((entry) => candidatePhoneDigits.has(normalizeCustomerPhoneDigits(entry.number)));
+          });
+          if (duplicate) {
+            throw new AppError(409, `رقم الهاتف مسجل مسبقًا للعميل (${duplicate.name} - ${duplicate.code}).`, 'DUPLICATE_CUSTOMER_PHONE');
+          }
+        }
+      }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
         : updates.creditLimit !== undefined
@@ -841,6 +854,16 @@ export async function updateCustomer(customerId, updates, actor) {
             )
           : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
     const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+      const candidatePhoneDigits = new Set(nextPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+      const duplicate = (db.customers || []).filter((customer) => customer.id !== customerId).find((customer) => {
+        const existingNumbers = normalizeCustomerPhonesList(customer.phones, customer.phone || '', customer.secondaryPhone || '');
+        return existingNumbers.some((entry) => candidatePhoneDigits.has(normalizeCustomerPhoneDigits(entry.number)));
+      });
+      if (duplicate) {
+        throw new AppError(409, `رقم الهاتف مسجل مسبقًا للعميل (${duplicate.name} - ${duplicate.code}).`, 'DUPLICATE_CUSTOMER_PHONE');
+      }
+    }
     const { clearShopPhoto: _ignoreClear, ...cleanUpdates } = updates;
     const nextCreditLimit = isRepActor
       ? cur.creditLimit
