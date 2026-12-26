@@ -27,6 +27,7 @@ import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { exportToExcel } from '../../common/ExcelExporter';
 import { exportTableToPdf } from '../../common/PdfExporter';
 import { compressImageFileToDataUrl } from '../../../utils/image';
+import { getEgyptianPhoneValidationMessage, isValidEgyptianPhone, normalizeEgyptianPhone } from '../../../utils/egyptianPhone';
 import { CustomersGroupIcon } from '../../common/AppIcons';
 import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 import { CustomerLocationViewerModal } from '../../common/CustomerLocationViewerModal';
@@ -788,8 +789,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
       setCustomerFormError(t('يرجى إدخال اسم المحل أو العميل', 'Please enter shop or customer name'));
       return;
     }
-    if (!formData.phone.trim()) {
-      setCustomerFormError(t('يرجى إدخال رقم الموبايل', 'Please enter mobile number'));
+    const normalizedPrimaryPhone = normalizeEgyptianPhone(formData.phone);
+    const primaryPhoneError = getEgyptianPhoneValidationMessage(formData.phone, true);
+    if (primaryPhoneError) {
+      setCustomerFormError(t(primaryPhoneError, 'Enter a valid 11-digit Egyptian mobile number.'));
+      return;
+    }
+    const invalidExtraPhone = formData.extraPhones.find((p) => p.phone.trim() && !isValidEgyptianPhone(p.phone));
+    if (invalidExtraPhone) {
+      setCustomerFormError(t('أحد أرقام الهاتف الإضافية غير صحيح؛ يجب أن يتكون من 11 رقمًا مصريًا.', 'An additional phone number must be a valid 11-digit Egyptian mobile number.'));
       return;
     }
     if (!formData.address.trim()) {
@@ -809,11 +817,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
 
     setIsSavingCustomer(true);
     try {
-      const cleanPrimary = formData.phone.trim();
+      const cleanPrimary = normalizedPrimaryPhone;
       const cleanExtras = formData.extraPhones
         .map((p, idx) => ({
           id: p.id || `ph-${idx + 1}`,
-          phone: p.phone.trim(),
+          phone: normalizeEgyptianPhone(p.phone),
           label: p.label.trim() || 'إضافي',
           isPrimary: false,
         }))
