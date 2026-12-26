@@ -2261,15 +2261,15 @@ async function attachPreviousCustomerSalePrices(rows, actor) {
           String(item.unit || '') !== String(row.unit || '') ||
           String(item.invoice_id) === String(row.docId)
         ) return false;
-        const invoiceDate = String(item.date || '').slice(0, 10);
-        const invoiceCreatedAt = String(item.created_at || item.date || '');
+        const invoiceDate = item.date instanceof Date ? item.date.toISOString().slice(0, 10) : String(item.date || '').slice(0, 10);
+        const invoiceCreatedAt = item.created_at instanceof Date ? item.created_at.toISOString() : String(item.created_at || item.date || '');
         return invoiceDate < currentDate ||
           (invoiceDate === currentDate &&
             (invoiceCreatedAt < currentCreatedAt ||
               (invoiceCreatedAt === currentCreatedAt && String(item.invoice_id) < String(row.docId))));
       }).sort((a, b) =>
-        String(b.date).localeCompare(String(a.date)) ||
-        String(b.created_at).localeCompare(String(a.created_at)) ||
+        String(b.date instanceof Date ? b.date.toISOString() : b.date).localeCompare(String(a.date instanceof Date ? a.date.toISOString() : a.date)) ||
+        String(b.created_at instanceof Date ? b.created_at.toISOString() : b.created_at).localeCompare(String(a.created_at instanceof Date ? a.created_at.toISOString() : a.created_at)) ||
         String(b.invoice_id).localeCompare(String(a.invoice_id))
       ).slice(0, 3).map((item) => ({
         price: Number(item.unit_price || 0),
