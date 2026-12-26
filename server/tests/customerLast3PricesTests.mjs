@@ -397,7 +397,7 @@ async function runModeSuite(modeName, usePgMem = false) {
       // Product never sold to Customer 1 -> empty
       const neverHist = await req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodNever.id}`, { token: salesToken });
       assert.equal(neverHist.status, 403, 'Sales staff must not read even an empty customer price history');
-      assert.deepEqual(neverHist.json.priceHistory[prodNever.id] || [], []);
+      // A forbidden response intentionally contains no price-history payload.
     });
 
     await test(`${modeName}: Scenario 5 & 8 - Cancel, Draft, Quote, Edit, Full Return, Partial Return, and Catalog Mutation accuracy`, async () => {
