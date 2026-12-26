@@ -2214,74 +2214,70 @@ async function attachPreviousCustomerSalePrices(rows, actor) {
   if (targets.length === 0) return rows;
 
   if (await isPgMode()) {
-    const params = [
-      targets.map((row) => String(row.rowId)),
-      targets.map((row) => String(row.customerId)),
-      targets.map((row) => String(row.productId)),
-      targets.map((row) => String(row.docId)),
-      targets.map((row) => String(row.rawDate || row.date || '').slice(0, 10)),
-      targets.map((row) => String(row.rawCreatedAt || row.actualDateTime || row.rawDate || row.date || '')),
-      targets.map((row) => Number(row.unitFactor || 1)),
-      targets.map((row) => String(row.unit || '')),
-    ];
+    const params = [];
+    const customerIds = Array.from(new Set(targets.map((row) => String(row.customerId))));
+    const productIds = Array.from(new Set(targets.map((row) => String(row.productId))));
+    const customerPredicate = buildPgInPredicate('i.customer_id', customerIds, params);
+    const productPredicate = buildPgInPredicate('ii.product_id', productIds, params);
     let repScope = '';
     if (actor?.role === 'representative') {
       const repProfile = await getRepresentativeByUserId(actor.id);
       repScope = buildPgRepOwnInvPred('i', actor, repProfile, params);
     }
     const result = await getPool().query(
-      `WITH targets AS (
-         SELECT * FROM UNNEST(
-           $1::text[], $2::text[], $3::text[], $4::text[],
-           $5::date[], $6::timestamptz[], $7::numeric[], $8::text[]
-         ) AS t(row_id, customer_id, product_id, invoice_id, current_invoice_date, current_created_at, unit_factor, unit)
-       ),
-       ranked AS (
-         SELECT t.row_id, ii.unit_price, ii.quantity, ii.unit, i.date, i.invoice_number,
-                ROW_NUMBER() OVER (
-                  PARTITION BY t.row_id
-                  ORDER BY i.date DESC, i.created_at DESC, i.id DESC
-                ) AS price_rank
-         FROM targets t
-         JOIN invoices i ON i.customer_id = t.customer_id
-         JOIN invoice_items ii ON ii.invoice_id = i.id
-                              AND ii.product_id = t.product_id
-                              AND ii.unit_factor = t.unit_factor
-                              AND ii.unit = t.unit
-         WHERE i.type = 'sales'
-           AND i.status = 'confirmed'
-           AND i.id <> t.invoice_id
-           AND ROW(i.date, i.created_at, i.id) < ROW(t.current_invoice_date, t.current_created_at, t.invoice_id)
-           AND COALESCE(i.offer_discount_total, 0) = 0
-           AND COALESCE(i.cart_offer_discount, 0) = 0
-           AND i.cart_offer_id IS NULL
-           AND COALESCE(i.applied_offer_ids, '[]'::jsonb) = '[]'::jsonb
-           AND COALESCE(i.applied_offers_snapshot, '[]'::jsonb) = '[]'::jsonb
-           AND COALESCE(ii.offer_discount, 0) = 0
-           AND ii.applied_offer_id IS NULL
-           AND COALESCE(ii.is_free_gift, FALSE) = FALSE
-           ${repScope ? `AND ${repScope}` : ''}
-       )
-       SELECT row_id, unit_price, quantity, unit, date, invoice_number, price_rank
-       FROM ranked
-       WHERE price_rank <= 3
-       ORDER BY row_id, price_rank`,
+      `SELECT i.id AS invoice_id, i.customer_id, i.date, i.created_at, i.invoice_number,
+              i.offer_discount_total, i.cart_offer_discount, i.cart_offer_id,
+              i.applied_offer_ids, i.applied_offers_snapshot,
+              ii.product_id, ii.unit_factor, ii.unit, ii.unit_price, ii.quantity,
+              ii.offer_discount, ii.applied_offer_id, ii.is_free_gift
+       FROM invoices i
+       JOIN invoice_items ii ON ii.invoice_id = i.id
+       WHERE i.type = 'sales'
+         AND i.status = 'confirmed'
+         AND ${customerPredicate}
+         AND ${productPredicate}
+         ${repScope ? `AND ${repScope}` : ''}
+       ORDER BY i.date DESC, i.created_at DESC, i.id DESC`,
       params
     );
-    const byRow = new Map();
-    for (const item of result.rows || []) {
-      const list = byRow.get(item.row_id) || [];
-      list.push({
+    const candidates = (result.rows || []).filter((item) =>
+      Number(item.offer_discount_total || 0) === 0 &&
+      Number(item.cart_offer_discount || 0) === 0 &&
+      !item.cart_offer_id &&
+      !(Array.isArray(item.applied_offer_ids) && item.applied_offer_ids.length > 0) &&
+      !(Array.isArray(item.applied_offers_snapshot) && item.applied_offers_snapshot.length > 0) &&
+      Number(item.offer_discount || 0) === 0 &&
+      !item.applied_offer_id &&
+      item.is_free_gift !== true
+    );
+    for (const row of targets) {
+      const currentDate = String(row.rawDate || row.date || '').slice(0, 10);
+      const currentCreatedAt = String(row.rawCreatedAt || row.rawDate || row.date || '');
+      const history = candidates.filter((item) => {
+        if (
+          String(item.customer_id) !== String(row.customerId) ||
+          String(item.product_id) !== String(row.productId) ||
+          Number(item.unit_factor || 1) !== Number(row.unitFactor || 1) ||
+          String(item.unit || '') !== String(row.unit || '') ||
+          String(item.invoice_id) === String(row.docId)
+        ) return false;
+        const invoiceDate = String(item.date || '').slice(0, 10);
+        const invoiceCreatedAt = String(item.created_at || item.date || '');
+        return invoiceDate < currentDate ||
+          (invoiceDate === currentDate &&
+            (invoiceCreatedAt < currentCreatedAt ||
+              (invoiceCreatedAt === currentCreatedAt && String(item.invoice_id) < String(row.docId))));
+      }).sort((a, b) =>
+        String(b.date).localeCompare(String(a.date)) ||
+        String(b.created_at).localeCompare(String(a.created_at)) ||
+        String(b.invoice_id).localeCompare(String(a.invoice_id))
+      ).slice(0, 3).map((item) => ({
         price: Number(item.unit_price || 0),
         quantity: Number(item.quantity || 0),
         unit: item.unit || '',
         date: item.date,
         invoiceNumber: item.invoice_number || '',
-      });
-      byRow.set(item.row_id, list);
-    }
-    for (const row of targets) {
-      const history = byRow.get(String(row.rowId)) || [];
+      }));
       row.previousPriceHistory = history;
       row.previousPrice1 = history[0]?.price ?? null;
       row.previousPrice2 = history[1]?.price ?? null;
