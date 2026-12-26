@@ -6511,6 +6511,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalSupplierPay();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalSupplierPay();
     }
@@ -6551,6 +6554,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalSettle();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalSettle();
     }
@@ -7236,6 +7242,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCreateReturn();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCreateReturn();
     }
@@ -7277,6 +7286,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalPurchaseReturnReq();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalPurchaseReturnReq();
     }
@@ -7491,6 +7503,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCbTransfer();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCbTransfer();
     }
@@ -7528,6 +7543,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
     };
+    if (currentUser?.role === 'representative') {
+      await queueLocalExp();
+      return;
+    }
     if (isCurrentlyOffline() && currentUser) {
       await queueLocalExp();
       return;
