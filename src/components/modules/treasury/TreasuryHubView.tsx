@@ -155,6 +155,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
   const [transferSearch, setTransferSearch] = useState('');
   const [transferStatusFilter, setTransferStatusFilter] = useState('');
   const [movementSearch, setMovementSearch] = useState('');
+  const [movementTransferNumber, setMovementTransferNumber] = useState('');
   const [movementCashboxId, setMovementCashboxId] = useState('');
   const [movementDateFrom, setMovementDateFrom] = useState('');
   const [movementDateTo, setMovementDateTo] = useState('');
@@ -359,13 +360,14 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
         cashboxId: movementCashboxId || undefined,
         dateFrom: movementDateFrom || undefined,
         dateTo: movementDateTo || undefined,
+        linkedRepTransferNumber: movementTransferNumber || undefined,
         search: movementSearch || undefined,
       });
       setMovements(res.movements || []);
     } catch (e: any) {
       setError(e?.message || 'تعذر تحميل حركة الأموال');
     }
-  }, [movementCashboxId, movementDateFrom, movementDateTo, movementSearch]);
+  }, [movementCashboxId, movementDateFrom, movementDateTo, movementTransferNumber, movementSearch]);
 
   const loadReports = useCallback(async () => {
     if (!canViewReports) return;
@@ -1592,6 +1594,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       <th className="p-2.5">التاريخ</th>
                       <th className="p-2.5">رقم الحركة</th>
                       <th className="p-2.5">البيان</th>
+                  <th className="p-2.5">تحويل المندوب المرتبط</th>
                       <th className="p-2.5">داخل (+)</th>
                       <th className="p-2.5">خارج (-)</th>
                       <th className="p-2.5">الرصيد</th>
@@ -1651,6 +1654,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
               </select>
               <input type="date" value={movementDateFrom} onChange={(e) => setMovementDateFrom(e.target.value)} className="px-2 py-1.5 border border-slate-300 rounded-xl text-xs" />
               <input type="date" value={movementDateTo} onChange={(e) => setMovementDateTo(e.target.value)} className="px-2 py-1.5 border border-slate-300 rounded-xl text-xs" />
+              <input value={movementTransferNumber} onChange={(e) => setMovementTransferNumber(e.target.value)} placeholder="رقم تحويل المندوب" className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs" />
               <button onClick={loadMovements} className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs cursor-pointer">تطبيق</button>
             </div>
           </div>
@@ -1681,12 +1685,13 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     <td className="p-2.5 text-rose-700 font-semibold">{m.credit > 0 ? fmtMoney(m.credit) : '-'}</td>
                     <td className="p-2.5 font-bold">{fmtMoney(m.balanceAfter)}</td>
                     <td className="p-2.5 text-xs text-slate-700">{m.description}</td>
+                    <td className="p-2.5 text-xs font-mono">{m.linkedRepTransferId ? <button type="button" onClick={() => setLedgerTransferId(m.linkedRepTransferId!)} className="text-[#003589] underline underline-offset-2">{m.linkedRepTransferNumber || m.linkedRepTransferId}</button> : '-'}</td>
                     <td className="p-2.5 text-xs">{m.affectsPnl ? 'نعم' : 'لا'}</td>
                     <td className="p-2.5 text-xs text-slate-500">{m.createdByName}</td>
                   </tr>
                 ))}
                 {movements.length === 0 && (
-                  <tr><td colSpan={9} className="p-5 text-center text-slate-400">لا توجد قيود مسجلة</td></tr>
+                  <tr><td colSpan={10} className="p-5 text-center text-slate-400">لا توجد قيود مسجلة</td></tr>
                 )}
               </tbody>
             </table>
