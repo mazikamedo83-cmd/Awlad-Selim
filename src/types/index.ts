@@ -4057,7 +4057,8 @@ export interface ServerSendSyncResponse {
   summary: Record<string, number>;
   results: Array<{
     operationId: string;
-    status: 'synced' | 'failed' | 'needs_review';
+    status: 'synced' | 'pending_receipt' | 'failed' | 'needs_review';
+    dispatchBatchId?: string;
     deduplicated?: boolean;
     code?: string;
     error?: string;
