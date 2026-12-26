@@ -144,7 +144,11 @@ function readLegacyLocalStorageEntries(): { kv: Array<{ namespace: string; key: 
   if (typeof localStorage === 'undefined') return { kv, media };
 
   // Access/enumeration errors must abort migration; marking it complete would risk data loss.
-  const keys = Object.keys(localStorage);
+  const keys: string[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const storageKey = localStorage.key(index);
+    if (storageKey) keys.push(storageKey);
+  }
   for (const storageKey of keys) {
     if (!storageKey.startsWith(LS_FALLBACK_PREFIX)) continue;
     const fullKey = storageKey.slice(LS_FALLBACK_PREFIX.length);
@@ -206,9 +210,15 @@ async function migrateLegacyStorageToSqlite(sqlite: NonNullable<ReturnType<typeo
     if (!exists) {
       await sqlite.kvSet(entry.namespace, entry.key, entry.value);
     }
-    const stored = await sqlite.kvGet(entry.namespace, entry.key);
-    if (JSON.stringify(stored) !== JSON.stringify(exists ? stored : entry.value)) {
-      throw new Error(`SQLite legacy key/value verification failed for ${entry.namespace}:${entry.key}`);
+    if (!exists) {
+      const stored = await sqlite.kvGet(entry.namespace, entry.key);
+      const verified = await sqlite.queryOne(
+        'SELECT 1 AS present FROM kv_store WHERE namespace = ? AND key = ? LIMIT 1',
+        [entry.namespace, entry.key]
+      );
+      if (!verified || JSON.stringify(stored) !== JSON.stringify(entry.value)) {
+        throw new Error(`SQLite legacy key/value verification failed for ${entry.namespace}:${entry.key}`);
+      }
     }
   }
 
@@ -231,11 +241,12 @@ async function migrateLegacyStorageToSqlite(sqlite: NonNullable<ReturnType<typeo
       }
       await sqlite.writeMedia(mediaKey, value);
     }
-    if (sqlite.readMedia) {
-      const stored = await sqlite.readMedia(mediaKey);
-      if (stored !== (exists ? stored : value) || !stored) {
-        throw new Error(`SQLite legacy media verification failed for ${mediaKey}`);
-      }
+    if (!sqlite.readMedia) {
+      throw new Error('SQLite media reader is unavailable during legacy media migration');
+    }
+    const stored = await sqlite.readMedia(mediaKey);
+    if (!stored || (!exists && stored !== value)) {
+      throw new Error(`SQLite legacy media verification failed for ${mediaKey}`);
     }
   }
 
