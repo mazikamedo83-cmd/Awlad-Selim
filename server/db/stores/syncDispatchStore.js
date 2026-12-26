@@ -1039,21 +1039,36 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth, de
           registerCreatedLocalIdMapping(op, previous.response_json || previous.responseJson || {}, localIdMap);
           continue;
         }
-        if (deps.checkSyncPushRbacPrecheck) {
-          const rbacFailure = deps.checkSyncPushRbacPrecheck(op, senderAuth);
-          if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
+        if (previous && previous.status === 'processing') {
+          throw new AppError(
+            409,
+            `العملية ${op.operationId} بدأت معالجتها سابقاً ولم يُحسم تسجيل نتيجتها؛ أوقفنا إعادة التنفيذ لمنع تكرار الأثر المالي أو المخزني.`,
+            'DISPATCH_OPERATION_PROCESSING_REVIEW'
+          );
         }
-        const result = await deps.applySingleOperation(op, senderAuth);
-        registerCreatedLocalIdMapping(op, result, localIdMap);
+        if (!deps.updateSyncOpLog) {
+          throw new AppError(503, 'حماية منع التكرار غير متاحة؛ لم يتم ترحيل الدفعة', 'DISPATCH_IDEMPOTENCY_UNAVAILABLE');
+        }
         await deps.recordSyncOpLog({
           operationId: op.operationId,
           userId: pendingBatch.senderUserId,
           deviceId: op.deviceId || senderAuth.deviceId || null,
           operationType: op.operationType,
           entityType: op.entityType || 'unknown',
-          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
+          entityId: op.entityId || null,
+          status: 'processing',
+          responseJson: { dispatchBatchId: pendingBatch.id, stage: 'receipt_apply_started' },
+        });
+        if (deps.checkSyncPushRbacPrecheck) {
+          const rbacFailure = deps.checkSyncPushRbacPrecheck(op, senderAuth);
+          if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
+        }
+        const result = await deps.applySingleOperation(op, senderAuth);
+        registerCreatedLocalIdMapping(op, result, localIdMap);
+        await deps.updateSyncOpLog(pendingBatch.senderUserId, op.operationId, {
           status: 'synced',
-          responseJson: result || {},
+          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
+          responseJson: { ...(result || {}), dispatchBatchId: pendingBatch.id },
         });
       }
     }
