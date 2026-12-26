@@ -64,22 +64,11 @@ router.use((req, res, next) => {
   const path = String(req.path || '');
   const parts = path.split('/').filter(Boolean);
   const isManualDispatch = req.method === 'POST' && path === '/rep-settlements/send-all';
-  const isIncomingCashReceipt =
-    req.method === 'POST' && parts.length === 3 &&
-    parts[0] === 'rep-transfers' && parts[2] === 'confirm';
-  const isIncomingCashRejection =
-    req.method === 'POST' && parts.length === 3 &&
-    parts[0] === 'rep-transfers' && parts[2] === 'reject';
-  const isIncomingItemDecision =
-    req.method === 'POST' && parts.length === 3 &&
-    parts[0] === 'rep-item-transfers' && parts[2] === 'status' &&
-    ['received', 'rejected'].includes(String(req.body?.status || '').toLowerCase());
-  const isLocalRequest =
-    req.method === 'POST' &&
-    (path === '/rep-item-transfers' || path === '/rep-custody/return-requests');
   const isTechnicalVanSetup = req.method === 'POST' && path === '/rep-van-warehouse';
 
-  if (isManualDispatch || isIncomingCashReceipt || isIncomingCashRejection || isIncomingItemDecision || isLocalRequest || isTechnicalVanSetup) {
+  // All representative business mutations, including incoming receipts and
+  // return requests, must arrive through the explicit manual send/receive flow.
+  if (isManualDispatch || isTechnicalVanSetup) {
     return next();
   }
 
