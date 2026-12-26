@@ -67,7 +67,8 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await bridge.kvGet(namespace, key);
-        return res?.ok && res.value !== undefined && res.value !== null ? (res.value as T) : null;
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvGet failed');
+        return res.value === undefined || res.value === null ? null : (res.value as T);
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
         const res = await bridge.kvSet(namespace, key, value);
@@ -116,11 +117,12 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await androidPlugin.kvGet({ namespace, key });
-        if (!res?.ok || !res.valueJson) return null;
+        if (!res?.ok) throw new Error('Android SQLite kvGet failed');
+        if (!res.valueJson) return null;
         try {
           return JSON.parse(res.valueJson) as T;
-        } catch {
-          return null;
+        } catch (error) {
+          throw new Error(`Android SQLite returned invalid JSON for ${namespace}:${key}: ${error instanceof Error ? error.message : String(error)}`);
         }
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
