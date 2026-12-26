@@ -606,4 +606,13 @@ await test('17. Structural verification of Windows Electron IPC, Android NativeP
   assert.ok(salesViewTsx.includes('طباعة الفاتورة'));
 });
 
+// Price history belongs to the live invoice editor only; it must never enter print/preview templates.
+test('Print-privacy: invoice print module has no last-three-prices payload or rendering path', () => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+  const printSource = fs.readFileSync(path.join(root, 'src/utils/dualInvoicePrint.ts'), 'utf8');
+  const settingsSource = fs.readFileSync(path.join(root, 'src/components/modules/settings/DualInvoiceLayoutSettingsPanel.tsx'), 'utf8');
+  assert.ok(!/lastThreePrices|LastThreePriceEntry|showLastThreePrices/i.test(printSource), 'Print module must not accept or render historical price data');
+  assert.ok(!/showLastThreePrices|آخر 3 أسعار/i.test(settingsSource), 'Print designer must not expose historical price controls');
+});
+
 console.log(`\nALL ${passed}/15 TEST BLOCKS (17 SCENARIOS) PASSED.`);
