@@ -143,6 +143,7 @@ async function runModeSuite(modeName, usePgMem = false) {
           canEdit: true,
           canManageSales: true,
           canPrint: true,
+          canViewCustomerPriceHistory: true,
         },
       },
     });
@@ -325,14 +326,14 @@ async function runModeSuite(modeName, usePgMem = false) {
       });
       assert.equal(s4.status, 201);
 
-      // Verify Admin and Rep can read the same history; Sales Staff must be denied.
+      // An employee explicitly granted this granular permission can read history.
       const [hAdmin, hSales, hRep] = await Promise.all([
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: adminToken }),
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: salesToken }),
         req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodA.id}`, { token: repToken }),
       ]);
       assert.equal(hAdmin.status, 200);
-      assert.equal(hSales.status, 403, 'Sales staff must not read customer selling-price history');
+      assert.equal(hSales.status, 200, 'Sales staff with explicit permission must be allowed');
       assert.equal(hRep.status, 200);
 
       // Customer role must still be rejected (403)
@@ -343,8 +344,10 @@ async function runModeSuite(modeName, usePgMem = false) {
 
       const adminList = hAdmin.json.priceHistory[prodA.id];
       const repList = hRep.json.priceHistory[prodA.id];
+      const salesList = hSales.json.priceHistory[prodA.id];
 
       assert.deepEqual(repList, adminList, 'Representative must see exact same history as Admin');
+      assert.deepEqual(salesList, adminList, 'Authorized employee must see exact same history as Admin');
       assert.equal(adminList.length, 3, 'Must return strictly last 3 actual selling operations');
 
       // Check oldest -> newest API contract, with all metadata (price, quantity, unit, date, invoiceNumber) and zero cost fields
@@ -396,8 +399,8 @@ async function runModeSuite(modeName, usePgMem = false) {
 
       // Product never sold to Customer 1 -> empty
       const neverHist = await req(baseUrl, 'GET', `/api/customers/${cust1.id}/price-history?productId=${prodNever.id}`, { token: salesToken });
-      assert.equal(neverHist.status, 403, 'Sales staff must not read even an empty customer price history');
-      // A forbidden response intentionally contains no price-history payload.
+      assert.equal(neverHist.status, 200, 'Authorized employee can read an empty history');
+      assert.deepEqual(neverHist.json.priceHistory[prodNever.id] || [], []);
     });
 
     await test(`${modeName}: Scenario 5 & 8 - Cancel, Draft, Quote, Edit, Full Return, Partial Return, and Catalog Mutation accuracy`, async () => {
