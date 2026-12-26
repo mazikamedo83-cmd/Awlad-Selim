@@ -212,7 +212,7 @@ export const DEFAULT_CUSTOMER_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
   wrapText: true,
   logoSizePx: 40,
   showTotalPieces: true,
-  showLastThreePrices: false,
+  showLastThreePrices: true,
 };
 
 export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
