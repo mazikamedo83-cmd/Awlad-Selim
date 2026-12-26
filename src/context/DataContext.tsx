@@ -77,6 +77,7 @@ import {
   SyncChannel,
   WAREHOUSE_DIRECT_EDIT_OPS,
   collectPendingProtectedEntityIds,
+  hasPendingSettingsMutation,
   isAutoDeltaPushBlocked,
   isIncomingRecordStale,
   isManualDispatchOperation,
@@ -2850,7 +2851,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : null;
       } else {
         const localProfiles = getStoredConnectionProfiles();
-        const serverConnConfig = pullData.settings?.extraSettings?.connectionConfig;
+        // Do not apply server connection settings as a side effect while a local
+        // settings mutation is still pending in the outbox.
+        const hasPendingSettings = hasPendingSettingsMutation(currentQueue);
+        const serverConnConfig = hasPendingSettings ? null : pullData.settings?.extraSettings?.connectionConfig;
         const mergedProfiles: ConnectionProfilesConfig = serverConnConfig
           ? {
               ...getDefaultConnectionProfiles(),
