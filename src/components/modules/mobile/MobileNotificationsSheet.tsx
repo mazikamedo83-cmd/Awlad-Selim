@@ -14,6 +14,8 @@ interface MobileNotificationsSheetProps {
   unreadCount: number;
   onMarkAllRead: () => void;
   onSelectNotification: (item: MobileNotificationItem) => void;
+  notificationPreferences: { soundEnabled: boolean; orderAlerts: boolean; marketingAlerts: boolean; vibrationEnabled: boolean; quietHoursEnabled: boolean };
+  onNotificationPreferenceChange: (key: 'soundEnabled' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => void;
 }
 
 export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> = ({
@@ -23,17 +25,17 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   unreadCount,
   onMarkAllRead,
   onSelectNotification,
+  notificationPreferences,
+  onNotificationPreferenceChange,
 }) => {
   const { t, dir, isRtl } = usePreferences();
   const scrollListRef = useRef<HTMLDivElement | null>(null);
   const previousNotificationIdsRef = useRef<Set<string> | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    try { return window.localStorage.getItem('tejarty_notification_sound') !== 'off'; } catch { return true; }
-  });
-  const [vibrationEnabled, setVibrationEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_vibration') === 'on'; } catch { return false; } });
-  const [orderAlertsEnabled, setOrderAlertsEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_orders') !== 'off'; } catch { return true; } });
-  const [marketingAlertsEnabled, setMarketingAlertsEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_marketing') !== 'off'; } catch { return true; } });
-  const [quietHoursEnabled, setQuietHoursEnabled] = useState(() => { try { return window.localStorage.getItem('tejarty_notification_quiet_hours') === 'on'; } catch { return false; } });
+  const soundEnabled = notificationPreferences.soundEnabled !== false;
+  const vibrationEnabled = notificationPreferences.vibrationEnabled === true;
+  const orderAlertsEnabled = notificationPreferences.orderAlerts !== false;
+  const marketingAlertsEnabled = notificationPreferences.marketingAlerts !== false;
+  const quietHoursEnabled = notificationPreferences.quietHoursEnabled === true;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const {
     items: visibleNotifications,
@@ -54,20 +56,6 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   });
   const totalNotifications = serverTotalNotifications ?? visibleNotifications.length;
   const loadedNotifications = visibleNotifications.length;
-
-  useEffect(() => {
-    const syncPreferences = () => {
-      try {
-        setSoundEnabled(window.localStorage.getItem('tejarty_notification_sound') !== 'off');
-        setVibrationEnabled(window.localStorage.getItem('tejarty_notification_vibration') === 'on');
-        setOrderAlertsEnabled(window.localStorage.getItem('tejarty_notification_orders') !== 'off');
-        setMarketingAlertsEnabled(window.localStorage.getItem('tejarty_notification_marketing') !== 'off');
-        setQuietHoursEnabled(window.localStorage.getItem('tejarty_notification_quiet_hours') === 'on');
-      } catch {}
-    };
-    window.addEventListener('awlad-notif-prefs-changed', syncPreferences);
-    return () => window.removeEventListener('awlad-notif-prefs-changed', syncPreferences);
-  }, []);
 
   useEffect(() => {
     const current = new Set((notifications || []).map((item) => String(item.id)));
@@ -161,8 +149,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               type="button"
               onClick={() => {
                 const next = !soundEnabled;
-                setSoundEnabled(next);
-                try { window.localStorage.setItem('tejarty_notification_sound', next ? 'on' : 'off'); } catch {}
+                onNotificationPreferenceChange('soundEnabled');
               }}
               className="h-8 w-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer"
               aria-label={soundEnabled ? t('إيقاف صوت الإشعارات', 'Mute notification sound') : t('تشغيل صوت الإشعارات', 'Enable notification sound')}
@@ -195,22 +182,20 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
           <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 dark:bg-[#122746] space-y-2 text-xs">
             <p className="font-black text-slate-800 dark:text-white">{t('تفضيلات الإشعارات على هذا الجهاز', 'Notification preferences on this device')}</p>
             {[
-              { label: t('صوت الإشعارات', 'Notification sound'), value: soundEnabled, set: setSoundEnabled, key: 'tejarty_notification_sound' },
-              { label: t('اهتزاز الجهاز', 'Device vibration'), value: vibrationEnabled, set: setVibrationEnabled, key: 'tejarty_notification_vibration' },
-              { label: t('تنبيهات الطلبات والفواتير', 'Orders and invoices'), value: orderAlertsEnabled, set: setOrderAlertsEnabled, key: 'tejarty_notification_orders' },
-              { label: t('تنبيهات العروض والتسويق', 'Offers and marketing'), value: marketingAlertsEnabled, set: setMarketingAlertsEnabled, key: 'tejarty_notification_marketing' },
-              { label: t('عدم الإزعاج من 10 مساءً إلى 8 صباحًا', 'Do not disturb, 10 PM–8 AM'), value: quietHoursEnabled, set: setQuietHoursEnabled, key: 'tejarty_notification_quiet_hours' },
+              { label: t('صوت الإشعارات', 'Notification sound'), value: soundEnabled, key: 'soundEnabled' as const },
+              { label: t('اهتزاز الجهاز', 'Device vibration'), value: vibrationEnabled, key: 'vibrationEnabled' as const },
+              { label: t('تنبيهات الطلبات والفواتير', 'Orders and invoices'), value: orderAlertsEnabled, key: 'orderAlerts' as const },
+              { label: t('تنبيهات العروض والتسويق', 'Offers and marketing'), value: marketingAlertsEnabled, key: 'marketingAlerts' as const },
+              { label: t('عدم الإزعاج من 10 مساءً إلى 8 صباحًا', 'Do not disturb, 10 PM–8 AM'), value: quietHoursEnabled, key: 'quietHoursEnabled' as const },
             ].map((setting) => (
               <label key={setting.key} className="flex items-center justify-between gap-3 py-1 cursor-pointer">
                 <span className="text-slate-700 dark:text-slate-200">{setting.label}</span>
                 <input type="checkbox" checked={setting.value} onChange={(event) => {
-                  const next = event.target.checked;
-                  setting.set(next);
-                  try { window.localStorage.setItem(setting.key, next ? 'on' : 'off'); } catch {}
+                  onNotificationPreferenceChange(setting.key);
                 }} className="h-4 w-4 accent-blue-700" />
               </label>
             ))}
-            <p className="text-[10px] text-slate-500">{t('الإعدادات دي خاصة بالجهاز الحالي. عدم الإزعاج بيوقف الصوت والاهتزاز فقط، والإشعارات بتفضل محفوظة داخل التطبيق.', 'These settings apply to this device. Do not disturb mutes sound and vibration; notifications remain available in the app.')}</p>
+            <p className="text-[10px] text-slate-500">{t('الإعدادات محفوظة على حسابك ومتزامنة بين شاشات التطبيق. عدم الإزعاج بيوقف الصوت والاهتزاز فقط، والإشعارات بتفضل محفوظة داخل التطبيق.', 'These settings apply to this device. Do not disturb mutes sound and vibration; notifications remain available in the app.')}</p>
           </div>
         )}
         <div ref={scrollListRef} className="flex-1 overflow-y-auto divide-y divide-slate-100">
