@@ -39,6 +39,19 @@ test('1. DataContext disables all automatic background push/pull and preserves e
   assert.ok(!/subscribeNetworkStatus\s*\(/.test(eng), 'syncEngine must not subscribe to reconnect events');
   assert.ok(!/subscribeAppForeground\s*\(/.test(eng), 'syncEngine must not subscribe to foreground events');
 });
+test('2. Screen refresh is local-only and never performs an implicit Receive', () => {
+  const ctx = read('src/context/DataContext.tsx');
+  const start = ctx.indexOf('const refreshScreenData = useCallback');
+  const end = ctx.indexOf('const loadRoleScopedData', start);
+  assert.ok(start !== -1 && end > start, 'refreshScreenData block must exist');
+  const refreshBlock = ctx.slice(start, end);
+  assert.ok(refreshBlock.includes('localDb.getSnapshot'), 'Screen refresh must read the local snapshot');
+  assert.ok(refreshBlock.includes('localDb.listSyncQueue'), 'Screen refresh must restore pending local operations');
+  assert.ok(!refreshBlock.includes('runSyncCycle'), 'Screen refresh must never start a Receive cycle');
+  assert.ok(!refreshBlock.includes('apiRequest'), 'Screen refresh must never fetch remote business data');
+  assert.ok(!refreshBlock.includes('/api/admin/bootstrap'), 'Screen refresh must never pull the admin bootstrap');
+});
+
 test('2. SSE is completely removed from DataContext, api.ts, server/app.js, and server/realtime/hub.js', () => {
   const ctx = read('src/context/DataContext.tsx');
   const api = read('src/services/api.ts');
