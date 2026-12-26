@@ -157,12 +157,9 @@ export const NewSaleInvoiceModal: React.FC<NewSaleInvoiceModalProps> = ({
     currentUser?.role === 'admin' ||
     (currentUser?.permissions?.canApplyDiscount !== false &&
       (hasPermission('canApplyDiscount') || canCreateSale));
-  // Historical selling prices are restricted to the administrator and representatives only.
+  // Visibility follows the same explicit granular permission for every staff role.
   const canViewPriceHistory =
-    currentUser?.role === 'admin' ||
-    (currentUser?.role === 'representative' &&
-      currentUser?.permissions?.canViewCustomerPriceHistory !== false &&
-      (hasPermission('canViewCustomerPriceHistory') || hasPermission('canView')));
+    currentUser?.role === 'admin' || hasPermission('canViewCustomerPriceHistory');
   const canAddProduct = computeCanAddProductPermission(currentUser, hasPermission);
   const canViewPurchaseCost = computeProductPurchaseCostVisibility(currentUser, hasPermission);
 
