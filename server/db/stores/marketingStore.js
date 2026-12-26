@@ -4370,6 +4370,12 @@ export async function getPublishedMarketingCatalogForActor(
         conflictPolicy: off.conflictPolicy || (off.allowStacking ? 'allow_stacking' : 'highest_discount'),
         minCartTotal: round2(Number(off.minCartTotal || 0)),
         bundleItems: normalizeBundleItems(off.bundleItems),
+        // Publish bundle cart policy to the storefront; the server remains authoritative.
+        allowRepeat: off.allowRepeat === true,
+        maxRepeatCount: off.allowRepeat === true
+          ? Math.max(1, Math.min(100, Math.floor(Number(off.maxRepeatCount || 1))))
+          : 1,
+        showBundleItemPrices: off.showBundleItemPrices === true,
         maxTotalUses: off.maxTotalUses ?? null,
         maxUsesPerCustomer: off.maxUsesPerCustomer ?? null,
         usageCount: totalUsed,
