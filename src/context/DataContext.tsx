@@ -5763,6 +5763,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalDamage();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalDamage();
     }
@@ -6392,6 +6395,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCustomerPay();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCustomerPay();
     }
@@ -6632,6 +6638,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticInvoice, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCreateSalesInvoice();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCreateSalesInvoice();
     }
@@ -6746,6 +6755,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalSendPurchase();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalSendPurchase();
     }
@@ -6802,6 +6814,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalDeleteDraftPurchase();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalDeleteDraftPurchase();
     }
@@ -6860,6 +6875,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticQuote, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCreateQuote();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCreateQuote();
     }
@@ -6946,6 +6964,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticInvoice, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalConvert();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalConvert();
     }
@@ -7019,6 +7040,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queuedOffline: true,
       };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalConfirm();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalConfirm();
     }
@@ -7048,6 +7072,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalCancel();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalCancel();
     }
@@ -7082,6 +7109,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalInvoicePay();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalInvoicePay();
     }
@@ -7114,6 +7144,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalEditSales();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalEditSales();
     }
@@ -7160,6 +7193,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalEditPurchase();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalEditPurchase();
     }
@@ -7310,6 +7346,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative') {
+      return queueLocalSalesReturnReq();
+    }
     if (isCurrentlyOffline() && currentUser) {
       return queueLocalSalesReturnReq();
     }
