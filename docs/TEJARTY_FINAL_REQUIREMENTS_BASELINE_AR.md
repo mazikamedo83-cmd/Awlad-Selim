@@ -86,3 +86,15 @@
 - عند التعارض، تُقدّم أحدث موافقة صريحة من المستخدم، مع توثيق التغيير في هذا الملف.
 - قبل أي تعديل، افحص أثره على PostgreSQL والمحاسبة والمخزون والعهدة والمزامنة والتوافق مع Windows وAndroid.
 - لا تعتبر بندًا «مكتملًا» لمجرد كتابة المتطلب أو إضافة اختبار له؛ افصل دائمًا بين **المتطلب المعتمد** و**التنفيذ الموجود** و**التحقق الذي تم فعليًا**.
+
+
+## إضافة لاحقة — خط إنتاج إصدارات Windows وAndroid
+
+أُضيف workflow يدوي موحد في `.github/workflows/publish-production-release.yml`.
+- يبدأ من GitHub Actions عبر `workflow_dispatch` مع تأكيد صريح قبل النشر.
+- يشغّل CI والتحقق من PostgreSQL أولًا، ثم يستدعي مساري بناء Windows وAndroid الإنتاجيين الموجودين.
+- يجمع Windows Setup EXE وPortable EXE وCustomer ZIP، وAndroid production-signed APK وAAB.
+- يتحقق من تطابق `package.json.version` مع Android `versionName`، ومن وجود ملفات الإصدار، وينشئ `SHA256SUMS.txt`.
+- ينشر GitHub Release بالوسم `v<version>` بعد نجاح كل الوظائف.
+- يتطلب أسرار توقيع Android في GitHub Actions: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. لا يستخدم توقيع Debug كبديل.
+- لم يتم تشغيل workflow أو إنتاج ملفات ثنائية عند إضافة هذا التعريف؛ يجب تشغيله يدويًا بعد ضبط الأسرار والتأكد من جاهزية الفرع.
