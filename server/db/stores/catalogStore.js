@@ -390,6 +390,11 @@ export async function createCustomer(payload, actor) {
         }
       }
       const candidatePhoneDigits = new Set(normalizedPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+      // Transaction-scoped locks prevent concurrent customer creates from claiming the same normalized phone.
+      for (const phoneDigits of [...candidatePhoneDigits].sort()) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [phoneDigits]);
+      }
+
       if (candidatePhoneDigits.size > 0) {
         const existingPhones = await client.query('SELECT id, name, code, phone, secondary_phone, phones FROM customers');
         const duplicate = (existingPhones.rows || []).find((row) => {
@@ -679,6 +684,11 @@ export async function updateCustomer(customerId, updates, actor) {
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
       if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
         const candidatePhoneDigits = new Set(nextPhones.map((entry) => normalizeCustomerPhoneDigits(entry.number)).filter(Boolean));
+        // Match the create path so concurrent customer updates cannot claim the same phone.
+        for (const phoneDigits of [...candidatePhoneDigits].sort()) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [phoneDigits]);
+        }
+
         if (candidatePhoneDigits.size > 0) {
           const existingPhones = await client.query('SELECT id, name, code, phone, secondary_phone, phones FROM customers WHERE id <> $1', [customerId]);
           const duplicate = (existingPhones.rows || []).find((row) => {
