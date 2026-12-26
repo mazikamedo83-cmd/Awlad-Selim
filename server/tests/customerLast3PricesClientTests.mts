@@ -444,4 +444,13 @@ test('Client-7: CustomerLastPricesBar displays date, unit price, quantity, unit,
   );
 });
 
+test('Client-8: invoice price history visibility is limited to admin and representative roles', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const saleModal = fs.readFileSync(path.join(root, 'src/components/modules/sales/NewSaleInvoiceModal.tsx'), 'utf8');
+  assert.ok(saleModal.includes("currentUser?.role === 'admin'"), 'Administrator must be allowed');
+  assert.ok(saleModal.includes("currentUser?.role === 'representative'"), 'Representative role must be explicitly allowed');
+  assert.ok(saleModal.includes("currentUser?.permissions?.canViewCustomerPriceHistory !== false"), 'Representative permission opt-out must be respected');
+  assert.ok(!saleModal.includes("(hasPermission('canViewCustomerPriceHistory') || hasPermission('canView'))\n  );"), 'Generic view permission must not grant price-history access to unrelated roles');
+});
+
 console.log(`\nALL CLIENT LAST-3-PRICES HELPERS & UI CONTRACT TESTS PASSED: ${passed}`);
