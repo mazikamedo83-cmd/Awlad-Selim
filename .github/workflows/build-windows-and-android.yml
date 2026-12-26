@@ -1,13 +1,6 @@
 name: TEJARTY STORE - Build & Release Trial Packages (Windows EXE & Android APK)
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.aistudio/**'
   workflow_dispatch:
 
 permissions:
