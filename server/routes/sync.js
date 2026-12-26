@@ -2164,6 +2164,14 @@ router.post(
     }
     assertNotTechnicalChannelClaim(req, 'POST /api/sync/send');
 
+    if (operations.length > 0) {
+      throw new AppError(
+        409,
+        'تم إيقاف الترحيل المباشر من مسار /send. أرسل العمليات كدفعة محددة المستلم، ولن تُرحّل إلا عند تأكيد الاستلام.',
+        'MANUAL_DISPATCH_REQUIRED'
+      );
+    }
+
     const sentAt = nowIso();
     const results = [];
     const localIdMap = new Map();
