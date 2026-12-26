@@ -660,98 +660,27 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
 
   const repProfile = authContext.representativeProfile || (user.role === 'representative' ? await getRepresentativeByUserId(user.id) : null);
 
-  // Execute underlying operations idempotently with FIFO local-to-server ID mapping
+  // Manual handoff is staging only: no business ledger, stock, invoice or cashbox
+  // mutation is allowed until the authorized recipient confirms receipt.
   const localIdMap = new Map();
   const opResults = [];
   const succeededOps = [];
   const docSummary = [];
-
   for (const rawOp of rawOps) {
     if (!rawOp || typeof rawOp !== 'object' || !rawOp.operationId || !rawOp.operationType) {
-      opResults.push({
-        operationId: rawOp?.operationId || 'unknown',
-        status: 'failed',
-        error: 'بيانات العملية غير مكتملة داخل الدفعة',
-      });
+      opResults.push({ operationId: rawOp?.operationId || 'unknown', status: 'failed', error: 'بيانات العملية غير مكتملة داخل الدفعة' });
       continue;
     }
-    const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-    const prevLog = await deps.findSyncOpDeduplication(user.id, op.operationId);
-    if (prevLog && (prevLog.status === 'synced' || prevLog.status === 'deduplicated')) {
-      const prevRes = prevLog.response_json || prevLog.responseJson || {};
-      registerCreatedLocalIdMapping(op, prevRes, localIdMap);
-      succeededOps.push(op);
-      docSummary.push(summarizeOperationOutcome(op, prevRes, true));
-      opResults.push({
-        operationId: op.operationId,
-        status: 'synced',
-        deduplicated: true,
-        result: prevRes,
-      });
-      continue;
-    }
-
-    try {
-      const result = await deps.applySingleOperation(op, authContext);
-      registerCreatedLocalIdMapping(op, result, localIdMap);
-      await deps.recordSyncOpLog({
-        operationId: op.operationId,
-        userId: user.id,
-        deviceId: op.deviceId || deviceId || null,
-        operationType: op.operationType,
-        entityType: op.entityType || 'unknown',
-        entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
-        status: 'synced',
-        responseJson: result || {},
-      });
-      succeededOps.push(op);
-      docSummary.push(summarizeOperationOutcome(op, result, false));
-      opResults.push({
-        operationId: op.operationId,
-        status: 'synced',
-        deduplicated: false,
-        result,
-      });
-    } catch (err) {
-      if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
-        markPgUnavailable('dispatch_batch_op_connection_error');
-        throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
-      }
-      if (deps.isConflictError(err)) {
-        const conflict = await deps.createConflictRecord({
-          op,
-          user,
-          conflictReason: err.message,
-          serverSnapshot: err.details?.serverSnapshot || {},
-        });
-        opResults.push({
-          operationId: op.operationId,
-          status: 'needs_review',
-          conflictId: conflict.id,
-          conflict,
-          error: err.message,
-        });
-      } else {
-        const classified = classifyAndLogSyncError({
-          err,
-          route: 'POST /api/sync/dispatches',
-          stage: 'apply_dispatch_operation',
-          user,
-          recordId: clientBatchUuid,
-          operationId: op.operationId,
-          operationType: op.operationType,
-          fallbackMessage: 'تعذر تنفيذ العملية على السيرفر — بقيت محفوظة ويمكن إعادة المحاولة',
-          fallbackCode: 'DISPATCH_OP_FAILED',
-        });
-        opResults.push({
-          operationId: op.operationId,
-          status: 'failed',
-          code: classified.code,
-          error: classified.error,
-          ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
-        });
-      }
-    }
+    const op = {
+      ...rawOp,
+      dispatchExecutionMode: 'staged',
+      status: 'pending_receipt',
+      dispatchStage: 'في انتظار الاستلام',
+      dispatchBatchId: clientBatchUuid,
+    };
+    succeededOps.push(op);
+    docSummary.push({ ...summarizeOperationOutcome(op, {}, false), status: 'pending_receipt' });
+    opResults.push({ operationId: op.operationId, status: 'pending_receipt', deduplicated: false });
   }
 
   if (succeededOps.length === 0) {
@@ -811,9 +740,10 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   const operationIds = succeededOps.map((o) => o.operationId);
   const storedSnapshot = succeededOps.map((o) => ({
     ...o,
-    status: 'synced',
+    status: 'pending_receipt',
+    dispatchExecutionMode: 'staged',
     dispatchBatchId: batchId,
-    dispatchStage: 'تم الإرسال',
+    dispatchStage: 'في انتظار الاستلام',
   }));
 
   const batchRecord = {
@@ -830,6 +760,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     recipientName: recipientUser.fullName,
     recipientRole: recipientUser.role,
     sendStatus: 'تم الإرسال',
+    executionMode: 'staged',
     receiptStatus: 'في انتظار الاستلام',
     salesCount,
     purchasesCount,
