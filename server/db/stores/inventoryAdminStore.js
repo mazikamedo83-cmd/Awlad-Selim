@@ -6089,14 +6089,14 @@ export async function createSupplier(payload, actor) {
       assertNoSameRoleDuplicatesJsonTx(db, {
         entityType: 'supplier',
         phone,
-        allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+        allowPhoneOverlap: false,
       });
       const item = {
         ...payload,
         id,
         code,
         phone,
-        secondaryPhone: payload.secondaryPhone || undefined,
+        secondaryPhone: secondaryPhone || undefined,
         governorate: payload.governorate || undefined,
         area: payload.area || undefined,
         contactInfo: payload.contactInfo || undefined,
@@ -6112,7 +6112,7 @@ export async function createSupplier(payload, actor) {
         roleKey: 'supplier',
         fullName: payload.name,
         phone,
-        secondaryPhone: payload.secondaryPhone || '',
+        secondaryPhone,
         address: payload.address || '',
         notes: payload.notes || '',
         identityType: payload.companyName ? 'organization' : 'person',
@@ -6148,8 +6148,8 @@ export async function updateSupplier(id, updates, actor) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'supplier',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: assertValidEgyptianPhone(updates.phone, { required: true }),
+          allowPhoneOverlap: false,
         });
       }
       const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : cur.phone;
@@ -6212,10 +6212,15 @@ export async function updateSupplier(id, updates, actor) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'supplier',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: assertValidEgyptianPhone(updates.phone, { required: true }),
+          allowPhoneOverlap: false,
         });
       }
+      const normalizedUpdates = {
+        ...updates,
+        ...(updates.phone !== undefined ? { phone: assertValidEgyptianPhone(updates.phone, { required: true }) } : {}),
+        ...(updates.secondaryPhone !== undefined ? { secondaryPhone: assertValidEgyptianPhone(updates.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' }) } : {}),
+      };
       let targetSupp = null;
       db.suppliers = db.suppliers.map((s) => {
         if (s.id !== id) return s;
@@ -6226,7 +6231,7 @@ export async function updateSupplier(id, updates, actor) {
           address: s.address,
           status: s.status,
         };
-        targetSupp = { ...s, ...updates, id };
+        targetSupp = { ...s, ...normalizedUpdates, id };
         return targetSupp;
       });
       if (targetSupp) {
