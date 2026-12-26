@@ -414,7 +414,7 @@ export function normalizeCopyPrintSettings(
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
-    showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
+    showTotalPieces: true, // Required on both rep and customer copies; legacy false values are normalized to true.
     customElements: Array.isArray(raw?.customElements)
       ? raw!.customElements
           .filter((el): el is InvoiceDesignerElement =>
@@ -1480,7 +1480,7 @@ export function buildRepPreparationHtml(
   const safeRepColIndices = activeRepColIndices.length > 0 ? activeRepColIndices : [0, 1, 2, 3, 4, 5, 6];
   const repVisibleWeightSum = safeRepColIndices.reduce((s, i) => s + (repCols[i] || 10), 0) || 100;
   const repScaledWidth = (i: number) => Math.round(((repCols[i] || 10) / repVisibleWeightSum) * 1000) / 10;
-  const showTotalPieces = repPs ? repPs.showTotalPieces !== false : true;
+  const showTotalPieces = true;
   const showCompanyName = centralTpl?.showCompanyName !== false;
   const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
   const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
@@ -1708,7 +1708,7 @@ export function buildCustomerConsolidatedHtml(
   const safeCustColIndices = activeCustColIndices.length > 0 ? activeCustColIndices : [0, 1, 2, 3];
   const custVisibleWeightSum = safeCustColIndices.reduce((s, i) => s + (custCols[i] || 25), 0) || 100;
   const custScaledWidth = (i: number) => Math.round(((custCols[i] || 25) / custVisibleWeightSum) * 1000) / 10;
-  const showTotalPiecesSetting = custPs ? custPs.showTotalPieces !== false : true;
+  const showTotalPiecesSetting = true;
   // Always show the aggregate quantity requested for both invoice copies, including mixed-unit invoices.
   const showCustomerTotalPieces = showTotalPiecesSetting;
   const pieceWord = lang === 'en' ? 'pcs' : 'قطعة';
