@@ -3192,7 +3192,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         await refreshQueueAndConflictsFromLocal(currentUser.id);
         const hasPending = queue.some((item) => item.status !== 'synced');
-        setNetworkStatus(hasPending ? 'pending' : (typeof navigator !== 'undefined' && navigator.onLine === false ? 'disconnected' : 'connected'));
+        if (hasPending) setNetworkStatus('pending');
+        else if (typeof navigator !== 'undefined' && navigator.onLine === false) setNetworkStatus('disconnected');
         setLastRefreshError(null);
         return { ok: true };
       } catch (err: any) {
