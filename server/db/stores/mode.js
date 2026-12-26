@@ -649,6 +649,19 @@ export function normalizeCustomerPhoneDigits(raw) {
   return d;
 }
 
+export function assertValidEgyptianPhone(rawPhone, { required = false, fieldLabel = 'رقم الهاتف' } = {}) {
+  const raw = String(rawPhone ?? '').trim();
+  if (!raw) {
+    if (required) throw new AppError(400, `${fieldLabel} مطلوب`, 'PHONE_REQUIRED');
+    return '';
+  }
+  const normalized = normalizeCustomerPhoneDigits(raw);
+  if (!/^01[0125][0-9]{8}$/.test(normalized)) {
+    throw new AppError(400, `${fieldLabel} يجب أن يتكون من 11 رقمًا مصريًا صحيحًا`, 'INVALID_EGYPTIAN_PHONE');
+  }
+  return normalized;
+}
+
 export function normalizeCustomerPhonesList(inputPhones, fallbackPrimary = '', fallbackSecondary = '') {
   const entries = [];
   const seenDigits = new Set();
