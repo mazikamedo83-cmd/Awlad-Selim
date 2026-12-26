@@ -187,12 +187,6 @@ function normalizeCustomerImportRow(rawRow, idx) {
   if (!clRes.ok) return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: clRes.error };
 
   const phone = cleanStr(row.phone, 32);
-  try {
-    assertValidEgyptianPhone(phone);
-    assertValidEgyptianPhone(row.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
-  } catch (error) {
-    return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: error.message };
-  }
   const secondaryPhone = cleanStr(row.secondaryPhone, 32);
   try {
     assertValidEgyptianPhone(phone);
@@ -246,6 +240,12 @@ function normalizeSupplierImportRow(rawRow, idx) {
 
   const phone = cleanStr(row.phone, 32);
   const secondaryPhone = cleanStr(row.secondaryPhone, 32);
+  try {
+    assertValidEgyptianPhone(phone);
+    assertValidEgyptianPhone(secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  } catch (error) {
+    return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: error.message };
+  }
   const contactInfo = cleanStr(row.contactInfo, 300);
 
   return {
