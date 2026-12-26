@@ -98,9 +98,6 @@ async function run() {
     products: baseProducts as any,
     previousBalance: 200,
     currentBalance: 330,
-    lastThreePricesByProduct: {
-      p1: [{ date: '2026-12-20', unitPrice: 9.5, quantity: 4, unit: 'قطعة', invoiceNumber: 'INV-OLD-1' }],
-    },
   });
   assert.equal(bundle.repInvoice.totalPieces, 23);
   assert.equal(bundle.repInvoice.itemsCount, 5);
@@ -142,22 +139,10 @@ async function run() {
   assert.ok(!mixedCustHtml.includes('>53<') && !mixedCustHtml.includes(' 53 '), 'Customer copy must never sum mixed units into 53');
   console.log('  [PASS] 4. Mixed units (قطعة + متر) never falsely sum into 53 on Customer copy');
 
-  // 5. showLastThreePrices is OFF by default and strictly Rep-only when explicitly opted in
-  assert.ok(!defaultRepHtml.includes('INV-OLD-1'), 'Last 3 prices must be OFF by default on Rep copy');
-  assert.ok(!defaultCustHtml.includes('INV-OLD-1'), 'Last 3 prices must be OFF by default on Customer copy');
-  const optInRepHtml = buildRepPreparationHtml(bundle.repInvoice, company, {
-    format: 'thermal80',
-    lang: 'ar',
-    printSettings: { ...DEFAULT_REP_PRINT_SETTINGS, showLastThreePrices: true },
-  });
-  const forcedCustHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
-    format: 'thermal80',
-    lang: 'ar',
-    printSettings: { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, showLastThreePrices: true },
-  });
-  assert.ok(optInRepHtml.includes('INV-OLD-1'), 'Opt-in showLastThreePrices=true renders on Rep copy');
-  assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if flag forced');
-  console.log('  [PASS] 5. showLastThreePrices privacy guard (OFF by default, opt-in Rep-only)');
+  // 5. Historical customer prices are editor-only and are never rendered in either print copy.
+  assert.ok(!defaultRepHtml.includes('INV-OLD-1'), 'Rep print copy must never contain historical customer prices');
+  assert.ok(!defaultCustHtml.includes('INV-OLD-1'), 'Customer print copy must never contain historical customer prices');
+  console.log('  [PASS] 5. Historical customer prices are excluded from both print copies');
 
   // 6. Advanced designer elements: data-source binding, placements, styling, offsets, and XSS escaping
   const customDesignerSettings: InvoiceCopyPrintSettings = normalizeCopyPrintSettings(
@@ -263,7 +248,6 @@ async function run() {
   assert.equal(legacyNorm.columnWidthsPct.length, 4);
   assert.equal(legacyNorm.columnOrder?.length, 4);
   assert.equal(legacyNorm.showTotalPieces, true);
-  assert.equal(legacyNorm.showLastThreePrices, false);
   const allHiddenGuard = normalizeCopyPrintSettings({ hiddenColumns: [0, 1, 2, 3] }, 'customer');
   assert.ok((allHiddenGuard.hiddenColumns?.length ?? 0) < 4, 'At least 1 column always stays visible');
   console.log('  [PASS] 8. Legacy config normalization & minimum 1 visible column guard');
