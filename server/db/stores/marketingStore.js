@@ -3384,6 +3384,12 @@ export function evaluateCartPricingAndOffers({
       if (setsForSpec < maxSets) maxSets = setsForSpec;
     }
     if (!Number.isFinite(maxSets) || maxSets <= 0) continue;
+    // Bundle repetition is an explicit campaign policy, not maxUsesPerCustomer.
+    // Default to one complete set; only allow more when the offer opts in.
+    const repeatLimit = bundle.allowRepeat === true
+      ? Math.max(1, Math.min(100, Math.floor(Number(bundle.maxRepeatCount || 1))))
+      : 1;
+    maxSets = Math.min(maxSets, repeatLimit);
 
     // Collect slices for maxSets
     const allocations = [];
