@@ -1,6 +1,7 @@
 name: Build TEJARTY STORE Android Production Release
 
 on:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
