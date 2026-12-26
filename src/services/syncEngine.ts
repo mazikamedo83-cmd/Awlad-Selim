@@ -2071,6 +2071,10 @@ async function executeTechnicalOutboxSync(params: {
     syncChannel = 'technical_delta',
     onProgress,
   } = params;
+  // Retry is never a business-operation delivery path, even if a future caller
+  // forgets to pass skipFinancialAndManualOps explicitly.
+  const enforceTechnicalOnlyRetry =
+    syncChannel === 'retry_technical' || skipFinancialAndManualOps;
 
   if (!userId) {
     return {
@@ -2110,7 +2114,7 @@ async function executeTechnicalOutboxSync(params: {
         return false;
       }
       // On automatic 10s delta ticks and technical Retry, never push financial/invoice/collection/treasury/custody/stock-transfer ops
-      if (skipFinancialAndManualOps && isAutoDeltaPushBlocked(item, userRole)) {
+      if (enforceTechnicalOnlyRetry && isAutoDeltaPushBlocked(item, userRole)) {
         if (item.status !== 'synced') blockedSkippedCount += 1;
         return false;
       }
