@@ -7615,9 +7615,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : transferData.direction === 'rep_to_rep'
         ? 'تحويل بين مناديب'
         : 'صرف عهدة لمندوب';
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       const localId = generateId('TRF-LOC');
       await queueOfflineOp({
+        operationId: idempotencyKey,
         operationType: 'create_rep_transfer',
         entityType: 'rep_transfer',
         localId,
@@ -7713,7 +7714,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalRepItemTransfer();
     }
     try {
@@ -7803,7 +7804,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCustodyDelivery();
     }
     try {
@@ -7858,7 +7859,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCustodyReturn();
     }
     try {
@@ -7887,6 +7888,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     date?: string;
     notes?: string;
   }) => {
+    if (currentUser?.role === 'representative') {
+      const product = data.products.find((p) => p.id === payload.productId);
+      await queueOfflineOp({
+        operationId: generateId('CADJ'),
+        operationType: 'execute_cash_operation',
+        entityType: 'rep_custody_operation',
+        entityId: payload.productId,
+        summaryAr: `تسوية عهدة محلية (${product?.name || payload.productId}): ${payload.quantity}`,
+        payload: {
+          type: payload.operationType,
+          ...payload,
+          representativeName: currentUser.fullName,
+          productName: product?.name,
+        },
+      });
+      return { success: true, queuedOffline: true };
+    }
     try {
       const res = await apiRequest<{ ok: boolean; operation: RepCustodyOperation }>('/api/inventory/rep-custody/adjust', {
         method: 'POST',
