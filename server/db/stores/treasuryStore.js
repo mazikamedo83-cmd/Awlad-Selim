@@ -1482,11 +1482,11 @@ export async function setPrimaryTreasuryAccount(accountId, actor) {
       const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
       const target = mapPgCashbox(targetRes.rows[0]);
-      if (target.isArchived || target.status !== 'active') {
-        throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
-      }
       if (target.id === IN_TRANSIT_ACCOUNT_ID || target.subtype === 'in_transit' || target.isSystem) {
         throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى أو حساب نظام كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
+      }
+      if (target.isArchived || target.status !== 'active') {
+        throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
       }
       const prevRes = await client.query(`SELECT id, name FROM cashboxes WHERE COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE`);
       const prevPrimary = prevRes.rows[0] || null;
@@ -1515,11 +1515,11 @@ export async function setPrimaryTreasuryAccount(accountId, actor) {
     ensureJsonTreasuryState(db);
     const target = db.cashboxes.find((c) => c.id === id);
     if (!target) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
-    if (target.isArchived || target.status !== 'active') {
-      throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
-    }
     if (target.id === IN_TRANSIT_ACCOUNT_ID || target.subtype === 'in_transit' || target.isSystem) {
       throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى أو حساب نظام كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
+    }
+    if (target.isArchived || target.status !== 'active') {
+      throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
     }
     for (const c of db.cashboxes) {
       c.isPrimary = false;
