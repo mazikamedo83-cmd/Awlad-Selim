@@ -1741,8 +1741,8 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
                 <span>
                   {role === 'representative'
                     ? t(
-                        'حماية الدور: الصلاحيات الإدارية والمالية والحساسة مقفلة تلقائياً على دور المندوب ويتم تجريدها من الخادم أيضاً.',
-                        'Role Protection: Admin, financial, and sensitive permissions are automatically locked for representatives and stripped server-side.'
+                        'صلاحيات المندوب قابلة للتخصيص بالكامل من المدير؛ لا تُمنح الصلاحيات الإدارية أو المالية تلقائياً، ويمكن منح أي منها صراحةً لهذا الحساب.',
+                        'Representatives are fully customizable by the administrator; sensitive permissions are not granted by default but may be explicitly assigned to this account.'
                       )
                     : t(
                         'حماية الدور: دور العميل يقتصر على صلاحيات العرض والطباعة والتصدير والتقارير الشخصية فقط، وجميع الصلاحيات الإدارية مقفلة.',
@@ -1825,7 +1825,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({ initia
               <div className="mt-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#001868]">
-                    {t('الصلاحيات التفصيلية الجديدة (7 أقسام مستقلة)', 'Granular Permissions (7 Independent Sections)')}
+                    {t('الصلاحيات التفصيلية (8 أقسام مستقلة)', 'Granular Permissions (8 Independent Sections)')}
                   </span>
                   {role === 'admin' && (
                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">
