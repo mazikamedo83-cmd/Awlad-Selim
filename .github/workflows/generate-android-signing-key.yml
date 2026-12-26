@@ -28,7 +28,7 @@ jobs:
             -keypass "$KEY_PASS" \
             -alias tejarty \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Zagazig, ST=Sharqia, C=EG"
+            -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Egypt, ST=Egypt, C=EG"
           base64 -w 0 tejarty-release.jks > ANDROID_KEYSTORE_BASE64.txt
           {
             echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS"
