@@ -1,16 +1,17 @@
 /**
- * Shared automatic delta-sync policy & manual dispatch exclusion rules.
+ * Legacy delta-sync exclusion policy. Background business-data synchronization is disabled.
  *
  * CRITICAL ARCHITECTURAL RULE:
- * Automatic 10-second delta synchronization MUST NEVER touch, send, receive,
+ * No automatic delta synchronization may touch, send, receive,
  * approve, or transition manual dispatch/transfer/custody/order handoff operations,
  * nor push financial/invoice/collection/treasury/custody-adjustment operations.
  * This module mirrors the server-side `checkAutoPushGuard` in `server/routes/sync.js`
  * so both client and server enforce identical separation.
  */
 
-export const AUTO_SYNC_INTERVAL_MS = 10_000;
-export const AUTO_SYNC_FOREGROUND_MIN_GAP_MS = 10_000;
+// Retained as zero-valued compatibility exports: no timer-based business sync is permitted.
+export const AUTO_SYNC_INTERVAL_MS = 0;
+export const AUTO_SYNC_FOREGROUND_MIN_GAP_MS = 0;
 
 /**
  * Operations belonging exclusively to the manual Branch <-> Representative
@@ -43,7 +44,7 @@ export interface AutoSyncCandidateOp {
 
 /**
  * Returns `true` if the operation belongs to the manual Send/Receive dispatch cycle
- * and MUST be strictly excluded from automatic 30-second delta synchronization.
+ * and MUST be strictly excluded from automatic delta synchronization.
  */
 export function isManualDispatchOperation(
   op: AutoSyncCandidateOp | null | undefined,
@@ -91,7 +92,7 @@ export function isManualDispatchOperation(
 
 /**
  * Financial, invoice, collection, treasury, custody, and stock-mutation operations
- * that MUST NEVER be executed automatically by the 10-second delta polling tick.
+ * that MUST NEVER be executed automatically by the automatic delta polling tick.
  */
 export const AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS: ReadonlySet<string> = new Set([
   // Invoices & returns
@@ -142,7 +143,7 @@ export const AUTO_DELTA_BLOCKED_FINANCIAL_AND_STOCK_OPS: ReadonlySet<string> = n
 ]);
 
 /**
- * Returns `true` when an operation must be skipped by the automatic 10-second delta tick
+ * Returns `true` when an operation must be skipped by the automatic delta tick
  * (manual dispatch/handoff batches, cash/custody/treasury, invoices, collections, stock transfers).
  */
 export function isAutoDeltaPushBlocked(
