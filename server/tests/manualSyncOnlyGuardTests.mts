@@ -51,7 +51,7 @@ test('2. Screen refresh is local-only and never performs an implicit Receive', (
   assert.ok(!refreshBlock.includes('apiRequest'), 'Screen refresh must never fetch remote business data');
   assert.ok(!refreshBlock.includes('/api/admin/bootstrap'), 'Screen refresh must never pull the admin bootstrap');
   const hydrateStart = ctx.indexOf('const hydrateFromLocalDb = async');
-  const hydrateEnd = ctx.indexOf('};\\n\\n    hydrateFromLocalDb();', hydrateStart);
+  const hydrateEnd = ctx.indexOf('\n    };\n\n    hydrateFromLocalDb();', hydrateStart);
   assert.ok(hydrateStart !== -1 && hydrateEnd > hydrateStart, 'local hydration effect must exist');
   const hydrateBlock = ctx.slice(hydrateStart, hydrateEnd);
   assert.ok(!hydrateBlock.includes('loadRoleScopedData()'), 'Login/initial hydration must never auto-pull business data');
