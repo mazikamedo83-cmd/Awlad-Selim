@@ -71,7 +71,7 @@ async function notifyCustomersAboutPublishedOffer(offer, actorUserId = '') {
       .map((c) => ({ customer_id: c.id, user_id: c.userId, name: c.name, customer_group: c.customerGroup, governorate: c.governorate, area: c.area, notification_preferences: users.get(c.userId)?.notificationPreferences || {} }));
   }
   recipients = recipients.filter((customer) => customer.notification_preferences?.marketingAlerts !== false);
-  const targetIds = Array.isArray(offer.targetCustomerIds ? offer.targetCustomerIds.map(String) : [];
+  const targetIds = Array.isArray(offer.targetCustomerIds) ? offer.targetCustomerIds.map(String) : [];
   const targetGroups = Array.isArray(offer.targetCustomerGroups) ? offer.targetCustomerGroups.map((v) => String(v).trim().toLowerCase()) : [];
   recipients = recipients.filter((customer) => {
     if (!targetIds.length && !targetGroups.length) return true;
