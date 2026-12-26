@@ -14,9 +14,8 @@ import { LANGUAGE_PREF_KEY, setActiveLanguageRuntime } from './i18n/translator';
 if (typeof window !== 'undefined') {
   try {
     const savedLang = window.localStorage?.getItem(LANGUAGE_PREF_KEY);
-    if (savedLang === 'en' || savedLang === 'ar') {
-      setActiveLanguageRuntime(savedLang);
-    }
+    const deviceLang = String(window.navigator?.language || '').toLowerCase().startsWith('en') ? 'en' : 'ar';
+    setActiveLanguageRuntime(savedLang === 'en' || savedLang === 'ar' ? savedLang : deviceLang);
   } catch {
     // ignore storage errors
   }
