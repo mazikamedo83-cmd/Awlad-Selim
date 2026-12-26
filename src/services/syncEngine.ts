@@ -1195,7 +1195,7 @@ export async function executeManualSendSync(params: {
           status: 'pending' as const,
           holdForDispatchBatch: true,
           dispatchBatchId: r.dispatchBatchId || item.dispatchBatchId,
-          dispatchStage: 'في انتظار الاستلام' as any,
+          dispatchStage: 'في انتظار الاستلام' as SyncDispatchBatchStatus,
           lastError: undefined,
           nextRetryAt: undefined,
           updatedAt: nowIso,
