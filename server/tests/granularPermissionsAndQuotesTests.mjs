@@ -11,7 +11,26 @@ process.env.JWT_SECRET = 'granular_rbac_quotes_jwt_secret_key_2026_test_abc';
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
-const { resetPgModeCache } = await import('../db/stores/mode.js');
+const {
+  resetPgModeCache,
+  hasGranularPermission,
+  hasGranularPerm,
+  sanitizeEffectivePermissionsForRole,
+} = await import('../db/stores/mode.js');
+
+// A representative is an employee: explicitly granted permissions must not be
+// stripped by role sanitization or denied by server-side granular checks.
+const representativePermissionProbe = sanitizeEffectivePermissionsForRole('representative', {
+  canManageUsers: true,
+  canViewCustomerPriceHistory: true,
+  canManageCashboxes: true,
+});
+assert.equal(representativePermissionProbe.canManageUsers, true);
+assert.equal(representativePermissionProbe.canViewCustomerPriceHistory, true);
+assert.equal(representativePermissionProbe.canManageCashboxes, true);
+const representativePermissionUser = { role: 'representative', permissions: representativePermissionProbe };
+assert.equal(hasGranularPermission(representativePermissionUser, 'canManageUsers'), true);
+assert.equal(hasGranularPerm(representativePermissionUser, 'canManageCashboxes'), true);
 const { runDataMigration } = await import('../db/migrator.js');
 
 let passed = 0;
