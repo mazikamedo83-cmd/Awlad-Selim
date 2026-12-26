@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Download,
   FileText,
   History,
   Loader2,
@@ -235,6 +236,52 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, customerPrintSettings]);
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
+
+  const handleExportPng = async () => {
+    if (!activeHtml || !invoice) return;
+    try {
+      const parsed = new DOMParser().parseFromString(activeHtml, 'text/html');
+      const content = parsed.body;
+      const width = Math.max(800, Math.ceil(content.scrollWidth || 800));
+      const height = Math.max(600, Math.ceil(content.scrollHeight || 600));
+      const serialized = new XMLSerializer().serializeToString(content);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><xhtml:div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;min-height:${height}px;background:#fff;">${serialized}</xhtml:div></foreignObject></svg>`;
+      const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      try {
+        const image = new Image();
+        image.decoding = 'async';
+        image.src = svgUrl;
+        await new Promise<void>((resolve, reject) => {
+          image.onload = () => resolve();
+          image.onerror = () => reject(new Error('تعذر تحويل معاينة الفاتورة إلى صورة'));
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = width * 2;
+        canvas.height = height * 2;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('متصفح الجهاز لا يدعم تصدير PNG');
+        context.scale(2, 2);
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(image, 0, 0, width, height);
+        const png = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('فشل إنشاء ملف PNG')), 'image/png');
+        });
+        const pngUrl = URL.createObjectURL(png);
+        const link = document.createElement('a');
+        link.href = pngUrl;
+        link.download = `TEJARTY-${activeTab === 'rep' ? 'REP' : 'CUSTOMER'}-${invoice.invoiceNumber || invoice.id}.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+      } finally {
+        URL.revokeObjectURL(svgUrl);
+      }
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'تعذر تصدير الفاتورة كصورة PNG');
+    }
+  };
 
   const refreshHistory = () => {
     if (invoice?.id) {
@@ -482,6 +529,14 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span>{t('طباعة فاتورة العميل', 'Print Customer Copy')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportPng()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-3.5 py-1.5 text-xs font-bold text-slate-700 dark:text-[#DCE6F5] hover:bg-slate-100 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{t('حفظ النسخة الحالية PNG', 'Save Current Copy as PNG')}</span>
             </button>
             <button
               type="button"
