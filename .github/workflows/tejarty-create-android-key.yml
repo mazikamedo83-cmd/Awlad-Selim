@@ -1,0 +1,59 @@
+name: TEJARTY STORE - Create Android Production Signing Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Choose CREATE only once. Keep the downloaded ZIP private."
+        required: true
+        type: choice
+        options: ["CANCEL", "CREATE"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tejarty-production-signing-key
+  cancel-in-progress: false
+
+jobs:
+  create-key:
+    if: ${{ inputs.confirm == 'CREATE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate dedicated production keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          STORE_PASS="$(openssl rand -hex 32)"
+          KEY_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -noprompt \
+            -keystore tejarty-release.jks -storetype JKS \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+            -alias tejarty -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Egypt, ST=Egypt, C=EG"
+          keytool -list -keystore tejarty-release.jks -storepass "$STORE_PASS" -alias tejarty >/dev/null
+          base64 -w 0 tejarty-release.jks > ANDROID_KEYSTORE_BASE64.txt
+          {
+            printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$STORE_PASS"
+            printf 'ANDROID_KEY_ALIAS=tejarty\n'
+            printf 'ANDROID_KEY_PASSWORD=%s\n' "$KEY_PASS"
+          } > ANDROID_SIGNING_CREDENTIALS.txt
+          chmod 600 tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+          keytool -list -v -keystore tejarty-release.jks -storepass "$STORE_PASS" -alias tejarty 2>/dev/null | grep 'SHA256:'
+
+      - name: Package private signing materials
+        run: zip -j -9 TEJARTY-ANDROID-SIGNING-KEY.zip tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+
+      - name: Upload one-time private artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEJARTY-ANDROID-SIGNING-KEY-ONE-TIME
+          path: TEJARTY-ANDROID-SIGNING-KEY.zip
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt TEJARTY-ANDROID-SIGNING-KEY.zip
