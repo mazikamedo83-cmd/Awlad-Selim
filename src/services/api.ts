@@ -1876,11 +1876,13 @@ export async function fetchUserSyncStateApi(): Promise<{
 }
 
 export async function sendManualSyncApi(
-  operations: import('../types').SyncQueueItem[]
+  operations: import('../types').SyncQueueItem[],
+  idempotencyKey?: string
 ): Promise<import('../types').ServerSendSyncResponse> {
   return apiRequest('/api/sync/send', {
     method: 'POST',
-    body: { operations },
+    idempotencyKey,
+    body: { operations, clientBatchUuid: idempotencyKey, idempotencyKey },
   });
 }
 
