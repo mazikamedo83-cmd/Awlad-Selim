@@ -2163,163 +2163,62 @@ router.post(
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
     }
     assertNotTechnicalChannelClaim(req, 'POST /api/sync/send');
-
-    if (operations.length > 0) {
-      throw new AppError(
-        409,
-        'تم إيقاف الترحيل المباشر من مسار /send. أرسل العمليات كدفعة محددة المستلم، ولن تُرحّل إلا عند تأكيد الاستلام.',
-        'MANUAL_DISPATCH_REQUIRED'
-      );
+    if (operations.length === 0) {
+      const syncState = await getUserSyncState(user.id);
+      return res.json({ ok: true, allSucceeded: true, sentAt: null, sentCount: 0, deduplicatedCount: 0, failedCount: 0, conflictCount: 0, summary: {}, results: [], syncState, serverTime: nowIso() });
     }
 
-    const sentAt = nowIso();
-    const results = [];
-    const localIdMap = new Map();
+    const recipients = await listDispatchRecipients(user);
+    const requestedRecipientId = String(req.body?.recipientUserId || '').trim();
+    const recipient = requestedRecipientId
+      ? recipients.find((item) => item.id === requestedRecipientId)
+      : recipients.find((item) => item.role === 'admin');
+    if (!recipient || recipient.role !== 'admin') {
+      throw new AppError(409, 'لا يوجد حساب إدارة نشط متاح لاستلام الدفعة؛ لم يتم ترحيل أي عملية', 'DISPATCH_ADMIN_RECIPIENT_REQUIRED');
+    }
 
     for (const rawOp of operations) {
       if (!rawOp || typeof rawOp !== 'object' || Array.isArray(rawOp) || !rawOp.operationId || !rawOp.operationType) {
-        results.push({
-          operationId: rawOp?.operationId || 'unknown',
-          status: 'failed',
-          error: 'بيانات العملية غير مكتملة',
-        });
-        continue;
+        throw new AppError(400, 'توجد عملية ببيانات غير مكتملة داخل الدفعة', 'INVALID_SYNC_OPERATION');
       }
       if (rawOp.payload !== undefined && (rawOp.payload === null || typeof rawOp.payload !== 'object' || Array.isArray(rawOp.payload))) {
-        results.push({
-          operationId: String(rawOp.operationId),
-          status: 'failed',
-          code: 'INVALID_SYNC_PAYLOAD',
-          error: 'بيانات العملية (payload) غير صالحة',
-        });
-        continue;
+        throw new AppError(400, 'بيانات العملية (payload) غير صالحة', 'INVALID_SYNC_PAYLOAD');
       }
-
-      const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-
-      // Manual dispatch is an explicit transport channel, not an authorization bypass.
-      // Apply the same server-side role/permission checks used by technical sync before
-      // deduplication or any business mutation.
-      const rbacFailure = checkSyncPushRbacPrecheck(op, req.auth);
-      if (rbacFailure) {
-        results.push({
-          operationId: String(op.operationId),
-          status: 'failed',
-          code: rbacFailure.code,
-          error: rbacFailure.message,
-          blockedByRbac: true,
-          syncChannel: 'manual_send',
-        });
-        continue;
-      }
-
-      const existing = await findSyncOpDeduplication(user.id, op.operationId);
-      if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
-        const existingResult = existing.response_json || existing.responseJson || {};
-        registerCreatedLocalIdMapping(op, existingResult, localIdMap);
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          deduplicated: true,
-        });
-        continue;
-      }
-
-      try {
-        const result = await applySingleOperation(op, req.auth);
-        registerCreatedLocalIdMapping(op, result, localIdMap);
-        await recordSyncOpLog({
-          operationId: op.operationId,
-          userId: user.id,
-          deviceId: op.deviceId || req.auth.deviceId,
-          operationType: op.operationType,
-          entityType: op.entityType || 'unknown',
-          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
-          status: 'synced',
-          responseJson: { ...(result || {}), sentAt },
-        });
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          result,
-        });
-      } catch (err) {
-        if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
-          markPgUnavailable('sync_send_connection_error');
-          throw createDatabaseUnavailableError('sync_send_connection_error');
-        }
-        if (isConflictError(err)) {
-          const conflict = await createConflictRecord({
-            op,
-            user,
-            conflictReason: err.message,
-            serverSnapshot: err.details?.serverSnapshot || {},
-          });
-          results.push({
-            operationId: op.operationId,
-            status: 'needs_review',
-            conflictId: conflict.id,
-            conflict,
-            error: err.message,
-          });
-        } else {
-          const classified = classifyAndLogSyncError({
-            err,
-            route: 'POST /api/sync/send',
-            stage: 'apply_sync_send_operation',
-            user,
-            recordId: op.entityId || op.localId || null,
-            operationId: op.operationId || null,
-            operationType: op.operationType || null,
-            fallbackMessage: 'تعذر تنفيذ العملية على السيرفر',
-            fallbackCode: 'SYNC_OP_FAILED',
-          });
-          results.push({
-            operationId: op.operationId,
-            status: 'failed',
-            code: classified.code,
-            error: classified.error,
-            ...(classified.errorRef ? { errorRef: classified.errorRef } : {}),
-          });
-        }
-      }
+      const rbacFailure = checkSyncPushRbacPrecheck(rawOp, req.auth);
+      if (rbacFailure) throw new AppError(403, rbacFailure.message, rbacFailure.code || 'FORBIDDEN');
     }
 
-    const syncedResults = results.filter((r) => r.status === 'synced');
-    const failedCount = results.filter((r) => r.status === 'failed').length;
-    const conflictCount = results.filter((r) => r.status === 'needs_review').length;
-    const deduplicatedCount = syncedResults.filter((r) => r.deduplicated).length;
-    const sentCount = syncedResults.length;
-    const allSucceeded = failedCount === 0 && conflictCount === 0;
-    const summary = summarizeSendOperations(operations, results);
-
-    let syncState = await getUserSyncState(user.id);
-    if (operations.length > 0 && allSucceeded && sentCount > 0) {
-      syncState = await updateUserSyncState(user.id, {
-        lastSendAt: sentAt,
-        lastSendStatus: 'success',
-        lastSendCount: sentCount,
-        lastSendSummary: summary,
-      });
-      await recordAuditLog({
-        userId: user.id,
-        userName: user.fullName || user.username,
-        action: `إرسال يدوي ناجح (${sentCount} عملية، مكرر: ${deduplicatedCount}) عبر شاشة الإرسال والاستلام`,
-        module: 'الإرسال والاستلام',
-        notes: JSON.stringify(summary),
-      });
-    }
-
-    res.json({
-      ok: true,
-      allSucceeded,
-      sentAt: allSucceeded && sentCount > 0 ? sentAt : null,
-      sentCount,
-      deduplicatedCount,
+    const sentAt = nowIso();
+    const result = await createAndSendDispatchBatch(
+      { ...(req.body || {}), recipientUserId: recipient.id, operations },
+      req.auth,
+      { applySingleOperation, findSyncOpDeduplication, recordSyncOpLog, createConflictRecord, isConflictError }
+    );
+    const syncState = await updateUserSyncState(user.id, {
+      lastSendAt: sentAt,
+      lastSendStatus: 'success',
+      lastSendCount: operations.length,
+      lastSendSummary: summarizeSendOperations(operations, result.opResults || []),
+    });
+    const results = (result.opResults || []).map((item) => ({
+      ...item,
+      dispatchBatchId: result.batch.id,
+    }));
+    const stagedCount = results.filter((item) => item.status === 'pending_receipt').length;
+    const syncedCount = results.filter((item) => item.status === 'synced').length;
+    const failedCount = results.filter((item) => item.status === 'failed').length;
+    const conflictCount = results.filter((item) => item.status === 'needs_review').length;
+    res.status(result.deduplicated ? 200 : 201).json({
+      ok: failedCount === 0 && conflictCount === 0,
+      allSucceeded: failedCount === 0 && conflictCount === 0,
+      sentAt,
+      sentCount: stagedCount + syncedCount,
+      deduplicatedCount: results.filter((item) => item.deduplicated).length,
       failedCount,
       conflictCount,
-      summary,
+      summary: summarizeSendOperations(operations, results),
       results,
+      batch: result.batch,
       syncState,
       serverTime: nowIso(),
     });
