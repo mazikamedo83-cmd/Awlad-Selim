@@ -5,6 +5,7 @@ import {
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
   buildCustomerConsolidatedHtml,
+  normalizeCopyPrintSettings,
 } from '../../src/utils/dualInvoicePrint.ts';
 import {
   executeOneClickDualPrint,
@@ -93,6 +94,38 @@ function makeSalesInvoice(overrides: Partial<Invoice> = {}): Invoice {
 }
 
 console.log('=== WYSIWYG Invoice Printing Verification Suite ===');
+
+await test('0. Mouse/touch designer offsets are preserved by normalization and rendered into the exact print HTML', () => {
+  const customElements = [{
+    id: 'drag-position-test',
+    type: 'text' as const,
+    text: 'موضع مخصص',
+    placement: 'header' as const,
+    offsetXPx: 135,
+    offsetYPx: 90,
+    widthPct: 40,
+    visible: true,
+  }];
+  const normalized = normalizeCopyPrintSettings({ customElements }, 'rep');
+  assert.equal(normalized.customElements?.[0]?.offsetXPx, 135);
+  assert.equal(normalized.customElements?.[0]?.offsetYPx, 90);
+
+  const dragSettings = {
+    ...settings,
+    extraSettings: {
+      ...settings.extraSettings,
+      dualInvoicePrintSettings: {
+        rep: { ...normalized },
+      },
+    },
+  } as Partial<SystemSettings>;
+  const invoice = makeSalesInvoice();
+  const bundle = buildDualInvoiceDocuments(invoice, { lang: 'ar', currencyLabel: 'ج.م', groupBy: 'company' });
+  const html = buildRepPreparationHtml(bundle.repInvoice, dragSettings, { format: 'a4', lang: 'ar' });
+  assert.ok(html.includes('transform:translate(135px, 90px)'), 'Dragged X/Y coordinates must be applied to printable HTML');
+  assert.ok(html.includes('موضع مخصص'));
+});
+
 
 // Scenario 1: Sales invoice preview -> print uses EXACT same HTML bit-for-bit
 await test('1. Sales invoice dual print dispatches EXACT preRenderedHtml from preview without rebuilding', async () => {
