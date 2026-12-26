@@ -782,6 +782,7 @@ async function runSuite(label) {
           warehouseId: whId,
           paymentType: 'credit',
           paidAmount: 0,
+          taxTotal: 999, // Client/legacy tax values must never be applied to TEJARTY invoices.
         },
       });
       assert.equal(convRes.status, 201, `convert quote failed: ${JSON.stringify(convRes.json)}`);
@@ -790,6 +791,7 @@ async function runSuite(label) {
       assert.equal(convertedInv.status, 'confirmed');
       assert.equal(Number(convertedInv.subtotal), 359.5);
       assert.equal(Number(convertedInv.discountTotal), 9.5);
+      assert.equal(Number(convertedInv.taxTotal || 0), 0, 'Quote conversion must ignore client/legacy tax totals');
       assert.equal(Number(convertedInv.grandTotal), 350);
 
       // Confirm exact manual unit prices carried over!
