@@ -147,7 +147,7 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'discount', label: 'الخصم', labelEn: 'Discount', align: 'center' },
 ];
 
-const SALES_ITEM_PRICE_COLUMNS = [
+const SALES_ITEM_PRICE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
   { key: 'previousPrice1', label: 'السعر السابق 1', labelEn: 'Previous Price 1', align: 'center' },
   { key: 'previousPrice2', label: 'السعر السابق 2', labelEn: 'Previous Price 2', align: 'center' },
   { key: 'previousPrice3', label: 'السعر السابق 3', labelEn: 'Previous Price 3', align: 'center' },
