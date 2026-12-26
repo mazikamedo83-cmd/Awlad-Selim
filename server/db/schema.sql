@@ -1656,6 +1656,9 @@ ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS terms TEXT DEFAULT '';
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_stacking BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_customer_groups JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_repeat BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_repeat_count INT NOT NULL DEFAULT 1;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS show_bundle_item_prices BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- 56. صور العروض المتعددة مع الترتيب (Marketing Offer Images)
 CREATE TABLE IF NOT EXISTS marketing_offer_images (

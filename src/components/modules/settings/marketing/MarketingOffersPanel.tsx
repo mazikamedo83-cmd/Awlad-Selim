@@ -159,6 +159,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
   const [prodPickerSearch, setProdPickerSearch] = useState('');
   const [custPickerSearch, setCustPickerSearch] = useState('');
   const [bundleItems, setBundleItems] = useState<MarketingBundleItem[]>([]);
+  const [allowRepeat, setAllowRepeat] = useState(false);
+  const [maxRepeatCount, setMaxRepeatCount] = useState('1');
+  const [showBundleItemPrices, setShowBundleItemPrices] = useState(false);
   const [bundleSearch, setBundleSearch] = useState('');
 
   useRegisterUnsavedChanges('mkt-offers', formOpen, t('إدارة العروض التسويقية'));
@@ -194,6 +197,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setProdPickerSearch('');
     setCustPickerSearch('');
     setBundleItems([]);
+    setAllowRepeat(false);
+    setMaxRepeatCount('1');
+    setShowBundleItemPrices(false);
     setBundleSearch('');
   };
 
@@ -249,6 +255,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         sortOrder: img.sortOrder ?? i + 1,
       }))
     );
+    setAllowRepeat(Boolean(offer.allowRepeat));
+    setMaxRepeatCount(String(Math.max(1, Math.floor(Number(offer.maxRepeatCount || 1)))));
+    setShowBundleItemPrices(Boolean(offer.showBundleItemPrices));
     setBundleItems(
       Array.isArray(offer.bundleItems)
         ? offer.bundleItems.map((bi) => ({
@@ -587,6 +596,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       applyToPricing: effectiveDiscountType !== 'none' && applyToPricing,
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       bundleItems: offerType === 'bundle' ? bundleItems : undefined,
+      allowRepeat: offerType === 'bundle' ? allowRepeat : false,
+      maxRepeatCount: offerType === 'bundle' && allowRepeat ? Math.max(1, Math.min(100, Math.floor(Number(maxRepeatCount) || 1))) : 1,
+      showBundleItemPrices: offerType === 'bundle' ? showBundleItemPrices : false,
       targetProductIds: effectiveTargetProductIds,
       targetCollectionIds,
       targetBrandIds,
@@ -1184,6 +1196,20 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 <span className="text-[10.5px] font-bold text-slate-500">
                   {t('سعر البيع الأساسي في المخزون لن يتغير أبداً', 'Base catalog selling price is never modified')}
                 </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-[#243B60] p-3">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                  <input type="checkbox" checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />
+                  {t('السماح بتكرار الباقة في السلة', 'Allow bundle repetition in cart')}
+                </label>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                  <input type="checkbox" checked={showBundleItemPrices} onChange={(e) => setShowBundleItemPrices(e.target.checked)} />
+                  {t('إظهار أسعار مكونات الباقة للعميل', 'Show bundle component prices')}
+                </label>
+                {allowRepeat && <label className="text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                  {t('أقصى عدد مرات تكرار الباقة', 'Maximum bundle repetitions')}
+                  <input type="number" min="1" max="100" step="1" value={maxRepeatCount} onChange={(e) => setMaxRepeatCount(e.target.value)} className="mt-1 w-full h-8 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#10203D] px-2" />
+                </label>}
               </div>
               <div className="space-y-1.5">
                 <input
