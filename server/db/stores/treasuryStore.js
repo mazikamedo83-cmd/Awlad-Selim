@@ -329,6 +329,8 @@ function mapPgLedgerEntry(r) {
     relatedDocType: r.related_doc_type || '',
     relatedDocId: r.related_doc_id || '',
     relatedDocNumber: r.related_doc_number || '',
+    linkedRepTransferId: r.linked_rep_transfer_id || null,
+    linkedRepTransferNumber: r.linked_rep_transfer_number || '',
     representativeId: r.representative_id || null,
     isReversal: Boolean(r.is_reversal),
     reversalOfEntryId: r.reversal_of_entry_id || null,
@@ -742,6 +744,8 @@ export async function insertPgLedgerPair(client, {
   relatedDocType,
   relatedDocId,
   relatedDocNumber,
+  linkedRepTransferId = null,
+  linkedRepTransferNumber = '',
   representativeId = null,
   isReversal = false,
   reversalOfEntryId = null,
@@ -760,13 +764,13 @@ export async function insertPgLedgerPair(client, {
     `INSERT INTO treasury_ledger_entries (
       id, entry_number, journal_group_id, source_key, cashbox_id, cashbox_name,
       debit, credit, balance_after, entry_type, affects_pnl,
-      related_doc_type, related_doc_id, related_doc_number, representative_id,
+      related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, representative_id,
       is_reversal, reversal_of_entry_id, description, created_by_user_id, created_by_name, entry_date
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [
       idD, entryNoD, journalGroupId, `${sourceKeyBase}:dr`, debitCashbox.id, debitCashbox.name,
       amt, round2(debitCashbox.currentBalance), entryType, Boolean(affectsPnl),
-      relatedDocType, relatedDocId, relatedDocNumber, representativeId,
+      relatedDocType, relatedDocId, relatedDocNumber, linkedRepTransferId, linkedRepTransferNumber || '', representativeId,
       Boolean(isReversal), reversalOfEntryId, description, actor?.id || null, actorName, entryDate,
     ]
   );
@@ -776,13 +780,13 @@ export async function insertPgLedgerPair(client, {
     `INSERT INTO treasury_ledger_entries (
       id, entry_number, journal_group_id, source_key, cashbox_id, cashbox_name,
       debit, credit, balance_after, entry_type, affects_pnl,
-      related_doc_type, related_doc_id, related_doc_number, representative_id,
+      related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, representative_id,
       is_reversal, reversal_of_entry_id, description, created_by_user_id, created_by_name, entry_date
-    ) VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+    ) VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [
       idC, entryNoC, journalGroupId, `${sourceKeyBase}:cr`, creditCashbox.id, creditCashbox.name,
       amt, round2(creditCashbox.currentBalance), entryType, Boolean(affectsPnl),
-      relatedDocType, relatedDocId, relatedDocNumber, representativeId,
+      relatedDocType, relatedDocId, relatedDocNumber, linkedRepTransferId, linkedRepTransferNumber || '', representativeId,
       Boolean(isReversal), reversalOfEntryId, description, actor?.id || null, actorName, entryDate,
     ]
   );
@@ -799,6 +803,8 @@ export function pushJsonLedgerPair(db, {
   relatedDocType,
   relatedDocId,
   relatedDocNumber,
+  linkedRepTransferId = null,
+  linkedRepTransferNumber = '',
   representativeId = null,
   isReversal = false,
   reversalOfEntryId = null,
@@ -830,6 +836,8 @@ export function pushJsonLedgerPair(db, {
     relatedDocType,
     relatedDocId,
     relatedDocNumber,
+    linkedRepTransferId: linkedRepTransferId || null,
+    linkedRepTransferNumber: linkedRepTransferNumber || '',
     representativeId,
     isReversal: Boolean(isReversal),
     reversalOfEntryId,
@@ -854,6 +862,8 @@ export function pushJsonLedgerPair(db, {
     relatedDocType,
     relatedDocId,
     relatedDocNumber,
+    linkedRepTransferId: linkedRepTransferId || null,
+    linkedRepTransferNumber: linkedRepTransferNumber || '',
     representativeId,
     isReversal: Boolean(isReversal),
     reversalOfEntryId,
