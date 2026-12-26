@@ -59,7 +59,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
     const current = new Set((notifications || []).map((item) => String(item.id)));
     const previous = previousNotificationIdsRef.current;
     previousNotificationIdsRef.current = current;
-    if (!previous || !soundEnabled) return;
+    if (!previous) return;
     const hour = new Date().getHours();
     const quietNow = quietHoursEnabled && (hour >= 22 || hour < 8);
     const hasNewUnread = (notifications || []).some((item) => {
@@ -73,6 +73,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
     if (vibrationEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try { navigator.vibrate([80, 45, 80]); } catch {}
     }
+    if (!soundEnabled) return;
     try {
       const AudioContextCtor = window.AudioContext;
       if (!AudioContextCtor) return;
