@@ -3465,16 +3465,24 @@ export function evaluateCartPricingAndOffers({
       bundleTargetTotal = round2(Math.max(0, bundleRegularTotal - Number(bundle.discountValue) * maxSets));
     }
 
-    const bundleDiscountTotal = round2(bundleRegularTotal - bundleTargetTotal);
-    if (bundleDiscountTotal <= 0) continue;
+    // A bundle still owns its component quantities when its configured price
+    // equals the regular total. Otherwise later item promotions could be stacked
+    // onto those same units and the customer would receive two competing offers.
+    // A bundle priced above the regular total is not a saving, so leave its units
+    // available for other eligible promotions.
+    if (bundleTargetTotal > bundleRegularTotal + 0.001) continue;
+    const bundleDiscountTotal = round2(Math.max(0, bundleRegularTotal - bundleTargetTotal));
 
-    // Commit allocations and distribute discount proportionally without rounding drift
+    // Commit allocations and distribute any discount proportionally without rounding drift.
+    // Commit even when the discount is zero: the bundle must still reserve its units.
     let distributed = 0;
     for (let i = 0; i < allocations.length; i++) {
       const alloc = allocations[i];
       alloc.line.remainingUnbundledQty = round3(Math.max(0, alloc.line.remainingUnbundledQty - alloc.take));
       const share =
-        i === allocations.length - 1
+        bundleDiscountTotal <= 0
+          ? 0
+          : i === allocations.length - 1
           ? round2(Math.max(0, bundleDiscountTotal - distributed))
           : round2((bundleDiscountTotal * alloc.regularValue) / bundleRegularTotal);
       distributed = round2(distributed + share);
