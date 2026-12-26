@@ -4731,6 +4731,7 @@ export async function createAdminUser(payload, actor) {
   const username = String(payload.username || '').trim();
   const fullName = String(payload.fullName || '').trim();
   const password = String(payload.password || '');
+  const userPhone = payload.phone ? assertValidEgyptianPhone(payload.phone, { required: true }) : '';
   const targetRole = String(payload.role || 'sales').trim();
   if (!ALLOWED_USER_ROLES.has(targetRole)) {
     throw new AppError(400, 'الدور الوظيفي المحدد غير صالح', 'INVALID_ROLE');
@@ -4805,8 +4806,8 @@ export async function createAdminUser(payload, actor) {
           fullName,
           username,
           passwordHash,
-          payload.phone || '',
-          normalizePhoneDigits(payload.phone || ''),
+          userPhone,
+          normalizePhoneDigits(userPhone),
           payload.address || '',
           payload.notes || '',
           targetRole,
@@ -4890,7 +4891,7 @@ export async function createAdminUser(payload, actor) {
           } else {
             const autoCustId = generateServerId('CUS');
             const autoCode = `CUS-${String(Date.now()).slice(-5)}-${Math.floor(10 + Math.random() * 89)}`;
-            const initPhones = normalizeCustomerPhonesList([], payload.phone || '', '');
+            const initPhones = normalizeCustomerPhonesList([], userPhone, '');
             await client.query(
               `INSERT INTO customers (id, code, user_id, name, phone, normalized_phone, phones, address, shop_address, opening_balance, current_balance, notes, status, created_at, updated_at)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,0,0,$9,$10,$11,$11)`,
@@ -4899,7 +4900,7 @@ export async function createAdminUser(payload, actor) {
                 autoCode,
                 id,
                 fullName,
-                payload.phone || '',
+                userPhone,
                 normPhone,
                 JSON.stringify(initPhones),
                 payload.address || '',
@@ -4926,7 +4927,7 @@ export async function createAdminUser(payload, actor) {
         await client.query(
           `INSERT INTO warehouses (id, name, code, location, manager_name, phone, is_default, status, created_at)
            VALUES ($1,$2,$3,'مخزون سيارة مندوب',$4,$5,FALSE,'active',$6)`,
-          [vanId, `سيارة المندوب - ${fullName}`, vanCode, fullName, payload.phone || '', now]
+          [vanId, `سيارة المندوب - ${fullName}`, vanCode, fullName, userPhone, now]
         );
         const autoRepId = generateServerId('REP');
         const autoRepCode = `REP-${String(Date.now()).slice(-5)}-${Math.floor(10 + Math.random() * 89)}`;
@@ -4938,8 +4939,8 @@ export async function createAdminUser(payload, actor) {
             autoRepCode,
             id,
             fullName,
-            payload.phone || '',
-            normalizePhoneDigits(payload.phone || ''),
+            userPhone,
+            normalizePhoneDigits(userPhone),
             payload.vehicleNumber || '',
             payload.address || '',
             vanId,
@@ -4966,7 +4967,7 @@ export async function createAdminUser(payload, actor) {
           entityId: id,
           roleKey: 'user',
           fullName,
-          phone: payload.phone || '',
+          phone: userPhone,
           nationalId: '',
           address: payload.address || '',
           explicitIdentityId: payload.identityId || payload.explicitIdentityId || null,
@@ -4980,7 +4981,7 @@ export async function createAdminUser(payload, actor) {
           entityId: resolvedLinkedCustomerId,
           roleKey: 'customer',
           fullName,
-          phone: payload.phone || '',
+          phone: userPhone,
           address: payload.address || '',
           explicitIdentityId: sharedIdentityId,
           matchByUniquePhone: false,
@@ -4994,7 +4995,7 @@ export async function createAdminUser(payload, actor) {
           entityId: resolvedLinkedRepId,
           roleKey: 'representative',
           fullName,
-          phone: payload.phone || '',
+          phone: userPhone,
           address: payload.address || '',
           explicitIdentityId: sharedIdentityId,
           now,
@@ -5045,7 +5046,7 @@ export async function createAdminUser(payload, actor) {
       username,
       passwordHash,
       passwordAlgo: 'bcrypt',
-      phone: payload.phone || '',
+      phone: userPhone,
       address: payload.address || '',
       notes: payload.notes || '',
       role: targetRole,
@@ -5102,8 +5103,8 @@ export async function createAdminUser(payload, actor) {
             code: autoCode,
             userId: id,
             name: fullName,
-            phone: payload.phone || '',
-            phones: normalizeCustomerPhonesList([], payload.phone || '', ''),
+            phone: userPhone,
+            phones: normalizeCustomerPhonesList([], userPhone, ''),
             address: payload.address || '',
             openingBalance: 0,
             currentBalance: 0,
@@ -5132,7 +5133,7 @@ export async function createAdminUser(payload, actor) {
         code: vanCode,
         location: 'مخزون سيارة مندوب',
         managerName: fullName,
-        phone: payload.phone || '',
+        phone: userPhone,
         isDefault: false,
         status: 'active',
       });
@@ -5141,7 +5142,7 @@ export async function createAdminUser(payload, actor) {
         id: autoRepId,
         userId: id,
         name: fullName,
-        phone: payload.phone || '',
+        phone: userPhone,
         vehicleNumber: payload.vehicleNumber || '',
         warehouseId: vanId,
         openingBalance: 0,
@@ -5168,7 +5169,7 @@ export async function createAdminUser(payload, actor) {
         entityId: id,
         roleKey: 'user',
         fullName,
-        phone: payload.phone || '',
+        phone: userPhone,
         nationalId: '',
         address: payload.address || '',
         explicitIdentityId: payload.identityId || payload.explicitIdentityId || null,
@@ -5183,7 +5184,7 @@ export async function createAdminUser(payload, actor) {
         entityId: resolvedLinkedCustomerId,
         roleKey: 'customer',
         fullName,
-        phone: payload.phone || '',
+        phone: userPhone,
         address: payload.address || '',
         explicitIdentityId: sharedIdentityIdJson,
         matchByUniquePhone: false,
@@ -5197,7 +5198,7 @@ export async function createAdminUser(payload, actor) {
         entityId: resolvedLinkedRepId,
         roleKey: 'representative',
         fullName,
-        phone: payload.phone || '',
+        phone: userPhone,
         address: payload.address || '',
         explicitIdentityId: sharedIdentityIdJson,
         now,
@@ -5268,7 +5269,7 @@ export async function updateAdminUser(userId, updates, actor) {
           throw new AppError(409, 'لا يمكن سحب صلاحية إدارة المستخدمين من آخر مدير عام نشط', 'SUPER_ADMIN_PROTECTED');
         }
       }
-      const nextPhoneVal = updates.phone ?? cur.phone ?? '';
+      const nextPhoneVal = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
       const requestedEmpVal = hasEmpUpdate
         ? (String(updates.linkedEmployeeId ?? updates.employeeId ?? '').trim() || null)
