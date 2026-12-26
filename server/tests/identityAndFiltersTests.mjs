@@ -198,7 +198,7 @@ async function runSuite(modeLabel, pgPool = null) {
     let cust2Id;
     let supp1Id;
 
-    await test(`[${modeLabel}] 3. Customer-first + self-registration linkage & shared-phone separate identities`, async () => {
+    await test(`[${modeLabel}] 3. Customer-first + self-registration linkage & duplicate-phone rejection`, async () => {
       const c1 = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
         body: { name: 'ماركت الأمانة', phone: '01055566677', openingBalance: 200 },
@@ -208,14 +208,21 @@ async function runSuite(modeLabel, pgPool = null) {
       const c1IdentityId = c1.json.customer.identityId;
       assert.ok(c1IdentityId);
 
-      // Creating customer B with allowPhoneOverlap shares phone cleanly without merging identities
+      // Client-side overlap flags must not bypass the server's duplicate-phone rule.
+      const duplicateCustomer = await req(baseUrl, 'POST', '/api/customers', {
+        token: adminToken,
+        body: { name: 'ماركت مكرر', phone: '01055566677', allowPhoneOverlap: true, openingBalance: 0 },
+      });
+      assert.equal(duplicateCustomer.status, 409);
+      assert.equal(duplicateCustomer.json.code, 'DUPLICATE_CUSTOMER_PHONE');
+
       const c2 = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
-        body: { name: 'ماركت الأخوة', phone: '01055566677', allowPhoneOverlap: true, openingBalance: 0 },
+        body: { name: 'ماركت الأخوة', phone: '01055566678', openingBalance: 0 },
       });
       assert.equal(c2.status, 201);
       cust2Id = c2.json.customer.id;
-      assert.notEqual(c2.json.customer.identityId, c1IdentityId, 'Shared-phone distinct customers remain separate identities');
+      assert.notEqual(c2.json.customer.identityId, c1IdentityId, 'Distinct customers retain separate identities');
 
       // Mobile customer self-registration links to existing user/customer safely or creates dedicated customer identity
       const regCust = await req(baseUrl, 'POST', '/api/auth/register', {
