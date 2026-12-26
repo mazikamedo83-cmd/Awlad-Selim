@@ -1,10 +1,7 @@
-name: Build TEJARTY STORE Android Production Release
+name: TEJARTY STORE Android Release (Reusable)
 
 on:
-  push:
-    branches:
-      - feat/complete-first-three-audit-items-20261226
-  workflow_dispatch:
+  workflow_call:
 
 # Production-signed Android artifacts are built only on this audited delivery branch.
 
