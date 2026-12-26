@@ -11,6 +11,7 @@ import { Modal } from '../../common/Modal';
 import { DocumentActionFooter, SavedDocumentMeta } from '../../common/DocumentActionFooter';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
+import { getEgyptianPhoneValidationMessage, normalizeEgyptianPhone } from '../../../utils/egyptianPhone';
 
 export const EmployeesView: React.FC = () => {
   const {
@@ -163,6 +164,12 @@ export const EmployeesView: React.FC = () => {
       setEmpError(t('يرجى إدخال اسم الموظف', 'Please enter the employee name'));
       return;
     }
+    const phoneError = getEgyptianPhoneValidationMessage(empPhone, true);
+    if (phoneError) {
+      setEmpError(t(phoneError, 'Enter a valid 11-digit Egyptian mobile number.'));
+      return;
+    }
+    const normalizedPhone = normalizeEgyptianPhone(empPhone);
 
     setIsSavingEmp(true);
     try {
@@ -172,7 +179,7 @@ export const EmployeesView: React.FC = () => {
           users.some((u) => u.employeeId === editingEmp.id || u.id === editingEmp.userId);
         const res = await updateEmployee(editingEmp.id, {
           name: empName.trim(),
-          phone: empPhone.trim(),
+          phone: normalizedPhone,
           jobTitle: empJob.trim(),
           department: empDept.trim(),
           nationalId: empNationalId.trim() || undefined,
@@ -187,7 +194,7 @@ export const EmployeesView: React.FC = () => {
         const updatedEmp: Employee = {
           ...editingEmp,
           name: empName.trim(),
-          phone: empPhone.trim(),
+          phone: normalizedPhone,
           jobTitle: empJob.trim(),
           department: empDept.trim(),
           nationalId: empNationalId.trim() || undefined,
@@ -218,7 +225,7 @@ export const EmployeesView: React.FC = () => {
         const res = await addEmployee({
           code: generatedCode,
           name: empName.trim(),
-          phone: empPhone.trim(),
+          phone: normalizedPhone,
           jobTitle: empJob.trim(),
           department: empDept.trim(),
           hireDate,
@@ -244,7 +251,7 @@ export const EmployeesView: React.FC = () => {
             createdEmp || {
               code: finalCode,
               name: empName.trim(),
-              phone: empPhone.trim(),
+              phone: normalizedPhone,
               jobTitle: empJob.trim(),
               department: empDept.trim(),
               hireDate,
