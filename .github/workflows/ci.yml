@@ -2,13 +2,6 @@ name: TEJARTY STORE CI Verification (TypeScript, Security & PostgreSQL)
 
 on:
   workflow_call:
-  push:
-    branches:
-      - '**'
-  pull_request:
-    branches:
-      - '**'
-  workflow_dispatch:
 
 permissions:
   contents: read
