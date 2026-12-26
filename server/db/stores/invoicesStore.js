@@ -314,8 +314,10 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
   const itemDiscounts = normalizedItems.reduce((s, i) => s + i.discount, 0);
   const cartOfferDiscount = round2(Math.max(0, Number(payload.cartOfferDiscount || 0)));
   const discountTotal = round2(payload.discountTotal ?? (itemDiscounts + cartOfferDiscount));
-  const taxTotal = round2(payload.taxTotal ?? 0);
-  const grandTotal = round2(Math.max(0, subtotal - discountTotal + taxTotal));
+  // Tax is disabled by the business rules. Keep the legacy DB column for compatibility,
+  // but never accept client-supplied tax into invoice totals.
+  const taxTotal = 0;
+  const grandTotal = round2(Math.max(0, subtotal - discountTotal));
   const rawAppliedAdvance = round2(Math.max(0, Number(payload.appliedAdvanceAmount || 0)));
 
   let paidAmount;
