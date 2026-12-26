@@ -5070,7 +5070,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isAutoDeltaPushBlocked({ operationType, payload }, userRole)) {
       return true;
     }
-    return userRole === 'representative' && REP_BATCH_HOLD_OPS.has(operationType);
+    // Every representative-created business operation stays local until the representative explicitly sends a dispatch batch.
+    // Do not allow online connectivity or the technical outbox to deliver individual transactions to the branch.
+    return userRole === 'representative';
   };
 
   const queueOfflineOp = useCallback(
