@@ -2134,7 +2134,7 @@ router.post(
     if (req.body?.operations !== undefined && !Array.isArray(req.body.operations)) {
       throw new AppError(400, 'تنسيق عمليات الإرسال غير صالح', 'INVALID_SYNC_OPERATIONS');
     }
-    const operations = Array.isArray(req.body?.operations) ? req.body.operations.slice(0, 200) : [];
+    const operations = Array.isArray(req.body?.operations) ? req.body.operations.slice(0, 1000) : [];
     const user = req.auth.user;
     if (user.role === 'customer') {
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
