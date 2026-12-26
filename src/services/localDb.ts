@@ -104,6 +104,160 @@ function openIdb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
+type LegacyEntry = { key: string; value: any };
+
+let sqliteLegacyMigrationPromise: Promise<void> | null = null;
+
+async function readLegacyIdbEntries(storeName: string): Promise<LegacyEntry[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  const db = await openIdb();
+  if (!db) throw new Error('Unable to open legacy IndexedDB while migrating to SQLite');
+  if (!db.objectStoreNames.contains(storeName)) return [];
+
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+      const keysRequest = store.getAllKeys();
+      const valuesRequest = store.getAll();
+      let keys: IDBValidKey[] | null = null;
+      let values: any[] | null = null;
+      const finish = () => {
+        if (!keys || !values) return;
+        resolve(keys.map((key, index) => ({ key: String(key), value: values![index] })));
+      };
+      keysRequest.onsuccess = () => { keys = keysRequest.result || []; finish(); };
+      valuesRequest.onsuccess = () => { values = valuesRequest.result || []; finish(); };
+      keysRequest.onerror = () => reject(keysRequest.error || new Error('Legacy IndexedDB key enumeration failed'));
+      valuesRequest.onerror = () => reject(valuesRequest.error || new Error('Legacy IndexedDB value enumeration failed'));
+      tx.onerror = () => reject(tx.error || new Error('Legacy IndexedDB read failed'));
+      tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB read aborted'));
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function readLegacyLocalStorageEntries(): { kv: Array<{ namespace: string; key: string; value: any }>; media: LegacyEntry[] } {
+  const kv: Array<{ namespace: string; key: string; value: any }> = [];
+  const media: LegacyEntry[] = [];
+  if (typeof localStorage === 'undefined') return { kv, media };
+
+  // Access/enumeration errors must abort migration; marking it complete would risk data loss.
+  const keys = Object.keys(localStorage);
+  for (const storageKey of keys) {
+    if (!storageKey.startsWith(LS_FALLBACK_PREFIX)) continue;
+    const fullKey = storageKey.slice(LS_FALLBACK_PREFIX.length);
+    const raw = localStorage.getItem(storageKey);
+    if (raw === null) continue;
+    let value: any;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      throw new Error(`Invalid legacy localStorage JSON at ${storageKey}`);
+    }
+
+    if (fullKey.startsWith('kv:')) {
+      const logicalKey = fullKey.slice(3);
+      const separator = logicalKey.indexOf('::');
+      if (separator <= 0) throw new Error(`Invalid legacy key/value key: ${fullKey}`);
+      kv.push({
+        namespace: logicalKey.slice(0, separator),
+        key: logicalKey.slice(separator + 2),
+        value,
+      });
+    } else if (fullKey.startsWith('media:')) {
+      media.push({ key: fullKey.slice(6), value });
+    }
+  }
+  return { kv, media };
+}
+
+async function migrateLegacyStorageToSqlite(sqlite: NonNullable<ReturnType<typeof getActiveSqliteDriver>>): Promise<void> {
+  const markerKey = 'legacy_idb_localstorage_v1';
+  const marker = await sqlite.queryOne(
+    'SELECT 1 AS present FROM kv_store WHERE namespace = ? AND key = ? LIMIT 1',
+    ['meta', markerKey]
+  );
+  if (marker) return;
+
+  const idbKv = await readLegacyIdbEntries(STORE_KV);
+  const idbMedia = await readLegacyIdbEntries(STORE_MEDIA);
+  const localEntries = readLegacyLocalStorageEntries();
+
+  const kvEntries = new Map<string, { namespace: string; key: string; value: any }>();
+  for (const entry of idbKv) {
+    const separator = entry.key.indexOf('::');
+    if (separator <= 0) throw new Error(`Invalid legacy IndexedDB key: ${entry.key}`);
+    const namespace = entry.key.slice(0, separator);
+    const key = entry.key.slice(separator + 2);
+    kvEntries.set(`${namespace}\u0000${key}`, { namespace, key, value: entry.value });
+  }
+  for (const entry of localEntries.kv) {
+    const compound = `${entry.namespace}\u0000${entry.key}`;
+    if (!kvEntries.has(compound)) kvEntries.set(compound, entry);
+  }
+
+  for (const entry of kvEntries.values()) {
+    const exists = await sqlite.queryOne(
+      'SELECT 1 AS present FROM kv_store WHERE namespace = ? AND key = ? LIMIT 1',
+      [entry.namespace, entry.key]
+    );
+    if (!exists) {
+      await sqlite.kvSet(entry.namespace, entry.key, entry.value);
+    }
+    const stored = await sqlite.kvGet(entry.namespace, entry.key);
+    if (JSON.stringify(stored) !== JSON.stringify(exists ? stored : entry.value)) {
+      throw new Error(`SQLite legacy key/value verification failed for ${entry.namespace}:${entry.key}`);
+    }
+  }
+
+  const mediaEntries = new Map<string, any>();
+  for (const entry of idbMedia) mediaEntries.set(entry.key, entry.value);
+  for (const entry of localEntries.media) {
+    if (!mediaEntries.has(entry.key)) mediaEntries.set(entry.key, entry.value);
+  }
+  for (const [mediaKey, value] of mediaEntries) {
+    if (typeof value !== 'string' || !value) {
+      throw new Error(`Invalid legacy media payload for ${mediaKey}`);
+    }
+    const exists = await sqlite.queryOne(
+      'SELECT 1 AS present FROM media_store WHERE media_key = ? LIMIT 1',
+      [mediaKey]
+    );
+    if (!exists) {
+      if (!sqlite.writeMedia || !sqlite.readMedia) {
+        throw new Error('SQLite media adapter is unavailable during legacy media migration');
+      }
+      await sqlite.writeMedia(mediaKey, value);
+    }
+    if (sqlite.readMedia) {
+      const stored = await sqlite.readMedia(mediaKey);
+      if (stored !== (exists ? stored : value) || !stored) {
+        throw new Error(`SQLite legacy media verification failed for ${mediaKey}`);
+      }
+    }
+  }
+
+  // Marker is written last. Sources are intentionally retained, so an interrupted
+  // migration can be safely retried without overwriting existing SQLite rows.
+  await sqlite.kvSet('meta', markerKey, {
+    completedAt: new Date().toISOString(),
+    migratedKvEntries: kvEntries.size,
+    migratedMediaEntries: mediaEntries.size,
+  });
+}
+
+async function ensureLegacyStorageMigrated(sqlite: NonNullable<ReturnType<typeof getActiveSqliteDriver>>): Promise<void> {
+  if (!sqliteLegacyMigrationPromise) {
+    sqliteLegacyMigrationPromise = migrateLegacyStorageToSqlite(sqlite).catch((error) => {
+      sqliteLegacyMigrationPromise = null;
+      throw error;
+    });
+  }
+  await sqliteLegacyMigrationPromise;
+}
+
 function lsGet<T>(fullKey: string): T | null {
   try {
     const raw = localStorage.getItem(`${LS_FALLBACK_PREFIX}${fullKey}`);
@@ -192,6 +346,7 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
   // "not found" (or a backend error) can resurrect stale values from an older store.
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
+    await ensureLegacyStorageMigrated(sqlite);
     return sqlite.kvGet<T>(namespace, key);
   }
 
@@ -210,6 +365,7 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
+    await ensureLegacyStorageMigrated(sqlite);
     // SQLite is the configured durable store; never hide a failed write.
     await sqlite.kvSet(namespace, key, value);
     return;
@@ -228,6 +384,7 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
 export async function removeKV(namespace: string, key: string): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
+    await ensureLegacyStorageMigrated(sqlite);
     // Avoid an IndexedDB-only fallback: a stale SQLite value would still win on reads.
     await sqlite.kvRemove(namespace, key);
     return;
@@ -451,6 +608,7 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.writeMedia) {
+    await ensureLegacyStorageMigrated(sqlite);
     // SQLite is authoritative when configured. Surface failures instead of silently
     // reporting a successful save while the media was not persisted.
     await sqlite.writeMedia(mediaKey, dataUrl);
@@ -467,6 +625,7 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.readMedia) {
+    await ensureLegacyStorageMigrated(sqlite);
     // Do not resurrect stale IndexedDB/Electron media when SQLite is authoritative.
     // A missing row is a real miss; adapter failures must remain visible to callers.
     return await sqlite.readMedia(mediaKey);
