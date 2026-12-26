@@ -417,7 +417,10 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(repHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'));
   assert.ok(repHtml.includes('شوكولاتة'));
   assert.ok(repHtml.includes('مانجو'));
-  assert.ok(repHtml.includes('white-space: nowrap !important; word-break: keep-all !important;'));
+  assert.ok(
+    repHtml.includes('white-space: normal; word-break: break-word; overflow-wrap: anywhere;'),
+    'Thermal rep invoice must wrap long text instead of clipping it at the 72mm printable edge'
+  );
   assert.ok(repHtml.includes('size: 80mm auto'));
   assert.ok(repHtml.includes('width: 72mm'));
 
