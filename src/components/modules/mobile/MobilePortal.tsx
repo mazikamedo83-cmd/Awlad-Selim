@@ -171,6 +171,9 @@ export const MobilePortal: React.FC = () => {
       const next = { ...prev, [key]: !prev[key] };
       try {
         window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
+        if (key === 'soundEnabled') window.localStorage.setItem('tejarty_notification_sound', next.soundEnabled ? 'on' : 'off');
+        if (key === 'orderAlerts') window.localStorage.setItem('tejarty_notification_orders', next.orderAlerts ? 'on' : 'off');
+        if (key === 'marketingAlerts') window.localStorage.setItem('tejarty_notification_marketing', next.marketingAlerts ? 'on' : 'off');
         window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
         if (key === 'marketingAlerts' || key === 'orderAlerts' || key === 'soundEnabled') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
       } catch {
