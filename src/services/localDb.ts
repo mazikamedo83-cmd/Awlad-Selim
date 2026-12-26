@@ -188,28 +188,22 @@ async function idbRemove(storeName: string, key: string): Promise<void> {
 }
 
 export async function getKV<T = any>(namespace: string, key: string): Promise<T | null> {
+  // Read from exactly one authoritative backend. Falling through after a successful
+  // "not found" (or a backend error) can resurrect stale values from an older store.
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      const val = await sqlite.kvGet<T>(namespace, key);
-      if (val !== undefined && val !== null) {
-        return val;
-      }
-    } catch {
-      // fall through
-    }
+    return sqlite.kvGet<T>(namespace, key);
   }
+
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    try {
-      const res = await electronDb.get(namespace, key);
-      if (res?.ok && res.value !== undefined && res.value !== null) {
-        return res.value as T;
-      }
-    } catch {
-      // fall through to IndexedDB
+    const res = await electronDb.get(namespace, key);
+    if (!res?.ok) {
+      throw new Error('Electron offline database rejected the key/value read');
     }
+    return res.value === undefined || res.value === null ? null : res.value as T;
   }
+
   return idbGet<T>(STORE_KV, `${namespace}::${key}`);
 }
 
