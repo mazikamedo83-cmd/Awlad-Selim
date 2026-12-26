@@ -2203,6 +2203,160 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
   };
 }
 
+async function attachPreviousCustomerSalePrices(rows, actor) {
+  const targets = (rows || []).filter((row) => row?.customerId && row?.productId && row?.docId);
+  for (const row of targets) {
+    row.previousPrice1 = null;
+    row.previousPrice2 = null;
+    row.previousPrice3 = null;
+    row.previousPriceHistory = [];
+  }
+  if (targets.length === 0) return rows;
+
+  if (await isPgMode()) {
+    const params = [
+      targets.map((row) => String(row.rowId)),
+      targets.map((row) => String(row.customerId)),
+      targets.map((row) => String(row.productId)),
+      targets.map((row) => String(row.docId)),
+      targets.map((row) => String(row.rawDate || row.date || '').slice(0, 10)),
+      targets.map((row) => String(row.rawCreatedAt || row.actualDateTime || row.rawDate || row.date || '')),
+      targets.map((row) => Number(row.unitFactor || 1)),
+      targets.map((row) => String(row.unit || '')),
+    ];
+    let repScope = '';
+    if (actor?.role === 'representative') {
+      const repProfile = await getRepresentativeByUserId(actor.id);
+      repScope = buildPgRepOwnInvPred('i', actor, repProfile, params);
+    }
+    const result = await getPool().query(
+      `WITH targets AS (
+         SELECT * FROM UNNEST(
+           $1::text[], $2::text[], $3::text[], $4::text[],
+           $5::date[], $6::timestamptz[], $7::numeric[], $8::text[]
+         ) AS t(row_id, customer_id, product_id, invoice_id, current_date, current_created_at, unit_factor, unit)
+       ),
+       ranked AS (
+         SELECT t.row_id, ii.unit_price, ii.quantity, ii.unit, i.date, i.invoice_number,
+                ROW_NUMBER() OVER (
+                  PARTITION BY t.row_id
+                  ORDER BY i.date DESC, i.created_at DESC, i.id DESC
+                ) AS price_rank
+         FROM targets t
+         JOIN invoices i ON i.customer_id = t.customer_id
+         JOIN invoice_items ii ON ii.invoice_id = i.id
+                              AND ii.product_id = t.product_id
+                              AND ii.unit_factor = t.unit_factor
+                              AND ii.unit = t.unit
+         WHERE i.type = 'sales'
+           AND i.status = 'confirmed'
+           AND i.id <> t.invoice_id
+           AND ROW(i.date, i.created_at, i.id) < ROW(t.current_date, t.current_created_at, t.invoice_id)
+           AND COALESCE(i.offer_discount_total, 0) = 0
+           AND COALESCE(i.cart_offer_discount, 0) = 0
+           AND i.cart_offer_id IS NULL
+           AND COALESCE(i.applied_offer_ids, '[]'::jsonb) = '[]'::jsonb
+           AND COALESCE(i.applied_offers_snapshot, '[]'::jsonb) = '[]'::jsonb
+           AND COALESCE(ii.offer_discount, 0) = 0
+           AND ii.applied_offer_id IS NULL
+           AND COALESCE(ii.is_free_gift, FALSE) = FALSE
+           ${repScope ? `AND ${repScope}` : ''}
+       )
+       SELECT row_id, unit_price, quantity, unit, date, invoice_number, price_rank
+       FROM ranked
+       WHERE price_rank <= 3
+       ORDER BY row_id, price_rank`,
+      params
+    );
+    const byRow = new Map();
+    for (const item of result.rows || []) {
+      const list = byRow.get(item.row_id) || [];
+      list.push({
+        price: Number(item.unit_price || 0),
+        quantity: Number(item.quantity || 0),
+        unit: item.unit || '',
+        date: item.date,
+        invoiceNumber: item.invoice_number || '',
+      });
+      byRow.set(item.row_id, list);
+    }
+    for (const row of targets) {
+      const history = byRow.get(String(row.rowId)) || [];
+      row.previousPriceHistory = history;
+      row.previousPrice1 = history[0]?.price ?? null;
+      row.previousPrice2 = history[1]?.price ?? null;
+      row.previousPrice3 = history[2]?.price ?? null;
+    }
+    return rows;
+  }
+
+  const db = readJsonDatabase();
+  const invoices = Array.isArray(db?.invoices) ? db.invoices : [];
+  const isOfferInvoice = (invoice) =>
+    Number(invoice.offerDiscountTotal || 0) > 0 ||
+    Number(invoice.cartOfferDiscount || 0) > 0 ||
+    Boolean(invoice.cartOfferId) ||
+    (Array.isArray(invoice.appliedOfferIds) && invoice.appliedOfferIds.length > 0) ||
+    (Array.isArray(invoice.appliedOffersSnapshot) && invoice.appliedOffersSnapshot.length > 0);
+  const actorRep = actor?.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
+  for (const row of targets) {
+    const currentDate = String(row.rawDate || row.date || '').slice(0, 10);
+    const currentCreatedAt = String(row.rawCreatedAt || row.rawDate || row.date || '');
+    const history = [];
+    for (const invoice of invoices) {
+      if (
+        invoice.type !== 'sales' ||
+        invoice.status !== 'confirmed' ||
+        invoice.id === row.docId ||
+        invoice.customerId !== row.customerId ||
+        isOfferInvoice(invoice)
+      ) continue;
+      if (actor?.role === 'representative') {
+        const owned = Boolean(
+          (actorRep?.id && invoice.representativeId === actorRep.id) ||
+          invoice.createdByUserId === actor.id ||
+          invoice.sentByUserId === actor.id ||
+          (!invoice.createdByUserId && !invoice.representativeId && !invoice.sentByUserId && invoice.createdBy === actor.id)
+        );
+        if (!owned) continue;
+      }
+      const invoiceDate = String(invoice.date || '').slice(0, 10);
+      const invoiceCreatedAt = String(invoice.createdAt || invoice.date || '');
+      if (!(invoiceDate < currentDate || (invoiceDate === currentDate && (invoiceCreatedAt < currentCreatedAt || (invoiceCreatedAt === currentCreatedAt && String(invoice.id) < String(row.docId)))))) continue;
+      for (const item of invoice.items || []) {
+        if (
+          item.productId !== row.productId ||
+          Number(item.unitFactor || 1) !== Number(row.unitFactor || 1) ||
+          String(item.unit || '') !== String(row.unit || '') ||
+          Number(item.offerDiscount || 0) > 0 ||
+          item.appliedOfferId ||
+          item.isFreeGift
+        ) continue;
+        history.push({
+          price: Number(item.unitPrice || 0),
+          quantity: Number(item.quantity || 0),
+          unit: item.unit || '',
+          date: invoice.date,
+          invoiceNumber: invoice.invoiceNumber || '',
+          createdAt: invoice.createdAt || invoice.date,
+          id: invoice.id,
+        });
+      }
+    }
+    history.sort((a, b) =>
+      String(b.date).localeCompare(String(a.date)) ||
+      String(b.createdAt).localeCompare(String(a.createdAt)) ||
+      String(b.id).localeCompare(String(a.id))
+    );
+    const top = history.slice(0, 3).map(({ price, quantity, unit, date, invoiceNumber }) => ({ price, quantity, unit, date, invoiceNumber }));
+    row.previousPriceHistory = top;
+    row.previousPrice1 = top[0]?.price ?? null;
+    row.previousPrice2 = top[1]?.price ?? null;
+    row.previousPrice3 = top[2]?.price ?? null;
+  }
+  return rows;
+}
+
 export async function getComprehensiveReport(filters = {}, actor) {
   const reportType = REPORT_TYPES_LIST.some((t) => t.key === filters.reportType)
     ? String(filters.reportType)
@@ -2211,7 +2365,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
   const rawPageSizePre = Number(filters.pageSize);
   const hasPagPre =
     (Number.isFinite(rawPagePre) && rawPagePre >= 1) || (Number.isFinite(rawPageSizePre) && rawPageSizePre >= 1);
-  if (hasPagPre && (await isPgMode())) {
+  if (hasPagPre && reportType !== 'sales_items' && (await isPgMode())) {
     const p = Number.isFinite(rawPagePre) && rawPagePre >= 1 ? Math.floor(rawPagePre) : 1;
     const ps = Math.min(500, Math.max(1, Number.isFinite(rawPageSizePre) && rawPageSizePre >= 1 ? Math.floor(rawPageSizePre) : 50));
     const sqlFast = await tryGetSqlPaginatedReportPg(filters, actor, reportType, p, ps);
@@ -3207,6 +3361,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
 
   const matchesSelectedSaleChannel = (r) =>
     saleChannel === 'all' || (r.saleChannel === 'retail' ? 'retail' : 'wholesale') === saleChannel;
+  await attachPreviousCustomerSalePrices(salesItemRows, actor);
   const activeSalesItemRows = saleChannel === 'all' ? salesItemRows : salesItemRows.filter(matchesSelectedSaleChannel);
   const activeSalesInvoiceRows = saleChannel === 'all' ? salesInvoiceRows : salesInvoiceRows.filter(matchesSelectedSaleChannel);
   const activeSalesReturnItemRows = saleChannel === 'all' ? salesReturnItemRows : salesReturnItemRows.filter(matchesSelectedSaleChannel);
