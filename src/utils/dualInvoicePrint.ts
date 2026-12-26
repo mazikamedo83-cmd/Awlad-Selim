@@ -442,8 +442,8 @@ export function normalizeCopyPrintSettings(
             paddingPx: el.paddingPx !== undefined ? clamp(el.paddingPx, 0, 24, 4) : undefined,
             marginTopPx: el.marginTopPx !== undefined ? clamp(el.marginTopPx, 0, 40, 6) : undefined,
             marginBottomPx: el.marginBottomPx !== undefined ? clamp(el.marginBottomPx, 0, 40, 0) : undefined,
-            offsetXPx: el.offsetXPx !== undefined ? clamp(el.offsetXPx, -120, 120, 0) : undefined,
-            offsetYPx: el.offsetYPx !== undefined ? clamp(el.offsetYPx, -80, 80, 0) : undefined,
+            offsetXPx: el.offsetXPx !== undefined ? clamp(el.offsetXPx, -500, 500, 0) : undefined,
+            offsetYPx: el.offsetYPx !== undefined ? clamp(el.offsetYPx, -500, 500, 0) : undefined,
             widthPct: clamp(el.widthPct, 10, 100, 100),
             heightPx: clamp(el.heightPx, 1, 200, el.type === 'divider' ? 1 : 48),
             visible: el.visible !== false,
@@ -561,8 +561,8 @@ export function renderDesignerElementsHtml(
       const mb = el.marginBottomPx !== undefined ? Math.max(0, Math.min(40, Number(el.marginBottomPx))) : 0;
       const pad = el.paddingPx !== undefined ? Math.max(0, Math.min(24, Number(el.paddingPx))) : el.type === 'box' ? 4 : 0;
       const bw = el.borderWidthPx !== undefined ? Math.max(0, Math.min(6, Number(el.borderWidthPx))) : el.type === 'box' ? 1 : 0;
-      const ox = el.offsetXPx !== undefined ? Math.max(-120, Math.min(120, Number(el.offsetXPx))) : 0;
-      const oy = el.offsetYPx !== undefined ? Math.max(-80, Math.min(80, Number(el.offsetYPx))) : 0;
+      const ox = el.offsetXPx !== undefined ? Math.max(-500, Math.min(500, Number(el.offsetXPx))) : 0;
+      const oy = el.offsetYPx !== undefined ? Math.max(-500, Math.min(500, Number(el.offsetYPx))) : 0;
       const transformCss = ox !== 0 || oy !== 0 ? `transform:translate(${ox}px, ${oy}px);` : '';
       const fontCss = el.fontFamily ? `font-family:${sanitizeDesignerFontFamily(el.fontFamily)};` : '';
       const bgCss = safeBg ? `background:${safeBg};` : el.type === 'box' ? 'background:#f8fafc;' : '';
