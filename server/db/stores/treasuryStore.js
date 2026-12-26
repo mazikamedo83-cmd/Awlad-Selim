@@ -4545,15 +4545,15 @@ export async function listMoneyMovements(actor, filters = {}) {
     }
     if (entryType) {
       params.push(entryType);
-      wheres.push(`entry_type = ${params.length}`);
+      wheres.push('entry_type = ' + String.fromCharCode(36) + params.length);
     }
     if (linkedRepTransferId) {
       params.push(linkedRepTransferId);
-      wheres.push(`linked_rep_transfer_id = ${params.length}`);
+      wheres.push('linked_rep_transfer_id = ' + String.fromCharCode(36) + params.length);
     }
     if (linkedRepTransferNumber) {
       params.push(`%${String(linkedRepTransferNumber).trim()}%`);
-      wheres.push(`linked_rep_transfer_number ILIKE ${params.length}`);
+      wheres.push('linked_rep_transfer_number ILIKE ' + String.fromCharCode(36) + params.length);
     }
     const whereSql = wheres.length ? `WHERE ${wheres.join(' AND ')}` : '';
     const res = await pool.query(
