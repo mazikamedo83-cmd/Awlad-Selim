@@ -410,7 +410,7 @@ async function executeSyncCycle(params: {
       );
 
       try {
-        const chunkSize = 50;
+        const chunkSize = 1000; // Keep the representative's manual Send All in one server batch.
         const resultMap = new Map<
           string,
           {
