@@ -8063,7 +8063,8 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
-        allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+        // Never trust a client-supplied overlap flag to bypass employee phone uniqueness.
+        allowPhoneOverlap: false,
       });
       const newEmp = {
         ...cleanPayload,
