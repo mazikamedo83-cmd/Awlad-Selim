@@ -103,6 +103,7 @@ import {
   updateRepItemTransferStatus,
   recordRepCustodyDelivery,
   recordRepCustodyReturn,
+  recordRepCustodyAdjustment,
   recordDamagedStock,
   transferStock,
   createSupplier,
@@ -964,6 +965,10 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
       throw new AppError(403, 'ليس لديك صلاحية إرجاع عهدة المندوب للمخزن', 'FORBIDDEN');
     }
     return recordRepCustodyReturn(payload, user, opId);
+  }
+
+  if (['custody_damaged', 'custody_shortage', 'custody_adjustment'].includes(opType)) {
+    return recordRepCustodyAdjustment({ ...payload, operationType: opType }, user, opId);
   }
 
   if (opType === 'advance_order_stage') {
