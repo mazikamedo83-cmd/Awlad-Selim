@@ -2239,19 +2239,9 @@ export async function initializeSchema(customPool = null, options = {}) {
           );
         }
 
-        // Drop in FK-safe order without touching financial_transactions, cashboxes, employees, or customer order_advance_payments
-        if (retiredTables.has('payrolls')) {
-          await txClient.query('DROP TABLE payrolls');
-        }
-        if (retiredTables.has('attendance')) {
-          await txClient.query('DROP TABLE attendance');
-        }
-        if (retiredTables.has('advances_deductions')) {
-          await txClient.query('DROP TABLE advances_deductions');
-        }
-        if (hasBasicSalaryCol) {
-          await txClient.query('ALTER TABLE employees DROP COLUMN basic_salary');
-        }
+        // Preserve retired HR tables and employees.basic_salary in place.
+        // The audit snapshot above is supplemental; existing schema/data must remain queryable
+        // for historical reporting and safe future migrations.
       }
 
       // Query existing tables and columns first so pg-mem and PostgreSQL skip already-applied v16/v17 DDL cleanly inside txClient
