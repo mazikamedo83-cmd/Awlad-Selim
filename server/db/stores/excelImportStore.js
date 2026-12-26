@@ -24,6 +24,7 @@ import {
 import {
   isPgMode,
   normalizeCustomerPhonesList,
+  assertValidEgyptianPhone,
   isoTimestamp,
 } from './mode.js';
 import { recordAuditLog } from './authStore.js';
@@ -186,7 +187,19 @@ function normalizeCustomerImportRow(rawRow, idx) {
   if (!clRes.ok) return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: clRes.error };
 
   const phone = cleanStr(row.phone, 32);
+  try {
+    assertValidEgyptianPhone(phone);
+    assertValidEgyptianPhone(row.secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  } catch (error) {
+    return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: error.message };
+  }
   const secondaryPhone = cleanStr(row.secondaryPhone, 32);
+  try {
+    assertValidEgyptianPhone(phone);
+    assertValidEgyptianPhone(secondaryPhone, { fieldLabel: 'رقم الهاتف الإضافي' });
+  } catch (error) {
+    return { valid: false, rowNumber: Number(row._rowNumber || idx + 1), name, error: error.message };
+  }
   const allowCredit =
     row.allowCredit !== undefined && row.allowCredit !== ''
       ? parseBooleanAllowCredit(row.allowCredit, true)
