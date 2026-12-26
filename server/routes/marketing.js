@@ -38,8 +38,68 @@ import {
   asyncHandler,
 } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
+import { getPool } from '../db/postgres.js';
+import { isPgMode } from '../db/stores/mode.js';
+import { readJsonDatabase } from '../db/jsonLedger.js';
+import { emitCentralNotification } from '../utils/notificationService.js';
 
 const router = Router();
+
+// Notify only active, linked customer accounts when a newly created offer is published.
+async function notifyCustomersAboutPublishedOffer(offer, actorUserId = '') {
+  if (!offer || (offer.status && offer.status !== 'published') || offer.isPublished === false || offer.isActive === false) return;
+  const offerId = String(offer.id || offer.offerId || '').trim();
+  if (!offerId) return;
+  let recipients = [];
+  if (await isPgMode()) {
+    const pool = getPool();
+    const result = await pool.query(
+      `SELECT c.id AS customer_id, c.user_id, c.name, c.customer_group, c.governorate, c.area
+       FROM customers c
+       JOIN users u ON u.id = c.user_id
+       WHERE c.status = 'active'
+         AND COALESCE(c.account_status, 'active') = 'active'
+         AND u.is_active = TRUE
+         AND u.role = 'customer'`
+    );
+    recipients = result.rows || [];
+  } else {
+    const db = readJsonDatabase();
+    const users = new Map((db.users || []).filter((u) => u.isActive !== false && u.role === 'customer').map((u) => [u.id, u]));
+    recipients = (db.customers || [])
+      .filter((c) => c.status === 'active' && (!c.accountStatus || c.accountStatus === 'active') && c.userId && users.has(c.userId))
+      .map((c) => ({ customer_id: c.id, user_id: c.userId, name: c.name, customer_group: c.customerGroup, governorate: c.governorate, area: c.area }));
+  }
+  const targetIds = Array.isArray(offer.targetCustomerIds) ? offer.targetCustomerIds.map(String) : [];
+  const targetGroups = Array.isArray(offer.targetCustomerGroups) ? offer.targetCustomerGroups.map((v) => String(v).trim().toLowerCase()) : [];
+  recipients = recipients.filter((customer) => {
+    if (!targetIds.length && !targetGroups.length) return true;
+    if (targetIds.includes(String(customer.customer_id))) return true;
+    const groups = [customer.customer_group, customer.governorate, customer.area].map((v) => String(v || '').trim().toLowerCase());
+    return targetGroups.some((group) => groups.includes(group));
+  });
+  const title = String(offer.title || offer.name || 'عرض جديد').trim().slice(0, 180);
+  const body = String(offer.description || offer.badgeText || 'تم إضافة عرض جديد في متجر تجارتي ستور. افتح التطبيق لمشاهدة التفاصيل.').trim().slice(0, 500);
+  for (const customer of recipients) {
+    await emitCentralNotification({
+      recipientRole: 'customer',
+      recipientUserId: customer.user_id,
+      recipientCustomerId: customer.customer_id,
+      type: 'marketing_offer_new',
+      severity: 'success',
+      title: `عرض جديد: ${title}`,
+      body,
+      entityType: 'marketing_offer',
+      entityId: offerId,
+      actionRoute: 'customer_offers',
+      dedupKey: `marketing-offer-${offerId}-customer-${customer.customer_id}`,
+      metadata: { offerId, offerTitle: title, actorUserId: actorUserId || '' },
+    }).catch((error) => {
+      console.error('[Marketing offer notification]', customer.customer_id, error?.message || error);
+    });
+  }
+}
+
 
 // Media retrieval supports <img> tag query tokens securely via requireAuthWithQueryToken
 router.get(
@@ -304,6 +364,8 @@ router.post(
     }
     const result = await createMarketingOffer(req.body || {}, req.auth.user);
     if (idem?.storeKey) saveMarketingIdempotency(idem.storeKey, result);
+    const createdOffer = result?.offer || result?.data?.offer || result?.offerRecord || null;
+    if (createdOffer) await notifyCustomersAboutPublishedOffer(createdOffer, req.auth.user?.id);
     emitMarketingSyncBroadcast(req, '/offers');
     res.status(201).json({ ok: true, ...result });
   })
