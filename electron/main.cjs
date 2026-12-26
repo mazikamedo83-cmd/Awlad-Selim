@@ -61,7 +61,8 @@ let desktopState = {
   databaseState: null,
 };
 let isShuttingDown = false;
-let desktopLang = 'ar';
+let desktopLang = String(app.getLocale() || 'ar').toLowerCase().startsWith('en') ? 'en' : 'ar';
+app.setName(desktopLang === 'en' ? 'TEJARTY STORE' : 'تجارتي ستور');
 let ipcHandlersRegistered = false;
 let electronInternalBootstrapToken = '';
 let activeMainOriginUrl = '';
@@ -1195,7 +1196,7 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
     minHeight: 680,
     show: false,
     backgroundColor: '#f8fafc',
-    title: 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال',
+    title: desktopLang === 'en' ? 'TEJARTY STORE - Accounting & Business Management' : 'تجارتي ستور - نظام المحاسبة وإدارة الأعمال',
     icon: fs.existsSync(chosenIcon) ? chosenIcon : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
