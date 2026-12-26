@@ -7907,6 +7907,8 @@ export async function updateRepresentative(id, updates, actor = null) {
     });
   } else {
     await withJsonTransaction((db) => {
+      const cur = (db.representatives || []).find((representative) => representative.id === id);
+      if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
       const nextPhone = updates.phone !== undefined ? assertValidEgyptianPhone(updates.phone, { required: true }) : (cur.phone || '');
       if (updates.phone !== undefined) {
         assertNoSameRoleDuplicatesJsonTx(db, {
