@@ -616,7 +616,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   const recipientUserId = String(body?.recipientUserId || '').trim();
   const notes = String(body?.notes || '').trim();
   const deviceId = String(body?.deviceId || authContext.deviceId || '').trim().slice(0, 64);
-  const rawOps = Array.isArray(body?.operations) ? body.operations.slice(0, 300) : [];
+  const rawOps = Array.isArray(body?.operations) ? body.operations.slice(0, 1000) : [];
 
   if (clientBatchUuid.length > 128) {
     throw new AppError(400, 'معرف دفعة الإرسال يتجاوز الطول المسموح', 'INVALID_BATCH_UUID');
