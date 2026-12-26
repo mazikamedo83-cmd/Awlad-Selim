@@ -1,0 +1,115 @@
+name: TEJARTY STORE - Production Windows and Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Choose PUBLISH to build and publish the production release."
+        required: true
+        type: choice
+        options: ["CANCEL", "PUBLISH"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tejarty-production-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: ${{ inputs.confirm == 'PUBLISH' }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release version and signing secrets
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          ANDROID_VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' android/app/build.gradle | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' android/app/build.gradle | head -n1)"
+          test -n "$VERSION"
+          test "$VERSION" = "$ANDROID_VERSION" || { echo "::error::package.json and Android versionName differ"; exit 1; }
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Android versionCode is invalid"; exit 1; }
+          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing Android signing secret: $name"; exit 1; fi
+          done
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Increase both app versions and Android versionCode."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    needs: ci
+    uses: ./.github/workflows/windows-build.yml
+
+  android:
+    needs: ci
+    uses: ./.github/workflows/android-release.yml
+    secrets: inherit
+
+  publish:
+    needs: [guard, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: TEJARTY-STORE-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify all release deliverables and create checksums
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            "TEJARTY-STORE-Setup-$VERSION.exe"
+            "TEJARTY-STORE-Portable-$VERSION.exe"
+            "TEJARTY-STORE-Windows-Customer-$VERSION.zip"
+            "TEJARTY-STORE-$VERSION-Release.apk"
+            "TEJARTY-STORE-$VERSION-Release.aab"
+          )
+          for file in "${expected[@]}"; do
+            test -s "release-assets/$file" || { echo "::error::Missing release file: $file"; find release-assets -type f -maxdepth 3; exit 1; }
+          done
+          (cd release-assets && sha256sum "${expected[@]}" > SHA256SUMS.txt)
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          TAG: ${{ needs.guard.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "release-assets/TEJARTY-STORE-Setup-$VERSION.exe" \
+            "release-assets/TEJARTY-STORE-Portable-$VERSION.exe" \
+            "release-assets/TEJARTY-STORE-Windows-Customer-$VERSION.zip" \
+            "release-assets/TEJARTY-STORE-$VERSION-Release.apk" \
+            "release-assets/TEJARTY-STORE-$VERSION-Release.aab" \
+            "release-assets/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TEJARTY STORE v$VERSION" \
+            --notes "Production Windows and Android release. Back up PostgreSQL before installation or update."
