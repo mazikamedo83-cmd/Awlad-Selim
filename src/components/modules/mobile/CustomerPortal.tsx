@@ -584,16 +584,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     };
   }, [cartItems, orderNotes, currentCustomerId]);
 
-  // Flush unsaved cart on page leave / tab hide & replay pending clear/save on reconnect
+  // Reconnect may retry media only. Cart persistence remains local until an explicit
+  // customer action; never replay pending cart writes merely because connectivity returned.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       setFailedImageIds({});
       clearTaxonomyMediaFailures();
-      const cid = activeCustomerIdRef.current;
-      if (cid) {
-        void executePendingCartSyncForCustomer(cid, 'online');
-      }
     };
     const handlePageHide = () => {
       flushPendingCartSave('pageleave');
