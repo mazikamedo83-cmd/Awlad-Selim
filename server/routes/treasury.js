@@ -396,6 +396,8 @@ router.get(
       cashboxId: typeof req.query.cashboxId === 'string' ? req.query.cashboxId : '',
       representativeId: typeof req.query.representativeId === 'string' ? req.query.representativeId : '',
       entryType: typeof req.query.entryType === 'string' ? req.query.entryType : '',
+      linkedRepTransferId: typeof req.query.linkedRepTransferId === 'string' ? req.query.linkedRepTransferId : '',
+      linkedRepTransferNumber: typeof req.query.linkedRepTransferNumber === 'string' ? req.query.linkedRepTransferNumber : '',
       search: typeof req.query.search === 'string' ? req.query.search : '',
     });
     res.json({ ok: true, movements });
