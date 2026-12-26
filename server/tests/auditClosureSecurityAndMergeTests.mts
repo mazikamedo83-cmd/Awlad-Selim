@@ -267,6 +267,8 @@ async function runGroupD_StaticRegressionTests() {
     assert.ok(ctx.includes('window.setInterval(runTechnicalTick, AUTO_SYNC_INTERVAL_MS)'));
     assert.ok(ctx.includes('skipFinancialAndManualOps: true'));
     assert.ok(ctx.includes("syncChannel: 'technical_delta'"));
+    assert.ok(ctx.includes('hasPendingSettingsMutation(currentQueue)'), 'Pending settings edits must be detected before connection profile hydration');
+    assert.ok(ctx.includes('hasPendingSettings ? null : pullData.settings?.extraSettings?.connectionConfig'), 'Server connection profiles must not overwrite pending local settings');
     assert.ok(ctx.includes('executeManualSendSync'));
     assert.ok(ctx.includes('executeManualReceiveConfirm'));
     assert.ok(ctx.includes('الإرسال التلقائي ملغى'));
