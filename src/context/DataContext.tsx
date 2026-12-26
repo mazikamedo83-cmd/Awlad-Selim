@@ -7746,6 +7746,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const queueLocalCustodyReceipt = async () => {
       const req = (data.repItemTransfers || []).find((r) => r.id === requestId);
       await queueOfflineOp({
+        operationId: idempotencyKey,
         operationType: 'confirm_custody_receipt',
         entityType: 'rep_item_transfer',
         entityId: requestId,
@@ -7755,6 +7756,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
+    if (currentUser?.role === 'representative' && newStatus === 'received') {
+      return queueLocalCustodyReceipt();
+    }
     if (newStatus === 'received' && isCurrentlyOffline() && currentUser) {
       return queueLocalCustodyReceipt();
     }
@@ -7944,6 +7948,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }) => {
     try {
       const idempotencyKey = payload.idempotencyKey || generateId('RCRQ');
+      if (currentUser?.role === 'representative') {
+        const rep = (data.representatives || []).find((r) => r.userId === currentUser.id);
+        await queueOfflineOp({
+          operationId: idempotencyKey,
+          operationType: 'create_rep_custody_return_request',
+          entityType: 'rep_custody_return_request',
+          localId: idempotencyKey,
+          summaryAr: 'طلب إرجاع بضاعة من العهدة — بانتظار الإرسال اليدوي',
+          payload: { ...payload, representativeId: rep?.id || payload.representativeId, idempotencyKey },
+        });
+        return { success: true, queuedOffline: true };
+      }
       const res = await createRepCustodyReturnRequestApi({ ...payload, idempotencyKey });
       await loadRoleScopedData();
       return { success: true, request: res.request };
