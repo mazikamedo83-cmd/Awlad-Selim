@@ -714,6 +714,9 @@ export interface InvoiceReturn {
   type: 'sales_return' | 'purchase_return';
   originalInvoiceId: string;
   originalInvoiceNumber: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   date: string;
   partyId: string; // customerId or supplierId
   partyName: string;
@@ -727,6 +730,9 @@ export interface InvoiceReturn {
   notes?: string;
   linkedRepTransferId?: string;
   linkedRepTransferNumber?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdByUserId?: string;
