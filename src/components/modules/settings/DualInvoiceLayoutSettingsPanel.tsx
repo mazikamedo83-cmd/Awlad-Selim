@@ -1079,6 +1079,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                           const labelWasAuto = !el.label || el.label === previousMeta?.labelAr || el.label === previousMeta?.labelEn;
                           updateDesignerElement(el.id, {
                             dataSource: nextSource,
+                            customDataPath: undefined,
                             label: nextSource === 'none' ? (labelWasAuto ? '' : el.label) : (labelWasAuto ? (isEn ? meta?.labelEn : meta?.labelAr) : el.label),
                           });
                         }}
@@ -1099,6 +1100,45 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                         </optgroup>
                       </select>
                     </label>
+                  )}
+
+                  {(el.type === 'field' || el.type === 'text' || el.type === 'box') && (
+                    <div className="col-span-2 sm:col-span-4 grid grid-cols-2 gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 p-2">
+                      <label className="col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('ربط مباشر بجدول وعمود من بيانات الفاتورة', 'Direct table and field binding')}</span>
+                        <select
+                          value={String(el.customDataPath || 'customers.phone').split('.')[0]}
+                          onChange={(e) => {
+                            const currentField = String(el.customDataPath || '').split('.')[1] || 'phone';
+                            updateDesignerElement(el.id, { dataSource: 'none', customDataPath: `${e.target.value}.${currentField}` });
+                          }}
+                          className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
+                        >
+                          <option value="customers">{t('العملاء (customers)', 'Customers (customers)')}</option>
+                          <option value="invoices">{t('الفواتير (invoices)', 'Invoices (invoices)')}</option>
+                          <option value="representatives">{t('المناديب (representatives)', 'Representatives (representatives)')}</option>
+                          <option value="warehouses">{t('المخازن (warehouses)', 'Warehouses (warehouses)')}</option>
+                          <option value="company">{t('بيانات المنشأة (company)', 'Company (company)')}</option>
+                        </select>
+                      </label>
+                      <label className="col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
+                        <span>{t('اسم الحقل في مصدر البيانات', 'Field key in the data source')}</span>
+                        <input
+                          type="text"
+                          value={String(el.customDataPath || 'customers.phone').split('.').slice(1).join('.')}
+                          placeholder={t('مثال: phone أو address أو invoiceNumber', 'e.g. phone, address, invoiceNumber')}
+                          onChange={(e) => {
+                            const entity = String(el.customDataPath || 'customers.phone').split('.')[0];
+                            const field = e.target.value.trim().replace(/[^a-zA-Z0-9_]/g, '').slice(0, 60);
+                            updateDesignerElement(el.id, { dataSource: 'none', customDataPath: field ? `${entity}.${field}` : undefined });
+                          }}
+                          className="h-8 rounded border border-slate-300 px-2 bg-white dark:bg-[#081326]"
+                        />
+                      </label>
+                      <p className="col-span-2 text-[10px] text-slate-500">
+                        {t('مثال: customers.phone يعرض هاتف العميل من سجل العملاء مباشرة. المصدر المخصص يعمل في معاينة وطباعة النسختين.', 'Example: customers.phone reads the phone from the customer record. Custom bindings are rendered in both invoice copies and previews.')}
+                      </p>
+                    </div>
                   )}
 
                   {(el.type === 'text' || el.type === 'box' || el.type === 'field') && (
