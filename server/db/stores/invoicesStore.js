@@ -1302,7 +1302,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     type === 'purchase'
       ? await resolvePurchaseItemsWithInlineProductsPgTx(client, payload.items, now)
       : payload.items;
-  const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
+  // New invoices are tax-free by business rule; legacy invoice edits retain their stored historical tax values.
+  const totals = recomputeInvoiceTotals({ ...payload, taxTotal: 0, items: resolvedItems });
   if (type === 'sales') {
     await assertSalesPricingPermissionsPgTx(client, actor, payload.saleChannel, totals);
     if (status === 'confirmed' && payload.customerId) {
@@ -1641,7 +1642,8 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     type === 'purchase'
       ? resolvePurchaseItemsWithInlineProductsJsonTx(db, payload.items, now)
       : payload.items;
-  const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
+  // New invoices are tax-free by business rule; legacy invoice edits retain their stored historical tax values.
+  const totals = recomputeInvoiceTotals({ ...payload, taxTotal: 0, items: resolvedItems });
   const seqKey = type === 'sales' ? 'salesInvoiceNo' : type === 'quote' ? 'quoteNo' : 'purchaseInvoiceNo';
   const prefix = type === 'sales' ? 'INV' : type === 'quote' ? 'QT' : 'PUR';
   const num = nextJsonSequence(db, seqKey, db.invoices.filter((i) => i.type === type), 'invoiceNumber', /(\d+)$/);
