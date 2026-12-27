@@ -5023,13 +5023,6 @@ export async function createAdminUser(payload, actor) {
       }
       let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
-        if (updates.isActive !== undefined) {
-          const repStatus = updates.isActive === false ? 'inactive' : 'active';
-          await client.query('UPDATE representatives SET status = $1 WHERE id = $2', [repStatus, resolvedLinkedRepId]);
-          if (updates.isActive === false) {
-            await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox'", [resolvedLinkedRepId]);
-          }
-        }
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
           entityId: resolvedLinkedRepId,
@@ -5247,12 +5240,6 @@ export async function createAdminUser(payload, actor) {
     }
     let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
-      if (updates.isActive !== undefined) {
-        const linkedRep = (db.representatives || []).find((rp) => rp.id === resolvedLinkedRepId);
-        if (linkedRep) linkedRep.status = updates.isActive === false ? 'inactive' : 'active';
-        const repCashbox = (db.cashboxes || []).find((cb) => cb.representativeId === resolvedLinkedRepId && cb.subtype === 'rep_cashbox');
-        if (repCashbox && updates.isActive === false) repCashbox.status = 'suspended';
-      }
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: resolvedLinkedRepId,
@@ -5667,6 +5654,13 @@ export async function updateAdminUser(userId, updates, actor) {
       }
       let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
+        if (updates.isActive !== undefined) {
+          const repStatus = updates.isActive === false ? 'inactive' : 'active';
+          await client.query('UPDATE representatives SET status = $1 WHERE id = $2', [repStatus, resolvedLinkedRepId]);
+          if (updates.isActive === false) {
+            await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox'", [resolvedLinkedRepId]);
+          }
+        }
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
           entityId: resolvedLinkedRepId,
@@ -6024,6 +6018,12 @@ export async function updateAdminUser(userId, updates, actor) {
     }
     let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
+      if (updates.isActive !== undefined) {
+        const linkedRep = (db.representatives || []).find((rp) => rp.id === resolvedLinkedRepId);
+        if (linkedRep) linkedRep.status = updates.isActive === false ? 'inactive' : 'active';
+        const repCashbox = (db.cashboxes || []).find((cb) => cb.representativeId === resolvedLinkedRepId && cb.subtype === 'rep_cashbox');
+        if (repCashbox && updates.isActive === false) repCashbox.status = 'suspended';
+      }
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: resolvedLinkedRepId,
