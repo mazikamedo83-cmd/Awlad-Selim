@@ -1135,7 +1135,8 @@ export async function createTreasuryAccount(input, actor) {
     throw new AppError(400, 'تم إلغاء نوع حساب أموال بالطريق ولا يمكن إنشاء خزنة بهذا النوع', 'INVALID_SUBTYPE');
   }
   const legacyType = deriveLegacyType(subtype, input.type);
-  const openingBalance = nonNegAmount(input.openingBalance ?? 0, 'الرصيد الافتتاحي');
+  // Every newly created treasury account starts at zero. Funding must be recorded as an explicit deposit/transfer.
+  const openingBalance = 0;
   const accountNumber = cleanStr(input.accountNumber, 128);
   const branchId = cleanStr(input.branchId, 64) || null;
   const representativeId = cleanStr(input.representativeId, 64) || null;
