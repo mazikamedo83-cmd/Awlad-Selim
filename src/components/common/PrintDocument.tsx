@@ -231,18 +231,45 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     const repRecord = data?.representativeName
       ? representatives.find((r) => r.name === data.representativeName)
       : undefined;
+    const sourceEntities = data?.sourceEntities || {};
+    const partyFields = (partyRecord || {
+      name: data?.partyName || '',
+      phone: data?.partyPhone || '',
+      address: data?.partyAddress || '',
+    }) as unknown as Record<string, unknown>;
     return {
-      ...(data?.sourceEntities || {}),
-      customers: data?.partyEntityType === 'customer'
-        ? (partyRecord || { name: data.partyName || '', phone: data.partyPhone || '', address: data.partyAddress || '' }) as unknown as Record<string, unknown>
-        : {},
-      suppliers: data?.partyEntityType === 'supplier'
-        ? (partyRecord || { name: data.partyName || '', phone: data.partyPhone || '', address: data.partyAddress || '' }) as unknown as Record<string, unknown>
-        : {},
-      invoices: { id: data?.invoiceId || '', invoiceNumber: data?.docNumber || '', date: data?.date || '', docType: data?.docType || '', grandTotal: data?.grandTotal || 0 },
-      representatives: (repRecord || {}) as unknown as Record<string, unknown>,
-      warehouses: (matchedWarehouse || {}) as unknown as Record<string, unknown>,
-      company: { name: settings.companyName || '', phone: resolvedPhonesStr, address: settings.address || '' },
+      ...sourceEntities,
+      // Preserve caller-supplied entity fields; enrich only the active party record.
+      customers: {
+        ...(sourceEntities.customers || {}),
+        ...(data?.partyEntityType === 'customer' ? partyFields : {}),
+      },
+      suppliers: {
+        ...(sourceEntities.suppliers || {}),
+        ...(data?.partyEntityType === 'supplier' ? partyFields : {}),
+      },
+      invoices: {
+        ...(sourceEntities.invoices || {}),
+        id: data?.invoiceId || (sourceEntities.invoices as Record<string, unknown> | undefined)?.id || '',
+        invoiceNumber: data?.docNumber || (sourceEntities.invoices as Record<string, unknown> | undefined)?.invoiceNumber || '',
+        date: data?.date || (sourceEntities.invoices as Record<string, unknown> | undefined)?.date || '',
+        docType: data?.docType || (sourceEntities.invoices as Record<string, unknown> | undefined)?.docType || '',
+        grandTotal: data?.grandTotal ?? (sourceEntities.invoices as Record<string, unknown> | undefined)?.grandTotal ?? 0,
+      },
+      representatives: {
+        ...(sourceEntities.representatives || {}),
+        ...((repRecord || {}) as unknown as Record<string, unknown>),
+      },
+      warehouses: {
+        ...(sourceEntities.warehouses || {}),
+        ...((matchedWarehouse || {}) as unknown as Record<string, unknown>),
+      },
+      company: {
+        ...(sourceEntities.company || {}),
+        name: settings.companyName || (sourceEntities.company as Record<string, unknown> | undefined)?.name || '',
+        phone: resolvedPhonesStr || (sourceEntities.company as Record<string, unknown> | undefined)?.phone || '',
+        address: settings.address || (sourceEntities.company as Record<string, unknown> | undefined)?.address || '',
+      },
     };
   }, [data, suppliers, customers, representatives, matchedWarehouse, settings.companyName, settings.address, resolvedPhonesStr]);
   const designerDataContext = useMemo(
