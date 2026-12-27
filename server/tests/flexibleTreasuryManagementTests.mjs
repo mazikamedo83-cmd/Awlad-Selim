@@ -180,6 +180,8 @@ async function runAll13Scenarios(modeLabel, mode) {
     const repBox = accounts.find((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id);
     assert.ok(repBox, 'Activating a representative must create the personal cashbox');
     assert.equal(repBox.status, 'active');
+    assert.equal(Number(repBox.openingBalance), 0, 'A newly activated representative cashbox must have zero opening balance');
+    assert.equal(Number(repBox.currentBalance), 0, 'A newly activated representative cashbox must have zero current balance');
     await updateRepresentative(inactiveRep.id, { status: 'inactive' }, actor);
     accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
     const suspendedRepBox = accounts.find((a) => a.id === repBox.id);
@@ -205,6 +207,8 @@ async function runAll13Scenarios(modeLabel, mode) {
     const employeeBox = accounts.find((a) => a.subtype === 'employee_cashbox' && a.employeeId === inactiveEmployee.id);
     assert.ok(employeeBox, 'Activating an employee must create the personal cashbox');
     assert.equal(employeeBox.status, 'active');
+    assert.equal(Number(employeeBox.openingBalance), 0, 'A newly activated employee cashbox must have zero opening balance');
+    assert.equal(Number(employeeBox.currentBalance), 0, 'A newly activated employee cashbox must have zero current balance');
     await updateEmployee(inactiveEmployee.id, { status: 'inactive' }, actor);
     accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
     assert.equal(accounts.find((a) => a.id === employeeBox.id)?.status, 'suspended');
