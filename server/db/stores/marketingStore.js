@@ -160,6 +160,22 @@ function isWindowActive(item, nowMs = Date.now()) {
     const startMs = Date.parse(item.startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return false;
   }
+  if (item.endsAt) {
+    const endMs = Date.parse(item.endsAt);
+    if (Number.isFinite(endMs) && nowMs > endMs) return false;
+  }
+  return true;
+}
+
+// Offers do not expire automatically. An end date is retained as descriptive metadata;
+// only an explicit admin status change can pause or end an offer.
+function isOfferWindowActive(item, nowMs = Date.now()) {
+  if (!item || item.isActive === false) return false;
+  if (item.status === 'draft' || item.status === 'paused' || item.status === 'ended') return false;
+  if (item.startsAt) {
+    const startMs = Date.parse(item.startsAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
+  }
   return true;
 }
 
@@ -3177,7 +3193,7 @@ export function resolveActiveMarketingPromoForProduct(
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
     if (offer.offerType === 'bundle' || offer.offerType === 'cart_total') continue;
-    if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferWindowActive(offer, nowMs)) continue;
     if (!isOfferChannelMatch(offer, channel)) continue;
     if (offer.unit && offer.unit !== cleanUnit) continue;
     if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
@@ -4283,7 +4299,7 @@ export async function getPublishedMarketingCatalogForActor(
   const offers = rawState.offers
     .filter((off) => {
       if (!off.isActive || !off.isPublished) return false;
-      if (!isWindowActive(off, nowMs)) return false;
+      if (!isOfferWindowActive(off, nowMs)) return false;
       if ((isCustomer || !user) && !doesOfferMatchCustomer(off, customerId, customer)) {
         return false;
       }
