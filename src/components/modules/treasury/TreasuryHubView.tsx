@@ -104,8 +104,8 @@ function RelatedDocumentFields({
         className="w-full px-3 py-2 border rounded-xl text-sm bg-white"
       >
         <option value="">بدون مستند مرتبط</option>
-        <option value="sales_invoice">فاتورة مبيعات</option>
-        <option value="purchase_invoice">فاتورة مشتريات</option>
+        <option value="sales">فاتورة مبيعات</option>
+        <option value="purchase">فاتورة مشتريات</option>
         <option value="sales_return">مرتجع مبيعات</option>
         <option value="purchase_return">مرتجع مشتريات</option>
         <option value="expense_income">مصروف / إيراد</option>
