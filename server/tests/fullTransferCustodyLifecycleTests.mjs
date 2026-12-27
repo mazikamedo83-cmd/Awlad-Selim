@@ -405,17 +405,17 @@ async function runSuite(label, isPg) {
           body: {
             representativeId: rep1.id,
             customerId: customer.id,
-            invoiceId: createdSaleIds[0],
+            invoiceId: createdSaleIds[1],
             amount: 100,
             relatedDocType: 'sales',
-            relatedDocId: createdSaleIds[0],
+            relatedDocId: createdSaleIds[1],
             relatedDocNumber: 'SOURCE-SALE-001',
             notes: `تحصيل عميل رقم ${i}`,
           },
         });
         assert.equal(colRes.status, 201, `collection ${i} failed: ${JSON.stringify(colRes.json)}`);
         assert.equal(colRes.json.entry?.relatedDocType, 'sales');
-        assert.equal(colRes.json.entry?.relatedDocId, createdSaleIds[0]);
+        assert.equal(colRes.json.entry?.relatedDocId, createdSaleIds[1]);
         assert.equal(colRes.json.entry?.relatedDocNumber, 'SOURCE-SALE-001');
         collectionIds.push(colRes.json.entry?.id || colRes.json.id);
       }
