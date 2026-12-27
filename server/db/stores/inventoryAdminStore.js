@@ -5064,6 +5064,13 @@ export async function createAdminUser(payload, actor) {
     if (normalizedPhone && db.users.some((u) => normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
       throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
     }
+    if (normalizedPhone) {
+      assertCrossRolePhoneUniqueJsonTx(db, {
+        entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
+        phone: payload.phone || '',
+        linkedUserId: id,
+      });
+    }
 
     const linkedEmployeeId = requestedLinkedEmployeeId || undefined;
     let linkedEmpObj = null;
