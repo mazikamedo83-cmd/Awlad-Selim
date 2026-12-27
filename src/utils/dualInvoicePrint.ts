@@ -116,6 +116,7 @@ export interface InvoiceCopyPrintSettings {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
+  hiddenFields?: InvoiceDesignerDataSource[];
   customElements?: InvoiceDesignerElement[];
   sectionOffsets?: Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>;
   sectionOrder?: string[];
@@ -431,6 +432,7 @@ export function normalizeCopyPrintSettings(
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     showLastThreePrices: raw?.showLastThreePrices === true,
+    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerDataSource => VALID_DATA_SOURCES.has(String(key)) && key !== 'none'))) : [],
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
       const keys: InvoiceLayoutSection[] = ['header', 'meta', 'table', 'totals', 'footer'];
@@ -1672,9 +1674,9 @@ export function buildRepPreparationHtml(
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>
-    ${doc.customerPhone ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+    ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
     ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
@@ -1878,9 +1880,9 @@ export function buildCustomerConsolidatedHtml(
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>
-    ${doc.customerPhone ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>
+    ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+    ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
     <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
     <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>
     ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
