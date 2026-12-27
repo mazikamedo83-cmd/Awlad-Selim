@@ -1688,9 +1688,9 @@ export function buildRepPreparationHtml(
     ${doc.representativeName && !repPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
+    ${!repPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
     <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>
+    ${!repPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>
     ${showTotalPieces ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Total Pieces:' : 'إجمالي عدد القطع:'}</span> <strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
   </div>
