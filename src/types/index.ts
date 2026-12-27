@@ -1227,6 +1227,8 @@ export interface DualInvoiceDesignerElementConfig {
     | 'customerPhone'
     | 'customerAddress'
     | 'repName'
+    | 'issuedBy'
+    | 'warehouseName'
     | 'invoiceNumber'
     | 'invoiceDate'
     | 'invoiceTime'
@@ -1287,6 +1289,8 @@ export interface DualInvoiceCopyLayoutConfig {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
+  hiddenFields?: Array<'customerName' | 'customerPhone' | 'customerAddress' | 'repName' | 'issuedBy' | 'warehouseName' | 'invoiceNumber' | 'invoiceDate' | 'invoiceTime' | 'saleChannelLabel' | 'paymentTypeLabel' | 'itemsCount' | 'totalPieces' | 'subtotal' | 'discountTotal' | 'grandTotal' | 'paidAmount' | 'remainingAmount' | 'previousBalance' | 'currentBalance' | 'companyName' | 'companyPhones' | 'companyAddress' | 'notes'>;
+  sectionOffsets?: Partial<Record<'header' | 'meta' | 'table' | 'totals' | 'footer', { x: number; y: number }>>;
   customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
   paperLayouts?: Partial<Record<'a4' | 'thermal80' | 'thermal58', Partial<Omit<DualInvoiceCopyLayoutConfig, 'paperLayouts'>>>>;
