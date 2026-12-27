@@ -263,186 +263,77 @@ try {
 
   console.log('\nRunning TEJARTY STORE Minimum Order Value tests (pg-mem + real Express API)...');
 
-  // Test 1: New customer gets default 1500 from DB seed
-  await test('1. New customer defaults to 1500 EGP seeded in PostgreSQL', async () => {
-    const res = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c1.token });
-    assert.equal(res.status, 200);
-    assert.equal(res.json.policy.effectiveMinAmount, 1500);
-    assert.equal(res.json.policy.defaultMinAmount, 1500);
-    assert.equal(res.json.policy.customMinAmount, null);
-    assert.equal(res.json.policy.source, 'global_default');
+  await test('1. Default policy is customer-only and leaves customers without overrides unrestricted', async () => {
+    const policy = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c1.token });
+    assert.equal(policy.status, 200);
+    assert.equal(Number(policy.json.policy.effectiveMinAmount), 0);
+    assert.equal(policy.json.policy.applies, false);
+    assert.equal(policy.json.policy.source, 'not_targeted');
+
+    const adminSettings = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
+    assert.equal(Number(adminSettings.json.defaultMinOrderAmount), 0);
+    assert.equal(adminSettings.json.isEnabled, true);
+    assert.equal(adminSettings.json.scopeMode, 'selected_only');
   });
 
-  // Test 2: Order of 1499 rejected with Arabic error & exact remaining amount
-  await test('2. Order totaling 1499 EGP is rejected with MIN_ORDER_NOT_MET and Arabic breakdown', async () => {
-    const res = await req(baseUrl, 'POST', '/api/orders', {
-      token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1499 }],
-      },
-    });
-    assert.equal(res.status, 400);
-    assert.equal(res.json.code, 'MIN_ORDER_NOT_MET');
-    assert.equal(res.json.details.minOrderAmount, 1500);
-    assert.equal(res.json.details.currentOrderTotal, 1499);
-    assert.equal(res.json.details.remainingAmount, 1);
-    assert.match(res.json.error, /1500/);
-    assert.match(res.json.error, /1499/);
-    assert.match(res.json.error, /1/);
-  });
-
-  // Test 3: Order of 1500 accepted
-  let order1500Id = null;
-  await test('3. Order totaling 1500 EGP is accepted', async () => {
-    const res = await req(baseUrl, 'POST', '/api/orders', {
-      token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1500 }],
-      },
-    });
-    assert.equal(res.status, 201, JSON.stringify(res.json));
-    order1500Id = res.json.order.id;
-    assert.equal(Number(res.json.order.totalAmount), 1500);
-  });
-
-  // Test 4: Order of 2000 accepted
-  await test('4. Order totaling 2000 EGP is accepted', async () => {
-    const res = await req(baseUrl, 'POST', '/api/orders', {
-      token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 2000 }],
-      },
-    });
-    assert.equal(res.status, 201, JSON.stringify(res.json));
-    assert.equal(Number(res.json.order.totalAmount), 2000);
-  });
-
-  // Test 5 & 6: Custom override 2500 on c2 rejects 2000 and accepts 2500
-  await test('5. Custom override 2500 EGP on customer rejects 2000 EGP order', async () => {
-    const setRes = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c2.customer.id}`, {
+  await test('2. Customer override enforces order threshold while other customers remain unaffected', async () => {
+    const set = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c1.customer.id}`, {
       token: adminToken,
-      body: { minOrderAmount: 2500, notes: 'عميل جملة كبير' },
+      body: { minOrderAmount: 1500, notes: 'حد خاص للعميل القياسي' },
     });
-    assert.equal(setRes.status, 200, JSON.stringify(setRes.json));
+    assert.equal(set.status, 200, JSON.stringify(set.json));
 
-    // Customer sees custom policy
-    const pol = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c2.token });
-    assert.equal(pol.json.policy.effectiveMinAmount, 2500);
-    assert.equal(pol.json.policy.source, 'customer_override');
-
-    // Other customer c1 is unaffected (still 1500)
-    const pol1 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c1.token });
-    assert.equal(pol1.json.policy.effectiveMinAmount, 1500);
-
-    // 2000 rejected for c2
-    const rej = await req(baseUrl, 'POST', '/api/orders', {
-      token: c2.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 2000 }],
-      },
-    });
-    assert.equal(rej.status, 400);
-    assert.equal(rej.json.code, 'MIN_ORDER_NOT_MET');
-    assert.equal(rej.json.details.remainingAmount, 500);
-  });
-
-  await test('6. Custom override 2500 EGP on customer accepts 2500 EGP order', async () => {
-    const acc = await req(baseUrl, 'POST', '/api/orders', {
-      token: c2.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 2500 }],
-      },
-    });
-    assert.equal(acc.status, 201, JSON.stringify(acc.json));
-  });
-
-  // Test 7 & 8: Changing global limit to 1800 affects c1, NOT c2 (override)
-  await test('7. Changing global limit to 1800 EGP affects customers without override', async () => {
-    const upd = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
-      token: settingsStaffToken, // Also proves staff WITH canManageSettings is authorized!
-      body: { defaultMinOrderAmount: 1800 },
-    });
-    assert.equal(upd.status, 200, JSON.stringify(upd.json));
-    assert.equal(upd.json.defaultMinOrderAmount, 1800);
-
-    const rej1500 = await req(baseUrl, 'POST', '/api/orders', {
+    const blocked = await req(baseUrl, 'POST', '/api/orders', {
       token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1500 }],
-      },
+      body: { items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1499 }] },
     });
-    assert.equal(rej1500.status, 400);
-    assert.equal(rej1500.json.details.minOrderAmount, 1800);
-    assert.equal(rej1500.json.details.remainingAmount, 300);
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.json.code, 'MIN_ORDER_NOT_MET');
+    assert.equal(blocked.json.details.minOrderAmount, 1500);
+    assert.equal(blocked.json.details.currentOrderTotal, 1499);
+    assert.equal(blocked.json.details.remainingAmount, 1);
 
-    const acc1800 = await req(baseUrl, 'POST', '/api/orders', {
+    const accepted = await req(baseUrl, 'POST', '/api/orders', {
       token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1800 }],
-      },
+      body: { items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1500 }] },
     });
-    assert.equal(acc1800.status, 201, JSON.stringify(acc1800.json));
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
+    order1500Id = accepted.json.order.id;
+
+    const unaffected = await req(baseUrl, 'POST', '/api/orders', {
+      token: c2.token,
+      body: { items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 2 }] },
+    });
+    assert.equal(unaffected.status, 201, JSON.stringify(unaffected.json));
   });
 
-  await test('8. Customers with custom overrides remain unaffected by global limit change', async () => {
-    const pol2 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c2.token });
-    assert.equal(pol2.json.policy.effectiveMinAmount, 2500);
-    assert.equal(pol2.json.policy.defaultMinAmount, 1800);
-    assert.equal(pol2.json.policy.source, 'customer_override');
-  });
-
-  // Test 9: Clearing override returns c2 to current global (1800)
-  await test('9. Clearing custom override returns customer to current global limit (1800 EGP)', async () => {
-    const del = await req(baseUrl, 'DELETE', `/api/storefront/admin/min-order/customers/${c2.customer.id}`, {
+  await test('3. Custom and bulk customer overrides upsert without duplicate rows', async () => {
+    const setC2 = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c2.customer.id}`, {
       token: adminToken,
+      body: { minOrderAmount: 2500, notes: 'عميل مخصص' },
     });
-    assert.equal(del.status, 200);
-    const pol2 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c2.token });
-    assert.equal(pol2.json.policy.effectiveMinAmount, 1800);
-    assert.equal(pol2.json.policy.source, 'global_default');
+    assert.equal(setC2.status, 200, JSON.stringify(setC2.json));
+    const policyC2 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c2.token });
+    assert.equal(policyC2.json.policy.effectiveMinAmount, 2500);
+    assert.equal(policyC2.json.policy.source, 'customer_override');
 
-    const acc1800 = await req(baseUrl, 'POST', '/api/orders', {
-      token: c2.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1800 }],
-      },
-    });
-    assert.equal(acc1800.status, 201, JSON.stringify(acc1800.json));
-  });
-
-  // Test 10: Bulk override applied to multiple customers + UNIQUE constraint check
-  await test('10. Bulk override updates multiple customers and prevents duplicate override rows', async () => {
     const bulk = await req(baseUrl, 'POST', '/api/storefront/admin/min-order/customers/bulk', {
       token: adminToken,
-      body: {
-        customerIds: [c3.customer.id, c4.customer.id, c3.customer.id],
-        minOrderAmount: 2200,
-        notes: 'تطبيق جماعي لمنطقة الدلتا',
-      },
+      body: { customerIds: [c3.customer.id, c4.customer.id, c3.customer.id], minOrderAmount: 2200, notes: 'تطبيق جماعي' },
     });
     assert.equal(bulk.status, 200, JSON.stringify(bulk.json));
     assert.equal(bulk.json.updatedCount, 2);
 
-    const pol3 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c3.token });
-    const pol4 = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: c4.token });
-    assert.equal(pol3.json.policy.effectiveMinAmount, 2200);
-    assert.equal(pol4.json.policy.effectiveMinAmount, 2200);
-
-    // Updating c3 again must upsert (no duplicate rows in DB)
-    const upd3 = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c3.customer.id}`, {
+    const updateC3 = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c3.customer.id}`, {
       token: adminToken,
       body: { minOrderAmount: 2400 },
     });
-    assert.equal(upd3.status, 200);
-    const countRow = (
-      await memPool.query(
-        `SELECT COUNT(*)::int AS cnt FROM customer_min_order_overrides WHERE customer_id = $1`,
-        [c3.customer.id]
-      )
-    ).rows[0];
+    assert.equal(updateC3.status, 200);
+    const countRow = (await memPool.query(
+      'SELECT COUNT(*)::int AS cnt FROM customer_min_order_overrides WHERE customer_id = $1',
+      [c3.customer.id]
+    )).rows[0];
     assert.equal(Number(countRow.cnt), 1);
-
-    // Direct duplicate INSERT must fail UNIQUE(customer_id)
     await assert.rejects(
       memPool.query(
         `INSERT INTO customer_min_order_overrides (id, customer_id, min_order_amount) VALUES ('DUP-1', $1, 999)`,
@@ -451,59 +342,48 @@ try {
     );
   });
 
-  // Test 11: Direct API bypass attempt (forged unitPrice/total/minOrder) & edit-below-minimum rejected + RBAC
-  await test('11. Direct API bypass with forged price/total, shrink-edit below minimum, and unauthorized RBAC are rejected', async () => {
-    // Forged unitPrice/grandTotal/minOrderAmount must be ignored by server!
+  await test('4. Forged client totals cannot bypass customer override and customer policy is identity-scoped', async () => {
     const bypass = await req(baseUrl, 'POST', '/api/orders', {
-      token: c1.token,
+      token: c2.token,
       body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 100, unitPrice: 99999 }],
+        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 99999 }],
         grandTotal: 99999,
         estimatedTotal: 99999,
-        minOrderAmount: 1,
+        minOrderAmount: 0,
+        isExempt: true,
       },
     });
     assert.equal(bypass.status, 400);
     assert.equal(bypass.json.code, 'MIN_ORDER_NOT_MET');
-    assert.equal(bypass.json.details.currentOrderTotal, 100);
-    assert.equal(bypass.json.details.minOrderAmount, 1800);
+    assert.equal(bypass.json.details.currentOrderTotal, 1);
+    assert.equal(bypass.json.details.minOrderAmount, 2500);
 
-    // Editing own pending order down below minimum must be rejected
-    const shrink = await req(baseUrl, 'PUT', `/api/orders/${order1500Id}`, {
-      token: c1.token,
-      body: {
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 500 }],
-      },
-    });
-    assert.equal(shrink.status, 400);
-    assert.equal(shrink.json.code, 'MIN_ORDER_NOT_MET');
+    const sniff = await req(baseUrl, 'GET', `/api/storefront/min-order/me?customerId=${c3.customer.id}`, { token: c1.token });
+    assert.equal(sniff.status, 200);
+    assert.equal(sniff.json.policy.effectiveMinAmount, 1500);
 
-    // RBAC: customer, representative, and employee without canManageSettings cannot view/edit admin min-order
-    for (const [label, tok] of [
+    for (const [label, token] of [
       ['customer', c1.token],
       ['representative', repToken],
       ['staff_without_settings', noSettingsToken],
     ]) {
-      const rGet = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: tok });
-      assert.equal(rGet.status, 403, `${label} should get 403 on GET admin min-order`);
-      const rPut = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
-        token: tok,
-        body: { defaultMinOrderAmount: 1 },
+      const get = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token });
+      assert.equal(get.status, 403, `${label} must not read admin minimum settings`);
+      const set = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c1.customer.id}`, {
+        token,
+        body: { minOrderAmount: 999 },
       });
-      assert.equal(rPut.status, 403, `${label} should get 403 on PUT global`);
+      assert.equal(set.status, 403, `${label} must not change customer minimum settings`);
     }
-
-    // Customer trying to query another customer's min-order gets locked to own profile
-    const sniff = await req(baseUrl, 'GET', `/api/storefront/min-order/me?customerId=${c3.customer.id}`, {
-      token: c1.token,
-    });
-    assert.equal(sniff.status, 200);
-    assert.equal(sniff.json.policy.effectiveMinAmount, 1800); // c1's limit, NOT c3's 2400!
   });
 
-  // Test 12: Discounts applied BEFORE minimum order check + zero shipping fees
-  await test('12. Offer discounts reduce order total before minimum order validation (preview matches submit)', async () => {
-    // 20% offer on pOffer (100 -> 80 EGP each)
+  await test('5. Offer discounts are applied before customer minimum validation in preview and submit', async () => {
+    const update = await req(baseUrl, 'PUT', `/api/storefront/admin/min-order/customers/${c1.customer.id}`, {
+      token: adminToken,
+      body: { minOrderAmount: 1800 },
+    });
+    assert.equal(update.status, 200);
+
     const offerRes = await req(baseUrl, 'POST', '/api/marketing/offers', {
       token: adminToken,
       body: {
@@ -521,98 +401,119 @@ try {
     });
     assert.equal(offerRes.status, 201, JSON.stringify(offerRes.json));
 
-    // 20 units: 2000 before discount, 1600 AFTER 20% discount < 1800 global minimum!
-    const previewRes = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+    const preview = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
       token: c1.token,
-      body: {
-        items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 20 }],
-        customerId: c1.customer.id,
-        saleChannel: 'wholesale',
-      },
+      body: { items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 20 }], customerId: c1.customer.id, saleChannel: 'wholesale' },
     });
-    assert.equal(previewRes.status, 200, JSON.stringify(previewRes.json));
-    assert.equal(previewRes.json.preview.subtotalBeforeDiscount, 2000);
-    assert.equal(previewRes.json.preview.grandTotal, 1600);
-    assert.equal(previewRes.json.preview.minOrderCheck.allowed, false);
-    assert.equal(previewRes.json.preview.minOrderCheck.remainingAmount, 200);
+    assert.equal(preview.status, 200, JSON.stringify(preview.json));
+    assert.equal(preview.json.preview.subtotalBeforeDiscount, 2000);
+    assert.equal(preview.json.preview.grandTotal, 1600);
+    assert.equal(preview.json.preview.minOrderCheck.allowed, false);
+    assert.equal(preview.json.preview.minOrderCheck.remainingAmount, 200);
 
-    const submitFail = await req(baseUrl, 'POST', '/api/orders', {
+    const blocked = await req(baseUrl, 'POST', '/api/orders', {
       token: c1.token,
-      body: {
-        items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 20 }],
-      },
+      body: { items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 20 }] },
     });
-    assert.equal(submitFail.status, 400);
-    assert.equal(submitFail.json.code, 'MIN_ORDER_NOT_MET');
-    assert.equal(submitFail.json.details.currentOrderTotal, 1600);
-    assert.equal(submitFail.json.details.remainingAmount, 200);
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.json.details.currentOrderTotal, 1600);
+    assert.equal(blocked.json.details.remainingAmount, 200);
 
-    // 23 units: 2300 before discount, 1840 AFTER 20% discount >= 1800 -> ACCEPTED!
-    const submitOk = await req(baseUrl, 'POST', '/api/orders', {
+    const accepted = await req(baseUrl, 'POST', '/api/orders', {
       token: c1.token,
-      body: {
-        items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 23 }],
-      },
+      body: { items: [{ productId: pOffer.id, unit: 'كرتونة', quantity: 23 }] },
     });
-    assert.equal(submitOk.status, 201, JSON.stringify(submitOk.json));
-    assert.equal(Number(submitOk.json.order.totalAmount), 1840);
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
+    assert.equal(Number(accepted.json.order.totalAmount), 1840);
   });
 
-  // Test 13: Internal staff sales invoices & old invoices unaffected
-  await test('13. Internal staff sales invoices and existing old invoices remain unaffected', async () => {
-    const smallStaffInv = await req(baseUrl, 'POST', '/api/invoices/sales', {
+  await test('6. Sales invoice threshold uses net amount after manual discount and preserves old invoices', async () => {
+    const below = await req(baseUrl, 'POST', '/api/invoices/sales', {
       token: adminToken,
       body: {
         type: 'sales',
-        date: '2026-03-11',
+        date: '2026-12-22',
         warehouseId: whMainId,
         customerId: c1.customer.id,
         paymentType: 'credit',
         cashboxId: cashboxMainId,
-        items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 25, unitPrice: 1 }],
-        notes: 'فاتورة داخلية صغيرة',
+        paidAmount: 0,
+        discountTotal: 300,
+        items: [{ productId: pOffer.id, unit: 'كرتونة', unitFactor: 1, quantity: 20, unitPrice: 100 }],
       },
     });
-    assert.equal(smallStaffInv.status, 201, JSON.stringify(smallStaffInv.json));
-    assert.equal(Number(smallStaffInv.json.invoice.grandTotal), 25);
+    assert.equal(below.status, 400, JSON.stringify(below.json));
+    assert.equal(below.json.code, 'MIN_ORDER_NOT_MET');
+    assert.equal(below.json.details.currentOrderTotal, 1700);
+    assert.equal(below.json.details.remainingAmount, 100);
 
-    const oldFetched = (await memPool.query(`SELECT grand_total FROM invoices WHERE id = $1`, [oldInv.id])).rows[0];
-    assert.ok(oldFetched);
+    const exact = await req(baseUrl, 'POST', '/api/invoices/sales', {
+      token: adminToken,
+      body: {
+        type: 'sales',
+        date: '2026-12-22',
+        warehouseId: whMainId,
+        customerId: c1.customer.id,
+        paymentType: 'credit',
+        cashboxId: cashboxMainId,
+        paidAmount: 0,
+        discountTotal: 200,
+        items: [{ productId: pOffer.id, unit: 'كرتونة', unitFactor: 1, quantity: 20, unitPrice: 100 }],
+      },
+    });
+    assert.ok([200, 201].includes(exact.status), JSON.stringify(exact.json));
+    assert.equal(Number(exact.json.invoice.grandTotal), 1800);
+
+    const oldFetched = (await memPool.query('SELECT grand_total FROM invoices WHERE id = $1', [oldInv.id])).rows[0];
     assert.equal(Number(oldFetched.grand_total), 50);
   });
 
-  // Test 14: Inventory, accounts, and audit logs integrity + negative amount CHECK
-  await test('14. Inventory, customer balances, audit trail, and DB CHECK constraints stay intact', async () => {
+  await test('7. Global threshold endpoints remain disabled and audit trail keeps customer-only changes', async () => {
+    const globalAmount = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: settingsStaffToken,
+      body: { defaultMinOrderAmount: 1800 },
+    });
+    assert.equal(globalAmount.status, 400);
+    assert.equal(globalAmount.json.code, 'GLOBAL_MIN_ORDER_DISABLED');
+
+    const globalDisable = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+      token: adminToken,
+      body: { isEnabled: false },
+    });
+    assert.equal(globalDisable.status, 400);
+    assert.equal(globalDisable.json.code, 'CUSTOMER_ONLY_MIN_ORDER_POLICY');
+
+    const settings = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
+    assert.equal(Number(settings.json.defaultMinOrderAmount), 0);
+    assert.equal(settings.json.isEnabled, true);
+    assert.equal(settings.json.scopeMode, 'selected_only');
+    const logs = settings.json.auditLogs || [];
+    assert.ok(logs.some((entry) => entry.action === 'set_override' && entry.newAmount === 1500));
+    assert.ok(logs.some((entry) => entry.action === 'bulk_override' && entry.newAmount === 2200));
+    assert.ok(logs.some((entry) => entry.action === 'set_override' && entry.newAmount === 1800));
+  });
+
+  await test('8. Stock, balances, and database constraints remain consistent', async () => {
     const stockAfter = Number(
-      (await memPool.query(`SELECT stock_per_warehouse FROM products WHERE id = $1`, [p1.id])).rows[0]
+      (await memPool.query('SELECT stock_per_warehouse FROM products WHERE id = $1', [p1.id])).rows[0]
         .stock_per_warehouse[whMainId]
     );
-    // Only the two confirmed internal invoices (50 + 25 = 75) deducted stock; pending/rejected orders did NOT!
-    assert.equal(stockAfter, stockBefore - 75);
+    assert.equal(stockAfter, stockBefore - 50, 'Only the pre-existing confirmed invoice should reduce this product stock');
 
-    const custRow = (
-      await memPool.query(`SELECT current_balance FROM customers WHERE id = $1`, [c1.customer.id])
-    ).rows[0];
-    // Opening/current 200 + 50 + 25 = 275
-    assert.equal(Number(custRow.current_balance), 275);
+    const customerRow = (await memPool.query(
+      'SELECT current_balance FROM customers WHERE id = $1',
+      [c1.customer.id]
+    )).rows[0];
+    assert.equal(Number(customerRow.current_balance), 200 + 50 + 1800);
 
-    // Audit trail contains global, customer_override, bulk_override, and clear_override entries
-    const adminSettings = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
-    assert.equal(adminSettings.status, 200);
-    const logs = adminSettings.json.auditLogs;
-    assert.ok(logs.some((l) => l.action === 'set_global' && l.oldAmount === 1500 && l.newAmount === 1800));
-    assert.ok(logs.some((l) => l.action === 'set_override' && l.scope === 'customer_override' && l.newAmount === 2500));
-    assert.ok(logs.some((l) => l.action === 'set_override' && l.scope === 'bulk_override' && l.newAmount === 2200));
-    assert.ok(logs.some((l) => l.action === 'clear_override' && l.oldAmount === 2500 && l.newAmount === null));
-
-    // Negative min amount rejected by API and DB CHECK
-    const negRes = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
+    const invalidGlobal = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
       token: adminToken,
       body: { defaultMinOrderAmount: -50 },
     });
-    assert.equal(negRes.status, 400);
+    assert.equal(invalidGlobal.status, 400);
+    assert.equal(invalidGlobal.json.code, 'INVALID_MIN_ORDER_AMOUNT');
     await assert.rejects(
-      memPool.query(`UPDATE store_order_settings SET default_min_order_amount = -1 WHERE id = 'default'`)
+      memPool.query("UPDATE store_order_settings SET default_min_order_amount = -1 WHERE id = 'default'")
     );
   });
 
