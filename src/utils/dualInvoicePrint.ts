@@ -442,7 +442,7 @@ export function normalizeCopyPrintSettings(
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     showLastThreePrices: raw?.showLastThreePrices === true,
-    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerDataSource => VALID_DATA_SOURCES.has(String(key)) && key !== 'none'))) : [],
+    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key)) && key !== 'none'))) : [],
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
       const keys: InvoiceLayoutSection[] = ['header', 'meta', 'table', 'totals', 'footer'];
@@ -532,6 +532,7 @@ export function buildDesignerDataContext(
     issueTime?: string;
     saleChannelLabel?: string;
     paymentTypeLabel?: string;
+    statusLabel?: string;
     itemsCount?: number;
     totalPieces?: number;
     subtotal?: number;
@@ -892,6 +893,7 @@ export interface CustomerConsolidatedInvoice {
   currentBalance?: number;
   issueTime?: string;
   issuedBy?: string;
+  notes?: string;
   isReprint?: boolean;
   reconciliationDelta: number;
   isReconciled: boolean;
@@ -1332,6 +1334,7 @@ export function buildDualInvoiceDocuments(
     currentBalance: context.currentBalance !== undefined ? round2(context.currentBalance) : undefined,
     issueTime: context.issueTime || (invoice.createdAt ? new Date(invoice.createdAt).toLocaleTimeString(lang === 'en' ? 'en-US' : 'ar-EG', { hour: '2-digit', minute: '2-digit' }) : undefined),
     issuedBy: context.issuedBy || invoice.createdBy || undefined,
+    notes: invoice.notes || undefined,
     isReprint: Boolean(context.isReprint),
     currencyLabel,
   };
