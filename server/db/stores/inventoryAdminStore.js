@@ -7758,6 +7758,8 @@ export async function addRepresentative(payload, actor) {
           });
           if ((payload.status || cur.status || 'active') === 'active') {
             await ensureRepCustodyCashboxPg(client, cur.id, payload.name || cur.name);
+          } else if ((payload.status || cur.status) === 'inactive') {
+            await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND status <> 'suspended'`, [cur.id]);
           }
           return {
             ...payload,
@@ -7823,7 +7825,11 @@ export async function addRepresentative(payload, actor) {
             linkedEmployeeId: payload.employeeId || null,
             now,
           });
-          ensureRepCustodyCashboxJson(db, cur.id);
+          if ((db.representatives[idx].status || 'active') === 'active') {
+            ensureRepCustodyCashboxJson(db, cur.id);
+          } else if (db.representatives[idx].status === 'inactive') {
+            for (const cb of db.cashboxes || []) if (cb.representativeId === cur.id && cb.subtype === 'rep_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
+          }
           existingRep = db.representatives[idx];
           return;
         }
@@ -7848,7 +7854,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
-      ensureRepCustodyCashboxJson(db, id);
+      if ((payload.status || 'active') === 'active') ensureRepCustodyCashboxJson(db, id);
     });
     if (existingRep) return existingRep;
     return newRepObj;
