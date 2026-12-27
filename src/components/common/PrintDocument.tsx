@@ -659,6 +659,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 </div>
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {/* Items / Statement Table */}
                 {data.items && data.items.length > 0 && (
                   <table
@@ -703,6 +705,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </table>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 {/* Totals Summary */}
                 <div className="flex justify-between items-start gap-6" style={{ marginTop: `${Math.max(6, layoutCfg.tableToTotalsSpacingPx)}px` }}>
                   <div className="flex-1 text-slate-600 border border-slate-200 rounded-xl p-3 bg-slate-50" style={{ fontSize: `${globalPrintCfg.metaFontSizePx}px` }}>
@@ -779,6 +782,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 </div>
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
                 {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
                   <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap gap-x-5 gap-y-1 text-xs font-semibold text-blue-950">
                     {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
@@ -794,6 +798,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 {showSignatureBoxes && (
                   <div className="grid grid-cols-3 gap-6 text-center text-xs mt-12 pt-6 border-t border-slate-200">
                     <div>
@@ -934,6 +939,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   ))}
                 </div>
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {/* Previous Balance before statement rows (invoices display it inside ordered totals block below) */}
                 {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-2 py-1 border-b border-dashed border-black font-bold" style={{ fontSize: thermalFontSizePx(10.5) }}>
@@ -1000,6 +1007,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 {/* Complete Totals Block — Mandatory Order 1→7 & Strict >0 Visibility */}
                 <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
                   {isStatementDoc ? (
@@ -1080,6 +1088,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
+                {designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 <div className="text-center mt-2 pt-1.5 border-t border-dashed border-black font-semibold" style={{ fontSize: thermalFontSizePx(9.2) }}>
                   <p>{resolvedFooterText}</p>
                   <p className="font-mono mt-0.5" dir="ltr" style={{ fontSize: thermalFontSizePx(8.5) }}>
@@ -1164,6 +1174,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </p>
                 ))}
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-1 border-t border-dashed border-black pt-0.5 font-bold" style={{ fontSize: thermalFontSizePx(8.8) }}>
                     <span>{t('السابق:', 'Prev:')}</span>
@@ -1199,6 +1211,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
                   {isStatementDoc ? (
                     <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
@@ -1266,6 +1279,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
+                {designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 <div className="text-center mt-2 pt-1 border-t border-dashed border-black" style={{ fontSize: thermalFontSizePx(8) }}>
                   {resolvedFooterText}
                 </div>
