@@ -7962,36 +7962,38 @@ export async function addRepresentative(payload, actor) {
 
 export async function updateRepresentative(id, updates, actor = null) {
   const now = nowIso();
+  // Custody balances are ledger-derived; reject legacy direct balance edits in both storage modes.
+  const safeUpdates = { ...(updates || {}) };
+  delete safeUpdates.openingBalance;
+  delete safeUpdates.currentBalance;
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM representatives WHERE id = $1 FOR UPDATE', [id]);
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
-      if (updates.phone !== undefined || updates.userId !== undefined) {
-        const nextRepPhone = updates.phone !== undefined ? updates.phone : (cur.phone || '');
+      if (safeUpdates.phone !== undefined || safeUpdates.userId !== undefined) {
+        const nextRepPhone = safeUpdates.phone !== undefined ? safeUpdates.phone : (cur.phone || '');
         assertValidEgyptianMobilePhone(nextRepPhone);
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           excludeEntityId: id,
           phone: nextRepPhone,
-          linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.user_id || null),
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          linkedUserId: safeUpdates.userId !== undefined ? (safeUpdates.userId || null) : (cur.user_id || null),
+          allowPhoneOverlap: Boolean(safeUpdates.allowPhoneOverlap),
         });
       }
       await client.query(
-        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id), opening_balance = COALESCE($10, opening_balance), current_balance = COALESCE($11, current_balance) WHERE id = $12`,
+        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id), WHERE id = $10`,
         [
-          updates.name ?? null,
-          updates.phone ?? null,
-          updates.phone !== undefined ? normalizePhoneDigits(updates.phone) : null,
-          updates.vehicleNumber ?? null,
-          updates.commissionRate ?? null,
-          updates.status ?? null,
-          updates.userId ?? null,
-          updates.notes ?? null,
-          updates.warehouseId ?? null,
-          updates.openingBalance !== undefined ? round2(updates.openingBalance) : null,
-          updates.currentBalance !== undefined ? round2(updates.currentBalance) : null,
+          safeUpdates.name ?? null,
+          safeUpdates.phone ?? null,
+          safeUpdates.phone !== undefined ? normalizePhoneDigits(safeUpdates.phone) : null,
+          safeUpdates.vehicleNumber ?? null,
+          safeUpdates.commissionRate ?? null,
+          safeUpdates.status ?? null,
+          safeUpdates.userId ?? null,
+          safeUpdates.notes ?? null,
+          safeUpdates.warehouseId ?? null,
           id,
         ]
       );
@@ -7999,36 +8001,36 @@ export async function updateRepresentative(id, updates, actor = null) {
         entityType: 'representative',
         entityId: id,
         roleKey: 'representative',
-        fullName: updates.name ?? cur.name,
-        phone: updates.phone ?? cur.phone ?? '',
-        explicitIdentityId: updates.identityId || cur.identity_id || null,
-        linkedUserId: updates.userId ?? cur.user_id ?? null,
-        linkedEmployeeId: updates.employeeId || null,
+        fullName: safeUpdates.name ?? cur.name,
+        phone: safeUpdates.phone ?? cur.phone ?? '',
+        explicitIdentityId: safeUpdates.identityId || cur.identity_id || null,
+        linkedUserId: safeUpdates.userId ?? cur.user_id ?? null,
+        linkedEmployeeId: safeUpdates.employeeId || null,
         now,
       });
-      if ((updates.status ?? cur.status ?? 'active') === 'active') {
-        await ensureRepCustodyCashboxPg(client, id, updates.name ?? cur.name);
-      } else if ((updates.status ?? cur.status) === 'inactive') {
+      if ((safeUpdates.status ?? cur.status ?? 'active') === 'active') {
+        await ensureRepCustodyCashboxPg(client, id, safeUpdates.name ?? cur.name);
+      } else if ((safeUpdates.status ?? cur.status) === 'inactive') {
         await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND status <> 'suspended'`, [id]);
       }
     });
   } else {
     await withJsonTransaction((db) => {
-      if (updates.phone !== undefined || updates.userId !== undefined) {
-        const nextRepPhone = updates.phone !== undefined ? updates.phone : (cur.phone || '');
+      if (safeUpdates.phone !== undefined || safeUpdates.userId !== undefined) {
+        const nextRepPhone = safeUpdates.phone !== undefined ? safeUpdates.phone : (cur.phone || '');
         assertValidEgyptianMobilePhone(nextRepPhone);
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           excludeEntityId: id,
           phone: nextRepPhone,
-          linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          linkedUserId: safeUpdates.userId !== undefined ? (safeUpdates.userId || null) : (cur.userId || null),
+          allowPhoneOverlap: Boolean(safeUpdates.allowPhoneOverlap),
         });
       }
       let targetRep = null;
       db.representatives = db.representatives.map((r) => {
         if (r.id !== id) return r;
-        targetRep = { ...r, ...updates, id, updatedAt: now };
+        targetRep = { ...r, ...safeUpdates, id, updatedAt: now };
         return targetRep;
       });
       if (targetRep) {
@@ -8038,9 +8040,9 @@ export async function updateRepresentative(id, updates, actor = null) {
           roleKey: 'representative',
           fullName: targetRep.name,
           phone: targetRep.phone || '',
-          explicitIdentityId: updates.identityId || targetRep.identityId || null,
+          explicitIdentityId: safeUpdates.identityId || targetRep.identityId || null,
           linkedUserId: targetRep.userId || null,
-          linkedEmployeeId: updates.employeeId || null,
+          linkedEmployeeId: safeUpdates.employeeId || null,
           now,
         });
         if ((targetRep.status || 'active') === 'active') {
@@ -8055,7 +8057,7 @@ export async function updateRepresentative(id, updates, actor = null) {
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
-      action: `تحديث بيانات المندوب (${updates.name || id})`,
+      action: `تحديث بيانات المندوب (${safeUpdates.name || id})`,
       module: 'المندوبون',
       recordId: id,
     });
