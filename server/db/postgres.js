@@ -1521,7 +1521,7 @@ export async function initializeSchema(customPool = null, options = {}) {
             RAISE EXCEPTION ''رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01''
               USING ERRCODE = ''23514'', CONSTRAINT = ''users_egyptian_mobile_format'';
           END IF;
-          PERFORM pg_advisory_xact_lock(hashtextextended(''tejarty-user-phone:'' || normalized, 0));
+          PERFORM pg_advisory_xact_lock(hashtextextended(''tejarty-global-phone:'' || normalized, 0));
           IF EXISTS (
             SELECT 1 FROM users u
             WHERE u.normalized_phone = normalized
