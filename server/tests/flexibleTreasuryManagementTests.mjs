@@ -92,7 +92,7 @@ const {
   ensureEmployeeCashboxJson,
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
-const { addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
+const { createCashbox, addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
 const { getSourceDocumentForReport } = reportsMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
@@ -269,6 +269,20 @@ async function runAll13Scenarios(modeLabel, mode) {
     assert.equal(accounts.some((a) => a.id === 'cb-in-transit'), false, 'cb-in-transit must never be auto-created');
     assert.equal(accounts.some((a) => String(a.name || '').includes('بالطريق')), false, 'No cashbox named أموال بالطريق may be auto-created');
     assert.equal(accounts.filter((a) => a.isPrimary).length, 1, 'Fresh DB must have exactly one primary cashbox');
+  });
+
+  await runTest(`${modeLabel}: legacy cashbox API ignores any submitted opening balance`, async () => {
+    const legacyCreated = await createCashbox({
+      name: `خزنة اختبار صفر ${modeLabel}`,
+      subtype: 'sub_cashbox',
+      openingBalance: 9876,
+    }, actor);
+    assert.equal(Number(legacyCreated.openingBalance), 0, 'Legacy cashbox API must return zero opening balance');
+    assert.equal(Number(legacyCreated.currentBalance), 0, 'Legacy cashbox API must create zero current balance');
+    const saved = (await listTreasuryAccounts(actor, { includeArchived: true })).find((a) => a.id === legacyCreated.id);
+    assert.equal(Number(saved?.openingBalance), 0);
+    assert.equal(Number(saved?.currentBalance), 0);
+    await deleteTreasuryAccount(legacyCreated.id, actor);
   });
 
   // Scenario 1: Create cashbox "أحمد"
