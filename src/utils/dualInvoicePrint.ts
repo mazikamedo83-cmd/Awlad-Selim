@@ -434,10 +434,16 @@ export function normalizeCopyPrintSettings(
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
       const keys: InvoiceLayoutSection[] = ['header', 'meta', 'table', 'totals', 'footer'];
-      return Object.fromEntries(keys.filter((key) => source[key] && typeof source[key] === 'object').map((key) => [key, {
-        x: clamp(source[key].x, -120, 120, 0),
-        y: clamp(source[key].y, -180, 180, 0),
-      }])) as Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>;
+      return keys.reduce<Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>>((result, key) => {
+        const offset = source[key];
+        if (offset && typeof offset === 'object') {
+          result[key] = {
+            x: clamp(offset.x, -120, 120, 0),
+            y: clamp(offset.y, -180, 180, 0),
+          };
+        }
+        return result;
+      }, {});
     })(),
     customElements: Array.isArray(raw?.customElements)
       ? raw!.customElements
