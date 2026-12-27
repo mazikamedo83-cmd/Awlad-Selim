@@ -1227,11 +1227,14 @@ export interface DualInvoiceDesignerElementConfig {
     | 'customerPhone'
     | 'customerAddress'
     | 'repName'
+    | 'issuedBy'
+    | 'warehouseName'
     | 'invoiceNumber'
     | 'invoiceDate'
     | 'invoiceTime'
     | 'saleChannelLabel'
     | 'paymentTypeLabel'
+    | 'statusLabel'
     | 'itemsCount'
     | 'totalPieces'
     | 'subtotal'
@@ -1280,6 +1283,7 @@ export interface DualInvoiceCopyLayoutConfig {
   tableToTotalsSpacingPx?: number;
   columnWidthsPct: number[];
   columnOrder?: number[];
+  columnLabels?: string[];
   hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -1287,6 +1291,8 @@ export interface DualInvoiceCopyLayoutConfig {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
+  hiddenFields?: Array<Exclude<NonNullable<DualInvoiceDesignerElementConfig['dataSource']>, 'none'>>;
+  sectionOffsets?: Partial<Record<'header' | 'meta' | 'table' | 'totals' | 'footer', { x: number; y: number }>>;
   customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
   paperLayouts?: Partial<Record<'a4' | 'thermal80' | 'thermal58', Partial<Omit<DualInvoiceCopyLayoutConfig, 'paperLayouts'>>>>;

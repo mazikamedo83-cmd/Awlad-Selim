@@ -30,8 +30,10 @@ import {
   type DualPrintFormat,
   type InvoiceCopyPrintSettings,
   type InvoiceDesignerDataSource,
+  type InvoiceDesignerBindableDataSource,
   type InvoiceDesignerElement,
   type InvoiceDesignerPlacement,
+  type InvoiceLayoutSection,
 } from '../../../utils/dualInvoicePrint';
 
 export interface DualInvoiceLayoutSettingsPanelProps {
@@ -68,6 +70,7 @@ interface CopyDraftStrings {
   logoSizePx: string;
   columnWidthsPct: string[];
   columnOrder: number[];
+  columnLabels: string[];
   hiddenColumns: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -75,6 +78,8 @@ interface CopyDraftStrings {
   showTotalPieces: boolean;
   showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
+  sectionOffsets: Partial<Record<InvoiceLayoutSection, { x: number; y: number }>>;
+  hiddenFields: InvoiceDesignerBindableDataSource[];
   paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
 
@@ -101,6 +106,7 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
     Array.isArray(cfg.columnOrder) && cfg.columnOrder.length === cfg.columnWidthsPct.length
       ? [...cfg.columnOrder]
       : defaultOrder(cfg.columnWidthsPct.length),
+  columnLabels: Array.isArray(cfg.columnLabels) && cfg.columnLabels.length === cfg.columnWidthsPct.length ? [...cfg.columnLabels] : Array(cfg.columnWidthsPct.length).fill(''),
   hiddenColumns: Array.isArray(cfg.hiddenColumns) ? [...cfg.hiddenColumns] : [],
   textAlign: cfg.textAlign,
   numberAlign: cfg.numberAlign,
@@ -108,6 +114,8 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   showTotalPieces: cfg.showTotalPieces !== false,
   showLastThreePrices: cfg.showLastThreePrices === true,
   customElements: Array.isArray(cfg.customElements) ? cfg.customElements.map((el) => ({ ...el })) : [],
+  sectionOffsets: cfg.sectionOffsets ? { ...cfg.sectionOffsets } : {},
+  hiddenFields: Array.isArray(cfg.hiddenFields) ? [...cfg.hiddenFields] : [],
   paperLayouts: cfg.paperLayouts ? { ...cfg.paperLayouts } : undefined,
 });
 
@@ -149,6 +157,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   const [past, setPast] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [future, setFuture] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [canvasDrag, setCanvasDrag] = useState<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; offsetX: number; offsetY: number; deltaX: number; deltaY: number; startWidthPct?: number; startHeightPx?: number } | null>(null);
 
   const lastResetRef = useRef<number>(resetSignal);
   const lastSigRef = useRef<string>(JSON.stringify({ repValue, customerValue }));
@@ -221,13 +230,16 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           logoSizePx: logoSizePx!,
           columnWidthsPct: normalizedCols,
           columnOrder: d.columnOrder,
+          columnLabels: d.columnLabels.map((label) => String(label || '').trim().slice(0, 40)),
           hiddenColumns: d.hiddenColumns,
           textAlign: d.textAlign,
           numberAlign: d.numberAlign,
           wrapText: d.wrapText,
           showTotalPieces: d.showTotalPieces,
           showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
+          hiddenFields: d.hiddenFields,
           customElements: d.customElements,
+          sectionOffsets: d.sectionOffsets,
           paperLayouts: d.paperLayouts,
         },
         errs: {},
@@ -343,11 +355,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     const newEl: InvoiceDesignerElement = {
       id: `el_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       type,
-      label: type === 'field' ? t('إجمالي عدد القطع', 'Total Pieces') : undefined,
+      label: type === 'field' ? t('اسم العميل', 'Customer Name') : undefined,
       text: type === 'text' ? t('نص مخصص للفاتورة', 'Custom invoice text') : type === 'box' ? t('ملاحظة هامة للعميل', 'Important customer note') : '',
       imageUrl: '',
-      dataSource: type === 'field' ? 'totalPieces' : 'none',
-      placement: type === 'field' ? 'totals' : 'after_table',
+      dataSource: type === 'field' ? 'customerName' : 'none',
+      placement: type === 'field' ? 'meta' : 'after_table',
       align: 'center',
       fontFamily: INVOICE_DESIGNER_FONT_FAMILIES[0].value,
       fontSizePx: 10,
@@ -365,6 +377,15 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
       visible: true,
     };
     updateActive({ customElements: [...activeDraft.customElements, newEl] });
+  };
+
+  const toggleHiddenField = (field: InvoiceDesignerBindableDataSource, hidden: boolean) => {
+    const current = activeDraft.hiddenFields || [];
+    updateActive({ hiddenFields: hidden ? Array.from(new Set([...current, field])) : current.filter((key) => key !== field) });
+  };
+
+  const updateSectionOffset = (section: InvoiceLayoutSection, x: number, y: number) => {
+    updateActive({ sectionOffsets: { ...(activeDraft.sectionOffsets || {}), [section]: { x: Math.max(-120, Math.min(120, x)), y: Math.max(-180, Math.min(180, y)) } } });
   };
 
   const updateDesignerElement = (id: string, patch: Partial<InvoiceDesignerElement>) => {
@@ -782,7 +803,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                 } ${isHidden ? 'opacity-55' : ''}`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate font-bold text-[10.5px]" title={label}>{label}</span>
+                  <span className="truncate font-bold text-[10.5px]" title={activeDraft.columnLabels[colIdx] || label}>{activeDraft.columnLabels[colIdx] || label}</span>
                   <button
                     type="button"
                     onClick={() => toggleColumnVisibility(colIdx)}
@@ -792,6 +813,20 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     {isHidden ? <EyeOff className="w-3 h-3 text-slate-400" /> : <Eye className="w-3 h-3 text-emerald-700" />}
                   </button>
                 </div>
+                <input
+                  type="text"
+                  dir={isEn ? 'ltr' : 'rtl'}
+                  aria-label={t('عنوان العمود', 'Column heading') + ': ' + label}
+                  placeholder={label}
+                  maxLength={40}
+                  value={activeDraft.columnLabels[colIdx] || ''}
+                  onChange={(e) => {
+                    const next = [...activeDraft.columnLabels];
+                    next[colIdx] = e.target.value.slice(0, 40);
+                    updateActive({ columnLabels: next });
+                  }}
+                  className="w-full rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#081326] px-1.5 py-0.5 text-center text-[10px]"
+                />
                 <input
                   type="text"
                   inputMode="decimal"
@@ -856,6 +891,103 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               <ImageIcon className="w-3.5 h-3.5" /> <span>{t('صورة', 'Image')}</span>
             </button>
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] p-2.5 space-y-2">
+          <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">{t('إظهار أو حذف بيانات الفاتورة الأساسية', 'Show or hide built-in invoice fields')}</div>
+          <div className="flex flex-wrap gap-3">
+            {([
+              ['customerName', t('اسم العميل', 'Customer name')],
+              ['customerPhone', t('هاتف العميل', 'Customer phone')],
+              ['customerAddress', t('عنوان العميل', 'Customer address')],
+              ['invoiceNumber', t('رقم الفاتورة', 'Invoice number')],
+              ['invoiceDate', t('تاريخ الفاتورة', 'Invoice date')],
+              ['invoiceTime', t('وقت الفاتورة', 'Invoice time')],
+              ['repName', t('اسم المندوب', 'Representative name')],
+              ['issuedBy', t('المستخدم الذي أصدرها', 'Issued by')],
+              ['warehouseName', t('المخزن', 'Warehouse')],
+              ['statusLabel', t('حالة الفاتورة', 'Invoice status')],
+              ['saleChannelLabel', t('نوع البيع', 'Sale channel')],
+              ['paymentTypeLabel', t('طريقة الدفع', 'Payment method')],
+              ['itemsCount', t('عدد الأصناف', 'Items count')],
+              ['totalPieces', t('إجمالي القطع', 'Total pieces')],
+              ['subtotal', t('الإجمالي قبل الخصم', 'Subtotal')],
+              ['discountTotal', t('الخصم', 'Discount')],
+              ['grandTotal', t('صافي الفاتورة', 'Net total')],
+              ['paidAmount', t('المدفوع', 'Paid')],
+              ['remainingAmount', t('المتبقي', 'Remaining')],
+              ['previousBalance', t('الرصيد السابق', 'Previous balance')],
+              ['currentBalance', t('الرصيد الحالي', 'Current balance')],
+              ['companyName', t('اسم المنشأة', 'Company name')],
+              ['companyPhones', t('هواتف المنشأة', 'Company phones')],
+              ['companyAddress', t('عنوان المنشأة', 'Company address')],
+              ['notes', t('ملاحظات الفاتورة', 'Invoice notes')],
+            ] as Array<[InvoiceDesignerBindableDataSource, string]>).map(([field, label]) => (
+              <label key={field} className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                <input type="checkbox" checked={!activeDraft.hiddenFields?.includes(field)} onChange={(e) => toggleHiddenField(field, !e.target.checked)} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-500">{t('إلغاء التحديد يخفي الحقل من النسخة المطبوعة فقط، ولا يحذف بيانات العميل من النظام.', 'Unchecking hides the field from print only; customer records are never deleted.')}</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-300 dark:border-[#2A436E] bg-slate-100 dark:bg-[#081326] p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">{t('مساحة تحريك العناصر بالماوس', 'Mouse-driven layout canvas')}</div>
+            <span className="text-[10px] text-slate-500">{t('اسحب أي عنصر لتغيير موضعه، ثم احفظ إعدادات الفاتورة.', 'Drag an element to reposition it, then save invoice settings.')}</span>
+          </div>
+          <div className="relative mx-auto w-full max-w-[560px] overflow-hidden rounded-md border border-slate-300 bg-white shadow-inner" style={{ aspectRatio: '210 / 297', minHeight: '360px' }} dir="rtl">
+            <div className="absolute inset-x-[7%] top-[5%] border-b border-dashed border-slate-300 pb-2 text-center text-[11px] font-black text-slate-500" style={{ transform: `translate(${activeDraft.sectionOffsets?.header?.x || 0}px, ${activeDraft.sectionOffsets?.header?.y || 0}px)` }}>{t('رأس الفاتورة / بيانات المنشأة', 'INVOICE HEADER / COMPANY')}</div>
+            <div className="absolute inset-x-[7%] top-[17%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400" style={{ transform: `translate(${activeDraft.sectionOffsets?.meta?.x || 0}px, ${activeDraft.sectionOffsets?.meta?.y || 0}px)` }}>{t('بيانات العميل والفاتورة', 'CUSTOMER & INVOICE DETAILS')}</div>
+            <div className="absolute inset-x-[7%] top-[30%] h-[25%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400" style={{ transform: `translate(${activeDraft.sectionOffsets?.table?.x || 0}px, ${activeDraft.sectionOffsets?.table?.y || 0}px)` }}>{t('جدول الأصناف — إعداداته من قسم الأعمدة', 'ITEMS TABLE — configure columns below')}</div>
+            <div className="absolute inset-x-[7%] top-[59%] h-[12%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400" style={{ transform: `translate(${activeDraft.sectionOffsets?.totals?.x || 0}px, ${activeDraft.sectionOffsets?.totals?.y || 0}px)` }}>{t('الإجماليات والمدفوع والمتبقي', 'TOTALS / PAID / REMAINING')}</div>
+            <div className="absolute inset-x-[7%] bottom-[5%] border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-400" style={{ transform: `translate(${activeDraft.sectionOffsets?.footer?.x || 0}px, ${activeDraft.sectionOffsets?.footer?.y || 0}px)` }}>{t('التذييل والتوقيع', 'FOOTER / SIGNATURE')}</div>
+            {(['header', 'meta', 'table', 'totals', 'footer'] as InvoiceLayoutSection[]).map((section) => {
+              const sectionLabels: Record<InvoiceLayoutSection, string> = {
+                header: t('رأس الفاتورة', 'Invoice header'), meta: t('بيانات العميل', 'Customer details'),
+                table: t('جدول الأصناف', 'Items table'), totals: t('الإجماليات', 'Totals'), footer: t('التذييل', 'Footer'),
+              };
+              const bases: Record<InvoiceLayoutSection, number> = { header: 7, meta: 20, table: 42, totals: 68, footer: 89 };
+              const offset = activeDraft.sectionOffsets?.[section] || { x: 0, y: 0 };
+              const isDragging = canvasDrag?.id === `section:${section}`;
+              const left = Math.max(2, Math.min(88, 50 + offset.x / 5 + (isDragging ? canvasDrag!.deltaX / 5 : 0)));
+              const top = Math.max(2, Math.min(94, bases[section] + offset.y / 5 + (isDragging ? canvasDrag!.deltaY / 5 : 0)));
+              return <div key={section} role="button" tabIndex={0}
+                onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: `section:${section}`, mode: 'move', startX: event.clientX, startY: event.clientY, offsetX: offset.x, offsetY: offset.y, deltaX: 0, deltaY: 0 }); }}
+                onPointerMove={(event) => { if (canvasDrag?.id === `section:${section}`) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                onPointerUp={() => { if (canvasDrag?.id === `section:${section}`) { updateSectionOffset(section, canvasDrag.offsetX + canvasDrag.deltaX, canvasDrag.offsetY + canvasDrag.deltaY); setCanvasDrag(null); } }}
+                onPointerCancel={() => setCanvasDrag(null)}
+                className={`absolute z-20 flex min-h-6 items-center justify-center rounded border-2 border-dashed px-2 text-center text-[9px] font-black shadow-sm touch-none select-none cursor-grab ${isDragging ? 'border-amber-500 bg-amber-100' : 'border-emerald-600 bg-emerald-50/95 text-emerald-900'}`}
+                style={{ left: `${left}%`, top: `${top}%`, width: section === 'table' ? '86%' : '76%', transform: 'translateX(-50%)' }}>
+                {sectionLabels[section]}
+              </div>;
+            })}
+            {activeDraft.customElements.filter((el) => el.visible !== false).map((el) => {
+              const slotTop: Record<InvoiceDesignerPlacement, number> = { header: 9, meta: 21, after_table: 57, totals: 73, footer: 88 };
+              const baseTop = slotTop[el.placement || 'after_table'] ?? 57;
+              const isDragging = canvasDrag?.id === el.id;
+              const left = Math.max(2, Math.min(88, 50 + (el.offsetXPx || 0) / 5 + (isDragging ? canvasDrag!.deltaX / 5 : 0)));
+              const top = Math.max(2, Math.min(94, baseTop + (el.offsetYPx || 0) / 5 + (isDragging ? canvasDrag!.deltaY / 5 : 0)));
+              const previewText = el.type === 'image' ? t('صورة', 'Image') : el.type === 'divider' ? t('فاصل', 'Divider') : (el.label || el.text || t('عنصر مخصص', 'Custom element'));
+              return (
+                <div key={el.id} role="button" tabIndex={0}
+                  onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, mode: 'move', startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0 }); }}
+                  onPointerMove={(event) => { if (canvasDrag?.id === el.id) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                  onPointerUp={() => { if (canvasDrag?.id === el.id) { if (canvasDrag.mode === 'resize') updateDesignerElement(el.id, { widthPct: Math.max(10, Math.min(100, (canvasDrag.startWidthPct || el.widthPct || 100) + canvasDrag.deltaX / 5.6)), heightPx: Math.max(18, Math.min(200, (canvasDrag.startHeightPx || el.heightPx || 24) + canvasDrag.deltaY / 2)) }); else updateDesignerElement(el.id, { offsetXPx: Math.max(-120, Math.min(120, canvasDrag.offsetX + canvasDrag.deltaX)), offsetYPx: Math.max(-80, Math.min(80, canvasDrag.offsetY + canvasDrag.deltaY)) }); setCanvasDrag(null); } }}
+                  onPointerCancel={() => setCanvasDrag(null)}
+                  className={`absolute z-10 flex min-h-6 items-center justify-center rounded border-2 px-2 text-center text-[9px] font-bold shadow-sm touch-none select-none cursor-grab ${isDragging ? 'border-amber-500 bg-amber-100 opacity-90' : 'border-blue-500 bg-blue-50/95 text-blue-900'}`}
+                  style={{ left: `${left}%`, top: `${top}%`, width: `${Math.max(10, Math.min(100, el.widthPct || 100))}%`, transform: 'translateX(-50%)', minHeight: el.type === 'divider' ? '4px' : '24px', borderTopWidth: el.type === 'divider' ? '3px' : undefined }}>
+                  <span>{previewText}</span>
+                  <span role="button" aria-label={t('تغيير حجم العنصر', 'Resize element')}
+                    onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, mode: 'resize', startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0, startWidthPct: el.widthPct || 100, startHeightPx: el.heightPx || 24 }); }}
+                    onPointerMove={(event) => { if (canvasDrag?.id === el.id && canvasDrag.mode === 'resize') setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                    className="absolute -bottom-1 -right-1 h-3 w-3 rounded-sm border border-white bg-blue-700 cursor-nwse-resize" />
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-slate-500">{t('اسحب علامات الأقسام الخضراء والعناصر الزرقاء. تُحفظ مواضع الأقسام ضمن إعدادات طباعة الفاتورة.', 'Drag the green section guides and blue custom elements. Section positions are saved with the invoice print settings.')}</p>
         </div>
 
         {activeDraft.customElements.length === 0 ? (
@@ -943,16 +1075,28 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                         onChange={(e) => {
                           const nextSource = e.target.value as InvoiceDesignerDataSource;
                           const meta = INVOICE_DESIGNER_DATA_SOURCES.find((d) => d.value === nextSource);
+                          const previousMeta = INVOICE_DESIGNER_DATA_SOURCES.find((d) => d.value === el.dataSource);
+                          const labelWasAuto = !el.label || el.label === previousMeta?.labelAr || el.label === previousMeta?.labelEn;
                           updateDesignerElement(el.id, {
                             dataSource: nextSource,
-                            label: el.label || (nextSource !== 'none' ? (isEn ? meta?.labelEn : meta?.labelAr) : undefined),
+                            label: nextSource === 'none' ? (labelWasAuto ? '' : el.label) : (labelWasAuto ? (isEn ? meta?.labelEn : meta?.labelAr) : el.label),
                           });
                         }}
                         className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
                       >
-                        {INVOICE_DESIGNER_DATA_SOURCES.map((d) => (
-                          <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>
-                        ))}
+                        <option value="none">{t('— نص ثابت فقط —', '— Static text only —')}</option>
+                        <optgroup label={t('بيانات العميل / customers', 'Customer record / customers')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['customerName', 'customerPhone', 'customerAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات المندوب', 'Representative record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['repName', 'issuedBy', 'warehouseName'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات الفاتورة', 'Invoice record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['invoiceNumber','invoiceDate','invoiceTime','saleChannelLabel','paymentTypeLabel','itemsCount','totalPieces','subtotal','discountTotal','grandTotal','paidAmount','remainingAmount','previousBalance','currentBalance','notes'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات المنشأة', 'Company record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['companyName','companyPhones','companyAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
                       </select>
                     </label>
                   )}
