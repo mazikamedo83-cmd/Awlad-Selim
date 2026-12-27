@@ -201,20 +201,18 @@ function ensureJsonMinOrderState(db) {
   if (!db.storeOrderSettings || typeof db.storeOrderSettings !== 'object') {
     db.storeOrderSettings = {
       id: GLOBAL_SETTINGS_ROW_ID,
-      defaultMinOrderAmount: 1500,
+      defaultMinOrderAmount: 0,
       isEnabled: true,
-      scopeMode: 'all',
+      scopeMode: 'selected_only',
       updatedByUserId: null,
       updatedByName: 'system',
       updatedAt: nowIso(),
     };
   } else {
-    if (db.storeOrderSettings.isEnabled === undefined) {
-      db.storeOrderSettings.isEnabled = true;
-    }
-    if (!VALID_SCOPE_MODES.has(db.storeOrderSettings.scopeMode)) {
-      db.storeOrderSettings.scopeMode = 'all';
-    }
+    // Legacy global thresholds are retired. Individual customer overrides remain untouched.
+    db.storeOrderSettings.defaultMinOrderAmount = 0;
+    db.storeOrderSettings.isEnabled = true;
+    db.storeOrderSettings.scopeMode = 'selected_only';
   }
   if (!Array.isArray(db.customerMinOrderOverrides)) {
     db.customerMinOrderOverrides = [];
