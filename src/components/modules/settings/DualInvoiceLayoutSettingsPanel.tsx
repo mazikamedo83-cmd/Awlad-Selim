@@ -77,6 +77,7 @@ interface CopyDraftStrings {
   showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
   sectionOffsets: Partial<Record<InvoiceLayoutSection, { x: number; y: number }>>;
+  hiddenFields: InvoiceDesignerDataSource[];
   paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
 
@@ -111,6 +112,7 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   showLastThreePrices: cfg.showLastThreePrices === true,
   customElements: Array.isArray(cfg.customElements) ? cfg.customElements.map((el) => ({ ...el })) : [],
   sectionOffsets: cfg.sectionOffsets ? { ...cfg.sectionOffsets } : {},
+  hiddenFields: Array.isArray(cfg.hiddenFields) ? [...cfg.hiddenFields] : [],
   paperLayouts: cfg.paperLayouts ? { ...cfg.paperLayouts } : undefined,
 });
 
@@ -348,11 +350,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     const newEl: InvoiceDesignerElement = {
       id: `el_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       type,
-      label: type === 'field' ? t('إجمالي عدد القطع', 'Total Pieces') : undefined,
+      label: type === 'field' ? t('اسم العميل', 'Customer Name') : undefined,
       text: type === 'text' ? t('نص مخصص للفاتورة', 'Custom invoice text') : type === 'box' ? t('ملاحظة هامة للعميل', 'Important customer note') : '',
       imageUrl: '',
-      dataSource: type === 'field' ? 'totalPieces' : 'none',
-      placement: type === 'field' ? 'totals' : 'after_table',
+      dataSource: type === 'field' ? 'customerName' : 'none',
+      placement: type === 'field' ? 'meta' : 'after_table',
       align: 'center',
       fontFamily: INVOICE_DESIGNER_FONT_FAMILIES[0].value,
       fontSizePx: 10,
@@ -370,6 +372,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
       visible: true,
     };
     updateActive({ customElements: [...activeDraft.customElements, newEl] });
+  };
+
+  const toggleHiddenField = (field: InvoiceDesignerDataSource, hidden: boolean) => {
+    const current = activeDraft.hiddenFields || [];
+    updateActive({ hiddenFields: hidden ? Array.from(new Set([...current, field])) : current.filter((key) => key !== field) });
   };
 
   const updateSectionOffset = (section: InvoiceLayoutSection, x: number, y: number) => {
@@ -867,6 +874,23 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           </div>
         </div>
 
+        <div className="rounded-xl border border-slate-200 dark:border-[#2A436E] bg-white dark:bg-[#132544] p-2.5 space-y-2">
+          <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">{t('إظهار أو حذف بيانات الفاتورة الأساسية', 'Show or hide built-in invoice fields')}</div>
+          <div className="flex flex-wrap gap-3">
+            {([
+              ['customerName', t('اسم العميل', 'Customer name')],
+              ['customerPhone', t('هاتف العميل', 'Customer phone')],
+              ['invoiceDate', t('تاريخ الفاتورة', 'Invoice date')],
+            ] as Array<[InvoiceDesignerDataSource, string]>).map(([field, label]) => (
+              <label key={field} className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                <input type="checkbox" checked={!activeDraft.hiddenFields?.includes(field)} onChange={(e) => toggleHiddenField(field, !e.target.checked)} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-500">{t('إلغاء التحديد يخفي الحقل من النسخة المطبوعة فقط، ولا يحذف بيانات العميل من النظام.', 'Unchecking hides the field from print only; customer records are never deleted.')}</p>
+        </div>
+
         <div className="rounded-xl border border-slate-300 dark:border-[#2A436E] bg-slate-100 dark:bg-[#081326] p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">{t('مساحة تحريك العناصر بالماوس', 'Mouse-driven layout canvas')}</div>
@@ -1017,9 +1041,19 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                         }}
                         className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
                       >
-                        {INVOICE_DESIGNER_DATA_SOURCES.map((d) => (
-                          <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>
-                        ))}
+                        <option value="none">{t('— نص ثابت فقط —', '— Static text only —')}</option>
+                        <optgroup label={t('بيانات العميل / customers', 'Customer record / customers')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['customerName', 'customerPhone', 'customerAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات المندوب', 'Representative record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => d.value === 'repName').map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات الفاتورة', 'Invoice record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['invoiceNumber','invoiceDate','invoiceTime','saleChannelLabel','paymentTypeLabel','itemsCount','totalPieces','subtotal','discountTotal','grandTotal','paidAmount','remainingAmount','previousBalance','currentBalance','notes'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
+                        <optgroup label={t('بيانات المنشأة', 'Company record')}>
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['companyName','companyPhones','companyAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                        </optgroup>
                       </select>
                     </label>
                   )}
