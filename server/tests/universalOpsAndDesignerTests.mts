@@ -295,6 +295,20 @@ async function run() {
   assert.deepEqual(clampedSectionOffsets.sectionOffsets?.table, { x: 120, y: -180 });
   console.log('  [PASS] 8b. Built-in invoice section positions persist, clamp safely, and reach print CSS');
 
+  // 8c. Core customer fields can be hidden independently without deleting customer records.
+  const hiddenCustomerFields = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    hiddenFields: ['customerName', 'customerPhone', 'invoiceDate'],
+  }, 'customer');
+  assert.deepEqual(hiddenCustomerFields.hiddenFields, ['customerName', 'customerPhone', 'invoiceDate']);
+  const hiddenCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: hiddenCustomerFields,
+  });
+  assert.ok(!hiddenCustomerHtml.includes('data-field="customerName"'), 'Hidden customer name must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="customerPhone"'), 'Hidden customer phone must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceDate"'), 'Hidden invoice date must not print');
+  console.log('  [PASS] 8c. Customer name, phone, and invoice date visibility are independently configurable');
+
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
   const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');
   const { createCustomer, createProduct } = await import('../db/stores/catalogStore.js');
