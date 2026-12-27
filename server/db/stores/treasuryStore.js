@@ -539,7 +539,7 @@ export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback =
     const nextAllowed = Array.isArray(cur.allowedUserIds) ? [...cur.allowedUserIds] : [];
     const userNeedsLink = Boolean(rep.user_id) && !nextAllowed.includes(String(rep.user_id));
     if (userNeedsLink) nextAllowed.push(String(rep.user_id));
-    const shouldReactivate = cur.status === 'suspended' && rep.status !== 'inactive';
+    const shouldReactivate = cur.status === 'suspended' && String(rep.status || '').toLowerCase() === 'active';
     const needsSync =
       shouldReactivate ||
       userNeedsLink ||
