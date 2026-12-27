@@ -58,6 +58,15 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
   const { t, isRtl } = usePreferences();
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedUnits, setSelectedUnits] = useState<Record<string, string>>({});
+  const [bundleSets, setBundleSets] = useState(1);
+  const bundleSpecs = offer.offerType === 'bundle' && Array.isArray(offer.bundleItems) ? offer.bundleItems : [];
+  const bundleMaxSets = offer.allowRepeat === true
+    ? Math.max(1, Math.min(100, Math.floor(Number(offer.maxRepeatsPerInvoice || 1))))
+    : 1;
+  const bundleProductsAvailable = bundleSpecs.length > 0 && bundleSpecs.every((spec) => {
+    const product = products.find((p) => p.id === spec.productId && p.status === 'active');
+    return Boolean(product && isProductAvailableForStorefront(product, warehouses));
+  });
 
   const images = useMemo(() => {
     const raw = Array.isArray(offer.images) ? [...offer.images] : [];
@@ -69,6 +78,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
     const idSet = new Set([
       ...(offer.resolvedProductIds || []),
       ...(offer.targetProductIds || []),
+      ...(offer.bundleItems || []).map((item) => item.productId),
     ]);
     return products.filter((p) => p.status === 'active' && idSet.has(p.id));
   }, [offer.resolvedProductIds, offer.targetProductIds, products]);
@@ -273,7 +283,10 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
               </h4>
               <div className="space-y-1.5">
                 {linkedProducts.map((prod) => {
-                  const unitName = selectedUnits[prod.id] || offer.unit || prod.baseUnit;
+                  const bundleSpec = offer.offerType === 'bundle'
+                    ? bundleSpecs.find((spec) => spec.productId === prod.id)
+                    : undefined;
+                  const unitName = bundleSpec?.unit || selectedUnits[prod.id] || offer.unit || prod.baseUnit;
                   const units = [
                     prod.baseUnit,
                     ...(prod.units || []).map((u) => u.name).filter((n) => n && n !== prod.baseUnit),
@@ -319,7 +332,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                                 {t('غير متوفر حالياً', 'Unavailable')}
                               </span>
                             )}
-                            {units.length > 1 ? (
+                            {offer.offerType !== 'bundle' && units.length > 1 ? (
                               <select
                                 value={unitName}
                                 onChange={(e) =>
@@ -336,11 +349,15 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             ) : (
                               <span className="text-[10px] font-bold text-slate-500">{t(unitName)}</span>
                             )}
-                            {allowPriceView && (
+                            {offer.offerType === 'bundle' ? (
+                              <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">
+                                {t('كمية الباقة:', 'Bundle qty:')} {formatLocaleNumber(bundleSpec?.quantity || 0)}
+                              </span>
+                            ) : allowPriceView ? (
                               <span className="text-xs font-black text-[#003589] dark:text-[#85B8FF] awlad-tabular">
                                 {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
                               </span>
-                            )}
+                            ) : null}
                             {allowPriceView && promo.hasPromo && (
                               <>
                                 <span className="text-[10px] text-slate-400 line-through awlad-tabular">
@@ -372,6 +389,10 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                               : t('تم إرسال طلبك', 'Requested')
                             : t('اطلب نوفرهالك', 'Request Item')}
                         </button>
+                      ) : offer.offerType === 'bundle' ? (
+                        <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300 shrink-0">
+                          {t('ضمن الباقة', 'In bundle')}
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -400,6 +421,61 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                   );
                 })}
               </div>
+              {offer.offerType === 'bundle' && (
+                <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-indigo-950 dark:text-indigo-100">
+                        {t('باقة كاملة بكميات ثابتة', 'Complete bundle with fixed quantities')}
+                      </p>
+                      <p className="text-[10px] text-indigo-800/80 dark:text-indigo-200/80">
+                        {t('سيتم إضافة كل أصناف الباقة بكمياتها المحددة معًا.', 'All bundle products are added together at their defined quantities.')}
+                      </p>
+                    </div>
+                    {allowPriceView && Number(offer.offerPrice || 0) > 0 && (
+                      <span className="text-sm font-black text-indigo-950 dark:text-indigo-100 whitespace-nowrap awlad-tabular">
+                        {formatLocaleNumber(Number(offer.offerPrice) * Math.max(1, Math.min(bundleSets, bundleMaxSets)))} {t(currency)}
+                      </span>
+                    )}
+                  </div>
+                  {offer.allowRepeat === true && bundleMaxSets > 1 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
+                        {t('عدد مرات الباقة', 'Bundle sets')}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button type="button" disabled={bundleSets <= 1} onClick={() => setBundleSets((v) => Math.max(1, v - 1))}
+                          className="w-8 h-8 rounded border border-indigo-300 dark:border-indigo-700 disabled:opacity-40 font-black">−</button>
+                        <span className="min-w-6 text-center font-black tabular-nums">{Math.max(1, Math.min(bundleSets, bundleMaxSets))}</span>
+                        <button type="button" disabled={bundleSets >= bundleMaxSets} onClick={() => setBundleSets((v) => Math.min(bundleMaxSets, v + 1))}
+                          className="w-8 h-8 rounded border border-indigo-300 dark:border-indigo-700 disabled:opacity-40 font-black">+</button>
+                      </div>
+                    </div>
+                  )}
+                  <button type="button" disabled={!bundleProductsAvailable || isAdminPreview}
+                    onClick={(e) => {
+                      if (isAdminPreview || !bundleProductsAvailable) return;
+                      const sets = Math.max(1, Math.min(bundleSets, bundleMaxSets));
+                      const origin = resolveProductOriginFromElement(e.currentTarget);
+                      for (const spec of bundleSpecs) {
+                        const product = products.find((p) => p.id === spec.productId);
+                        if (!product) continue;
+                        const unitName = spec.unit || product.baseUnit;
+                        const imageUrl = resolveProductMediaUrl(product, cachedProductMedia);
+                        onAddToCart(product, unitName, Number(spec.quantity || 1) * sets, origin.rect, imageUrl);
+                      }
+                    }}
+                    className="w-full h-10 rounded-lg bg-[#003589] hover:bg-[#011E58] disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed">
+                    <ShoppingCart className="w-4 h-4" />
+                    {t('أضف الباقة كاملة للسلة', 'Add complete bundle to cart')}
+                  </button>
+                  {!bundleProductsAvailable && (
+                    <p className="text-[10px] font-bold text-red-600 dark:text-red-400">
+                      {t('لا يمكن إضافة الباقة كاملة لأن صنفًا واحدًا على الأقل غير متوفر.', 'The complete bundle cannot be added because at least one item is unavailable.')}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
