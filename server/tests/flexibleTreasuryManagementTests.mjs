@@ -91,9 +91,7 @@ const {
   ensureEmployeeCashboxJson,
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
-const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
-const { getSyncSourceDocument, transferCashbox } = invAdminMod;
-const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
+const { addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox } = invAdminMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
 const results = [];
