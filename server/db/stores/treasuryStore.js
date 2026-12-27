@@ -3438,7 +3438,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
           category, related_entity_type, related_entity_id, related_entity_name,
           related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
           linked_rep_transfer_id, linked_rep_transfer_number
-        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
           ftxId, ftxNo, entryDate, amount, lockedCb.id, lockedCb.name, lockedCb.currentBalance,
           customer.id, customer.name, sourceDocType, sourceDocId, sourceDocNumber,
