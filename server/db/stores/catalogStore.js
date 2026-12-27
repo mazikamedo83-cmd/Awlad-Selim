@@ -676,6 +676,8 @@ export async function updateCustomer(customerId, updates, actor) {
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
       if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+        assertValidEgyptianMobilePhone(nextPrimary);
+        nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
         const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPrimary);
         if (normalizedPrimaryPhone) {
           if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
@@ -837,6 +839,8 @@ export async function updateCustomer(customerId, updates, actor) {
     const cur = normalizeCustomerRecordShape(db.customers[idx]);
     const nextPhoneSet = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
     if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+      assertValidEgyptianMobilePhone(nextPhoneSet.nextPrimary);
+      nextPhoneSet.nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
       const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPhoneSet.nextPrimary);
       if (normalizedPrimaryPhone && db.customers.some((customer) => customer.id !== customerId && normalizePhoneDigitsShared(customer.phone || '') === normalizedPrimaryPhone)) {
         throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
