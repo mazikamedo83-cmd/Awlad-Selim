@@ -357,6 +357,9 @@ function mapPgCustodyEntry(r) {
     relatedTransferNumber: r.related_transfer_number || '',
     relatedInvoiceId: r.related_invoice_id || null,
     relatedInvoiceNumber: r.related_invoice_number || '',
+    relatedDocType: r.related_doc_type || '',
+    relatedDocId: r.related_doc_id || '',
+    relatedDocNumber: r.related_doc_number || '',
     relatedCustomerId: r.related_customer_id || null,
     relatedCustomerName: r.related_customer_name || '',
     relatedExpenseId: r.related_expense_id || null,
@@ -973,14 +976,15 @@ async function insertPgCustodyLedger(client, payload) {
       related_transfer_id, related_transfer_number, related_invoice_id, related_invoice_number,
       related_customer_id, related_customer_name, related_expense_id, related_settlement_id,
       linked_rep_transfer_id, linked_rep_transfer_number,
-      entry_date, notes, created_by_user_id, created_by_name
+      entry_date, notes, created_by_user_id, created_by_name,
+      related_doc_type, related_doc_id, related_doc_number
     ) VALUES (
       $1,$2,$3,$4,$5,$6,
       $7,$8,$9,$10,$11,$12,$13,
       $14,$15,$16,$17,
       $18,$19,$20,$21,
       $22,$23,
-      $24,$25,$26,$27
+      $24,$25,$26,$27,$28,$29,$30
     ) ON CONFLICT (source_key) DO NOTHING
     RETURNING *`,
     [
@@ -1011,6 +1015,9 @@ async function insertPgCustodyLedger(client, payload) {
       payload.notes || '',
       payload.actor?.id || null,
       payload.actor?.fullName || payload.actor?.username || 'النظام',
+      payload.relatedDocType || '',
+      payload.relatedDocId || id,
+      payload.relatedDocNumber || entryNo,
     ]
   );
   return res.rows[0] ? mapPgCustodyEntry(res.rows[0]) : null;
@@ -1041,6 +1048,9 @@ function pushJsonCustodyLedger(db, payload) {
     relatedTransferNumber: payload.relatedTransferNumber || '',
     relatedInvoiceId: payload.relatedInvoiceId || null,
     relatedInvoiceNumber: payload.relatedInvoiceNumber || '',
+    relatedDocType: payload.relatedDocType || '',
+    relatedDocId: payload.relatedDocId || null,
+    relatedDocNumber: payload.relatedDocNumber || '',
     relatedCustomerId: payload.relatedCustomerId || null,
     relatedCustomerName: payload.relatedCustomerName || '',
     relatedExpenseId: payload.relatedExpenseId || null,
