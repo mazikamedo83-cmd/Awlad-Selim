@@ -183,6 +183,19 @@ async function runSuite(label) {
       assert.equal(admin.json.isEnabled, true);
       assert.equal(admin.json.scopeMode, 'selected_only');
 
+      const duplicateCustomer = await req(baseUrl, 'POST', '/api/customers', {
+        token: adminToken,
+        body: { code: 'MOM-DUP-PHONE', name: 'عميل برقم مكرر', phone: '01011110001', address: 'القاهرة' },
+      });
+      assert.equal(duplicateCustomer.status, 409);
+      assert.equal(duplicateCustomer.json.code, 'DUPLICATE_PHONE');
+      const invalidCustomerPhone = await req(baseUrl, 'POST', '/api/customers', {
+        token: adminToken,
+        body: { code: 'MOM-BAD-PHONE', name: 'عميل برقم غير صالح', phone: '0101111000', address: 'القاهرة' },
+      });
+      assert.equal(invalidCustomerPhone.status, 400);
+      assert.equal(invalidCustomerPhone.json.code, 'INVALID_PHONE_FORMAT');
+
       const policyA = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: cA.token });
       assert.equal(policyA.status, 200);
       assert.equal(policyA.json.policy.applies, false);
