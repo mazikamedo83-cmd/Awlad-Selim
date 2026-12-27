@@ -7032,6 +7032,9 @@ export async function createCashbox(payload, actor) {
   if (subtype === 'in_transit') {
     throw new AppError(400, 'تم إلغاء نوع حساب أموال بالطريق ولا يمكن إنشاء خزنة بهذا النوع', 'INVALID_SUBTYPE');
   }
+  if (subtype === 'rep_cashbox' || subtype === 'employee_cashbox') {
+    throw new AppError(400, 'الخزائن الشخصية تُنشأ تلقائيًا عند تفعيل المندوب أو الموظف فقط', 'PERSONAL_CASHBOX_AUTO_MANAGED');
+  }
   const type = subtype === 'bank' || payload?.type === 'bank' ? 'bank' : 'cashbox';
   const id = generateServerId(type === 'bank' ? 'BANK' : 'CASH');
   // Legacy API compatibility: new cashboxes must always start at zero.
