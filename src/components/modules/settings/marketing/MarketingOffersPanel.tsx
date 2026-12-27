@@ -1208,8 +1208,6 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 )}
                 {!allowRepeat && <span className="text-[11px] text-slate-500">{t('الباقة تُضاف مرة واحدة فقط افتراضيًا.', 'A bundle is limited to one complete set by default.')}</span>}
               </div>
-                </span>
-              </div>
               <div className="space-y-1.5">
                 <input
                   type="text"
