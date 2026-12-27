@@ -5008,8 +5008,11 @@ export async function createAdminUser(payload, actor) {
           explicitIdentityId: sharedIdentityId,
           now,
         });
-        const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, fullName);
-        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+        // Pending/deactivated representative accounts must not receive a custody cashbox.
+        if (payload.isActive !== false) {
+          const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, fullName);
+          resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+        }
       }
 
       const r = await client.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -5211,8 +5214,11 @@ export async function createAdminUser(payload, actor) {
         explicitIdentityId: sharedIdentityIdJson,
         now,
       });
-      const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
-      resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+      // Pending/deactivated representative accounts must not receive a custody cashbox.
+      if (newUser.isActive !== false) {
+        const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
+        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+      }
     }
 
     const sanitized = sanitizeUser(newUser);
