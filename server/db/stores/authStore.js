@@ -2048,7 +2048,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       if ((db.users || []).some((u) => String(u.username || '').toLowerCase() === cleanUsernameLower)) {
         throw new AppError(409, 'اسم المستخدم مسجل مسبقًا، يرجى اختيار اسم آخر أو تسجيل الدخول', 'DUPLICATE_USERNAME');
       }
-      if (normPhone && (db.users || []).some((u) => u.role === role && normalizeRegPhone(u.phone) === normPhone)) {
+      if (normPhone && (db.users || []).some((u) => normalizeRegPhone(u.phone) === normPhone)) {
         throw new AppError(
           409,
           role === 'representative' ? REP_PHONE_CONFLICT_WARNING : CUSTOMER_PHONE_CONFLICT_WARNING,
