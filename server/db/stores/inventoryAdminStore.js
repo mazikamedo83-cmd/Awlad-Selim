@@ -1329,7 +1329,7 @@ export async function deleteWarehouse(warehouseId, actor) {
   return { ok: true };
 }
 
-export async function transferStock({ productId, fromWarehouseId, toWarehouseId, quantity, notes = '' }, actor, idempotencyKey = '') {
+export async function transferStock({ productId, fromWarehouseId, toWarehouseId, quantity, notes = '', relatedDocType = null, relatedDocId = null, relatedDocNumber = null }, actor, idempotencyKey = '') {
   if (!productId || !fromWarehouseId || !toWarehouseId) {
     throw new AppError(400, 'يجب تحديد الصنف ومستودع المصدر ومستودع الوجهة', 'INVALID_TRANSFER_PARAMS');
   }
