@@ -1541,6 +1541,199 @@ export async function initializeSchema(customPool = null, options = {}) {
         FOR EACH ROW EXECUTE FUNCTION tejarty_guard_user_phone()`);
     });
 
+    await runTrackedMigrationStep('04b_v38_cross_role_phone_guard_triggers', 'v38_phone_guard', async () => {
+      if (isUsingInjectedPool()) {
+        console.warn('[postgres] Skipping PL/pgSQL cross-role phone triggers in injected test pool.');
+        return;
+      }
+      const phoneGuardSql = `
+        CREATE OR REPLACE FUNCTION tejarty_normalize_egypt_phone(raw_phone TEXT)
+        RETURNS TEXT
+        LANGUAGE plpgsql
+        IMMUTABLE
+        AS $
+        DECLARE normalized TEXT;
+        BEGIN
+          normalized := regexp_replace(
+            translate(COALESCE(raw_phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'),
+            '[^0-9]', '', 'g'
+          );
+          IF left(normalized, 4) = '0020' AND length(normalized) = 14 THEN
+            normalized := '0' || substr(normalized, 5);
+          ELSIF left(normalized, 2) = '20' AND length(normalized) = 12 THEN
+            normalized := '0' || substr(normalized, 3);
+          END IF;
+          RETURN normalized;
+        END;
+        $;
+
+        CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        DECLARE normalized TEXT;
+        BEGIN
+          normalized := tejarty_normalize_egypt_phone(NEW.phone);
+          IF normalized = '' THEN
+            NEW.normalized_phone := '';
+            RETURN NEW;
+          END IF;
+          IF length(normalized) <> 11 OR left(normalized, 2) <> '01' THEN
+            RAISE EXCEPTION 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01'
+              USING ERRCODE = '23514', CONSTRAINT = 'users_egyptian_mobile_format';
+          END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended('tejarty-global-phone:' || normalized, 0));
+          IF EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.normalized_phone = normalized AND u.id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لحساب آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'users_normalized_phone_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'customer' AND EXISTS (
+            SELECT 1 FROM customers c WHERE c.normalized_phone = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لعميل'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'customer' AND EXISTS (
+            SELECT 1 FROM customers c
+            WHERE c.normalized_phone = normalized AND c.user_id IS NOT NULL AND c.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب عميل آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'representative' AND EXISTS (
+            SELECT 1 FROM representatives r WHERE r.normalized_phone = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمندوب'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'representative' AND EXISTS (
+            SELECT 1 FROM representatives r
+            WHERE r.normalized_phone = normalized AND r.user_id IS NOT NULL AND r.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب مندوب آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'employee' AND EXISTS (
+            SELECT 1 FROM employees e WHERE e.normalized_phone = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لموظف'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'employee' AND EXISTS (
+            SELECT 1 FROM employees e
+            WHERE e.normalized_phone = normalized AND e.user_id IS NOT NULL AND e.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب موظف آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          END IF;
+
+          IF EXISTS (SELECT 1 FROM suppliers s WHERE s.normalized_phone = normalized) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمورد'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_suppliers_unique';
+          END IF;
+
+          NEW.normalized_phone := normalized;
+          RETURN NEW;
+        END;
+        $;
+
+        CREATE OR REPLACE FUNCTION tejarty_guard_profile_phone()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        DECLARE
+          normalized TEXT;
+          linked_user_id TEXT;
+        BEGIN
+          normalized := tejarty_normalize_egypt_phone(NEW.phone);
+          IF normalized = '' THEN
+            NEW.normalized_phone := '';
+            RETURN NEW;
+          END IF;
+          IF length(normalized) <> 11 OR left(normalized, 2) <> '01' THEN
+            RAISE EXCEPTION 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01'
+              USING ERRCODE = '23514', CONSTRAINT = 'profile_egyptian_mobile_format';
+          END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended('tejarty-global-phone:' || normalized, 0));
+          linked_user_id := NULLIF(to_jsonb(NEW)->>'user_id', '');
+
+          IF EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.normalized_phone = normalized
+              AND (linked_user_id IS NULL OR u.id IS DISTINCT FROM linked_user_id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل لحساب دخول آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_users_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM customers c
+            WHERE c.normalized_phone = normalized
+              AND (TG_TABLE_NAME <> 'customers' OR c.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل عميل'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM representatives r
+            WHERE r.normalized_phone = normalized
+              AND (TG_TABLE_NAME <> 'representatives' OR r.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مندوب'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM employees e
+            WHERE e.normalized_phone = normalized
+              AND (TG_TABLE_NAME <> 'employees' OR e.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل موظف'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM suppliers s
+            WHERE s.normalized_phone = normalized
+              AND (TG_TABLE_NAME <> 'suppliers' OR s.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مورد'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_suppliers_unique';
+          END IF;
+
+          NEW.normalized_phone := normalized;
+          RETURN NEW;
+        END;
+        $;
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_user_phone ON users;
+        CREATE TRIGGER trg_tejarty_guard_user_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON users
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_user_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_customer_phone ON customers;
+        CREATE TRIGGER trg_tejarty_guard_customer_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON customers
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_representative_phone ON representatives;
+        CREATE TRIGGER trg_tejarty_guard_representative_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON representatives
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_employee_phone ON employees;
+        CREATE TRIGGER trg_tejarty_guard_employee_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON employees
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_supplier_phone ON suppliers;
+        CREATE TRIGGER trg_tejarty_guard_supplier_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON suppliers
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+      `;
+      await currentPool.query(phoneGuardSql);
+    });
+
     await runTrackedMigrationStep('05_v9_purchase_returns_and_ownership_backfill', 'v9', async () => {
       const v9Statements = [
         `CREATE TABLE IF NOT EXISTS purchase_return_requests (
