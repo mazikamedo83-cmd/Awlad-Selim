@@ -637,6 +637,9 @@ async function runSuite(label, isPg) {
       const expList = expRegRes.json.expenses || expRegRes.json.records || expRegRes.json.items || [];
       const expInRegistry = expList.find((e) => e.id === expId);
       assert.ok(expInRegistry, `Custody expense ${expId} must appear in native /api/treasury/custody/expenses registry`);
+      assert.equal(expInRegistry.relatedDocType, 'purchase');
+      assert.equal(expInRegistry.relatedDocId, createdPurchaseIds[0]);
+      assert.equal(expInRegistry.relatedDocNumber, 'SOURCE-PURCHASE-001');
       assert.equal(expInRegistry.linkedRepTransferId, transferOrder.id);
 
       const trId = repCashTransferDoc.id;
