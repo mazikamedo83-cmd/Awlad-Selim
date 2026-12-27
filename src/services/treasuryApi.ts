@@ -97,6 +97,9 @@ export interface TreasuryTransfer {
   auditTrail: TreasuryTransferAuditItem[];
   linkedRepTransferId?: string | null;
   linkedRepTransferNumber?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -117,6 +120,9 @@ export interface RepCustodyLedgerEntry {
   relatedTransferNumber: string;
   relatedInvoiceNumber: string;
   relatedCustomerName: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   linkedRepTransferId?: string | null;
   linkedRepTransferNumber?: string;
   entryDate: string;
@@ -154,6 +160,9 @@ export interface RepCustodyExpense {
   amount: number;
   expenseDate: string;
   description: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   attachmentName: string;
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   linkedExpenseIncomeId: string | null;
@@ -176,6 +185,8 @@ export interface RepCustodySettlement {
   amount: number;
   settlementDate: string;
   relatedDocNumber: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
   reason: string;
   notes: string;
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -199,6 +210,7 @@ export interface TreasuryLedgerMovement {
   entryType: string;
   affectsPnl: boolean;
   relatedDocType: string;
+  relatedDocId?: string;
   relatedDocNumber: string;
   representativeId: string | null;
   isReversal: boolean;
