@@ -7947,12 +7947,13 @@ export async function updateRepresentative(id, updates, actor = null) {
       const existing = await client.query('SELECT * FROM representatives WHERE id = $1 FOR UPDATE', [id]);
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
-      if (updates.phone !== undefined) {
-        assertValidEgyptianMobilePhone(updates.phone);
+      if (updates.phone !== undefined || updates.userId !== undefined) {
+        const nextRepPhone = updates.phone !== undefined ? updates.phone : (cur.phone || '');
+        assertValidEgyptianMobilePhone(nextRepPhone);
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
+          phone: nextRepPhone,
           linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.user_id || null),
           allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
         });
@@ -7993,12 +7994,13 @@ export async function updateRepresentative(id, updates, actor = null) {
     });
   } else {
     await withJsonTransaction((db) => {
-      if (updates.phone !== undefined) {
-        assertValidEgyptianMobilePhone(updates.phone);
+      if (updates.phone !== undefined || updates.userId !== undefined) {
+        const nextRepPhone = updates.phone !== undefined ? updates.phone : (cur.phone || '');
+        assertValidEgyptianMobilePhone(nextRepPhone);
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
+          phone: nextRepPhone,
           linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
           allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
         });
