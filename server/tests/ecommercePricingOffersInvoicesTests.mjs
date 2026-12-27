@@ -838,6 +838,48 @@ async function runModeSuite(modeLabel, pgPool = null) {
 
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${s1.json.offer.id}`, { token: adminToken });
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${s2.json.offer.id}`, { token: adminToken });
+
+      // Legacy rows may still carry conflict_policy=allow_stacking, but stacking must remain opt-in.
+      const legacyStackA = await req(baseUrl, 'POST', '/api/marketing/offers', {
+        token: adminToken,
+        body: {
+          title: 'سياسة تراكم قديمة 10%',
+          offerType: 'single_product',
+          discountType: 'percent',
+          discountValue: 10,
+          saleChannel: 'retail',
+          allowStacking: false,
+          conflictPolicy: 'allow_stacking',
+          targetProductIds: [p1.id],
+          isActive: true,
+          isPublished: true,
+          status: 'published',
+        },
+      });
+      const legacyStackB = await req(baseUrl, 'POST', '/api/marketing/offers', {
+        token: adminToken,
+        body: {
+          title: 'سياسة تراكم قديمة 5 جنيه',
+          offerType: 'single_product',
+          discountType: 'fixed_amount',
+          discountValue: 5,
+          saleChannel: 'retail',
+          allowStacking: false,
+          conflictPolicy: 'allow_stacking',
+          targetProductIds: [p1.id],
+          isActive: true,
+          isPublished: true,
+          status: 'published',
+        },
+      });
+      const legacyStackPreview = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenRetail,
+        body: { items: [{ productId: p1.id, unit: 'قطعة', quantity: 1 }] },
+      });
+      assert.equal(legacyStackPreview.json.preview.grandTotal, 90, 'Legacy conflict policy must not stack when explicit opt-in is false');
+      assert.equal(legacyStackPreview.json.preview.appliedOfferIds.length, 1, 'Only the best single discount may apply without explicit opt-in');
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${legacyStackA.json.offer.id}`, { token: adminToken });
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${legacyStackB.json.offer.id}`, { token: adminToken });
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));
