@@ -3423,6 +3423,11 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
         actor,
       });
+      const resolvedSourceDocId = sourceDocId || entry.id;
+      const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
+      entry.relatedDocType = sourceDocType;
+      entry.relatedDocId = resolvedSourceDocId;
+      entry.relatedDocNumber = resolvedSourceDocNumber;
 
       await insertPgSingleLedgerEntry(client, {
         journalGroupId: generateServerId('JGRP'),
@@ -3452,7 +3457,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
           ftxId, ftxNo, entryDate, amount, lockedCb.id, lockedCb.name, lockedCb.currentBalance,
-          customer.id, customer.name, sourceDocType, sourceDocId, sourceDocNumber,
+          customer.id, customer.name, sourceDocType, resolvedSourceDocId, resolvedSourceDocNumber,
           `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`, actorName, actor?.id || null,
           linkedRepTransferId, linkedRepTransferNumber,
         ]
@@ -3567,6 +3572,12 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
       actor,
     });
+    const resolvedSourceDocId = sourceDocId || entry.id;
+    const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
+    entry.relatedDocType = sourceDocType;
+    entry.relatedDocId = resolvedSourceDocId;
+    entry.relatedDocNumber = resolvedSourceDocNumber;
+
     pushJsonSingleLedgerEntry(db, {
       journalGroupId: generateServerId('JGRP'),
       sourceKey: `${sourceKey}:jrn`,
@@ -3576,8 +3587,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       entryType: 'customer_collection',
       affectsPnl: false,
       relatedDocType: sourceDocType,
-      relatedDocId: sourceDocId,
-      relatedDocNumber: sourceDocNumber,
+      relatedDocId: resolvedSourceDocId,
+      relatedDocNumber: resolvedSourceDocNumber,
       representativeId,
       description: `تحصيل عميل ${customer.name} بعهدة ${repName}`,
       actor,
