@@ -1551,7 +1551,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         RETURNS TEXT
         LANGUAGE plpgsql
         IMMUTABLE
-        AS $
+        AS $phone$
         DECLARE normalized TEXT;
         BEGIN
           normalized := regexp_replace(
@@ -1565,12 +1565,12 @@ export async function initializeSchema(customPool = null, options = {}) {
           END IF;
           RETURN normalized;
         END;
-        $;
+        $phone$;
 
         CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $phone$
         DECLARE normalized TEXT;
         BEGIN
           normalized := tejarty_normalize_egypt_phone(NEW.phone);
@@ -1638,12 +1638,12 @@ export async function initializeSchema(customPool = null, options = {}) {
           NEW.normalized_phone := normalized;
           RETURN NEW;
         END;
-        $;
+        $phone$;
 
         CREATE OR REPLACE FUNCTION tejarty_guard_profile_phone()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $phone$
         DECLARE
           normalized TEXT;
           linked_user_id TEXT;
@@ -1704,7 +1704,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           NEW.normalized_phone := normalized;
           RETURN NEW;
         END;
-        $;
+        $phone$;
 
         DROP TRIGGER IF EXISTS trg_tejarty_guard_user_phone ON users;
         CREATE TRIGGER trg_tejarty_guard_user_phone
