@@ -83,6 +83,15 @@ import {
 } from './mode.js';
 import { listUserNotifications } from '../../utils/notificationService.js';
 
+function assertValidEgyptianMobilePhone(rawPhone) {
+  const raw = String(rawPhone || '').trim();
+  if (!raw) return;
+  const normalized = normalizePhoneDigits(raw);
+  if (!/^01[0-9]{9}$/.test(normalized)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
+}
+
 async function resolveOptionalRepTransferPg(client, rawId, rawNumber) {
   const idVal = String(rawId || '').trim();
   const numVal = String(rawNumber || '').trim();
@@ -7722,6 +7731,7 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
 export async function addRepresentative(payload, actor) {
   const id = generateServerId('REP');
   const opening = round2(payload.openingBalance || 0);
+  assertValidEgyptianMobilePhone(payload.phone);
   const now = nowIso();
   if (await isPgMode()) {
     return withTransaction(async (client) => {
@@ -7782,7 +7792,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
-      await ensureRepCustodyCashboxPg(client, id, payload.name);
+      if ((payload.status || 'active') === 'active') await ensureRepCustodyCashboxPg(client, id, payload.name);
       return { ...payload, id, identityId: idnId, openingBalance: opening, currentBalance: opening };
     });
   } else {
@@ -7853,6 +7863,7 @@ export async function updateRepresentative(id, updates, actor = null) {
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
       if (updates.phone !== undefined) {
+        assertValidEgyptianMobilePhone(updates.phone);
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           excludeEntityId: id,
@@ -7890,11 +7901,14 @@ export async function updateRepresentative(id, updates, actor = null) {
       });
       if ((updates.status ?? cur.status ?? 'active') === 'active') {
         await ensureRepCustodyCashboxPg(client, id, updates.name ?? cur.name);
+      } else if ((updates.status ?? cur.status) === 'inactive') {
+        await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND status <> 'suspended'`, [id]);
       }
     });
   } else {
     await withJsonTransaction((db) => {
       if (updates.phone !== undefined) {
+        assertValidEgyptianMobilePhone(updates.phone);
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           excludeEntityId: id,
@@ -7922,6 +7936,8 @@ export async function updateRepresentative(id, updates, actor = null) {
         });
         if ((targetRep.status || 'active') === 'active') {
           ensureRepCustodyCashboxJson(db, id);
+        } else if (targetRep.status === 'inactive') {
+          for (const cb of db.cashboxes || []) if (cb.representativeId === id && cb.subtype === 'rep_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
         }
       }
     });
@@ -7951,6 +7967,7 @@ export async function addEmployee(payload, actor = null) {
   const hireDate = cleanPayload.hireDate || todayIso();
   const status = cleanPayload.status || 'active';
   const phone = String(cleanPayload.phone || '').trim();
+  assertValidEgyptianMobilePhone(phone);
   const nationalId = String(cleanPayload.nationalId || '').trim();
   const linkedUserId = String(cleanPayload.userId || '').trim() || null;
   const now = nowIso();
@@ -8134,6 +8151,7 @@ export async function updateEmployee(id, updates, actor = null) {
         if (dup.rows[0]) throw new AppError(409, 'كود الموظف مستخدم مسبقًا', 'DUPLICATE_EMPLOYEE_CODE');
       }
       const nextPhone = updates.phone ?? cur.phone ?? '';
+      assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.national_id ?? '';
       await assertNoSameRoleDuplicatesPgTx(client, {
         entityType: 'employee',
@@ -8228,6 +8246,8 @@ export async function updateEmployee(id, updates, actor = null) {
       }
       if ((cleanUpdates.status ?? cur.status ?? 'active') === 'active') {
         await ensureEmployeeCashboxPg(client, id, empName, nextUserId);
+      } else if ((cleanUpdates.status ?? cur.status) === 'inactive') {
+        await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox' AND status <> 'suspended'`, [id]);
       }
     });
   } else {
@@ -8238,6 +8258,7 @@ export async function updateEmployee(id, updates, actor = null) {
       empName = String(updates.name ?? cur.name).trim();
       if (!empName) throw new AppError(400, 'اسم الموظف مطلوب', 'INVALID_EMPLOYEE_NAME');
       const nextPhone = updates.phone ?? cur.phone ?? '';
+      assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.nationalId ?? '';
       assertNoSameRoleDuplicatesJsonTx(db, {
         entityType: 'employee',
@@ -8304,6 +8325,8 @@ export async function updateEmployee(id, updates, actor = null) {
       }
       if ((db.employees[idx].status || 'active') === 'active') {
         ensureEmployeeCashboxJson(db, id);
+      } else if (db.employees[idx].status === 'inactive') {
+        for (const cb of db.cashboxes || []) if (cb.employeeId === id && cb.subtype === 'employee_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
       }
     });
   }
