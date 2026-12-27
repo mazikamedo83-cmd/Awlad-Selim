@@ -1911,6 +1911,7 @@ export function buildCustomerConsolidatedHtml(
      ${!custPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy && !custPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
+    ${doc.warehouseName && !custPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
   </div>
   ${elsMeta}
 
