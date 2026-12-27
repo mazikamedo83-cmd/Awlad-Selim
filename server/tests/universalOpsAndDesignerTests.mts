@@ -298,7 +298,7 @@ async function run() {
   // 8c. Core customer fields can be hidden independently without deleting customer records.
   const hiddenCustomerFields = normalizeCopyPrintSettings({
     ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
-    hiddenFields: ['customerName', 'customerPhone', 'invoiceDate'],
+    hiddenFields: ['customerName', 'customerPhone', 'invoiceDate', 'invoiceNumber', 'repName', 'saleChannelLabel', 'paymentTypeLabel'],
   }, 'customer');
   assert.deepEqual(hiddenCustomerFields.hiddenFields, ['customerName', 'customerPhone', 'invoiceDate']);
   const hiddenCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
@@ -307,6 +307,10 @@ async function run() {
   assert.ok(!hiddenCustomerHtml.includes('data-field="customerName"'), 'Hidden customer name must not print');
   assert.ok(!hiddenCustomerHtml.includes('data-field="customerPhone"'), 'Hidden customer phone must not print');
   assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceDate"'), 'Hidden invoice date must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceNumber"'), 'Hidden invoice number must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="repName"'), 'Hidden representative name must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="saleChannelLabel"'), 'Hidden sale channel must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="paymentTypeLabel"'), 'Hidden payment method must not print');
   console.log('  [PASS] 8c. Customer name, phone, and invoice date visibility are independently configurable');
 
   // 8d. A newly added custom field can bind directly to the live customer record context.
