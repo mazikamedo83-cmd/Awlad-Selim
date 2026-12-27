@@ -233,6 +233,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           wrapText: d.wrapText,
           showTotalPieces: d.showTotalPieces,
           showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
+          hiddenFields: d.hiddenFields,
           customElements: d.customElements,
           sectionOffsets: d.sectionOffsets,
           paperLayouts: d.paperLayouts,
