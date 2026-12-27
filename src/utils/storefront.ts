@@ -72,10 +72,6 @@ export function isStorefrontWindowActive(
     const s = Date.parse(item.startsAt);
     if (Number.isFinite(s) && nowMs < s) return false;
   }
-  if (item.endsAt) {
-    const e = Date.parse(item.endsAt);
-    if (Number.isFinite(e) && nowMs > e) return false;
-  }
   return true;
 }
 
