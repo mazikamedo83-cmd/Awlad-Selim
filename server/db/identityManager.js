@@ -213,7 +213,7 @@ export async function assertNoSameRoleDuplicatesPgTx(client, {
 }) {
   const normPhone = normalizePhoneDigits(phone);
   const normNid = normalizeNationalId(nationalId);
-  if (normPhone && !allowPhoneOverlap && !isUsingInjectedPool()) {
+  if (normPhone && !isUsingInjectedPool()) {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normPhone}`]);
   }
 
@@ -261,6 +261,8 @@ export async function assertNoSameRoleDuplicatesPgTx(client, {
         );
       }
     }
+  }
+  if (normPhone) {
     await assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId });
   }
 }
@@ -312,6 +314,8 @@ export function assertNoSameRoleDuplicatesJsonTx(db, {
         entityType === 'employee' ? 'DUPLICATE_EMPLOYEE_PHONE' : entityType === 'supplier' ? 'DUPLICATE_SUPPLIER_PHONE' : entityType === 'customer' ? 'DUPLICATE_CUSTOMER_PHONE' : 'DUPLICATE_REP_PHONE'
       );
     }
+  }
+  if (normPhone) {
     assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId });
   }
 }
