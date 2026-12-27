@@ -3310,6 +3310,16 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
       if (inv.type === 'sales') {
         await assertSalesPricingPermissionsPgTx(client, actor, inv.saleChannel || updates.saleChannel, totals);
+        if (inv.status === 'confirmed' && inv.customerId) {
+          const minInfo = await resolveEffectiveMinOrderPgTx(client, inv.customerId, { lock: true });
+          if (minInfo?.isEnabled !== false && minInfo?.applies === true && minInfo?.source === 'customer_override' && Number(minInfo.effectiveMinAmount || 0) > 0) {
+            const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+            const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+            if (!check.allowed) {
+              throw new AppError(400, `لا يمكن تعديل الفاتورة: صافيها بعد الخصم (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى للعميل (${check.minOrderAmount} ج.م).`, 'MIN_ORDER_NOT_MET', check);
+            }
+          }
+        }
       }
 
       if (totals.grandTotal < round2(Number(inv.paidAmount || 0)) - 0.01) {
@@ -3629,6 +3639,16 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       inv.items
     );
     assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
+    if (inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId) {
+      const minInfo = resolveEffectiveMinOrderJsonTx(db, inv.customerId);
+      if (minInfo?.isEnabled !== false && minInfo?.applies === true && minInfo?.source === 'customer_override' && Number(minInfo.effectiveMinAmount || 0) > 0) {
+        const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+        const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+        if (!check.allowed) {
+          throw new AppError(400, `لا يمكن تعديل الفاتورة: صافيها بعد الخصم (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى للعميل (${check.minOrderAmount} ج.م).`, 'MIN_ORDER_NOT_MET', check);
+        }
+      }
+    }
     const oldCostByProd = new Map((inv.items || []).map((o) => [o.productId, Number(o.purchasePriceAtTime || 0)]));
     for (const it of totals.items) {
       const prod = (db.products || []).find((p) => p.id === it.productId);
