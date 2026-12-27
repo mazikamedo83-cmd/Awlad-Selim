@@ -92,7 +92,7 @@ const {
   ensureEmployeeCashboxJson,
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
-const { addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox } = invAdminMod;
+const { addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
 const { getSourceDocumentForReport } = reportsMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
@@ -239,6 +239,27 @@ async function runAll13Scenarios(modeLabel, mode) {
     const reportSource = await getSourceDocumentForReport('financial_transaction', financialTransfer.txId, actor);
     assert.equal(reportSource?.docType, 'cash_tx');
     assert.equal(reportSource?.document?.id, financialTransfer.txId);
+
+    const cashExpense = await executeCashOperation({
+      type: 'expense',
+      cashboxId: sourceBox.id,
+      amount: 10,
+      date: '2026-12-22',
+      category: 'اختبار ربط المستند',
+      notes: 'مصروف مرتبط بفاتورة أصلية',
+      relatedDocType: 'sales_invoice',
+      relatedDocId: 'SOURCE-SALES-001',
+      relatedDocNumber: 'INV-SOURCE-001',
+    }, actor);
+    assert.ok(cashExpense?.expenseIncomeRecord?.id);
+    const expenseSyncSource = await getSyncSourceDocument('expense_income', cashExpense.expenseIncomeRecord.id, actor);
+    assert.equal(expenseSyncSource?.document?.relatedDocType, 'sales_invoice');
+    assert.equal(expenseSyncSource?.document?.relatedDocId, 'SOURCE-SALES-001');
+    assert.equal(expenseSyncSource?.document?.relatedDocNumber, 'INV-SOURCE-001');
+    const expenseReportSource = await getSourceDocumentForReport('expense_income', cashExpense.expenseIncomeRecord.id, actor);
+    assert.equal(expenseReportSource?.docType, 'expense_income');
+    assert.equal(expenseReportSource?.document?.relatedDocId, 'SOURCE-SALES-001');
+
   });
 
   // Scenario 10 (Fresh DB check first): cb-in-transit must NEVER be auto-created
