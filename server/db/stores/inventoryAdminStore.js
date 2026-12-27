@@ -4986,8 +4986,14 @@ export async function createAdminUser(payload, actor) {
       }
 
       let sharedIdentityId;
+      let linkedEmployeeCashboxId;
       if (linkedEmployeeId) {
         await client.query('UPDATE employees SET user_id = $1 WHERE id = $2', [id, linkedEmployeeId]);
+        const linkedEmpStatus = await client.query('SELECT status, full_name FROM employees WHERE id = $1 LIMIT 1', [linkedEmployeeId]);
+        if (payload.isActive !== false && String(linkedEmpStatus.rows[0]?.status || '').toLowerCase() === 'active') {
+          const employeeCashbox = await ensureEmployeeCashboxPg(client, linkedEmployeeId, linkedEmpStatus.rows[0]?.full_name || fullName, id);
+          linkedEmployeeCashboxId = employeeCashbox?.id || undefined;
+        }
         sharedIdentityId = await alignEmployeeUserIdentityPgTx(client, {
           userId: id,
           employeeId: linkedEmployeeId,
@@ -5047,6 +5053,7 @@ export async function createAdminUser(payload, actor) {
         identityId: sanitized.identityId || sharedIdentityId,
         employeeId: sanitized.employeeId || linkedEmployeeId || undefined,
         ...(linkedEmployeeId ? { linkedEmployeeId } : {}),
+        ...(linkedEmployeeCashboxId ? { linkedCashboxId: linkedEmployeeCashboxId } : {}),
         ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
         ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
         ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
@@ -5201,9 +5208,14 @@ export async function createAdminUser(payload, actor) {
       resolvedLinkedRepId = autoRepId;
     }
 
+    let linkedEmployeeCashboxIdJson;
     let sharedIdentityIdJson;
     if (linkedEmployeeId && linkedEmpObj) {
       linkedEmpObj.userId = id;
+      if (payload.isActive !== false && String(linkedEmpObj.status || '').toLowerCase() === 'active') {
+        const employeeCashbox = ensureEmployeeCashboxJson(db, linkedEmployeeId);
+        linkedEmployeeCashboxIdJson = employeeCashbox?.id || undefined;
+      }
       sharedIdentityIdJson = alignEmployeeUserIdentityJsonTx(db, {
         userId: id,
         employeeId: linkedEmployeeId,
@@ -5262,6 +5274,7 @@ export async function createAdminUser(payload, actor) {
       ...sanitized,
       identityId: sharedIdentityIdJson,
       ...(linkedEmployeeId ? { linkedEmployeeId, employeeId: linkedEmployeeId } : {}),
+      ...(linkedEmployeeCashboxIdJson ? { linkedCashboxId: linkedEmployeeCashboxIdJson } : {}),
       ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
       ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
       ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
