@@ -4782,6 +4782,12 @@ export async function createAdminUser(payload, actor) {
     const user = await withTransaction(async (client) => {
       const dup = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
       if (dup.rows[0]) throw new AppError(409, 'اسم المستخدم مسجل مسبقًا', 'DUPLICATE_USERNAME');
+      const normalizedPhone = normalizePhoneDigits(payload.phone || '');
+      if (normalizedPhone) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-user-phone:${normalizedPhone}`]);
+        const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 LIMIT 1', [normalizedPhone]);
+        if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+      }
 
       const linkedEmployeeId = requestedLinkedEmployeeId;
       let linkedEmpRow = null;
@@ -5035,6 +5041,10 @@ export async function createAdminUser(payload, actor) {
     if (db.users.some((u) => String(u.username || '').toLowerCase() === username.toLowerCase())) {
       throw new AppError(409, 'اسم المستخدم مسجل مسبقًا', 'DUPLICATE_USERNAME');
     }
+    const normalizedPhone = normalizePhoneDigits(payload.phone || '');
+    if (normalizedPhone && db.users.some((u) => normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
+      throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+    }
 
     const linkedEmployeeId = requestedLinkedEmployeeId || undefined;
     let linkedEmpObj = null;
@@ -5285,6 +5295,14 @@ export async function updateAdminUser(userId, updates, actor) {
         }
       }
       const nextPhoneVal = updates.phone ?? cur.phone ?? '';
+      if (updates.phone !== undefined) {
+        const normalizedPhone = normalizePhoneDigits(nextPhoneVal);
+        if (normalizedPhone) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-user-phone:${normalizedPhone}`]);
+          const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPhone, userId]);
+          if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+        }
+      }
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
       const requestedEmpVal = hasEmpUpdate
         ? (String(updates.linkedEmployeeId ?? updates.employeeId ?? '').trim() || null)
@@ -5721,6 +5739,12 @@ export async function updateAdminUser(userId, updates, actor) {
     if (cur.role === 'admin' && effectiveRole === 'admin' && resolvedPerms.canManageUsers === false) {
       if ((db.users || []).filter((u) => u.role === 'admin' && u.isActive).length <= 1) {
         throw new AppError(409, 'لا يمكن سحب صلاحية إدارة المستخدمين من آخر مدير عام نشط', 'SUPER_ADMIN_PROTECTED');
+      }
+    }
+    if (updates.phone !== undefined) {
+      const normalizedPhone = normalizePhoneDigits(rest.phone ?? cur.phone ?? '');
+      if (normalizedPhone && (db.users || []).some((u) => u.id !== userId && normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
+        throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
       }
     }
     const oldSnapshotJson = {
