@@ -268,6 +268,33 @@ async function run() {
   assert.ok((allHiddenGuard.hiddenColumns?.length ?? 0) < 4, 'At least 1 column always stays visible');
   console.log('  [PASS] 8. Legacy config normalization & minimum 1 visible column guard');
 
+  // 8b. Built-in section offsets are sanitized, retained, and applied to generated print CSS.
+  const positionedSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    sectionOffsets: {
+      header: { x: 18, y: -12 },
+      meta: { x: -24, y: 30 },
+      table: { x: 36, y: 42 },
+      totals: { x: -18, y: 54 },
+      footer: { x: 12, y: -24 },
+    },
+  }, 'customer');
+  assert.deepEqual(positionedSettings.sectionOffsets?.table, { x: 36, y: 42 });
+  const positionedHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: positionedSettings,
+  });
+  assert.ok(positionedHtml.includes('transform: translate(18px, -12px)'), 'Header offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(-24px, 30px)'), 'Meta offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(36px, 42px)'), 'Items table offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(-18px, 54px)'), 'Totals offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(12px, -24px)'), 'Footer offset must reach print CSS');
+  const clampedSectionOffsets = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    sectionOffsets: { table: { x: 999, y: -999 } },
+  }, 'customer');
+  assert.deepEqual(clampedSectionOffsets.sectionOffsets?.table, { x: 120, y: -180 });
+  console.log('  [PASS] 8b. Built-in invoice section positions persist, clamp safely, and reach print CSS');
+
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
   const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');
   const { createCustomer, createProduct } = await import('../db/stores/catalogStore.js');
