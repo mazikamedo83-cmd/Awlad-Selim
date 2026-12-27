@@ -4604,6 +4604,85 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
     };
   }
 
+  if (cleanType === 'custody_expense' || cleanType === 'rep_custody_expense') {
+    let expense = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_expenses WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        expense = {
+          id: row.id,
+          expenseNumber: row.expense_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          category: row.category || '',
+          amount: round2(row.amount || 0),
+          expenseDate: row.expense_date ? String(row.expense_date).slice(0, 10) : '',
+          description: row.description || '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          status: row.status,
+          notes: row.notes || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          requestedByName: row.requested_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      expense = (readJsonDatabase().repCustodyExpenses || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!expense) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || expense.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_expense',
+      title: `مصروف عهدة رقم ${expense.expenseNumber || expense.id}`,
+      document: expense,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === expense.id),
+    };
+  }
+
+  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_collection' || cleanType === 'rep_custody_ledger') {
+    let entry = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_ledger WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        entry = {
+          id: row.id,
+          entryNumber: row.entry_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          entryType: row.entry_type,
+          amount: round2(row.amount || 0),
+          date: row.entry_date ? String(row.entry_date).slice(0, 10) : '',
+          partyName: row.related_customer_name || '',
+          status: row.status,
+          notes: row.notes || '',
+          relatedInvoiceId: row.related_invoice_id || undefined,
+          relatedInvoiceNumber: row.related_invoice_number || undefined,
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          createdBy: row.created_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      entry = (readJsonDatabase().repCustodyLedger || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!entry) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || entry.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_collection',
+      title: `تحصيل عهدة رقم ${entry.entryNumber || entry.id}`,
+      document: entry,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === entry.id),
+    };
+  }
+
   if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
     let transfer = null;
     if (await isPgMode()) {
