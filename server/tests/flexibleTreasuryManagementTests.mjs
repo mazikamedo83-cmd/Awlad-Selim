@@ -540,7 +540,7 @@ async function runAll13Scenarios(modeLabel, mode) {
     const reports = await getTreasuryReports(actor);
     assert.equal(reports.primaryCashboxId, mohamedId, 'Reports must point to the newly chosen primary cashbox');
     assert.equal(reports.primaryCashboxName, 'خزنة محمد الرئيسية');
-    assert.equal(Number(reports.totalFundsBreakdown.companyCashBalance), 20000, 'Total company cash must equal 15000 + 5000 after transfers');
+    assert.equal(Number(reports.totalFundsBreakdown.companyCashBalance), 20100, 'Total company cash includes the additional 100 opening-balance cashbox; inter-cashbox transfers preserve the aggregate');
     assert.equal(Number(reports.totalFundsBreakdown.inTransitBalance), 0, 'In-transit balance must remain 0');
 
     if (mode === 'pg') {
