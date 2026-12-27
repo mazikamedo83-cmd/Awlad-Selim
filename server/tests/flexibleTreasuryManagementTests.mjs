@@ -92,6 +92,7 @@ const {
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
 const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
+const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
 const results = [];
@@ -154,6 +155,54 @@ async function runAll13Scenarios(modeLabel, mode) {
       canManageCashboxes: true,
     },
   };
+
+  await runTest(`${modeLabel}: rep/employee cashboxes are created only on activation and suspended without deleting history`, async () => {
+    const inactiveRep = await addRepresentative({
+      name: `مندوب اختبار ${modeLabel}`,
+      phone: '01012345670',
+      status: 'inactive',
+    }, actor);
+    let accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.some((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id), false,
+      'Inactive representative must not receive an active personal cashbox');
+
+    await updateRepresentative(inactiveRep.id, { status: 'active' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    const repBox = accounts.find((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id);
+    assert.ok(repBox, 'Activating a representative must create the personal cashbox');
+    assert.equal(repBox.status, 'active');
+    await updateRepresentative(inactiveRep.id, { status: 'inactive' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    const suspendedRepBox = accounts.find((a) => a.id === repBox.id);
+    assert.ok(suspendedRepBox, 'Suspension must preserve the original cashbox record');
+    assert.equal(suspendedRepBox.status, 'suspended');
+    await updateRepresentative(inactiveRep.id, { status: 'active' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.find((a) => a.id === repBox.id)?.status, 'active',
+      'Reactivation must reuse the same cashbox and its ledger identity');
+
+    const inactiveEmployee = await addEmployee({
+      name: `موظف اختبار ${modeLabel}`,
+      jobTitle: 'اختبار',
+      phone: '01012345671',
+      status: 'inactive',
+    }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.some((a) => a.subtype === 'employee_cashbox' && a.employeeId === inactiveEmployee.id), false,
+      'Inactive employee must not receive a personal cashbox before activation');
+
+    await updateEmployee(inactiveEmployee.id, { status: 'active' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    const employeeBox = accounts.find((a) => a.subtype === 'employee_cashbox' && a.employeeId === inactiveEmployee.id);
+    assert.ok(employeeBox, 'Activating an employee must create the personal cashbox');
+    assert.equal(employeeBox.status, 'active');
+    await updateEmployee(inactiveEmployee.id, { status: 'inactive' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.find((a) => a.id === employeeBox.id)?.status, 'suspended');
+    await updateEmployee(inactiveEmployee.id, { status: 'active' }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.find((a) => a.id === employeeBox.id)?.status, 'active');
+  });
 
   // Scenario 10 (Fresh DB check first): cb-in-transit must NEVER be auto-created
   await runTest(`${modeLabel} #10: Fresh DB never auto-creates cb-in-transit (أموال بالطريق)`, async () => {
