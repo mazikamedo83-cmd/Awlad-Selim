@@ -434,6 +434,8 @@ async function runSuite(label, isPg) {
       });
       assert.equal(srRes.status, 201, `sales return failed: ${JSON.stringify(srRes.json)}`);
       salesReturnDoc = srRes.json.returnRecord || srRes.json.invoiceReturn || srRes.json;
+      assert.equal(salesReturnDoc.relatedDocType, 'sales');
+      assert.equal(salesReturnDoc.relatedDocId, createdSaleIds[0]);
 
       // 1 purchase return (credit on purchase 1: 2 cartons prod2 = 100 — must NOT be subtracted from cash netSettlementAmount!)
       const prRes = await req(baseUrl, 'POST', '/api/invoices/returns', {
@@ -448,6 +450,8 @@ async function runSuite(label, isPg) {
       });
       assert.equal(prRes.status, 201, `purchase return failed: ${JSON.stringify(prRes.json)}`);
       purchaseReturnDoc = prRes.json.returnRecord || prRes.json.invoiceReturn || prRes.json;
+      assert.equal(purchaseReturnDoc.relatedDocType, 'purchase');
+      assert.equal(purchaseReturnDoc.relatedDocId, createdPurchaseIds[0]);
 
       // 1 custody expense submitted by rep1 via rep custody endpoint
       const expRes = await req(baseUrl, 'POST', '/api/treasury/custody/expenses', {
