@@ -336,6 +336,13 @@ try {
     });
     assert.equal(cbRes.status, 201);
     cbMainId = cbRes.json.cashbox.id;
+    assert.equal(Number(cbRes.json.cashbox.openingBalance), 0, 'New cashboxes must ignore legacy opening-balance inputs');
+    assert.equal(Number(cbRes.json.cashbox.currentBalance), 0, 'New cashboxes must start at zero');
+    const seedDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: cbMainId, amount: 10000, date: '2026-12-22', category: 'إيداع تأسيسي فعلي', notes: 'إيداع مسجل لاختبار التكامل' },
+    });
+    assert.equal(seedDeposit.status, 201, 'Initial cash must enter only through an explicit deposit transaction');
 
     const supRes = await req(baseUrl, 'POST', '/api/admin/suppliers', {
       token: adminToken,
