@@ -549,6 +549,7 @@ export function buildDesignerDataContext(
     currentBalance?: number;
     notes?: string;
     currencyLabel?: string;
+    customEntities?: Record<string, Record<string, unknown>>;
   },
   company?: {
     companyName?: string;
