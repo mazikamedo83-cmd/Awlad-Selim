@@ -8151,7 +8151,7 @@ export async function updateEmployee(id, updates, actor = null) {
         if (dup.rows[0]) throw new AppError(409, 'كود الموظف مستخدم مسبقًا', 'DUPLICATE_EMPLOYEE_CODE');
       }
       const nextPhone = updates.phone ?? cur.phone ?? '';
-      assertValidEgyptianMobilePhone(nextPhone);
+      if (updates.phone !== undefined) assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.national_id ?? '';
       await assertNoSameRoleDuplicatesPgTx(client, {
         entityType: 'employee',
@@ -8258,7 +8258,7 @@ export async function updateEmployee(id, updates, actor = null) {
       empName = String(updates.name ?? cur.name).trim();
       if (!empName) throw new AppError(400, 'اسم الموظف مطلوب', 'INVALID_EMPLOYEE_NAME');
       const nextPhone = updates.phone ?? cur.phone ?? '';
-      assertValidEgyptianMobilePhone(nextPhone);
+      if (updates.phone !== undefined) assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.nationalId ?? '';
       assertNoSameRoleDuplicatesJsonTx(db, {
         entityType: 'employee',
