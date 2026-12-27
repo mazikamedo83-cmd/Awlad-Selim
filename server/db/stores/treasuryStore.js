@@ -3324,7 +3324,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
   const notes = cleanStr(input.notes, 1000);
   const requestedRelatedDocType = cleanStr(input.relatedDocType, 64);
   const requestedRelatedDocId = cleanStr(input.relatedDocId, 64);
-  const requestedRelatedDocNumber = cleanStr(input.relatedDocNumber, 128);
+  const requestedRelatedDocNumber = cleanStr(input.relatedDocNumber, 64);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
   if (await isPgMode()) {
