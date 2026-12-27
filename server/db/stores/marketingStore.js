@@ -365,7 +365,7 @@ function mapPgOfferRow(row, images = []) {
   const saleChannel = VALID_SALE_CHANNELS.has(row.sale_channel) ? row.sale_channel : 'both';
   const rawConflict = row.conflict_policy;
   const allowStacking = row.allow_stacking === true;
-  const conflictPolicy = allowStacking ? 'allow_stacking' : (rawConflict === 'highest_priority' ? 'highest_priority' : 'highest_discount');
+  const conflictPolicy = allowStacking ? 'allow_stacking' : 'highest_discount';
   return {
     id: row.id,
     internalName: row.internal_name || '',
@@ -544,7 +544,7 @@ async function readRawMarketingState() {
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((off) => {
         const allowStacking = off.allowStacking === true;
-        const conflictPolicy = allowStacking ? 'allow_stacking' : (off.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
+        const conflictPolicy = allowStacking ? 'allow_stacking' : 'highest_discount';
         return {
           ...off,
           internalName: off.internalName || '',
