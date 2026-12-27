@@ -4728,6 +4728,32 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    await runTrackedMigrationStep('09p_v37_source_document_references', 'v37', async () => {
+      const ddlStatements = [
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `CREATE INDEX IF NOT EXISTS idx_expenses_incomes_related_doc ON expenses_incomes(related_doc_type, related_doc_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_invoice_returns_related_doc ON invoice_returns(related_doc_type, related_doc_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_related_doc ON treasury_transfers(related_doc_type, related_doc_id)`,
+      ];
+      for (const stmt of ddlStatements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09p_v37_source_document_references');
+          }
+        }
+      }
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
