@@ -881,7 +881,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
             {([
               ['customerName', t('اسم العميل', 'Customer name')],
               ['customerPhone', t('هاتف العميل', 'Customer phone')],
+              ['invoiceNumber', t('رقم الفاتورة', 'Invoice number')],
               ['invoiceDate', t('تاريخ الفاتورة', 'Invoice date')],
+              ['repName', t('اسم المندوب', 'Representative name')],
+              ['saleChannelLabel', t('نوع البيع', 'Sale channel')],
+              ['paymentTypeLabel', t('طريقة الدفع', 'Payment method')],
             ] as Array<[InvoiceDesignerDataSource, string]>).map(([field, label]) => (
               <label key={field} className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
                 <input type="checkbox" checked={!activeDraft.hiddenFields?.includes(field)} onChange={(e) => toggleHiddenField(field, !e.target.checked)} />
@@ -1049,7 +1053,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                           {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['customerName', 'customerPhone', 'customerAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
                         </optgroup>
                         <optgroup label={t('بيانات المندوب', 'Representative record')}>
-                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => d.value === 'repName').map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['repName', 'issuedBy', 'warehouseName'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
                         </optgroup>
                         <optgroup label={t('بيانات الفاتورة', 'Invoice record')}>
                           {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['invoiceNumber','invoiceDate','invoiceTime','saleChannelLabel','paymentTypeLabel','itemsCount','totalPieces','subtotal','discountTotal','grandTotal','paidAmount','remainingAmount','previousBalance','currentBalance','notes'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
