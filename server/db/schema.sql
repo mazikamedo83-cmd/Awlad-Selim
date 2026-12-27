@@ -1927,6 +1927,8 @@ ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) N
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS conflict_policy VARCHAR(24) NOT NULL DEFAULT 'highest_discount';
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_cart_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS bundle_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_repeat BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_repeats_per_invoice INT NOT NULL DEFAULT 1;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_total_uses INT;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_uses_per_customer INT;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS usage_count INT NOT NULL DEFAULT 0;
