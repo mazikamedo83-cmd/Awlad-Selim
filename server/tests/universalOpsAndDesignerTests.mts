@@ -331,6 +331,53 @@ async function run() {
   assert.ok(customerBoundFieldHtml.includes('العميل المرتبط: عميل التجزئة الممتاز'), 'Custom field must resolve the selected customer record value');
   console.log('  [PASS] 8d. Custom invoice field resolves its selected customer data binding');
 
+  // 8e. Customer record fields (name/phone/address) resolve from the invoice's selected customer.
+  const customerRecordBindingSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    customElements: [
+      { id: 'bind-name', type: 'field', label: 'اسم السجل', dataSource: 'customerName', placement: 'meta', visible: true },
+      { id: 'bind-phone', type: 'field', label: 'هاتف السجل', dataSource: 'customerPhone', placement: 'meta', visible: true },
+      { id: 'bind-address', type: 'field', label: 'عنوان السجل', dataSource: 'customerAddress', placement: 'meta', visible: true },
+    ],
+  }, 'customer');
+  const customerRecordBindingHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customerRecordBindingSettings,
+  });
+  assert.ok(customerRecordBindingHtml.includes('اسم السجل: عميل التجزئة الممتاز'), 'Customer name binding uses the selected customer record');
+  assert.ok(customerRecordBindingHtml.includes('هاتف السجل: 01012345678'), 'Customer phone binding uses the selected customer record');
+  assert.ok(customerRecordBindingHtml.includes('عنوان السجل: شارع النيل - الزقازيق'), 'Customer address binding uses the selected customer record');
+  console.log('  [PASS] 8e. Customer name, phone and address bindings resolve from the selected customer');
+
+  // 8f. Column headings are editable and hidden totals/notes/address are omitted from actual print HTML.
+  const customizedRepSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_REP_PRINT_SETTINGS,
+    columnLabels: ['تسلسل', 'اسم الصنف الجديد', 'التصنيف', 'عدد العبوات', 'وحدة البيع', 'سعر العبوة', 'قيمة السطر'],
+    hiddenFields: ['customerAddress', 'subtotal', 'paidAmount', 'notes', 'warehouseName'],
+  }, 'rep');
+  const customizedRepHtml = buildRepPreparationHtml(bundle.repInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customizedRepSettings,
+  });
+  assert.ok(customizedRepHtml.includes('اسم الصنف الجديد'), 'Custom table heading is printed');
+  assert.ok(!customizedRepHtml.includes('data-field="subtotal"'), 'Hidden subtotal is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="paidAmount"'), 'Hidden paid amount is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="customerAddress"'), 'Hidden customer address is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="notes"'), 'Hidden invoice notes are omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="warehouseName"'), 'Hidden warehouse is omitted');
+  const customizedCustomerSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    columnLabels: ['اسم المجموعة', 'الكمية الإجمالية', 'وحدة الصنف', 'القيمة النهائية'],
+    hiddenFields: ['grandTotal', 'previousBalance', 'remainingAmount', 'currentBalance'],
+  }, 'customer');
+  const customizedCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customizedCustomerSettings,
+  });
+  assert.ok(customizedCustomerHtml.includes('اسم المجموعة'), 'Customer column heading is editable');
+  assert.ok(!customizedCustomerHtml.includes('data-field="grandTotal"'), 'Hidden customer grand total is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="previousBalance"'), 'Hidden previous balance is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="remainingAmount"'), 'Hidden remaining amount is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="currentBalance"'), 'Hidden current balance is omitted');
+  console.log('  [PASS] 8f. Custom column labels and per-copy field visibility reach generated print HTML');
+
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
   const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');
   const { createCustomer, createProduct } = await import('../db/stores/catalogStore.js');
