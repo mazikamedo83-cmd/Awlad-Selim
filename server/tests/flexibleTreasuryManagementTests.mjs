@@ -66,6 +66,7 @@ const jsonMod = await import('../db/jsonLedger.js');
 const authMod = await import('../db/stores/authStore.js');
 const treasuryMod = await import('../db/stores/treasuryStore.js');
 const invAdminMod = await import('../db/stores/inventoryAdminStore.js');
+const reportsMod = await import('../db/stores/reportsStore.js');
 const transferSettleMod = await import('../db/stores/transferSettlementStore.js');
 
 const {
@@ -92,6 +93,7 @@ const {
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
 const { addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox } = invAdminMod;
+const { getSourceDocumentForReport } = reportsMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
 const results = [];
@@ -234,6 +236,9 @@ async function runAll13Scenarios(modeLabel, mode) {
     assert.equal(sourceDoc?.document?.id, financialTransfer.txId);
     assert.equal(sourceDoc?.document?.type, 'transfer');
     assert.equal(sourceDoc?.document?.amount, 25);
+    const reportSource = await getSourceDocumentForReport('financial_transaction', financialTransfer.txId, actor);
+    assert.equal(reportSource?.docType, 'cash_tx');
+    assert.equal(reportSource?.document?.id, financialTransfer.txId);
   });
 
   // Scenario 10 (Fresh DB check first): cb-in-transit must NEVER be auto-created
@@ -322,6 +327,9 @@ async function runAll13Scenarios(modeLabel, mode) {
     const sourceDoc = await getSyncSourceDocument('treasury_transfer', trf1.id, actor);
     assert.equal(sourceDoc?.document?.id, trf1.id, 'Treasury transfer must be available through original-source lookup');
     assert.equal(sourceDoc?.docType, 'treasury_transfer');
+    const reportSource = await getSourceDocumentForReport('treasury_transfer', trf1.id, actor);
+    assert.equal(reportSource?.docType, 'treasury_transfer');
+    assert.equal(reportSource?.document?.id, trf1.id);
 
     // Repeat with same idempotency key — must not double charge
     const trfDup = await createTreasuryTransfer({
