@@ -1398,7 +1398,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   }
 
   const rawAllowStacking =
-    payload.allowStacking !== undefined ? Boolean(payload.allowStacking) : undefined;
+    payload.allowStacking === true ? true : payload.allowStacking === false ? false : undefined;
   let conflictPolicy =
     payload.conflictPolicy !== undefined
       ? String(payload.conflictPolicy || 'highest_discount').trim()
@@ -4349,7 +4349,7 @@ export async function getPublishedMarketingCatalogForActor(
         buyQty: Math.max(0, Number(off.buyQty || 0)),
         getQty: Math.max(0, Number(off.getQty || 0)),
         terms: off.terms || '',
-        allowStacking: Boolean(off.allowStacking),
+        allowStacking: off.allowStacking === true,
         saleChannel: off.saleChannel || 'both',
         conflictPolicy: off.allowStacking === true ? 'allow_stacking' : 'highest_discount',
         minCartTotal: round2(Number(off.minCartTotal || 0)),
