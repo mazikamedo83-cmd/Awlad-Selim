@@ -1439,6 +1439,9 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
         actorIdentityId: actorCtxJson.actorIdentityId,
         actorEmployeeId: actorCtxJson.actorEmployeeId,
         actingRole: actorCtxJson.actingRole,
+        relatedDocType,
+        relatedDocId,
+        relatedDocNumber,
         createdAt: now,
       },
       {
@@ -8452,7 +8455,7 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     amount: amt,
     date: dateStr,
   });
-  const requestMeta = { category, notes, recipientOrPayer };
+  const requestMeta = { category, notes, recipientOrPayer, relatedDocType, relatedDocId, relatedDocNumber };
   const hasPayloadConflict = (existingDup) => {
     if (!existingDup) return false;
     if (existingDup.requestFingerprint && existingDup.requestFingerprint !== requestFingerprint) {
