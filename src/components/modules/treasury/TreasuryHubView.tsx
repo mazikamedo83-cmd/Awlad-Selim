@@ -935,7 +935,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   <th className="p-3">التصنيف</th>
                   <th className="p-3">رقم الحساب</th>
                   <th className="p-3">المسؤول</th>
-                  <th className="p-3">الرصيد الافتتاحي</th>
                   <th className="p-3">الرصيد الحالي</th>
                   <th className="p-3">الحالة</th>
                   <th className="p-3">إجراءات</th>
@@ -971,7 +970,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       <td className="p-3 text-slate-600">{SUBTYPE_LABELS[acc.subtype] || acc.subtype}</td>
                       <td className="p-3 font-mono text-xs text-slate-500">{acc.accountNumber || '-'}</td>
                       <td className="p-3 text-slate-600">{acc.responsibleUserName || '-'}</td>
-                      <td className="p-3">{fmtMoney(acc.openingBalance)}</td>
                       <td className="p-3 font-bold text-slate-900">{fmtMoney(acc.currentBalance)}</td>
                       <td className="p-3">
                         <span
