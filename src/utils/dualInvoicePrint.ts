@@ -115,6 +115,7 @@ export interface InvoiceCopyPrintSettings {
   tableToTotalsSpacingPx: number;
   columnWidthsPct: number[];
   columnOrder?: number[];
+  columnLabels?: string[];
   hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -1621,7 +1622,7 @@ export function buildRepPreparationHtml(
       const tableHeader = `<tr>${safeRepColIndices
         .map((i) => {
           const meta = repHeaderLabels[i];
-          return `<th${meta.isNum ? ' class="num"' : ''} style="width:${repScaledWidth(i)}%;">${meta.label}</th>`;
+          return `<th${meta.isNum ? ' class="num"' : ''} style="width:${repScaledWidth(i)}%;">${escapeHtml(repPs?.columnLabels?.[i] || meta.label)}</th>`;
         })
         .join('')}</tr>`;
 
@@ -1906,7 +1907,7 @@ export function buildCustomerConsolidatedHtml(
         ${safeCustColIndices
           .map((i) => {
             const meta = custHeaderLabels[i];
-            return `<th${meta.isNum ? ' class="num"' : ''} style="width:${custScaledWidth(i)}%;">${meta.label}</th>`;
+            return `<th${meta.isNum ? ' class="num"' : ''} style="width:${custScaledWidth(i)}%;">${escapeHtml(custPs?.columnLabels?.[i] || meta.label)}</th>`;
           })
           .join('')}
       </tr>
