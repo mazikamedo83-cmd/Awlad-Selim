@@ -3710,7 +3710,7 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
           id, expNo, clientUuid, rawIdem, representativeId, repRes.rows[0]?.name || '',
           repCb.id, category, amount, expenseDate, description, attachmentName, attachmentDataRef,
           actor?.id || null, actorName, repTrLink.id, repTrLink.requestNumber,
-          cleanStr(input.relatedDocType, 64), cleanStr(input.relatedDocId, 64), cleanStr(input.relatedDocNumber, 64),
+          cleanStr(input.relatedDocType, 48), cleanStr(input.relatedDocId, 64), cleanStr(input.relatedDocNumber, 64),
         ]
       );
       const result = mapPgCustodyExpense(ins.rows[0]);
@@ -3749,7 +3749,7 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       attachmentDataRef,
       status: 'pending',
       linkedExpenseIncomeId: null,
-      relatedDocType: cleanStr(input.relatedDocType, 64),
+      relatedDocType: cleanStr(input.relatedDocType, 48),
       relatedDocId: cleanStr(input.relatedDocId, 64),
       relatedDocNumber: cleanStr(input.relatedDocNumber, 64),
       linkedRepTransferId: repTrLink.id,
