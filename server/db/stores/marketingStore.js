@@ -3346,7 +3346,7 @@ export function evaluateCartPricingAndOffers({
       badgeText: offer.badgeText || '',
       discountType: offer.discountType || 'none',
       saleChannel: offer.saleChannel || 'both',
-      conflictPolicy: offer.conflictPolicy || 'highest_discount',
+      conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
       discountAmount: 0,
       giftValue: 0,
       freeGiftQty: 0,
@@ -3474,7 +3474,7 @@ export function evaluateCartPricingAndOffers({
             giftValue: round2(freeQty * line.regularUnitPrice),
             priority: Number(offer.priority || 0),
             sortOrder: Number(offer.sortOrder || 0),
-            conflictPolicy: offer.conflictPolicy || 'highest_discount',
+            conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
           };
         })
         .filter((g) => g.freeQty > 0);
@@ -3489,7 +3489,7 @@ export function evaluateCartPricingAndOffers({
         });
         const bestGift = giftCandidates[0];
         line.hasFreeGiftApplied = true;
-        line.allowStackingGiftAndDiscount = Boolean(bestGift.offer.allowStacking || bestGift.offer.conflictPolicy === 'allow_stacking');
+        line.allowStackingGiftAndDiscount = bestGift.offer.allowStacking === true;
         freeGiftItems.push({
           productId: line.productId,
           productCode: line.productCode,
@@ -4358,7 +4358,7 @@ export async function getPublishedMarketingCatalogForActor(
         terms: off.terms || '',
         allowStacking: Boolean(off.allowStacking),
         saleChannel: off.saleChannel || 'both',
-        conflictPolicy: off.conflictPolicy || (off.allowStacking ? 'allow_stacking' : 'highest_discount'),
+        conflictPolicy: off.allowStacking === true ? (off.conflictPolicy || 'allow_stacking') : 'highest_discount',
         minCartTotal: round2(Number(off.minCartTotal || 0)),
         bundleItems: normalizeBundleItems(off.bundleItems),
         allowRepeat: off.allowRepeat === true,
