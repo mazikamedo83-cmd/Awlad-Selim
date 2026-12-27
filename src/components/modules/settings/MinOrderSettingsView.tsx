@@ -19,8 +19,8 @@ export const MinOrderSettingsView: React.FC = () => {
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#9DB4D6] mt-0.5">
               {t(
-                'تحكم كامل في تفعيل الحد الأدنى لطلبات المتجر وتحديد العملاء المشمولين والمستثنين والحدود المخصصة بالجنيه المصري (ج.م).',
-                'Full control over storefront minimum order enforcement, customer targeting, exemptions, and custom EGP limits.'
+                'لا يوجد حد عام؛ يتم تحديد حد مستقل لكل عميل عند تفعيله أو تعديل حسابه، مع الحفاظ على العملاء بلا حد.',
+                'No global minimum; assign an individual EGP limit when activating or editing each customer, while leaving other customers unrestricted.'
               )}
             </p>
           </div>
