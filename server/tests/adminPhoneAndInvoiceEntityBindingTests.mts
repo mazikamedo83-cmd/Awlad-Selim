@@ -31,7 +31,7 @@ assert.throws(
   'A duplicate customer profile must still be rejected'
 );
 assert.doesNotThrow(
-  () => assertNoSameRoleDuplicatesJsonTx(rolePhoneDb as never, { entityType: 'customer', excludeEntityId: 'CUS-1' as null, phone: '01012345678', linkedUserId: 'USR-1' as null }),
+  () => assertNoSameRoleDuplicatesJsonTx(rolePhoneDb as never, { entityType: 'customer', excludeEntityId: 'CUS-1' as never, phone: '01012345678', linkedUserId: 'USR-1' as never }),
   'A customer profile may share its linked login user phone'
 );
 
