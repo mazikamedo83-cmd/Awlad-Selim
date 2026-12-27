@@ -203,6 +203,10 @@ try {
     const firstId = 'phone_guard_customer_001';
     const duplicateId = 'phone_guard_rep_001';
     const invalidId = 'phone_guard_invalid_001';
+    const profileCustomerId = 'phone_guard_profile_customer';
+    const profileRepId = 'phone_guard_profile_rep';
+    const profileInvalidId = 'phone_guard_profile_invalid';
+    const profileUserId = 'phone_guard_profile_user';
     try {
       await pool.query(
         `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
@@ -229,8 +233,40 @@ try {
         ),
         (err) => err?.code === '23514' && err?.constraint === 'users_egyptian_mobile_format'
       );
+
+      await pool.query(
+        `INSERT INTO customers (id, code, name, phone, normalized_phone)
+         VALUES ($1, $2, $3, $4, '')`,
+        [profileCustomerId, profileCustomerId, 'Profile Phone Guard Customer', '01012345679']
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO representatives (id, code, name, phone, normalized_phone)
+           VALUES ($1, $2, $3, $4, '')`,
+          [profileRepId, profileRepId, 'Profile Phone Guard Rep', '01012345679']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'global_phone_customers_unique'
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'representative', TRUE, $4, '')`,
+          [profileUserId, profileUserId, 'Profile Phone Guard User', '01012345679']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'global_phone_customers_unique'
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO customers (id, code, name, phone, normalized_phone)
+           VALUES ($1, $2, $3, $4, '')`,
+          [profileInvalidId, profileInvalidId, 'Profile Phone Guard Invalid', '0101234567']
+        ),
+        (err) => err?.code === '23514' && err?.constraint === 'profile_egyptian_mobile_format'
+      );
     } finally {
-      await pool.query('DELETE FROM users WHERE id = ANY($1::varchar[])', [[firstId, duplicateId, invalidId]]);
+      await pool.query('DELETE FROM users WHERE id = ANY($1::varchar[])', [[firstId, duplicateId, invalidId, profileUserId]]);
+      await pool.query('DELETE FROM representatives WHERE id = $1', [profileRepId]);
+      await pool.query('DELETE FROM customers WHERE id = ANY($1::varchar[])', [[profileCustomerId, profileInvalidId]]);
     }
   });
 
