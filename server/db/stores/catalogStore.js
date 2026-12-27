@@ -843,10 +843,12 @@ export async function updateCustomer(customerId, updates, actor) {
     if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
       assertValidEgyptianMobilePhone(nextPhoneSet.nextPrimary);
       nextPhoneSet.nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
-      const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPhoneSet.nextPrimary);
-      if (normalizedPrimaryPhone && db.customers.some((customer) => customer.id !== customerId && normalizePhoneDigitsShared(customer.phone || '') === normalizedPrimaryPhone)) {
-        throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
-      }
+      assertNoSameRoleDuplicatesJsonTx(db, {
+        entityType: 'customer',
+        excludeEntityId: customerId,
+        phone: nextPhoneSet.nextPrimary,
+        linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
+      });
     }
     if (!isRepActor && updates.userId && updates.userId !== cur.userId && db.customers.some((c) => c.userId === updates.userId && c.id !== customerId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط بعميل آخر', 'USER_ALREADY_LINKED');
