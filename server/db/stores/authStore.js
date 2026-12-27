@@ -1350,6 +1350,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
   const rawIdemKey = String(payload.idempotencyKey || payload.operationId || meta.idempotencyKey || '').trim();
   const scopedIdem = buildScopedIdemKey('POST /api/auth/register', { id: 'anon' }, rawIdemKey);
   const normPhone = normalizeRegPhone(phone);
+  if (!/^01[0-9]{9}$/.test(normPhone)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
   const payloadDigest = sha256Hex(`${role}::${cleanUsernameLower}::${normPhone}`);
   const installationId = await ensureInstallationId();
 
@@ -1380,7 +1383,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         // Cross-process PostgreSQL transaction advisory locks on username & phone
         await acquirePgTxAdvisoryLock(client, 849202, toAdvisoryLockInt32(`u:${cleanUsernameLower}`));
         if (normPhone) {
-          await acquirePgTxAdvisoryLock(client, 849203, toAdvisoryLockInt32(`p:${role}:${normPhone}`));
+          await acquirePgTxAdvisoryLock(client, 849203, toAdvisoryLockInt32(`p:${normPhone}`));
         }
 
         if (scopedIdem) {
@@ -1396,8 +1399,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         }
         if (normPhone) {
           const dupPhoneUser = await client.query(
-            `SELECT id FROM users WHERE role = $1 AND normalized_phone = $2 AND normalized_phone <> '' LIMIT 1`,
-            [role, normPhone]
+            `SELECT id FROM users WHERE normalized_phone = $1 AND normalized_phone <> '' LIMIT 1`,
+            [normPhone]
           );
           if (dupPhoneUser.rows[0]) {
             throw new AppError(
