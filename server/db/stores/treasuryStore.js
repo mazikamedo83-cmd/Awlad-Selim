@@ -1968,6 +1968,12 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
   const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
   const scopedIdem = buildScopedIdemKey('POST:/api/treasury/transfers', actor, rawIdem);
   const notes = cleanStr(input.notes, 1000);
+  const relatedDocType = cleanStr(input.relatedDocType, 64) || null;
+  const relatedDocId = cleanStr(input.relatedDocId, 64) || null;
+  const relatedDocNumber = cleanStr(input.relatedDocNumber, 64) || null;
+  if ((relatedDocId && !relatedDocType) || (relatedDocNumber && !relatedDocType)) {
+    throw new AppError(400, 'يجب تحديد نوع المستند عند ربط التحويل بمستند أصلي', 'INVALID_SOURCE_DOCUMENT_LINK');
+  }
   const attachmentName = cleanStr(input.attachmentName, 200);
   const attachmentDataRef = cleanStr(input.attachmentDataRef, 2000);
   const originDeviceId = cleanStr(input.originDeviceId, 64) || null;
@@ -2146,9 +2152,9 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           const expId = generateServerId('EXP');
           const expNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
           await client.query(
-            `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id)
-             VALUES ($1,$2,'expense','رسوم تحويلات بنكية ومالية',$3,$4,$5,$6,'cash',$7,$8,$9)`,
-            [expId, expNo, feeAmount, transferDate, sourceCb.id, sourceCb.name, `رسوم تحويل مالي ${transferNumber}`, actorName, actor?.id || null]
+            `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, related_doc_type, related_doc_id, related_doc_number)
+             VALUES ($1,$2,'expense','رسوم تحويلات بنكية ومالية',$3,$4,$5,$6,'cash',$7,$8,$9,'treasury_transfer',$10,$11)`,
+            [expId, expNo, feeAmount, transferDate, sourceCb.id, sourceCb.name, `رسوم تحويل مالي ${transferNumber}`, actorName, actor?.id || null, id, transferNumber]
           );
         }
 
@@ -2178,7 +2184,8 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           receiver_user_id, receiver_name, approved_by_user_id, approved_by_name,
           sent_at, approved_at, received_at, affects_pnl, notes,
           attachment_name, attachment_data_ref, audit_trail, origin_device_id,
-          linked_rep_transfer_id, linked_rep_transfer_number
+          linked_rep_transfer_id, linked_rep_transfer_number,
+          related_doc_type, related_doc_id, related_doc_number
         ) VALUES (
           $1,$2,$3,$4,$5,
           $6,$7,$8,$9,
@@ -2188,7 +2195,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           $23,$24,$25,$26,
           $27,$28,$29,FALSE,$30,
           $31,$32,$33::jsonb,$34,
-          $35,$36
+          $35,$36,$37,$38,$39
         ) RETURNING *`,
         [
           id, transferNumber, clientUuid, rawIdem, transferType,
@@ -2201,6 +2208,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           sentAt, approvedAt, receivedAt, notes,
           attachmentName, attachmentDataRef, JSON.stringify(trail), originDeviceId,
           repTrLink.id, repTrLink.requestNumber,
+          relatedDocType, relatedDocId, relatedDocNumber,
         ]
       );
       const transfer = mapPgTransfer(insRes.rows[0]);
@@ -2433,6 +2441,9 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       isReversal: false,
       affectsPnl: false,
       notes,
+      relatedDocType,
+      relatedDocId,
+      relatedDocNumber,
       attachmentName,
       attachmentDataRef,
       auditTrail: trail,
@@ -2667,9 +2678,9 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
           const expId = generateServerId('EXP');
           const expNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
           await client.query(
-            `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id)
-             VALUES ($1,$2,'expense','رسوم تحويلات بنكية ومالية',$3,$4,$5,$6,'cash',$7,$8,$9)`,
-            [expId, expNo, trf.feeAmount, todayIso(), sourceCb.id, sourceCb.name, `رسوم تحويل مالي ${trf.transferNumber}`, actorName, actor?.id || null]
+            `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, related_doc_type, related_doc_id, related_doc_number)
+             VALUES ($1,$2,'expense','رسوم تحويلات بنكية ومالية',$3,$4,$5,$6,'cash',$7,$8,$9,'treasury_transfer',$10,$11)`,
+            [expId, expNo, trf.feeAmount, todayIso(), sourceCb.id, sourceCb.name, `رسوم تحويل مالي ${trf.transferNumber}`, actorName, actor?.id || null, trf.id, trf.transferNumber]
           );
         }
       }
