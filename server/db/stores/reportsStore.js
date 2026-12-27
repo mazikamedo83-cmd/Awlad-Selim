@@ -4612,24 +4612,30 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
     if (!transfer) return null;
 
     if (isRep) {
-      const ownRep = await getRepresentativeByUserId(actor.id);
-      if (!ownRep) return null;
+      let ownRepId = null;
+      if (await isPgMode()) {
+        const ownRepResult = await getPool().query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id]);
+        ownRepId = ownRepResult.rows[0]?.id || null;
+      } else {
+        ownRepId = (readJsonDatabase().representatives || []).find((x) => x.userId === actor.id)?.id || null;
+      }
+      if (!ownRepId) return null;
       const relatedRep =
-        (transfer.source_rep_id || transfer.sourceRepId) === ownRep.id ||
-        (transfer.target_rep_id || transfer.targetRepId) === ownRep.id;
+        (transfer.source_rep_id || transfer.sourceRepId) === ownRepId ||
+        (transfer.target_rep_id || transfer.targetRepId) === ownRepId;
       let ownsCashbox = false;
       const sourceCashboxId = transfer.source_cashbox_id || transfer.sourceCashboxId;
       const targetCashboxId = transfer.target_cashbox_id || transfer.targetCashboxId;
       if (await isPgMode()) {
         const owned = await getPool().query(
           `SELECT id FROM cashboxes WHERE id = ANY($1::varchar[]) AND representative_id = $2 AND subtype = 'rep_cashbox'`,
-          [[sourceCashboxId, targetCashboxId].filter(Boolean), ownRep.id]
+          [[sourceCashboxId, targetCashboxId].filter(Boolean), ownRepId]
         );
         ownsCashbox = owned.rows.length > 0;
       } else {
         ownsCashbox = (readJsonDatabase().cashboxes || []).some((x) =>
           [sourceCashboxId, targetCashboxId].includes(x.id) &&
-          x.representativeId === ownRep.id && x.subtype === 'rep_cashbox'
+          x.representativeId === ownRepId && x.subtype === 'rep_cashbox'
         );
       }
       if (!relatedRep && !ownsCashbox) return null;
