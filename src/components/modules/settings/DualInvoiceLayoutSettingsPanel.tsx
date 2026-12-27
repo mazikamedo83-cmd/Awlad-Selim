@@ -32,6 +32,7 @@ import {
   type InvoiceDesignerDataSource,
   type InvoiceDesignerElement,
   type InvoiceDesignerPlacement,
+  type InvoiceLayoutSection,
 } from '../../../utils/dualInvoicePrint';
 
 export interface DualInvoiceLayoutSettingsPanelProps {
@@ -75,6 +76,7 @@ interface CopyDraftStrings {
   showTotalPieces: boolean;
   showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
+  sectionOffsets: Partial<Record<InvoiceLayoutSection, { x: number; y: number }>>;
   paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
 
@@ -108,6 +110,7 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   showTotalPieces: cfg.showTotalPieces !== false,
   showLastThreePrices: cfg.showLastThreePrices === true,
   customElements: Array.isArray(cfg.customElements) ? cfg.customElements.map((el) => ({ ...el })) : [],
+  sectionOffsets: cfg.sectionOffsets ? { ...cfg.sectionOffsets } : {},
   paperLayouts: cfg.paperLayouts ? { ...cfg.paperLayouts } : undefined,
 });
 
@@ -229,6 +232,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           showTotalPieces: d.showTotalPieces,
           showLastThreePrices: role === 'rep' ? d.showLastThreePrices : false,
           customElements: d.customElements,
+          sectionOffsets: d.sectionOffsets,
           paperLayouts: d.paperLayouts,
         },
         errs: {},
@@ -366,6 +370,10 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
       visible: true,
     };
     updateActive({ customElements: [...activeDraft.customElements, newEl] });
+  };
+
+  const updateSectionOffset = (section: InvoiceLayoutSection, x: number, y: number) => {
+    updateActive({ sectionOffsets: { ...(activeDraft.sectionOffsets || {}), [section]: { x: Math.max(-120, Math.min(120, x)), y: Math.max(-180, Math.min(180, y)) } } });
   };
 
   const updateDesignerElement = (id: string, patch: Partial<InvoiceDesignerElement>) => {
@@ -870,6 +878,26 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
             <div className="absolute inset-x-[7%] top-[30%] h-[25%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400">{t('جدول الأصناف — إعداداته من قسم الأعمدة', 'ITEMS TABLE — configure columns below')}</div>
             <div className="absolute inset-x-[7%] top-[59%] h-[12%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400">{t('الإجماليات والمدفوع والمتبقي', 'TOTALS / PAID / REMAINING')}</div>
             <div className="absolute inset-x-[7%] bottom-[5%] border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-400">{t('التذييل والتوقيع', 'FOOTER / SIGNATURE')}</div>
+            {(['header', 'meta', 'table', 'totals', 'footer'] as InvoiceLayoutSection[]).map((section) => {
+              const sectionLabels: Record<InvoiceLayoutSection, string> = {
+                header: t('رأس الفاتورة', 'Invoice header'), meta: t('بيانات العميل', 'Customer details'),
+                table: t('جدول الأصناف', 'Items table'), totals: t('الإجماليات', 'Totals'), footer: t('التذييل', 'Footer'),
+              };
+              const bases: Record<InvoiceLayoutSection, number> = { header: 7, meta: 20, table: 42, totals: 68, footer: 89 };
+              const offset = activeDraft.sectionOffsets?.[section] || { x: 0, y: 0 };
+              const isDragging = canvasDrag?.id === `section:${section}`;
+              const left = Math.max(2, Math.min(88, 50 + offset.x / 5 + (isDragging ? canvasDrag!.deltaX / 5 : 0)));
+              const top = Math.max(2, Math.min(94, bases[section] + offset.y / 5 + (isDragging ? canvasDrag!.deltaY / 5 : 0)));
+              return <div key={section} role="button" tabIndex={0}
+                onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: `section:${section}`, startX: event.clientX, startY: event.clientY, offsetX: offset.x, offsetY: offset.y, deltaX: 0, deltaY: 0 }); }}
+                onPointerMove={(event) => { if (canvasDrag?.id === `section:${section}`) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                onPointerUp={() => { if (canvasDrag?.id === `section:${section}`) { updateSectionOffset(section, canvasDrag.offsetX + canvasDrag.deltaX, canvasDrag.offsetY + canvasDrag.deltaY); setCanvasDrag(null); } }}
+                onPointerCancel={() => setCanvasDrag(null)}
+                className={`absolute z-20 flex min-h-6 items-center justify-center rounded border-2 border-dashed px-2 text-center text-[9px] font-black shadow-sm touch-none select-none cursor-grab ${isDragging ? 'border-amber-500 bg-amber-100' : 'border-emerald-600 bg-emerald-50/95 text-emerald-900'}`}
+                style={{ left: `${left}%`, top: `${top}%`, width: section === 'table' ? '86%' : '76%', transform: 'translateX(-50%)' }}>
+                {sectionLabels[section]}
+              </div>;
+            })}
             {activeDraft.customElements.filter((el) => el.visible !== false).map((el) => {
               const slotTop: Record<InvoiceDesignerPlacement, number> = { header: 9, meta: 21, after_table: 57, totals: 73, footer: 88 };
               const baseTop = slotTop[el.placement || 'after_table'] ?? 57;
@@ -890,7 +918,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               );
             })}
           </div>
-          <p className="text-[10px] text-slate-500">{t('مواضع العناصر المحفوظة تُطبّق على نفس عناصر الطباعة الحالية. تحريك الجدول والأقسام الأساسية له إعدادات مستقلة حالياً.', 'Saved custom-element offsets are applied to the existing print elements. Core table and section positioning still use their current dedicated settings.')}</p>
+          <p className="text-[10px] text-slate-500">{t('اسحب علامات الأقسام الخضراء والعناصر الزرقاء. تُحفظ مواضع الأقسام ضمن إعدادات طباعة الفاتورة.', 'Drag the green section guides and blue custom elements. Section positions are saved with the invoice print settings.')}</p>
         </div>
 
         {activeDraft.customElements.length === 0 ? (
