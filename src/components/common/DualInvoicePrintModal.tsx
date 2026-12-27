@@ -76,6 +76,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     invoiceReturns,
     invoices,
     customers,
+    suppliers,
     settings,
   } = useData();
   const { t, language } = usePreferences();
@@ -152,6 +153,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     [customers, invoice?.customerId]
   );
 
+  const supplierRecord = useMemo(
+    () => (invoice?.supplierId ? suppliers.find((s) => s.id === invoice.supplierId) : undefined),
+    [suppliers, invoice?.supplierId]
+  );
+
   const realBalances = useMemo(() => {
     if (!invoice || !customerRecord) return { previousBalance: undefined, currentBalance: undefined };
     const bal = Number(customerRecord.currentBalance);
@@ -186,6 +192,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       customerPhone: customerRecord?.phone,
       customerAddress: customerRecord?.address,
       customerRecord: customerRecord ? ({ ...customerRecord } as unknown as Record<string, unknown>) : undefined,
+      supplierRecord: supplierRecord ? ({ ...supplierRecord } as unknown as Record<string, unknown>) : undefined,
       companyRecord: {
         companyName: settings.companyName,
         companySubtitle: settings.companySubtitle,
@@ -209,6 +216,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     warehouses,
     invoiceReturns,
     customerRecord,
+    supplierRecord,
     settings.companyName,
     settings.companySubtitle,
     settings.phone1,
