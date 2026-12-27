@@ -644,6 +644,22 @@ async function runSuite(label, isPg) {
       assert.equal(srcSale.status, 200);
       assert.equal(srcSale.json.document?.id, createdSaleIds[0]);
 
+      const srcPurchase = await req(baseUrl, 'GET', `/api/sync/source-document?docType=purchase_invoice&docId=${encodeURIComponent(createdPurchaseIds[0])}`, { token: adminToken });
+      assert.equal(srcPurchase.status, 200);
+      assert.equal(srcPurchase.json.document?.id, createdPurchaseIds[0]);
+
+      const srcSalesReturn = await req(baseUrl, 'GET', `/api/sync/source-document?docType=sales_return&docId=${encodeURIComponent(salesReturnDoc.id)}`, { token: adminToken });
+      assert.equal(srcSalesReturn.status, 200);
+      assert.equal(srcSalesReturn.json.document?.id, salesReturnDoc.id);
+
+      const srcPurchaseReturn = await req(baseUrl, 'GET', `/api/sync/source-document?docType=purchase_return&docId=${encodeURIComponent(purchaseReturnDoc.id)}`, { token: adminToken });
+      assert.equal(srcPurchaseReturn.status, 200);
+      assert.equal(srcPurchaseReturn.json.document?.id, purchaseReturnDoc.id);
+
+      const srcRepTransfer = await req(baseUrl, 'GET', `/api/sync/source-document?docType=rep_transfer&docId=${encodeURIComponent(repCashTransferDoc.id)}`, { token: adminToken });
+      assert.equal(srcRepTransfer.status, 200);
+      assert.equal(srcRepTransfer.json.document?.id, repCashTransferDoc.id);
+
       // Integrated report deduplicates expenses and computes cash-only net settlement
       const repReport = await req(baseUrl, 'GET', `/api/inventory/rep-item-transfers/report?search=${encodeURIComponent(transferOrder.requestNumber)}`, { token: adminToken });
       assert.equal(repReport.status, 200);
