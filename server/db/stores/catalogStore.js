@@ -74,11 +74,7 @@ function assertValidEgyptianMobilePhone(rawPhone) {
 }
 
 export function normalizePhoneDigits(rawPhone) {
-  let digits = String(rawPhone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0020') && digits.length >= 13) digits = '0' + digits.slice(4);
-  else if (digits.startsWith('20') && digits.length >= 12) digits = '0' + digits.slice(2);
-  return digits;
+  return normalizePhoneDigitsShared(rawPhone);
 }
 
 export function sanitizeSafeImageUrl(raw) {
@@ -679,12 +675,6 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
-    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
-      const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPrimary);
-      if (normalizedPrimaryPhone && db.customers.some((customer) => customer.id !== customerId && normalizePhoneDigitsShared(customer.phone || '') === normalizedPrimaryPhone)) {
-        throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
-      }
-    }
       if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
         const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPrimary);
         if (normalizedPrimaryPhone) {
@@ -845,6 +835,13 @@ export async function updateCustomer(customerId, updates, actor) {
     const idx = db.customers.findIndex((c) => c.id === customerId);
     if (idx === -1) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     const cur = normalizeCustomerRecordShape(db.customers[idx]);
+    const nextPhoneSet = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+      const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPhoneSet.nextPrimary);
+      if (normalizedPrimaryPhone && db.customers.some((customer) => customer.id !== customerId && normalizePhoneDigitsShared(customer.phone || '') === normalizedPrimaryPhone)) {
+        throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
+      }
+    }
     if (!isRepActor && updates.userId && updates.userId !== cur.userId && db.customers.some((c) => c.userId === updates.userId && c.id !== customerId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط بعميل آخر', 'USER_ALREADY_LINKED');
     }
