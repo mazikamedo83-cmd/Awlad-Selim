@@ -30,6 +30,7 @@ import {
   type DualPrintFormat,
   type InvoiceCopyPrintSettings,
   type InvoiceDesignerDataSource,
+  type InvoiceDesignerBindableDataSource,
   type InvoiceDesignerElement,
   type InvoiceDesignerPlacement,
   type InvoiceLayoutSection,
@@ -77,7 +78,7 @@ interface CopyDraftStrings {
   showLastThreePrices: boolean;
   customElements: InvoiceDesignerElement[];
   sectionOffsets: Partial<Record<InvoiceLayoutSection, { x: number; y: number }>>;
-  hiddenFields: InvoiceDesignerDataSource[];
+  hiddenFields: InvoiceDesignerBindableDataSource[];
   paperLayouts?: InvoiceCopyPrintSettings['paperLayouts'];
 }
 
@@ -375,7 +376,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
     updateActive({ customElements: [...activeDraft.customElements, newEl] });
   };
 
-  const toggleHiddenField = (field: InvoiceDesignerDataSource, hidden: boolean) => {
+  const toggleHiddenField = (field: InvoiceDesignerBindableDataSource, hidden: boolean) => {
     const current = activeDraft.hiddenFields || [];
     updateActive({ hiddenFields: hidden ? Array.from(new Set([...current, field])) : current.filter((key) => key !== field) });
   };
@@ -886,7 +887,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               ['repName', t('اسم المندوب', 'Representative name')],
               ['saleChannelLabel', t('نوع البيع', 'Sale channel')],
               ['paymentTypeLabel', t('طريقة الدفع', 'Payment method')],
-            ] as Array<[InvoiceDesignerDataSource, string]>).map(([field, label]) => (
+            ] as Array<[InvoiceDesignerBindableDataSource, string]>).map(([field, label]) => (
               <label key={field} className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
                 <input type="checkbox" checked={!activeDraft.hiddenFields?.includes(field)} onChange={(e) => toggleHiddenField(field, !e.target.checked)} />
                 {label}
