@@ -92,7 +92,7 @@ const {
   ensureEmployeeCashboxJson,
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
-const { createCashbox, addRepresentative, updateRepresentative, addEmployee, updateEmployee, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
+const { createCashbox, addRepresentative, updateRepresentative, addEmployee, updateEmployee, createAdminUser, updateAdminUser, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
 const { getSourceDocumentForReport } = reportsMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
@@ -589,6 +589,78 @@ async function runAll13Scenarios(modeLabel, mode) {
         assert.equal(resolved.id, mohamedId, 'JSON transfer settlement resolver must follow selected primary cashbox');
       });
     }
+  });
+
+  // Scenario 14: Linked login activation must synchronize the existing profile cashbox without duplication.
+  await runTest(`${modeLabel} #14: Creating inactive linked staff accounts suspends custody; reactivation restores the same cashbox`, async () => {
+    const emp = await addEmployee({
+      name: `موظف ربط حساب ${modeLabel}`,
+      code: `EMP-LINK-${mode}`,
+      jobTitle: 'اختبار ربط الحساب',
+      phone: mode === 'pg' ? '01088223344' : '01088223345',
+      status: 'active',
+    }, actor);
+    const employeeId = emp.employee?.id || emp.id;
+    if (mode === 'pg') {
+      const client = await getPool().connect();
+      try { await ensureEmployeeCashboxPg(client, employeeId, 'موظف ربط الحساب'); }
+      finally { client.release(); }
+    } else {
+      await jsonMod.withJsonTransaction((db) => ensureEmployeeCashboxJson(db, employeeId));
+    }
+    const employeeAccount = await createAdminUser({
+      username: `link_emp_${mode}`,
+      fullName: 'حساب موظف ربط',
+      password: 'LinkPassword#2026',
+      role: 'sales',
+      phone: '',
+      isActive: false,
+      linkedEmployeeId: employeeId,
+    }, actor);
+    let accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    const employeeBox = accounts.find((a) => a.subtype === 'employee_cashbox' && a.employeeId === employeeId);
+    assert.ok(employeeBox, 'Existing employee cashbox must be retained');
+    assert.equal(employeeBox.status, 'suspended', 'Inactive linked account must suspend employee custody');
+    await updateAdminUser(employeeAccount.id, { isActive: true }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === employeeId).length, 1,
+      'Reactivation must not duplicate the employee cashbox');
+    assert.equal(accounts.find((a) => a.id === employeeBox.id)?.status, 'active',
+      'Reactivation must restore the same employee cashbox');
+
+    const rep = await addRepresentative({
+      name: `مندوب ربط حساب ${modeLabel}`,
+      phone: mode === 'pg' ? '01088223346' : '01088223347',
+      status: 'active',
+    }, actor);
+    const representativeId = rep.representative?.id || rep.id;
+    if (mode === 'pg') {
+      const client = await getPool().connect();
+      try { await ensureRepCustodyCashboxPg(client, representativeId, 'مندوب ربط الحساب'); }
+      finally { client.release(); }
+    } else {
+      await jsonMod.withJsonTransaction((db) => ensureRepCustodyCashboxJson(db, representativeId));
+    }
+    const repAccount = await createAdminUser({
+      username: `link_rep_${mode}`,
+      fullName: 'حساب مندوب ربط',
+      password: 'LinkPassword#2026',
+      role: 'representative',
+      phone: '',
+      isActive: false,
+      linkedRepId: representativeId,
+      autoCreateRepProfile: false,
+    }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    const repBox = accounts.find((a) => a.subtype === 'rep_cashbox' && a.representativeId === representativeId);
+    assert.ok(repBox, 'Existing representative cashbox must be retained');
+    assert.equal(repBox.status, 'suspended', 'Inactive linked account must suspend representative custody');
+    await updateAdminUser(repAccount.id, { isActive: true }, actor);
+    accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
+    assert.equal(accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === representativeId).length, 1,
+      'Reactivation must not duplicate the representative cashbox');
+    assert.equal(accounts.find((a) => a.id === repBox.id)?.status, 'active',
+      'Reactivation must restore the same representative cashbox');
   });
 }
 
