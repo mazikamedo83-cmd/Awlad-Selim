@@ -223,8 +223,10 @@ async function runAll13Scenarios(modeLabel, mode) {
     const targetBox = await createTreasuryAccount({
       name: `خزنة وجهة مستند ${modeLabel}`,
       subtype: 'sub_cashbox',
-      openingBalance: 0,
+      openingBalance: 9876,
     }, actor);
+    assert.equal(Number(targetBox.openingBalance), 0, 'Treasury account creation must ignore submitted opening balances');
+    assert.equal(Number(targetBox.currentBalance), 0, 'Treasury account creation must start at zero');
     const financialTransfer = await transferCashbox({
       fromId: sourceBox.id,
       toId: targetBox.id,
@@ -248,13 +250,13 @@ async function runAll13Scenarios(modeLabel, mode) {
       date: '2026-12-22',
       category: 'اختبار ربط المستند',
       notes: 'مصروف مرتبط بفاتورة أصلية',
-      relatedDocType: 'sales_invoice',
+      relatedDocType: 'sales',
       relatedDocId: 'SOURCE-SALES-001',
       relatedDocNumber: 'INV-SOURCE-001',
     }, actor);
     assert.ok(cashExpense?.expenseIncomeRecord?.id);
     const expenseSyncSource = await getSyncSourceDocument('expense_income', cashExpense.expenseIncomeRecord.id, actor);
-    assert.equal(expenseSyncSource?.document?.relatedDocType, 'sales_invoice');
+    assert.equal(expenseSyncSource?.document?.relatedDocType, 'sales');
     assert.equal(expenseSyncSource?.document?.relatedDocId, 'SOURCE-SALES-001');
     assert.equal(expenseSyncSource?.document?.relatedDocNumber, 'INV-SOURCE-001');
     const expenseReportSource = await getSourceDocumentForReport('expense_income', cashExpense.expenseIncomeRecord.id, actor);
