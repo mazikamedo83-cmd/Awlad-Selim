@@ -48,6 +48,8 @@ import {
   attachRecordToIdentityJsonTx,
   assertNoSameRoleDuplicatesPgTx,
   assertNoSameRoleDuplicatesJsonTx,
+  assertCrossRolePhoneUniquePgTx,
+  assertCrossRolePhoneUniqueJsonTx,
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
   logIdentityConflictPgTx,
@@ -388,6 +390,7 @@ export async function createCustomer(payload, actor) {
         phone: primaryPhone,
         linkedUserId: userId,
       });
+      await assertCrossRolePhoneUniquePgTx(client, { entityType: 'customer', phone: primaryPhone, linkedUserId: userId });
       if (userId) {
         const dupLink = await client.query('SELECT id FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
         if (dupLink.rows[0]) {
@@ -445,6 +448,7 @@ export async function createCustomer(payload, actor) {
         matchByUniquePhone: false,
         now,
       });
+      assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'customer', phone: primaryPhone, linkedUserId: userId });
       const normCustPh = normalizePhoneDigitsShared(primaryPhone);
       if (normCustPh) {
         const dupCustPhones = await client.query(
