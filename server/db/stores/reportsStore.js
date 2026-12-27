@@ -4683,6 +4683,49 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
     };
   }
 
+  if (cleanType === 'custody_settlement' || cleanType === 'rep_custody_settlement') {
+    let settlement = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_settlements WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        settlement = {
+          id: row.id,
+          settlementNumber: row.settlement_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          custodyCashboxId: row.custody_cashbox_id,
+          counterpartyCashboxId: row.counterparty_cashbox_id || undefined,
+          settlementType: row.settlement_type,
+          amount: round2(row.amount || 0),
+          settlementDate: row.settlement_date ? String(row.settlement_date).slice(0, 10) : '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          reason: row.reason || '',
+          notes: row.notes || '',
+          status: row.status,
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          requestedByName: row.requested_by_name || '',
+          reviewedByName: row.reviewed_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      settlement = (readJsonDatabase().repCustodySettlements || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!settlement) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || settlement.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_settlement',
+      title: `تسوية عهدة رقم ${settlement.settlementNumber || settlement.id}`,
+      document: settlement,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === settlement.id),
+    };
+  }
+
   if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
     let transfer = null;
     if (await isPgMode()) {
