@@ -7807,7 +7807,9 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
 
 export async function addRepresentative(payload, actor) {
   const id = generateServerId('REP');
-  const opening = round2(payload.openingBalance || 0);
+  // New representative records and their personal custody accounts must start at zero.
+  // Legacy openingBalance payloads are intentionally ignored; funding is recorded as deposits.
+  const opening = 0;
   assertValidEgyptianMobilePhone(payload.phone);
   const now = nowIso();
   if (await isPgMode()) {
