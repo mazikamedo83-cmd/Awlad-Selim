@@ -77,6 +77,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     invoices,
     customers,
     suppliers,
+    employees,
+    cashboxes,
     settings,
   } = useData();
   const { t, language } = usePreferences();
@@ -193,6 +195,23 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       customerAddress: customerRecord?.address,
       customerRecord: customerRecord ? ({ ...customerRecord } as unknown as Record<string, unknown>) : undefined,
       supplierRecord: supplierRecord ? ({ ...supplierRecord } as unknown as Record<string, unknown>) : undefined,
+      customEntities: (() => {
+        const firstItem = invoice.items?.[0];
+        const firstProduct = products.find((p) => p.id === firstItem?.productId);
+        const firstGroup = productGroups.find((g) => g.id === firstProduct?.groupId);
+        const firstCategory = categories.find((cat) => cat.id === firstProduct?.categoryId);
+        const linkedEmployee = employees.find((emp) =>
+          emp.id === invoice.createdByEmployeeId || emp.userId === invoice.createdByUserId
+        );
+        const linkedCashbox = cashboxes.find((cb) => cb.id === invoice.cashboxId);
+        return {
+          products: firstProduct ? ({ ...firstProduct } as unknown as Record<string, unknown>) : {},
+          product_groups: firstGroup ? ({ ...firstGroup } as unknown as Record<string, unknown>) : {},
+          categories: firstCategory ? ({ ...firstCategory } as unknown as Record<string, unknown>) : {},
+          employees: linkedEmployee ? ({ ...linkedEmployee } as unknown as Record<string, unknown>) : {},
+          cashboxes: linkedCashbox ? ({ ...linkedCashbox } as unknown as Record<string, unknown>) : {},
+        };
+      })(),
       companyRecord: {
         companyName: settings.companyName,
         companySubtitle: settings.companySubtitle,
@@ -215,6 +234,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     representatives,
     warehouses,
     invoiceReturns,
+    employees,
+    cashboxes,
     customerRecord,
     supplierRecord,
     settings.companyName,
