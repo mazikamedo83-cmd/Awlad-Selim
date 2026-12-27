@@ -730,9 +730,6 @@ export interface InvoiceReturn {
   notes?: string;
   linkedRepTransferId?: string;
   linkedRepTransferNumber?: string;
-  relatedDocType?: string;
-  relatedDocId?: string;
-  relatedDocNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdByUserId?: string;
@@ -1068,6 +1065,9 @@ export interface ExpenseIncomeRecord {
   attachmentName?: string;
   linkedRepTransferId?: string;
   linkedRepTransferNumber?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdAt: string;
