@@ -4740,6 +4740,7 @@ export async function createAdminUser(payload, actor) {
   const fullName = String(payload.fullName || '').trim();
   const password = String(payload.password || '');
   const targetRole = String(payload.role || 'sales').trim();
+  assertValidEgyptianMobilePhone(payload.phone);
   if (!ALLOWED_USER_ROLES.has(targetRole)) {
     throw new AppError(400, 'الدور الوظيفي المحدد غير صالح', 'INVALID_ROLE');
   }
@@ -5230,6 +5231,7 @@ export async function createAdminUser(payload, actor) {
 
 export async function updateAdminUser(userId, updates, actor) {
   const now = nowIso();
+  if (updates.phone !== undefined) assertValidEgyptianMobilePhone(updates.phone);
   if (updates.role !== undefined) {
     const cleanRole = String(updates.role || '').trim();
     if (!ALLOWED_USER_ROLES.has(cleanRole)) {
