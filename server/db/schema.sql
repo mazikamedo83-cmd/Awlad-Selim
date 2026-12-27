@@ -2432,7 +2432,7 @@ ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT
 ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS scope_mode VARCHAR(32) NOT NULL DEFAULT 'all';
 
 -- The business policy is customer-specific only; preserve overrides while retiring any legacy global threshold.
-UPDATE store_order_settings SET default_min_order_amount = 0, scope_mode = 'selected_only' WHERE id = 'default';
+UPDATE store_order_settings SET default_min_order_amount = 0, is_enabled = TRUE, scope_mode = 'selected_only' WHERE id = 'default';
 
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_exempt BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_targeted BOOLEAN NOT NULL DEFAULT FALSE;
