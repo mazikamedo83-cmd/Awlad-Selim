@@ -388,6 +388,9 @@ function mapPgCustodyExpense(r) {
     attachmentDataRef: r.attachment_data_ref || '',
     status: r.status,
     linkedExpenseIncomeId: r.linked_expense_income_id || null,
+    relatedDocType: r.related_doc_type || '',
+    relatedDocId: r.related_doc_id || '',
+    relatedDocNumber: r.related_doc_number || '',
     requestedByUserId: r.requested_by_user_id || null,
     requestedByName: r.requested_by_name || '',
     reviewedByUserId: r.reviewed_by_user_id || null,
@@ -3677,12 +3680,14 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
         `INSERT INTO rep_custody_expenses (
           id, expense_number, client_uuid, idempotency_key, representative_id, representative_name,
           custody_cashbox_id, category, amount, expense_date, description, attachment_name, attachment_data_ref,
-          status, requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14,$15,$16,$17) RETURNING *`,
+          status, requested_by_user_id, requested_by_name, linked_rep_transfer_id, linked_rep_transfer_number,
+          related_doc_type, related_doc_id, related_doc_number
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
         [
           id, expNo, clientUuid, rawIdem, representativeId, repRes.rows[0]?.name || '',
           repCb.id, category, amount, expenseDate, description, attachmentName, attachmentDataRef,
           actor?.id || null, actorName, repTrLink.id, repTrLink.requestNumber,
+          cleanStr(input.relatedDocType, 64), cleanStr(input.relatedDocId, 64), cleanStr(input.relatedDocNumber, 64),
         ]
       );
       const result = mapPgCustodyExpense(ins.rows[0]);
@@ -3721,6 +3726,9 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       attachmentDataRef,
       status: 'pending',
       linkedExpenseIncomeId: null,
+      relatedDocType: cleanStr(input.relatedDocType, 64),
+      relatedDocId: cleanStr(input.relatedDocId, 64),
+      relatedDocNumber: cleanStr(input.relatedDocNumber, 64),
       linkedRepTransferId: repTrLink.id,
       linkedRepTransferNumber: repTrLink.requestNumber,
       requestedByUserId: actor?.id || null,
