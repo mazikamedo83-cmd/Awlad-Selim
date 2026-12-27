@@ -1210,7 +1210,11 @@ export async function createTreasuryAccount(input, actor) {
       );
       const account = mapPgCashbox(inserted.rows[0]);
       if (openingBalance > 0) {
-        await insertPgSingleLedgerEntry(client, {
+        const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
+      const sourceDocId = requestedRelatedDocId || invoiceId || entry.id;
+      const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || entry.entryNumber;
+
+      await insertPgSingleLedgerEntry(client, {
           journalGroupId: generateServerId('JGRP'),
           sourceKey: `opening:${id}`,
           cashbox: account,
@@ -1293,7 +1297,11 @@ export async function createTreasuryAccount(input, actor) {
     };
     db.cashboxes.push(account);
     if (openingBalance > 0) {
-      pushJsonSingleLedgerEntry(db, {
+      const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
+    const sourceDocId = requestedRelatedDocId || invoiceId || entry.id;
+    const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || entry.entryNumber;
+
+    pushJsonSingleLedgerEntry(db, {
         journalGroupId: generateServerId('JGRP'),
         sourceKey: `opening:${id}`,
         cashbox: account,
@@ -3307,6 +3315,9 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
   const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
   const scopedIdem = buildScopedIdemKey('POST:/api/treasury/custody/collections', actor, rawIdem);
   const notes = cleanStr(input.notes, 1000);
+  const requestedRelatedDocType = cleanStr(input.relatedDocType, 64);
+  const requestedRelatedDocId = cleanStr(input.relatedDocId, 64);
+  const requestedRelatedDocNumber = cleanStr(input.relatedDocNumber, 128);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
   if (await isPgMode()) {
@@ -3410,9 +3421,9 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         credit: 0,
         entryType: 'customer_collection',
         affectsPnl: false,
-        relatedDocType: 'rep_custody_collection',
-        relatedDocId: entry.id,
-        relatedDocNumber: entry.entryNumber,
+        relatedDocType: sourceDocType,
+        relatedDocId: sourceDocId,
+        relatedDocNumber: sourceDocNumber,
         representativeId,
         description: `تحصيل عميل ${customer.name} بعهدة ${repName}`,
         actor,
@@ -3427,10 +3438,10 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
           category, related_entity_type, related_entity_id, related_entity_name,
           related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
           linked_rep_transfer_id, linked_rep_transfer_number
-        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,'rep_custody_collection',$10,$11,$12,$13,$14,$15,$16)`,
+        ) VALUES ($1,$2,$3,'receipt',$4,$5,$6,$7,'تحصيل عميل بعهدة مندوب','customer',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           ftxId, ftxNo, entryDate, amount, lockedCb.id, lockedCb.name, lockedCb.currentBalance,
-          customer.id, customer.name, entry.id, entry.entryNumber,
+          customer.id, customer.name, sourceDocType, sourceDocId, sourceDocNumber,
           `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`, actorName, actor?.id || null,
           linkedRepTransferId, linkedRepTransferNumber,
         ]
@@ -3549,9 +3560,9 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       credit: 0,
       entryType: 'customer_collection',
       affectsPnl: false,
-      relatedDocType: 'rep_custody_collection',
-      relatedDocId: entry.id,
-      relatedDocNumber: entry.entryNumber,
+      relatedDocType: sourceDocType,
+      relatedDocId: sourceDocId,
+      relatedDocNumber: sourceDocNumber,
       representativeId,
       description: `تحصيل عميل ${customer.name} بعهدة ${repName}`,
       actor,
@@ -3571,6 +3582,9 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       paymentMethod: 'cash',
       referenceId: entry.id,
       referenceType: 'rep_custody_collection',
+      relatedDocType: sourceDocType,
+      relatedDocId: sourceDocId,
+      relatedDocNumber: sourceDocNumber,
       linkedRepTransferId,
       linkedRepTransferNumber,
       description: `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`,
