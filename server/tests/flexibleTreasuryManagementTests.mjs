@@ -92,6 +92,7 @@ const {
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
 const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
+const { getSyncSourceDocument, transferCashbox } = invAdminMod;
 const { addRepresentative, updateRepresentative, addEmployee, updateEmployee } = invAdminMod;
 const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
 
@@ -212,6 +213,31 @@ async function runAll13Scenarios(modeLabel, mode) {
     assert.equal(accounts.find((a) => a.id === employeeBox.id)?.status, 'active');
   });
 
+  await runTest(`${modeLabel}: financial transaction source document lookup returns the original cashbox transfer`, async () => {
+    const sourceBox = await createTreasuryAccount({
+      name: `خزنة مصدر مستند ${modeLabel}`,
+      subtype: 'sub_cashbox',
+      openingBalance: 100,
+    }, actor);
+    const targetBox = await createTreasuryAccount({
+      name: `خزنة وجهة مستند ${modeLabel}`,
+      subtype: 'sub_cashbox',
+      openingBalance: 0,
+    }, actor);
+    const financialTransfer = await transferCashbox({
+      fromId: sourceBox.id,
+      toId: targetBox.id,
+      amount: 25,
+      notes: 'اختبار رابط المستند الأصلي',
+    }, actor);
+    assert.ok(financialTransfer?.txId);
+    const sourceDoc = await getSyncSourceDocument('financial_transaction', financialTransfer.txId, actor);
+    assert.equal(sourceDoc?.docType, 'financial_transaction');
+    assert.equal(sourceDoc?.document?.id, financialTransfer.txId);
+    assert.equal(sourceDoc?.document?.type, 'transfer');
+    assert.equal(sourceDoc?.document?.amount, 25);
+  });
+
   // Scenario 10 (Fresh DB check first): cb-in-transit must NEVER be auto-created
   await runTest(`${modeLabel} #10: Fresh DB never auto-creates cb-in-transit (أموال بالطريق)`, async () => {
     const accounts = await listTreasuryAccounts(actor, { includeSystem: true, includeArchived: true });
@@ -295,6 +321,9 @@ async function runAll13Scenarios(modeLabel, mode) {
     transferId = trf1.id;
     assert.equal(trf1.inTransitAmount, 0, 'Must never route through in-transit');
     assert.equal(trf1.status, 'completed');
+    const sourceDoc = await getSyncSourceDocument('treasury_transfer', trf1.id, actor);
+    assert.equal(sourceDoc?.document?.id, trf1.id, 'Treasury transfer must be available through original-source lookup');
+    assert.equal(sourceDoc?.docType, 'treasury_transfer');
 
     // Repeat with same idempotency key — must not double charge
     const trfDup = await createTreasuryTransfer({
