@@ -40,6 +40,8 @@ export type InvoiceDesignerDataSource =
   | 'companyAddress'
   | 'notes';
 
+export type InvoiceDesignerBindableDataSource = Exclude<InvoiceDesignerDataSource, 'none'>;
+
 export type InvoiceDesignerPlacement = 'header' | 'meta' | 'after_table' | 'totals' | 'footer';
 
 export const INVOICE_DESIGNER_FONT_FAMILIES = [
@@ -120,7 +122,7 @@ export interface InvoiceCopyPrintSettings {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
-  hiddenFields?: InvoiceDesignerDataSource[];
+  hiddenFields?: InvoiceDesignerBindableDataSource[];
   customElements?: InvoiceDesignerElement[];
   sectionOffsets?: Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>;
   sectionOrder?: string[];
