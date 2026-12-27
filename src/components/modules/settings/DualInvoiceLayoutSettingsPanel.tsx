@@ -149,6 +149,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   const [past, setPast] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [future, setFuture] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [canvasDrag, setCanvasDrag] = useState<{ id: string; startX: number; startY: number; offsetX: number; offsetY: number; deltaX: number; deltaY: number } | null>(null);
 
   const lastResetRef = useRef<number>(resetSignal);
   const lastSigRef = useRef<string>(JSON.stringify({ repValue, customerValue }));
@@ -856,6 +857,40 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               <ImageIcon className="w-3.5 h-3.5" /> <span>{t('صورة', 'Image')}</span>
             </button>
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-300 dark:border-[#2A436E] bg-slate-100 dark:bg-[#081326] p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">{t('مساحة تحريك العناصر بالماوس', 'Mouse-driven layout canvas')}</div>
+            <span className="text-[10px] text-slate-500">{t('اسحب أي عنصر لتغيير موضعه، ثم احفظ إعدادات الفاتورة.', 'Drag an element to reposition it, then save invoice settings.')}</span>
+          </div>
+          <div className="relative mx-auto w-full max-w-[560px] overflow-hidden rounded-md border border-slate-300 bg-white shadow-inner" style={{ aspectRatio: '210 / 297', minHeight: '360px' }} dir="rtl">
+            <div className="absolute inset-x-[7%] top-[5%] border-b border-dashed border-slate-300 pb-2 text-center text-[11px] font-black text-slate-500">{t('رأس الفاتورة / بيانات المنشأة', 'INVOICE HEADER / COMPANY')}</div>
+            <div className="absolute inset-x-[7%] top-[17%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400">{t('بيانات العميل والفاتورة', 'CUSTOMER & INVOICE DETAILS')}</div>
+            <div className="absolute inset-x-[7%] top-[30%] h-[25%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400">{t('جدول الأصناف — إعداداته من قسم الأعمدة', 'ITEMS TABLE — configure columns below')}</div>
+            <div className="absolute inset-x-[7%] top-[59%] h-[12%] rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-center text-[10px] text-slate-400">{t('الإجماليات والمدفوع والمتبقي', 'TOTALS / PAID / REMAINING')}</div>
+            <div className="absolute inset-x-[7%] bottom-[5%] border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-400">{t('التذييل والتوقيع', 'FOOTER / SIGNATURE')}</div>
+            {activeDraft.customElements.filter((el) => el.visible !== false).map((el) => {
+              const slotTop: Record<InvoiceDesignerPlacement, number> = { header: 9, meta: 21, after_table: 57, totals: 73, footer: 88 };
+              const baseTop = slotTop[el.placement || 'after_table'] ?? 57;
+              const isDragging = canvasDrag?.id === el.id;
+              const left = Math.max(2, Math.min(88, 50 + (el.offsetXPx || 0) / 5 + (isDragging ? canvasDrag!.deltaX / 5 : 0)));
+              const top = Math.max(2, Math.min(94, baseTop + (el.offsetYPx || 0) / 5 + (isDragging ? canvasDrag!.deltaY / 5 : 0)));
+              const previewText = el.type === 'image' ? t('صورة', 'Image') : el.type === 'divider' ? t('فاصل', 'Divider') : (el.label || el.text || t('عنصر مخصص', 'Custom element'));
+              return (
+                <div key={el.id} role="button" tabIndex={0}
+                  onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0 }); }}
+                  onPointerMove={(event) => { if (canvasDrag?.id === el.id) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                  onPointerUp={() => { if (canvasDrag?.id === el.id) { updateDesignerElement(el.id, { offsetXPx: Math.max(-120, Math.min(120, canvasDrag.offsetX + canvasDrag.deltaX)), offsetYPx: Math.max(-80, Math.min(80, canvasDrag.offsetY + canvasDrag.deltaY)) }); setCanvasDrag(null); } }}
+                  onPointerCancel={() => setCanvasDrag(null)}
+                  className={`absolute z-10 flex min-h-6 items-center justify-center rounded border-2 px-2 text-center text-[9px] font-bold shadow-sm touch-none select-none cursor-grab ${isDragging ? 'border-amber-500 bg-amber-100 opacity-90' : 'border-blue-500 bg-blue-50/95 text-blue-900'}`}
+                  style={{ left: `${left}%`, top: `${top}%`, width: `${Math.max(10, Math.min(100, el.widthPct || 100))}%`, transform: 'translateX(-50%)', minHeight: el.type === 'divider' ? '4px' : '24px', borderTopWidth: el.type === 'divider' ? '3px' : undefined }}>
+                  {previewText}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-slate-500">{t('مواضع العناصر المحفوظة تُطبّق على نفس عناصر الطباعة الحالية. تحريك الجدول والأقسام الأساسية له إعدادات مستقلة حالياً.', 'Saved custom-element offsets are applied to the existing print elements. Core table and section positioning still use their current dedicated settings.')}</p>
         </div>
 
         {activeDraft.customElements.length === 0 ? (
