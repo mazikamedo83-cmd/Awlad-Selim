@@ -522,7 +522,7 @@ async function resolveRepProfilePg(client, actor) {
 
 
 export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
-  const repRes = await client.query(`SELECT id, name, user_id FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
+  const repRes = await client.query(`SELECT id, name, user_id, status FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
   const rep = repRes.rows[0];
   if (!rep) {
     throw new AppError(404, 'المندوب غير موجود', 'NOT_FOUND');
