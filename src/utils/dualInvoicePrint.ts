@@ -765,6 +765,7 @@ export interface DualInvoiceBuildContext {
   lang?: 'ar' | 'en';
   currencyLabel?: string;
   customerRecord?: Record<string, unknown>;
+  supplierRecord?: Record<string, unknown>;
   companyRecord?: Record<string, unknown>;
   /** Additional entity records keyed by safe source name for universal designer bindings. */
   customEntities?: Record<string, Record<string, unknown>>;
@@ -1365,6 +1366,7 @@ export function buildDualInvoiceDocuments(
     customEntities: {
       ...(context.customEntities || {}),
       customers: context.customerRecord || { name: invoice.customerName || '', phone: context.customerPhone || invoice.customerPhone || '', address: context.customerAddress || '' },
+      suppliers: context.supplierRecord || { id: invoice.supplierId || '', name: invoice.supplierName || '' },
       invoices: invoice as unknown as Record<string, unknown>,
       representatives: (repObj || {}) as unknown as Record<string, unknown>,
       warehouses: (warehouseObj || {}) as unknown as Record<string, unknown>,
