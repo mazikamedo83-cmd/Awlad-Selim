@@ -3303,6 +3303,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
           items: newItemsRaw,
           discountTotal: updates.discountTotal ?? inv.discountTotal,
           paidAmount: inv.paidAmount,
+          taxTotal: inv.taxTotal || 0,
           appliedAdvanceAmount: inv.appliedAdvanceAmount || 0,
         },
         inv.items
@@ -3634,6 +3635,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         items: updates.items || inv.items,
         discountTotal: updates.discountTotal ?? inv.discountTotal,
         paidAmount: inv.paidAmount,
+        taxTotal: inv.taxTotal || 0,
         appliedAdvanceAmount: inv.appliedAdvanceAmount || 0,
       },
       inv.items
