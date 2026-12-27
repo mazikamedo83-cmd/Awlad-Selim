@@ -4,6 +4,7 @@ import {
   renderDesignerElementsHtml,
 } from '../../src/utils/dualInvoicePrint.ts';
 import { assertValidEgyptianMobilePhone } from '../db/stores/inventoryAdminStore.js';
+import { assertNoSameRoleDuplicatesJsonTx } from '../db/identityManager.js';
 
 assert.doesNotThrow(() => assertValidEgyptianMobilePhone('01012345678'));
 assert.doesNotThrow(() => assertValidEgyptianMobilePhone('٠١٠١٢٣٤٥٦٧٨'));
@@ -11,6 +12,28 @@ assert.doesNotThrow(() => assertValidEgyptianMobilePhone('+20 101 234 5678'));
 assert.doesNotThrow(() => assertValidEgyptianMobilePhone(''));
 assert.throws(() => assertValidEgyptianMobilePhone('0101234567'), { code: 'INVALID_PHONE_FORMAT' });
 assert.throws(() => assertValidEgyptianMobilePhone('02012345678'), { code: 'INVALID_PHONE_FORMAT' });
+
+const rolePhoneDb = {
+  users: [{ id: 'USR-1', role: 'customer', phone: '01012345678' }],
+  customers: [{ id: 'CUS-1', userId: 'USR-1', phone: '01012345678' }],
+  representatives: [],
+  employees: [],
+  suppliers: [],
+};
+assert.throws(
+  () => assertNoSameRoleDuplicatesJsonTx(rolePhoneDb as never, { entityType: 'representative', phone: '01012345678' }),
+  { code: 'DUPLICATE_PHONE_CROSS_ROLE' },
+  'A phone already used by a customer account must not be reused by a representative'
+);
+assert.throws(
+  () => assertNoSameRoleDuplicatesJsonTx(rolePhoneDb as never, { entityType: 'customer', phone: '01012345678' }),
+  { code: 'DUPLICATE_CUSTOMER_PHONE' },
+  'A duplicate customer profile must still be rejected'
+);
+assert.doesNotThrow(
+  () => assertNoSameRoleDuplicatesJsonTx(rolePhoneDb as never, { entityType: 'customer', phone: '01012345678', linkedUserId: 'USR-1' }),
+  'A customer profile may share its linked login user phone'
+);
 
 const dataContext = buildDesignerDataContext(
   {
