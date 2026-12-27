@@ -1289,7 +1289,7 @@ export interface DualInvoiceCopyLayoutConfig {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
-  hiddenFields?: Array<'customerName' | 'customerPhone' | 'customerAddress' | 'repName' | 'issuedBy' | 'warehouseName' | 'invoiceNumber' | 'invoiceDate' | 'invoiceTime' | 'saleChannelLabel' | 'paymentTypeLabel' | 'itemsCount' | 'totalPieces' | 'subtotal' | 'discountTotal' | 'grandTotal' | 'paidAmount' | 'remainingAmount' | 'previousBalance' | 'currentBalance' | 'companyName' | 'companyPhones' | 'companyAddress' | 'notes'>;
+  hiddenFields?: Array<Exclude<NonNullable<DualInvoiceDesignerElementConfig['dataSource']>, 'none'>>;
   sectionOffsets?: Partial<Record<'header' | 'meta' | 'table' | 'totals' | 'footer', { x: number; y: number }>>;
   customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
