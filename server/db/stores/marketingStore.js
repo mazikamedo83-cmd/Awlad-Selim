@@ -391,7 +391,7 @@ function mapPgOfferRow(row, images = []) {
     conflictPolicy,
     minCartTotal: round2(Math.max(0, Number(row.min_cart_total || 0))),
     bundleItems: normalizeBundleItems(row.bundle_items),
-    allowRepeat: Boolean(row.allow_repeat),
+    allowRepeat: row.allow_repeat === true,
     maxRepeatsPerInvoice: Math.max(1, Math.floor(Number(row.max_repeats_per_invoice || 1))),
     maxTotalUses:
       row.max_total_uses !== null && row.max_total_uses !== undefined
@@ -1431,7 +1431,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   }
 
   const allowRepeat = offerType === 'bundle'
-    ? (payload.allowRepeat !== undefined ? Boolean(payload.allowRepeat) : Boolean(existing?.allowRepeat))
+    ? (payload.allowRepeat === true ? true : payload.allowRepeat === false ? false : existing?.allowRepeat === true)
     : false;
   const maxRepeatsPerInvoice = allowRepeat
     ? Math.floor(Number(payload.maxRepeatsPerInvoice ?? existing?.maxRepeatsPerInvoice ?? 1))
