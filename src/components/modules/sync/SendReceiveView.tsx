@@ -888,7 +888,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
         </div>
       )}
 
-      {/* Technical Outbox Queue Panel (Offline-First automatic/retryable FIFO queue) */}
+      {/* Technical Outbox Queue Panel (manual retry queue; no background push or pull) */}
       {technicalOutboxOps.length > 0 && (
         <div
           data-testid="technical-outbox-panel"
@@ -898,7 +898,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-[#003589] dark:text-[#60A5FA]" />
               <span className="font-black text-[#011E58] dark:text-[#F3F7FC]">
-                {t('طابور المزامنة المحلية التلقائية', 'Automatic Local Sync Outbox')}
+                {t('طابور العمليات التقنية المعلقة', 'Pending Technical Operations Queue')}
               </span>
               <span className="px-2 py-0.5 rounded-full bg-[#EEF3FA] dark:bg-[#163161] text-[#003589] dark:text-[#7FB2FF] font-mono font-black">
                 {formatLocaleNumber(technicalOutboxOps.length)}
