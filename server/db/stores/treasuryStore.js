@@ -1146,6 +1146,9 @@ export async function createTreasuryAccount(input, actor) {
   if (subtype === 'in_transit') {
     throw new AppError(400, 'تم إلغاء نوع حساب أموال بالطريق ولا يمكن إنشاء خزنة بهذا النوع', 'INVALID_SUBTYPE');
   }
+  if (subtype === 'rep_cashbox' || subtype === 'employee_cashbox') {
+    throw new AppError(400, 'الخزائن الشخصية تُنشأ تلقائيًا عند تفعيل المندوب أو الموظف فقط', 'PERSONAL_CASHBOX_AUTO_MANAGED');
+  }
   const legacyType = deriveLegacyType(subtype, input.type);
   // Every newly created treasury account starts at zero. Funding must be recorded as an explicit deposit/transfer.
   const openingBalance = 0;
