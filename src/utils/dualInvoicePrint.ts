@@ -442,7 +442,7 @@ export function normalizeCopyPrintSettings(
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     showLastThreePrices: raw?.showLastThreePrices === true,
-    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key)) && key !== 'none'))) : [],
+    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key))))) : [],
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
       const keys: InvoiceLayoutSection[] = ['header', 'meta', 'table', 'totals', 'footer'];
