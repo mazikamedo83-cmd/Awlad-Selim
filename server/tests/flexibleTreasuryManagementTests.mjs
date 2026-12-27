@@ -217,8 +217,9 @@ async function runAll13Scenarios(modeLabel, mode) {
     const sourceBox = await createTreasuryAccount({
       name: `خزنة مصدر مستند ${modeLabel}`,
       subtype: 'sub_cashbox',
-      openingBalance: 100,
     }, actor);
+    assert.equal(Number(sourceBox.currentBalance), 0, 'New cashboxes must start at zero');
+    await executeCashOperation({ type: 'cash_deposit', cashboxId: sourceBox.id, amount: 100, date: '2026-12-22', notes: 'إيداع فعلي لاختبار ربط المستند' }, actor, `flex-deposit-source-${mode}`);
     const targetBox = await createTreasuryAccount({
       name: `خزنة وجهة مستند ${modeLabel}`,
       subtype: 'sub_cashbox',
@@ -275,12 +276,13 @@ async function runAll13Scenarios(modeLabel, mode) {
     const ahmed = await createTreasuryAccount({
       name: 'أحمد',
       subtype: 'sub_cashbox',
-      openingBalance: 15000,
+      openingBalance: 15000, // Legacy caller input must be ignored; fund only via a recorded deposit.
       responsibleUserName: 'أحمد',
     }, actor);
     ahmedId = ahmed.id;
     assert.equal(ahmed.name, 'أحمد');
-    assert.equal(Number(ahmed.currentBalance), 15000);
+    assert.equal(Number(ahmed.currentBalance), 0, 'New cashboxes must start at zero even if a legacy openingBalance is submitted');
+    await executeCashOperation({ type: 'cash_deposit', cashboxId: ahmedId, amount: 15000, date: '2026-12-22', notes: 'إيداع فعلي لخزنة أحمد' }, actor, `flex-deposit-ahmed-${mode}`);
     assert.equal(ahmed.isPrimary, false);
     assert.equal(ahmed.isArchived, false);
   });
@@ -309,11 +311,13 @@ async function runAll13Scenarios(modeLabel, mode) {
     const mohamed = await createTreasuryAccount({
       name: 'محمد',
       subtype: 'sub_cashbox',
-      openingBalance: 5000,
+      openingBalance: 5000, // Legacy caller input must be ignored; fund only via a recorded deposit.
       responsibleUserName: 'محمد',
     }, actor);
     mohamedId = mohamed.id;
     assert.equal(mohamed.name, 'محمد');
+    assert.equal(Number(mohamed.currentBalance), 0, 'New cashboxes must start at zero');
+    await executeCashOperation({ type: 'cash_deposit', cashboxId: mohamedId, amount: 5000, date: '2026-12-22', notes: 'إيداع فعلي لخزنة محمد' }, actor, `flex-deposit-mohamed-${mode}`);
     assert.equal(mohamed.isPrimary, false);
   });
 
