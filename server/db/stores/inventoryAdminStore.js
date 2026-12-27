@@ -12632,6 +12632,141 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     return { docType: 'expense_income', document: doc };
   }
   const repOwner = actor.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
+  if (cleanType === 'financial_transaction' || cleanType === 'cash_transaction') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query('SELECT * FROM financial_transactions WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        if (actor.role === 'representative') {
+          const ownerBox = await getPool().query(
+            `SELECT id FROM cashboxes WHERE id = $1 AND representative_id = $2 AND subtype = 'rep_cashbox' LIMIT 1`,
+            [row.cashbox_id, repOwner?.id || '']
+          );
+          if (!ownerBox.rows[0]) return null;
+        }
+        doc = {
+          id: row.id,
+          transactionNumber: row.transaction_number,
+          date: row.date ? String(row.date).slice(0, 10) : '',
+          type: row.type,
+          amount: round2(row.amount || 0),
+          cashboxId: row.cashbox_id,
+          cashboxName: row.cashbox_name || '',
+          balanceAfter: round2(row.balance_after || 0),
+          category: row.category || '',
+          relatedEntityType: row.related_entity_type || undefined,
+          relatedEntityId: row.related_entity_id || undefined,
+          relatedEntityName: row.related_entity_name || '',
+          relatedDocType: row.related_doc_type || undefined,
+          relatedDocId: row.related_doc_id || undefined,
+          relatedDocNumber: row.related_doc_number || '',
+          description: row.description || '',
+          notes: row.notes || '',
+          createdBy: row.created_by || '',
+          createdByUserId: row.created_by_user_id || undefined,
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      const db = readJsonDatabase();
+      const row = (db.financialTransactions || []).find((x) => x.id === cleanId);
+      if (row) {
+        if (actor.role === 'representative') {
+          const ownerBox = (db.cashboxes || []).find((x) =>
+            x.id === row.cashboxId && x.representativeId === repOwner?.id && x.subtype === 'rep_cashbox'
+          );
+          if (!ownerBox) return null;
+        }
+        doc = row;
+      }
+    }
+    if (!doc) return null;
+    return { docType: 'financial_transaction', document: doc };
+  }
+  if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query('SELECT * FROM treasury_transfers WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        if (actor.role === 'representative') {
+          const relatedRep = row.source_rep_id === repOwner?.id || row.target_rep_id === repOwner?.id;
+          const ownedBoxes = await getPool().query(
+            `SELECT id FROM cashboxes WHERE id = ANY($1::varchar[]) AND representative_id = $2 AND subtype = 'rep_cashbox'`,
+            [[row.source_cashbox_id, row.target_cashbox_id].filter(Boolean), repOwner?.id || '']
+          );
+          if (!relatedRep && !ownedBoxes.rows.length) return null;
+        }
+        doc = {
+          id: row.id,
+          transferNumber: row.transfer_number,
+          clientUuid: row.client_uuid || undefined,
+          transferType: row.transfer_type,
+          sourceCashboxId: row.source_cashbox_id,
+          sourceCashboxName: row.source_cashbox_name || '',
+          targetCashboxId: row.target_cashbox_id,
+          targetCashboxName: row.target_cashbox_name || '',
+          sourceRepId: row.source_rep_id || undefined,
+          sourceRepName: row.source_rep_name || '',
+          targetRepId: row.target_rep_id || undefined,
+          targetRepName: row.target_rep_name || '',
+          branchFromId: row.branch_from_id || undefined,
+          branchToId: row.branch_to_id || undefined,
+          amount: round2(row.amount || 0),
+          feeAmount: round2(row.fee_amount || 0),
+          inTransitAmount: round2(row.in_transit_amount || 0),
+          transferDate: row.transfer_date ? String(row.transfer_date).slice(0, 10) : '',
+          status: row.status,
+          executedByUserId: row.executed_by_user_id || undefined,
+          executedByName: row.executed_by_name || '',
+          receiverUserId: row.receiver_user_id || undefined,
+          receiverName: row.receiver_name || '',
+          approvedByUserId: row.approved_by_user_id || undefined,
+          approvedByName: row.approved_by_name || '',
+          sentAt: row.sent_at || undefined,
+          approvedAt: row.approved_at || undefined,
+          receivedAt: row.received_at || undefined,
+          rejectedByUserId: row.rejected_by_user_id || undefined,
+          rejectedByName: row.rejected_by_name || '',
+          rejectedAt: row.rejected_at || undefined,
+          rejectionReason: row.rejection_reason || '',
+          cancelledByUserId: row.cancelled_by_user_id || undefined,
+          cancelledByName: row.cancelled_by_name || '',
+          cancelledAt: row.cancelled_at || undefined,
+          cancelReason: row.cancel_reason || '',
+          reversalOfTransferId: row.reversal_of_transfer_id || undefined,
+          isReversal: Boolean(row.is_reversal),
+          affectsPnl: Boolean(row.affects_pnl),
+          notes: row.notes || '',
+          attachmentName: row.attachment_name || '',
+          attachmentDataRef: row.attachment_data_ref || '',
+          auditTrail: row.audit_trail || [],
+          originDeviceId: row.origin_device_id || undefined,
+          syncStatus: row.sync_status || 'synced',
+          version: Number(row.version || 1),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+    } else {
+      const db = readJsonDatabase();
+      const row = (db.treasuryTransfers || []).find((x) => x.id === cleanId);
+      if (row) {
+        if (actor.role === 'representative') {
+          const relatedRep = row.sourceRepId === repOwner?.id || row.targetRepId === repOwner?.id;
+          const ownedBoxes = (db.cashboxes || []).some((x) =>
+            [row.sourceCashboxId, row.targetCashboxId].includes(x.id) &&
+            x.representativeId === repOwner?.id && x.subtype === 'rep_cashbox'
+          );
+          if (!relatedRep && !ownedBoxes) return null;
+        }
+        doc = row;
+      }
+    }
+    if (!doc) return null;
+    return { docType: 'treasury_transfer', document: doc };
+  }
   if (cleanType === 'custody_expense' || cleanType === 'rep_custody_expense') {
     let doc = null;
     if (await isPgMode()) {
