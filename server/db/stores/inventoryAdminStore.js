@@ -962,6 +962,9 @@ export async function getStaffBootstrapData(actor) {
             notes: ex.notes || '',
             linkedRepTransferId: ex.linked_rep_transfer_id || undefined,
             linkedRepTransferNumber: ex.linked_rep_transfer_number || undefined,
+            relatedDocType: ex.related_doc_type || undefined,
+            relatedDocId: ex.related_doc_id || undefined,
+            relatedDocNumber: ex.related_doc_number || undefined,
             createdBy: ex.created_by,
             createdAt: isoTimestamp(ex.created_at),
           })),
@@ -7397,6 +7400,12 @@ export async function addExpenseOrIncome(payload, actor) {
   const id = generateServerId('EXP');
   const recordNumber = `${payload.type === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`;
   const dateStr = payload.date || todayIso();
+  const relatedDocType = String(payload.relatedDocType || '').trim().slice(0, 64) || undefined;
+  const relatedDocId = String(payload.relatedDocId || '').trim().slice(0, 64) || undefined;
+  const relatedDocNumber = String(payload.relatedDocNumber || '').trim().slice(0, 64) || undefined;
+  if ((relatedDocId || relatedDocNumber) && !relatedDocType) {
+    throw new AppError(400, 'يجب تحديد نوع المستند الأصلي عند ربط سند المصروف/الإيراد', 'INVALID_SOURCE_DOCUMENT_LINK');
+  }
 
   let resolvedTransferLink = { id: undefined, number: undefined };
   if (await isPgMode()) {
@@ -7413,9 +7422,9 @@ export async function addExpenseOrIncome(payload, actor) {
       await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextCb, cbRes.rows[0].id]);
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, linked_rep_transfer_id, linked_rep_transfer_number, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, linked_rep_transfer_id, linked_rep_transfer_number, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, related_doc_type, related_doc_id, related_doc_number, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, relatedDocType || null, relatedDocId || null, relatedDocNumber || null, now]
       );
       await client.query(
         `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
@@ -7443,6 +7452,9 @@ export async function addExpenseOrIncome(payload, actor) {
         cashboxName: cb.name,
         amount: amt,
         ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
+        relatedDocType,
+        relatedDocId,
+        relatedDocNumber,
         createdByUserId: actor.id,
         createdBy: actor.fullName,
         actorIdentityId: actorCtxJson.actorIdentityId,
