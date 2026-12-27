@@ -4583,21 +4583,17 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }
-      // Convert any legacy system-locked cb-in-transit or subtype='in_transit' row into a normal manageable cashbox without deleting data or balances
+      // Retire legacy in-transit cashboxes without deleting or changing historical balances or ledger entries.
+      // Keep them system-protected, non-primary, and suspended so they cannot be used operationally.
       try {
         await currentPool.query(
           `UPDATE cashboxes
-           SET is_system = FALSE,
+           SET is_system = TRUE,
                is_primary = FALSE,
                is_default = FALSE,
-               subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END
-           WHERE (id = 'cb-in-transit' OR subtype = 'in_transit')
-             AND (
-               COALESCE(is_system, FALSE) = TRUE
-               OR subtype = 'in_transit'
-               OR COALESCE(is_primary, FALSE) = TRUE
-               OR COALESCE(is_default, FALSE) = TRUE
-             )`
+               status = 'suspended',
+               subtype = 'in_transit'
+           WHERE (id = 'cb-in-transit' OR subtype = 'in_transit')`
         );
       } catch {
         // non-fatal on minimal schemas
