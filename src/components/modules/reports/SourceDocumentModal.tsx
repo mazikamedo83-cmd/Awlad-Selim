@@ -122,6 +122,13 @@ export const SourceDocumentModal: React.FC<SourceDocumentModalProps> = ({
                   <span className="text-slate-500 block">{t('الطرف / الجهة', 'Party / Entity')}</span>
                   <strong className="text-slate-900">{doc.customerName || doc.supplierName || doc.partyName || doc.relatedEntityName || '-'}</strong>
                 </div>
+                {(doc.relatedDocNumber || doc.relatedDocId) && (
+                  <div>
+                    <span className="text-slate-500 block">{t('المستند الأصلي المرتبط', 'Linked source document')}</span>
+                    <strong className="text-slate-900 font-mono">{doc.relatedDocNumber || doc.relatedDocId}</strong>
+                    <span className="text-[10px] text-slate-500 block">{doc.relatedDocType || ''}</span>
+                  </div>
+                )}
                 <div>
                   <span className="text-slate-500 block">{t('المندوب / الموظف', 'Rep / Employee')}</span>
                   <strong className="text-slate-900">{doc.representativeName || doc.createdBy || '-'}</strong>
