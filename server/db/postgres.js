@@ -1585,52 +1585,52 @@ export async function initializeSchema(customPool = null, options = {}) {
           PERFORM pg_advisory_xact_lock(hashtextextended('tejarty-global-phone:' || normalized, 0));
           IF EXISTS (
             SELECT 1 FROM users u
-            WHERE u.normalized_phone = normalized AND u.id IS DISTINCT FROM NEW.id
+            WHERE tejarty_normalize_egypt_phone(u.phone) = normalized AND u.id IS DISTINCT FROM NEW.id
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لحساب آخر'
               USING ERRCODE = '23505', CONSTRAINT = 'users_normalized_phone_unique';
           END IF;
 
           IF lower(COALESCE(NEW.role, '')) <> 'customer' AND EXISTS (
-            SELECT 1 FROM customers c WHERE c.normalized_phone = normalized
+            SELECT 1 FROM customers c WHERE tejarty_normalize_egypt_phone(c.phone) = normalized
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لعميل'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
           ELSIF lower(COALESCE(NEW.role, '')) = 'customer' AND EXISTS (
             SELECT 1 FROM customers c
-            WHERE c.normalized_phone = normalized AND c.user_id IS NOT NULL AND c.user_id IS DISTINCT FROM NEW.id
+            WHERE tejarty_normalize_egypt_phone(c.phone) = normalized AND c.user_id IS NOT NULL AND c.user_id IS DISTINCT FROM NEW.id
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب عميل آخر'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
           END IF;
 
           IF lower(COALESCE(NEW.role, '')) <> 'representative' AND EXISTS (
-            SELECT 1 FROM representatives r WHERE r.normalized_phone = normalized
+            SELECT 1 FROM representatives r WHERE tejarty_normalize_egypt_phone(r.phone) = normalized
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمندوب'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
           ELSIF lower(COALESCE(NEW.role, '')) = 'representative' AND EXISTS (
             SELECT 1 FROM representatives r
-            WHERE r.normalized_phone = normalized AND r.user_id IS NOT NULL AND r.user_id IS DISTINCT FROM NEW.id
+            WHERE tejarty_normalize_egypt_phone(r.phone) = normalized AND r.user_id IS NOT NULL AND r.user_id IS DISTINCT FROM NEW.id
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب مندوب آخر'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
           END IF;
 
           IF lower(COALESCE(NEW.role, '')) <> 'employee' AND EXISTS (
-            SELECT 1 FROM employees e WHERE e.normalized_phone = normalized
+            SELECT 1 FROM employees e WHERE tejarty_normalize_egypt_phone(e.phone) = normalized
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لموظف'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
           ELSIF lower(COALESCE(NEW.role, '')) = 'employee' AND EXISTS (
             SELECT 1 FROM employees e
-            WHERE e.normalized_phone = normalized AND e.user_id IS NOT NULL AND e.user_id IS DISTINCT FROM NEW.id
+            WHERE tejarty_normalize_egypt_phone(e.phone) = normalized AND e.user_id IS NOT NULL AND e.user_id IS DISTINCT FROM NEW.id
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب موظف آخر'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
           END IF;
 
-          IF EXISTS (SELECT 1 FROM suppliers s WHERE s.normalized_phone = normalized) THEN
+          IF EXISTS (SELECT 1 FROM suppliers s WHERE tejarty_normalize_egypt_phone(s.phone) = normalized) THEN
             RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمورد'
               USING ERRCODE = '23505', CONSTRAINT = 'global_phone_suppliers_unique';
           END IF;
@@ -1662,7 +1662,7 @@ export async function initializeSchema(customPool = null, options = {}) {
 
           IF EXISTS (
             SELECT 1 FROM users u
-            WHERE u.normalized_phone = normalized
+            WHERE tejarty_normalize_egypt_phone(u.phone) = normalized
               AND (linked_user_id IS NULL OR u.id IS DISTINCT FROM linked_user_id)
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل لحساب دخول آخر'
@@ -1670,7 +1670,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           END IF;
           IF EXISTS (
             SELECT 1 FROM customers c
-            WHERE c.normalized_phone = normalized
+            WHERE tejarty_normalize_egypt_phone(c.phone) = normalized
               AND (TG_TABLE_NAME <> 'customers' OR c.id IS DISTINCT FROM NEW.id)
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل عميل'
@@ -1678,7 +1678,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           END IF;
           IF EXISTS (
             SELECT 1 FROM representatives r
-            WHERE r.normalized_phone = normalized
+            WHERE tejarty_normalize_egypt_phone(r.phone) = normalized
               AND (TG_TABLE_NAME <> 'representatives' OR r.id IS DISTINCT FROM NEW.id)
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مندوب'
@@ -1686,7 +1686,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           END IF;
           IF EXISTS (
             SELECT 1 FROM employees e
-            WHERE e.normalized_phone = normalized
+            WHERE tejarty_normalize_egypt_phone(e.phone) = normalized
               AND (TG_TABLE_NAME <> 'employees' OR e.id IS DISTINCT FROM NEW.id)
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل موظف'
@@ -1694,7 +1694,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           END IF;
           IF EXISTS (
             SELECT 1 FROM suppliers s
-            WHERE s.normalized_phone = normalized
+            WHERE tejarty_normalize_egypt_phone(s.phone) = normalized
               AND (TG_TABLE_NAME <> 'suppliers' OR s.id IS DISTINCT FROM NEW.id)
           ) THEN
             RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مورد'
