@@ -1118,6 +1118,11 @@ export async function initializeSchema(customPool = null, options = {}) {
         if (!trimmedNoComments) {
           continue;
         }
+        // pg-mem does not implement PL/pgSQL functions/triggers; real PostgreSQL still executes these statements.
+        // Keep the injected test adapter focused on schema/data SQL and cover trigger behavior in real-PG integration tests.
+        if (isUsingInjectedPool() && /\bLANGUAGE\s+plpgsql\b/i.test(trimmedNoComments)) {
+          continue;
+        }
         if (/^DO\s+\$[a-zA-Z0-9_]*\$/i.test(trimmedNoComments)) {
           try {
             await currentPool.query(stmt);
