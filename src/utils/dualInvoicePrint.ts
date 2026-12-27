@@ -26,6 +26,7 @@ export type InvoiceDesignerDataSource =
   | 'invoiceTime'
   | 'saleChannelLabel'
   | 'paymentTypeLabel'
+  | 'statusLabel'
   | 'itemsCount'
   | 'totalPieces'
   | 'subtotal'
@@ -68,6 +69,7 @@ export const INVOICE_DESIGNER_DATA_SOURCES: Array<{
   { value: 'invoiceTime', labelAr: 'وقت الإصدار', labelEn: 'Issue Time' },
   { value: 'saleChannelLabel', labelAr: 'نوع البيع (جملة/قطاعي)', labelEn: 'Sale Channel' },
   { value: 'paymentTypeLabel', labelAr: 'طريقة الدفع', labelEn: 'Payment Method' },
+  { value: 'statusLabel', labelAr: 'حالة الفاتورة', labelEn: 'Invoice Status' },
   { value: 'itemsCount', labelAr: 'عدد الأصناف (السطور)', labelEn: 'Line Items Count' },
   { value: 'totalPieces', labelAr: 'إجمالي عدد القطع', labelEn: 'Total Pieces Count' },
   { value: 'subtotal', labelAr: 'الإجمالي قبل الخصم', labelEn: 'Subtotal' },
@@ -562,6 +564,7 @@ export function buildDesignerDataContext(
     invoiceTime: String(doc.issueTime || ''),
     saleChannelLabel: String(doc.saleChannelLabel || ''),
     paymentTypeLabel: String(doc.paymentTypeLabel || ''),
+    statusLabel: String(doc.statusLabel || ''),
     itemsCount: doc.itemsCount !== undefined ? String(doc.itemsCount) : '',
     totalPieces: doc.totalPieces !== undefined ? `${formatTotalPiecesValue(doc.totalPieces)} ${pieceWord}` : '',
     subtotal: doc.subtotal !== undefined ? `${Number(doc.subtotal).toFixed(2)} ${cur}` : '',
@@ -1692,7 +1695,7 @@ export function buildRepPreparationHtml(
     ${doc.issuedBy && !repPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName && !repPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
-    ${!repPs?.hiddenFields?.includes('statusLabel' as InvoiceDesignerDataSource) ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
     ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="meta-item" data-field="totalPieces"><span class="meta-label">${lang === 'en' ? 'Total Pieces:' : 'إجمالي عدد القطع:'}</span> <strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
@@ -1897,6 +1900,7 @@ export function buildCustomerConsolidatedHtml(
     ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
+     ${!custPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy && !custPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
   </div>
