@@ -152,7 +152,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   const [past, setPast] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [future, setFuture] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [canvasDrag, setCanvasDrag] = useState<{ id: string; startX: number; startY: number; offsetX: number; offsetY: number; deltaX: number; deltaY: number } | null>(null);
+  const [canvasDrag, setCanvasDrag] = useState<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; offsetX: number; offsetY: number; deltaX: number; deltaY: number; startWidthPct?: number; startHeightPx?: number } | null>(null);
 
   const lastResetRef = useRef<number>(resetSignal);
   const lastSigRef = useRef<string>(JSON.stringify({ repValue, customerValue }));
@@ -889,7 +889,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               const left = Math.max(2, Math.min(88, 50 + offset.x / 5 + (isDragging ? canvasDrag!.deltaX / 5 : 0)));
               const top = Math.max(2, Math.min(94, bases[section] + offset.y / 5 + (isDragging ? canvasDrag!.deltaY / 5 : 0)));
               return <div key={section} role="button" tabIndex={0}
-                onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: `section:${section}`, startX: event.clientX, startY: event.clientY, offsetX: offset.x, offsetY: offset.y, deltaX: 0, deltaY: 0 }); }}
+                onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: `section:${section}`, mode: 'move', startX: event.clientX, startY: event.clientY, offsetX: offset.x, offsetY: offset.y, deltaX: 0, deltaY: 0 }); }}
                 onPointerMove={(event) => { if (canvasDrag?.id === `section:${section}`) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
                 onPointerUp={() => { if (canvasDrag?.id === `section:${section}`) { updateSectionOffset(section, canvasDrag.offsetX + canvasDrag.deltaX, canvasDrag.offsetY + canvasDrag.deltaY); setCanvasDrag(null); } }}
                 onPointerCancel={() => setCanvasDrag(null)}
@@ -907,13 +907,17 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               const previewText = el.type === 'image' ? t('صورة', 'Image') : el.type === 'divider' ? t('فاصل', 'Divider') : (el.label || el.text || t('عنصر مخصص', 'Custom element'));
               return (
                 <div key={el.id} role="button" tabIndex={0}
-                  onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0 }); }}
+                  onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, mode: 'move', startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0 }); }}
                   onPointerMove={(event) => { if (canvasDrag?.id === el.id) setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
-                  onPointerUp={() => { if (canvasDrag?.id === el.id) { updateDesignerElement(el.id, { offsetXPx: Math.max(-120, Math.min(120, canvasDrag.offsetX + canvasDrag.deltaX)), offsetYPx: Math.max(-80, Math.min(80, canvasDrag.offsetY + canvasDrag.deltaY)) }); setCanvasDrag(null); } }}
+                  onPointerUp={() => { if (canvasDrag?.id === el.id) { if (canvasDrag.mode === 'resize') updateDesignerElement(el.id, { widthPct: Math.max(10, Math.min(100, (canvasDrag.startWidthPct || el.widthPct || 100) + canvasDrag.deltaX / 5.6)), heightPx: Math.max(18, Math.min(200, (canvasDrag.startHeightPx || el.heightPx || 24) + canvasDrag.deltaY / 2)) }); else updateDesignerElement(el.id, { offsetXPx: Math.max(-120, Math.min(120, canvasDrag.offsetX + canvasDrag.deltaX)), offsetYPx: Math.max(-80, Math.min(80, canvasDrag.offsetY + canvasDrag.deltaY)) }); setCanvasDrag(null); } }}
                   onPointerCancel={() => setCanvasDrag(null)}
                   className={`absolute z-10 flex min-h-6 items-center justify-center rounded border-2 px-2 text-center text-[9px] font-bold shadow-sm touch-none select-none cursor-grab ${isDragging ? 'border-amber-500 bg-amber-100 opacity-90' : 'border-blue-500 bg-blue-50/95 text-blue-900'}`}
                   style={{ left: `${left}%`, top: `${top}%`, width: `${Math.max(10, Math.min(100, el.widthPct || 100))}%`, transform: 'translateX(-50%)', minHeight: el.type === 'divider' ? '4px' : '24px', borderTopWidth: el.type === 'divider' ? '3px' : undefined }}>
-                  {previewText}
+                  <span>{previewText}</span>
+                  <span role="button" aria-label={t('تغيير حجم العنصر', 'Resize element')}
+                    onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setCanvasDrag({ id: el.id, mode: 'resize', startX: event.clientX, startY: event.clientY, offsetX: el.offsetXPx || 0, offsetY: el.offsetYPx || 0, deltaX: 0, deltaY: 0, startWidthPct: el.widthPct || 100, startHeightPx: el.heightPx || 24 }); }}
+                    onPointerMove={(event) => { if (canvasDrag?.id === el.id && canvasDrag.mode === 'resize') setCanvasDrag((current) => current ? { ...current, deltaX: event.clientX - current.startX, deltaY: event.clientY - current.startY } : null); }}
+                    className="absolute -bottom-1 -right-1 h-3 w-3 rounded-sm border border-white bg-blue-700 cursor-nwse-resize" />
                 </div>
               );
             })}
