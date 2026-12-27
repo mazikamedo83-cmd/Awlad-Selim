@@ -26,14 +26,14 @@ test('1. DataContext performs no background push/pull; all business synchronizat
   const eng = read('src/services/syncEngine.ts');
   assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must not schedule timed delta sync');
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not keep a background delta-sync runner');
-  assert.ok(!/setInterval\\s*\\(/.test(ctx), 'DataContext must not schedule background sync intervals');
+  assert.ok(!/setInterval\s*\(/.test(ctx), 'DataContext must not schedule background sync intervals');
   assert.ok(!ctx.includes("syncChannel: 'technical_delta'"), 'DataContext must not auto-run technical delta pull/push');
   assert.ok(ctx.includes('Connectivity is observed for status display only'), 'Network listeners may update connectivity status only');
   assert.ok(ctx.includes('mode: \'send_only\''), 'Send must remain an explicit send-only action');
   assert.ok(ctx.includes('mode: \'receive_only\''), 'Receive must remain an explicit receive-only action');
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain disabled');
   assert.ok(eng.includes('isAutoDeltaPushBlocked(item, userRole)'), 'Sync engine retains server/client operation safety guards');
-  assert.ok(!/setInterval\\s*\\(/.test(eng), 'syncEngine must not register timers');
+  assert.ok(!/setInterval\s*\(/.test(eng), 'syncEngine must not register timers');
 });
 
 test('2. SSE is completely removed from DataContext, api.ts, server/app.js, and server/realtime/hub.js', () => {
