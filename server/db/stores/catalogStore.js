@@ -46,6 +46,8 @@ import {
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
+  assertNoSameRoleDuplicatesPgTx,
+  assertNoSameRoleDuplicatesJsonTx,
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
   logIdentityConflictPgTx,
@@ -381,12 +383,11 @@ export async function createCustomer(payload, actor) {
 
   if (await isPgMode()) {
     const created = await withTransaction(async (client) => {
-      const normalizedPrimaryPhone = normalizePhoneDigitsShared(primaryPhone);
-      if (normalizedPrimaryPhone) {
-        if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
-        const duplicatePhone = await client.query('SELECT id FROM customers WHERE normalized_phone = $1 LIMIT 1', [normalizedPrimaryPhone]);
-        if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
-      }
+      await assertNoSameRoleDuplicatesPgTx(client, {
+        entityType: 'customer',
+        phone: primaryPhone,
+        linkedUserId: userId,
+      });
       if (userId) {
         const dupLink = await client.query('SELECT id FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
         if (dupLink.rows[0]) {
@@ -479,10 +480,11 @@ export async function createCustomer(payload, actor) {
   }
 
   const created = await withJsonTransaction(async (db) => {
-    const normalizedPrimaryPhone = normalizePhoneDigitsShared(primaryPhone);
-    if (normalizedPrimaryPhone && db.customers.some((c) => normalizePhoneDigitsShared(c.phone || '') === normalizedPrimaryPhone)) {
-      throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
-    }
+    assertNoSameRoleDuplicatesJsonTx(db, {
+      entityType: 'customer',
+      phone: primaryPhone,
+      linkedUserId: userId,
+    });
     if (userId && db.customers.some((c) => c.userId === userId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط مسبقًا بعميل آخر', 'USER_ALREADY_LINKED');
     }
@@ -678,12 +680,12 @@ export async function updateCustomer(customerId, updates, actor) {
       if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
         assertValidEgyptianMobilePhone(nextPrimary);
         nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
-        const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPrimary);
-        if (normalizedPrimaryPhone) {
-          if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
-          const duplicatePhone = await client.query('SELECT id FROM customers WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPrimaryPhone, customerId]);
-          if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
-        }
+        await assertNoSameRoleDuplicatesPgTx(client, {
+          entityType: 'customer',
+          excludeEntityId: customerId,
+          phone: nextPrimary,
+          linkedUserId: nextUserId,
+        });
       }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
