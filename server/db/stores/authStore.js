@@ -1367,7 +1367,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
 
   const lockKeys = [
     `u:${cleanUsernameLower}`,
-    normPhone ? `p:${role}:${normPhone}` : '',
+    normPhone ? `p:${normPhone}` : '',
   ];
 
   return withRegistrationLocks(lockKeys, async () => {
