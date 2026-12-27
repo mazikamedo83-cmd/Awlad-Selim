@@ -4582,12 +4582,12 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
   if (cleanType === 'expense_income' || cleanType === 'expense' || cleanType === 'income') {
     if (isRep) return null;
     const expense = (data.expenseIncomes || []).find((x) =>
-      x.id === cleanId || x.documentNumber === cleanId || x.number === cleanId
+      x.id === cleanId || x.recordNumber === cleanId || x.documentNumber === cleanId || x.number === cleanId
     );
     if (!expense) return null;
     return {
       docType: 'expense_income',
-      title: `${expense.type === 'income' ? 'سند إيراد' : 'سند مصروف'} رقم ${expense.documentNumber || expense.number || expense.id}`,
+      title: `${expense.type === 'income' ? 'سند إيراد' : 'سند مصروف'} رقم ${expense.recordNumber || expense.documentNumber || expense.number || expense.id}`,
       document: {
         ...expense,
         branchName: resolveBranchName(expense.warehouseId, expense.cashboxId),
