@@ -417,9 +417,10 @@ async function runAll13Scenarios(modeLabel, mode) {
 
     // Deactivate rep -> personal cashbox must NOT be deleted
     await updateRepresentative(repId, { name: 'مندوب اختبار مرن', status: 'inactive' }, actor);
-    accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    accounts = await listTreasuryAccounts(actor, { includeArchived: true, includeSuspended: true });
     repCbs = accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === repId);
     assert.equal(repCbs.length, 1, 'Deactivating rep must not delete their personal cashbox');
+    assert.equal(repCbs[0].status, 'suspended', 'Deactivation must suspend, not erase, the rep cashbox');
   });
 
   // Scenario 12: Create employee -> exactly 1 personal cashbox, not primary, not duplicated, preserved on deactivate
@@ -457,9 +458,10 @@ async function runAll13Scenarios(modeLabel, mode) {
 
     // Deactivate employee -> personal cashbox must NOT be deleted
     await updateEmployee(empId, { name: 'موظف اختبار مرن', status: 'inactive' }, actor);
-    accounts = await listTreasuryAccounts(actor, { includeArchived: true });
+    accounts = await listTreasuryAccounts(actor, { includeArchived: true, includeSuspended: true });
     empCbs = accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === empId);
     assert.equal(empCbs.length, 1, 'Deactivating employee must not delete their personal cashbox');
+    assert.equal(empCbs[0].status, 'suspended', 'Deactivation must suspend, not erase, the employee cashbox');
   });
 
   // Scenario 13: Verify reports, balances, and default drawer resolver reflect the new primary cashbox
