@@ -508,6 +508,8 @@ async function runAll13Scenarios(modeLabel, mode) {
     let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
     let repCbs = accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === repId);
     assert.equal(repCbs.length, 1, 'Rep must have exactly 1 personal cashbox');
+    assert.equal(Number(repCbs[0].openingBalance || 0), 0, 'Representative personal cashbox must have zero opening balance');
+    assert.equal(Number(repCbs[0].currentBalance || 0), 0, 'Representative personal cashbox must start at zero before any deposit');
     assert.equal(repCbs[0].isPrimary, false, 'Rep personal cashbox must never become primary automatically');
 
     // Deactivate rep -> personal cashbox must NOT be deleted
@@ -549,6 +551,8 @@ async function runAll13Scenarios(modeLabel, mode) {
     let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
     let empCbs = accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === empId);
     assert.equal(empCbs.length, 1, 'Employee must have exactly 1 personal cashbox');
+    assert.equal(Number(empCbs[0].openingBalance || 0), 0, 'Employee personal cashbox must have zero opening balance');
+    assert.equal(Number(empCbs[0].currentBalance || 0), 0, 'Employee personal cashbox must start at zero before any deposit');
     assert.equal(empCbs[0].isPrimary, false, 'Employee personal cashbox must never become primary automatically');
 
     // Deactivate employee -> personal cashbox must NOT be deleted
