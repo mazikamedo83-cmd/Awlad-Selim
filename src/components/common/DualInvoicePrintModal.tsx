@@ -198,10 +198,12 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         const firstProduct = products.find((p) => p.id === firstItem?.productId);
         const firstGroup = productGroups.find((g) => g.id === firstProduct?.groupId);
         const firstCategory = categories.find((cat) => cat.id === firstProduct?.categoryId);
+        const linkedReturn = invoiceReturns.find((ret) => ret.originalInvoiceId === invoice.id);
         return {
           products: firstProduct ? ({ ...firstProduct } as unknown as Record<string, unknown>) : {},
           product_groups: firstGroup ? ({ ...firstGroup } as unknown as Record<string, unknown>) : {},
           categories: firstCategory ? ({ ...firstCategory } as unknown as Record<string, unknown>) : {},
+          invoice_returns: linkedReturn ? ({ ...linkedReturn } as unknown as Record<string, unknown>) : {},
         };
       })(),
       companyRecord: {
