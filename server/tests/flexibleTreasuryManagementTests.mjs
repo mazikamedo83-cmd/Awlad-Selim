@@ -564,7 +564,7 @@ async function runAll13Scenarios(modeLabel, mode) {
 // Legacy cb-in-transit upgrade test (PG SQL engine)
 async function runLegacyInTransitUnlockTest() {
   console.log('\n=== Legacy cb-in-transit Migration Check [pg-mem] ===');
-  await runTest('pg-mem: Existing legacy cb-in-transit converts to manageable non-system cashbox with balance preserved', async () => {
+  await runTest('pg-mem: Existing legacy cb-in-transit is retained as suspended system history with balance preserved', async () => {
     const pool = createPgMemPool();
     setInjectedPool(pool);
     resetPgModeCache();
@@ -581,8 +581,11 @@ async function runLegacyInTransitUnlockTest() {
     const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
     assert.ok(row, 'Legacy row must be preserved');
     assert.equal(Number(row.current_balance), 750.25, 'Legacy balance must remain untouched');
-    assert.equal(row.is_system, false, 'Legacy cb-in-transit must be unlocked (is_system=false)');
-    assert.equal(row.subtype, 'sub_cashbox', 'Legacy cb-in-transit must be converted to sub_cashbox');
+    assert.equal(row.is_system, true, 'Legacy cb-in-transit must remain system-protected');
+    assert.equal(row.status, 'suspended', 'Legacy cb-in-transit must remain suspended');
+    assert.equal(row.is_primary, false, 'Legacy cb-in-transit must never be primary');
+    assert.equal(row.is_default, false, 'Legacy cb-in-transit must never be default');
+    assert.equal(row.subtype, 'in_transit', 'Legacy cb-in-transit subtype must be retained for audit');
 
     // Now test renaming & transferring out using normal treasury APIs
     const actor = {
