@@ -168,6 +168,7 @@ async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linke
     )).rows[0];
     if (row) {
       throw new AppError(
+        409,
         `رقم الهاتف (${phone}) مسجل مسبقًا في سجل ${otherType} (${row.display_name || row.id}). لا يمكن استخدامه لأكثر من دور.`,
         'DUPLICATE_PHONE_CROSS_ROLE'
       );
@@ -254,6 +255,7 @@ export async function assertNoSameRoleDuplicatesPgTx(client, {
       if (duplicate) {
         const roleLabel = entityType === 'employee' ? 'الموظف' : entityType === 'supplier' ? 'المورد' : entityType === 'customer' ? 'العميل' : 'المندوب';
         throw new AppError(
+          409,
           `رقم الهاتف (${phone}) مسجل مسبقًا لدى ${roleLabel} (${duplicate.display_name || ''} - ${duplicate.display_code || ''}).`,
           entityType === 'employee' ? 'DUPLICATE_EMPLOYEE_PHONE' : entityType === 'supplier' ? 'DUPLICATE_SUPPLIER_PHONE' : entityType === 'customer' ? 'DUPLICATE_CUSTOMER_PHONE' : 'DUPLICATE_REP_PHONE'
         );
@@ -305,6 +307,7 @@ export function assertNoSameRoleDuplicatesJsonTx(db, {
     if (sameRoleDuplicate) {
       const roleLabel = entityType === 'employee' ? 'الموظف' : entityType === 'supplier' ? 'المورد' : entityType === 'customer' ? 'العميل' : 'المندوب';
       throw new AppError(
+        409,
         `رقم الهاتف (${phone}) مسجل مسبقًا لدى ${roleLabel} (${sameRoleDuplicate.fullName || sameRoleDuplicate.name || ''} - ${sameRoleDuplicate.code || ''}).`,
         entityType === 'employee' ? 'DUPLICATE_EMPLOYEE_PHONE' : entityType === 'supplier' ? 'DUPLICATE_SUPPLIER_PHONE' : entityType === 'customer' ? 'DUPLICATE_CUSTOMER_PHONE' : 'DUPLICATE_REP_PHONE'
       );
