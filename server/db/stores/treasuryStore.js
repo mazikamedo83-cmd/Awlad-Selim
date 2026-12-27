@@ -2384,6 +2384,9 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           cashboxId: sourceCb.id,
           cashboxName: sourceCb.name,
           description: `رسوم تحويل مالي ${transferNumber}`,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: id,
+          relatedDocNumber: transferNumber,
           createdBy: actorName,
           createdAt: ts,
         });
@@ -2815,6 +2818,9 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
           cashboxId: sourceCb.id,
           cashboxName: sourceCb.name,
           description: `رسوم تحويل مالي ${trf.transferNumber}`,
+          relatedDocType: 'treasury_transfer',
+          relatedDocId: trf.id,
+          relatedDocNumber: trf.transferNumber,
           createdBy: actorName,
           createdAt: nowIso(),
         });
@@ -3730,9 +3736,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       const expIncId = generateServerId('EXP');
       const expIncNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
       await client.query(
-        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number)
-         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10,$11,$12)`,
-        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '']
+        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number)
+         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10,$11,$12,'rep_custody_expense',$13,$14)`,
+        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '', exp.id, exp.expenseNumber]
       );
 
       await insertPgCustodyLedger(client, {
@@ -3824,6 +3830,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       description: `${exp.expenseNumber}: ${exp.description || exp.category}`,
       linkedRepTransferId: exp.linkedRepTransferId || null,
       linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
+      relatedDocType: 'rep_custody_expense',
+      relatedDocId: exp.id,
+      relatedDocNumber: exp.expenseNumber,
       createdBy: actorName,
       createdAt: nowIso(),
     });
