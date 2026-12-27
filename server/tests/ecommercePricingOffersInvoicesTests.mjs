@@ -407,6 +407,8 @@ async function runModeSuite(modeLabel, pgPool = null) {
       });
       assert.equal(bundleRes.status, 201);
       const bundleId = bundleRes.json.offer.id;
+      assert.equal(bundleRes.json.offer.allowRepeat, false, 'Bundle repetition must default to disabled');
+      assert.equal(bundleRes.json.offer.maxRepeatsPerInvoice, 1, 'Default bundle cap must be one set');
 
       // Also add a 10% p1 single offer to prove bundled quantities of p1 are NOT double discounted
       const extraP1Offer = await req(baseUrl, 'POST', '/api/marketing/offers', {
@@ -444,8 +446,55 @@ async function runModeSuite(modeLabel, pgPool = null) {
       assert.equal(prev.json.preview.offerDiscountTotal, 33.8); // 26 + 7.8
       assert.equal(prev.json.preview.grandTotal, 220.2);
 
-      await req(baseUrl, 'DELETE', `/api/marketing/offers/${bundleId}`, { token: adminToken });
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${extraP1Offer.json.offer.id}`, { token: adminToken });
+
+      // With repetition disabled, four possible sets are still capped to one.
+      const defaultSingleSet = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 5 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 2 },
+          ],
+        },
+      });
+      assert.equal(defaultSingleSet.status, 200);
+      assert.equal(defaultSingleSet.json.preview.grandTotal, 404);
+
+      // Admin may explicitly allow repetition and cap it at two sets per invoice.
+      const repeatUpdate = await req(baseUrl, 'PUT', `/api/marketing/offers/${bundleId}`, {
+        token: adminToken,
+        body: { allowRepeat: true, maxRepeatsPerInvoice: 2 },
+      });
+      assert.ok([200, 201].includes(repeatUpdate.status), JSON.stringify(repeatUpdate.json));
+      assert.equal(repeatUpdate.json.offer.allowRepeat, true);
+      assert.equal(repeatUpdate.json.offer.maxRepeatsPerInvoice, 2);
+
+      const twoSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 5 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 2 },
+          ],
+        },
+      });
+      assert.equal(twoSets.status, 200);
+      assert.equal(twoSets.json.preview.grandTotal, 300, 'Exactly two full bundle sets must be priced');
+
+      const cappedSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 8 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 4 },
+          ],
+        },
+      });
+      assert.equal(cappedSets.status, 200);
+      assert.equal(cappedSets.json.preview.grandTotal, 652, 'Available stock quantities must not exceed the configured two-set cap');
+
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${bundleId}`, { token: adminToken });
     });
 
     await test('3. Buy X Get Y free gift creates separate isFreeGift row, validates total stock (paid + gift), and deducts stock once with COGS', async () => {
