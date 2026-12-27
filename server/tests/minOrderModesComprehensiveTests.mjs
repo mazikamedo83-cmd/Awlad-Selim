@@ -196,6 +196,24 @@ async function runSuite(label) {
       assert.equal(invalidCustomerPhone.status, 400);
       assert.equal(invalidCustomerPhone.json.code, 'INVALID_PHONE_FORMAT');
 
+      const firstPhoneUser = await req(baseUrl, 'POST', '/api/admin/users', {
+        token: adminToken,
+        body: { fullName: 'مستخدم برقم فريد', username: 'mom_phone_unique_1', password: 'StrongPassword!2026', role: 'sales', phone: '01011110009' },
+      });
+      assert.ok([200, 201].includes(firstPhoneUser.status), JSON.stringify(firstPhoneUser.json));
+      const duplicatePhoneUser = await req(baseUrl, 'POST', '/api/admin/users', {
+        token: adminToken,
+        body: { fullName: 'مستخدم برقم مكرر', username: 'mom_phone_unique_2', password: 'StrongPassword!2026', role: 'representative', phone: '+20 101 111 0009' },
+      });
+      assert.equal(duplicatePhoneUser.status, 409);
+      assert.equal(duplicatePhoneUser.json.code, 'DUPLICATE_PHONE');
+      const invalidUserPhone = await req(baseUrl, 'POST', '/api/admin/users', {
+        token: adminToken,
+        body: { fullName: 'مستخدم برقم غير صالح', username: 'mom_phone_bad', password: 'StrongPassword!2026', role: 'sales', phone: '0101111000' },
+      });
+      assert.equal(invalidUserPhone.status, 400);
+      assert.equal(invalidUserPhone.json.code, 'INVALID_PHONE_FORMAT');
+
       const policyA = await req(baseUrl, 'GET', '/api/storefront/min-order/me', { token: cA.token });
       assert.equal(policyA.status, 200);
       assert.equal(policyA.json.policy.applies, false);
