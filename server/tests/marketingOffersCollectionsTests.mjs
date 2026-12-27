@@ -477,9 +477,9 @@ async function runSuite(modeLabel, pgPool = null) {
       const p3Db = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products.find((p) => p.id === p3.id);
       assert.equal(p3Db.sellingPrice, 100, 'Base product sellingPrice MUST remain 100');
 
-      // Customer A sees VIP offer on p3 (price 80) AND does NOT see expired time_limited offer
+      // Offer end dates are descriptive metadata and do not automatically expire published offers.
       const pubA = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custAToken })).json.marketing;
-      assert.ok(!pubA.offers.some((o) => o.title === 'عرض محدود منتهي'), 'Expired offer must be filtered');
+      assert.ok(pubA.offers.some((o) => o.title === 'عرض محدود منتهي'), 'Past endsAt must not automatically hide or end an offer');
       assert.ok(pubA.offers.some((o) => o.title === 'خصم VIP' || o.badgeText === 'خصم VIP'));
       assert.equal(pubA.productPricingById[p3.id]?.effectivePrice, 80);
 
