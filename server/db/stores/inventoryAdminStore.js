@@ -8582,13 +8582,14 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
           : `${category}${recipientOrPayer ? ` - ${recipientOrPayer}` : ''}`;
 
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [
           ftId, txNumber, dateStr, finType, amt, cb.id, cb.name, nextBal, category,
           recipientOrPayer || (targetCb ? targetCb.name : ''),
-          expenseIncomeRecord?.id || null,
-          expenseIncomeRecord?.recordNumber || txNumber,
+          expenseIncomeRecord ? 'expense_income' : (relatedDocType || (targetCb ? 'cashbox_transfer' : 'manual')),
+          expenseIncomeRecord?.id || relatedDocId || ftId,
+          expenseIncomeRecord?.recordNumber || relatedDocNumber || txNumber,
           desc, notes, actor.id, actor.fullName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
@@ -8608,6 +8609,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         targetCashboxName: targetCb?.name,
         amount: amt,
         category,
+        relatedDocType: expenseIncomeRecord ? 'expense_income' : (relatedDocType || (targetCb ? 'cashbox_transfer' : 'manual')),
+        relatedDocId: expenseIncomeRecord?.id || relatedDocId || ftId,
+        relatedDocNumber: expenseIncomeRecord?.recordNumber || relatedDocNumber || txNumber,
         partyName: recipientOrPayer || undefined,
         description: desc,
         notes,
