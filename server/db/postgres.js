@@ -1498,6 +1498,10 @@ export async function initializeSchema(customPool = null, options = {}) {
         console.warn('[postgres] Skipping PL/pgSQL user-phone trigger in injected test pool.');
         return;
       }
+      await currentPool.query(`
+        ALTER TABLE employees ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
+        ALTER TABLE employees ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+      `);
       const phoneGuardSql = `CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
         RETURNS trigger
         LANGUAGE plpgsql
