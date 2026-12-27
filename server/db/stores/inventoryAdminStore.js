@@ -12737,10 +12737,11 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     if (!doc) return null;
     return { docType: cleanType, document: doc };
   }
-  if (cleanType === 'sales_invoice' || cleanType === 'purchase_invoice' || cleanType === 'invoice') {
+  if (cleanType === 'sales_invoice' || cleanType === 'purchase_invoice' || cleanType === 'invoice' || cleanType === 'sales' || cleanType === 'purchase') {
     const doc = (boot.invoices || []).find((x) => x.id === cleanId);
     if (!doc) return null;
-    return { docType: cleanType, document: doc };
+    const resolvedType = cleanType === 'sales' ? 'sales_invoice' : cleanType === 'purchase' ? 'purchase_invoice' : cleanType;
+    return { docType: resolvedType, document: doc };
   }
   if (cleanType === 'sales_return' || cleanType === 'purchase_return' || cleanType === 'invoice_return') {
     const doc = (boot.invoiceReturns || []).find((x) => x.id === cleanId);
@@ -12957,7 +12958,7 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
     return { docType: 'invoice_payment', document: doc };
   }
-  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_ledger') {
+  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_ledger' || cleanType === 'rep_custody_collection') {
     let doc = null;
     if (await isPgMode()) {
       const r = await getPool().query(`SELECT * FROM rep_custody_ledger WHERE id = $1 LIMIT 1`, [cleanId]);
