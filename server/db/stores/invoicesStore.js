@@ -6089,8 +6089,8 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
 
       const retActorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
         [
           retId,
           returnNumber,
@@ -6107,6 +6107,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           resolvedCashboxId,
           retTransferLink.id,
           retTransferLink.number,
+          orig.type || (returnData.type === 'sales_return' ? 'sales' : 'purchase'),
+          orig.id,
+          orig.invoiceNumber,
           returnData.reason || 'مرتجع فاتورة',
           returnData.notes || '',
           actor.fullName,
@@ -7156,8 +7159,8 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
         };
         const prActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
           [
             retId,
             returnNumber,
@@ -7173,6 +7176,9 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
             cashboxId,
             prLink.id,
             prLink.number,
+            'purchase',
+            orig.id,
+            orig.invoiceNumber,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
@@ -8192,8 +8198,8 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         };
         const srActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
           [
             retId,
             returnNumber,
@@ -8209,6 +8215,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             cashboxId,
             srLink.id,
             srLink.number,
+            'sales',
+            orig.id,
+            orig.invoiceNumber,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
