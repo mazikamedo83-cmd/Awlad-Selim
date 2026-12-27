@@ -4345,6 +4345,8 @@ export async function getPublishedMarketingCatalogForActor(
         conflictPolicy: off.conflictPolicy || (off.allowStacking ? 'allow_stacking' : 'highest_discount'),
         minCartTotal: round2(Number(off.minCartTotal || 0)),
         bundleItems: normalizeBundleItems(off.bundleItems),
+        allowRepeat: off.allowRepeat === true,
+        maxRepeatsPerInvoice: Math.max(1, Math.floor(Number(off.maxRepeatsPerInvoice || 1))),
         maxTotalUses: off.maxTotalUses ?? null,
         maxUsesPerCustomer: off.maxUsesPerCustomer ?? null,
         usageCount: totalUsed,
