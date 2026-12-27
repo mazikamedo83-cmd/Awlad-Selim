@@ -434,6 +434,7 @@ export function normalizeCopyPrintSettings(
     tableToTotalsSpacingPx: clamp(raw?.tableToTotalsSpacingPx, 0, 36, base.tableToTotalsSpacingPx),
     columnWidthsPct: normalizedCols,
     columnOrder: normalizeColOrder(raw?.columnOrder),
+    columnLabels: Array.isArray(raw?.columnLabels) ? raw.columnLabels.slice(0, role === 'rep' ? 7 : 4).map((value) => String(value ?? '').trim().slice(0, 40)) : undefined,
     hiddenColumns: normalizeHiddenCols(raw?.hiddenColumns),
     textAlign: validAlign(raw?.textAlign, base.textAlign),
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
