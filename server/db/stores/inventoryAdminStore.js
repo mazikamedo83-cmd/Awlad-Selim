@@ -83,7 +83,7 @@ import {
 } from './mode.js';
 import { listUserNotifications } from '../../utils/notificationService.js';
 
-function assertValidEgyptianMobilePhone(rawPhone) {
+export function assertValidEgyptianMobilePhone(rawPhone) {
   const raw = String(rawPhone || '').trim();
   if (!raw) return;
   const normalized = normalizePhoneDigits(raw);
