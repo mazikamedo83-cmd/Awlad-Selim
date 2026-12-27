@@ -1147,9 +1147,9 @@ BEGIN
     NEW.normalized_phone := '''';
     RETURN NEW;
   END IF;
-  IF left(normalized, 4) = ''0020'' AND length(normalized) >= 13 THEN
+  IF left(normalized, 4) = ''0020'' AND length(normalized) = 14 THEN
     normalized := ''0'' || substr(normalized, 5);
-  ELSIF left(normalized, 2) = ''20'' AND length(normalized) >= 12 THEN
+  ELSIF left(normalized, 2) = ''20'' AND length(normalized) = 12 THEN
     normalized := ''0'' || substr(normalized, 3);
   END IF;
   IF length(normalized) <> 11 OR left(normalized, 2) <> ''01'' THEN
