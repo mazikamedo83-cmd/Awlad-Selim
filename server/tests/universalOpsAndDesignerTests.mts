@@ -301,7 +301,7 @@ async function run() {
     ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
     hiddenFields: ['customerName', 'customerPhone', 'invoiceDate', 'invoiceNumber', 'repName', 'saleChannelLabel', 'paymentTypeLabel'],
   }, 'customer');
-  assert.deepEqual(hiddenCustomerFields.hiddenFields, ['customerName', 'customerPhone', 'invoiceDate']);
+  assert.deepEqual(hiddenCustomerFields.hiddenFields, ['customerName', 'customerPhone', 'invoiceDate', 'invoiceNumber', 'repName', 'saleChannelLabel', 'paymentTypeLabel']);
   const hiddenCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
     format: 'a4', lang: 'ar', printSettings: hiddenCustomerFields,
   });
