@@ -70,6 +70,7 @@ interface CopyDraftStrings {
   logoSizePx: string;
   columnWidthsPct: string[];
   columnOrder: number[];
+  columnLabels: string[];
   hiddenColumns: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -105,6 +106,7 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
     Array.isArray(cfg.columnOrder) && cfg.columnOrder.length === cfg.columnWidthsPct.length
       ? [...cfg.columnOrder]
       : defaultOrder(cfg.columnWidthsPct.length),
+  columnLabels: Array.isArray(cfg.columnLabels) && cfg.columnLabels.length === cfg.columnWidthsPct.length ? [...cfg.columnLabels] : Array(cfg.columnWidthsPct.length).fill(''),
   hiddenColumns: Array.isArray(cfg.hiddenColumns) ? [...cfg.hiddenColumns] : [],
   textAlign: cfg.textAlign,
   numberAlign: cfg.numberAlign,
@@ -228,6 +230,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           logoSizePx: logoSizePx!,
           columnWidthsPct: normalizedCols,
           columnOrder: d.columnOrder,
+          columnLabels: d.columnLabels.map((label) => String(label || '').trim().slice(0, 40)),
           hiddenColumns: d.hiddenColumns,
           textAlign: d.textAlign,
           numberAlign: d.numberAlign,
@@ -800,7 +803,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                 } ${isHidden ? 'opacity-55' : ''}`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate font-bold text-[10.5px]" title={label}>{label}</span>
+                  <span className="truncate font-bold text-[10.5px]" title={activeDraft.columnLabels[colIdx] || label}>{activeDraft.columnLabels[colIdx] || label}</span>
                   <button
                     type="button"
                     onClick={() => toggleColumnVisibility(colIdx)}
@@ -810,6 +813,20 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     {isHidden ? <EyeOff className="w-3 h-3 text-slate-400" /> : <Eye className="w-3 h-3 text-emerald-700" />}
                   </button>
                 </div>
+                <input
+                  type="text"
+                  dir={isEn ? 'ltr' : 'rtl'}
+                  aria-label={t('عنوان العمود', 'Column heading') + ': ' + label}
+                  placeholder={label}
+                  maxLength={40}
+                  value={activeDraft.columnLabels[colIdx] || ''}
+                  onChange={(e) => {
+                    const next = [...activeDraft.columnLabels];
+                    next[colIdx] = e.target.value.slice(0, 40);
+                    updateActive({ columnLabels: next });
+                  }}
+                  className="w-full rounded border border-slate-300 dark:border-[#2A436E] bg-slate-50 dark:bg-[#081326] px-1.5 py-0.5 text-center text-[10px]"
+                />
                 <input
                   type="text"
                   inputMode="decimal"
