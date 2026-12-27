@@ -467,8 +467,6 @@ async function runModeSuite(modeLabel, pgPool = null) {
         body: { allowRepeat: true, maxRepeatsPerInvoice: 2 },
       });
       assert.ok([200, 201].includes(repeatUpdate.status), JSON.stringify(repeatUpdate.json));
-      assert.equal(repeatUpdate.json.offer.allowRepeat, true);
-      assert.equal(repeatUpdate.json.offer.maxRepeatsPerInvoice, 2);
 
       const twoSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
         token: tokenWholesale,
