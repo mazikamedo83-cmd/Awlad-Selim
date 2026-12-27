@@ -309,6 +309,24 @@ async function run() {
   assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceDate"'), 'Hidden invoice date must not print');
   console.log('  [PASS] 8c. Customer name, phone, and invoice date visibility are independently configurable');
 
+  // 8d. A newly added custom field can bind directly to the live customer record context.
+  const customerBoundFieldSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    customElements: [{
+      id: 'customer-record-name',
+      type: 'field',
+      label: 'العميل المرتبط',
+      dataSource: 'customerName',
+      placement: 'meta',
+      visible: true,
+    }],
+  }, 'customer');
+  const customerBoundFieldHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customerBoundFieldSettings,
+  });
+  assert.ok(customerBoundFieldHtml.includes('العميل المرتبط: عميل التجزئة الممتاز'), 'Custom field must resolve the selected customer record value');
+  console.log('  [PASS] 8d. Custom invoice field resolves its selected customer data binding');
+
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
   const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');
   const { createCustomer, createProduct } = await import('../db/stores/catalogStore.js');
