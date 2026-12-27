@@ -337,6 +337,9 @@ async function runAll13Scenarios(modeLabel, mode) {
       sourceCashboxId: ahmedId,
       targetCashboxId: mohamedId,
       amount: 3000,
+      relatedDocType: 'sales_invoice',
+      relatedDocId: 'SOURCE-SALES-TRF-001',
+      relatedDocNumber: 'INV-TRF-001',
       clientUuid: idemKey,
       sendNow: true,
       confirmImmediately: true,
@@ -348,9 +351,13 @@ async function runAll13Scenarios(modeLabel, mode) {
     const sourceDoc = await getSyncSourceDocument('treasury_transfer', trf1.id, actor);
     assert.equal(sourceDoc?.document?.id, trf1.id, 'Treasury transfer must be available through original-source lookup');
     assert.equal(sourceDoc?.docType, 'treasury_transfer');
+    assert.equal(sourceDoc?.document?.relatedDocType, 'sales_invoice');
+    assert.equal(sourceDoc?.document?.relatedDocId, 'SOURCE-SALES-TRF-001');
+    assert.equal(sourceDoc?.document?.relatedDocNumber, 'INV-TRF-001');
     const reportSource = await getSourceDocumentForReport('treasury_transfer', trf1.id, actor);
     assert.equal(reportSource?.docType, 'treasury_transfer');
     assert.equal(reportSource?.document?.id, trf1.id);
+    assert.equal(reportSource?.document?.relatedDocId, 'SOURCE-SALES-TRF-001');
 
     // Repeat with same idempotency key — must not double charge
     const trfDup = await createTreasuryTransfer({
