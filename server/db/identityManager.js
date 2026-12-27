@@ -228,6 +228,7 @@ export async function assertNoSameRoleDuplicatesPgTx(client, {
         candidateRecords: dupNid.map((d) => ({ entityType: 'employee', id: d.id, name: d.full_name, code: d.code, nationalId: d.national_id })),
       });
       throw new AppError(
+        409,
         `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid[0].full_name} - ${dupNid[0].code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
         'DUPLICATE_EMPLOYEE_NATIONAL_ID'
       );
