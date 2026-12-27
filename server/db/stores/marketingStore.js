@@ -3322,7 +3322,7 @@ export function evaluateCartPricingAndOffers({
   const eligibleOffers = [];
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
-    if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferWindowActive(offer, nowMs)) continue;
     if (!isOfferChannelMatch(offer, effectiveChannel)) continue;
     if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
     const limitHit = isOfferUsageLimitReached(offer, usageStats, customerId);
