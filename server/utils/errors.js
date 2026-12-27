@@ -408,8 +408,8 @@ export function normalizePhoneDigits(raw) {
   };
   let d = Array.from(String(raw || ''), (ch) => digitMap[ch] || ch).join('').replace(/\D/g, '');
   if (!d) return '';
-  if (d.startsWith('0020') && d.length >= 13) d = '0' + d.slice(4);
-  else if (d.startsWith('20') && d.length >= 12) d = '0' + d.slice(2);
+  if (d.startsWith('0020') && d.length === 14) d = '0' + d.slice(4);
+  else if (d.startsWith('20') && d.length === 12) d = '0' + d.slice(2);
   return d;
 }
 
