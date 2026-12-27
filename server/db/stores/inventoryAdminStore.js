@@ -8475,6 +8475,11 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     ) {
       return true;
     }
+    for (const key of ['relatedDocType', 'relatedDocId', 'relatedDocNumber']) {
+      if (payload[key] !== undefined && prevMeta[key] !== undefined && String(payload[key] || '').trim() !== String(prevMeta[key] || '').trim()) {
+        return true;
+      }
+    }
     return false;
   };
   const now = nowIso();
