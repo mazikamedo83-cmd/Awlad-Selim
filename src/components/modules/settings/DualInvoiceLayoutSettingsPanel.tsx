@@ -1106,20 +1106,18 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                     <div className="col-span-2 sm:col-span-4 grid grid-cols-2 gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 p-2">
                       <label className="col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
                         <span>{t('ربط مباشر بجدول وعمود من بيانات الفاتورة', 'Direct table and field binding')}</span>
-                        <select
+                        <input
+                          type="text"
+                          dir="ltr"
                           value={String(el.customDataPath || 'customers.phone').split('.')[0]}
+                          placeholder={t('اسم المصدر مثل customers أو suppliers', 'Entity key e.g. customers or suppliers')}
                           onChange={(e) => {
-                            const currentField = String(el.customDataPath || '').split('.')[1] || 'phone';
-                            updateDesignerElement(el.id, { dataSource: 'none', customDataPath: `${e.target.value}.${currentField}` });
+                            const currentField = String(el.customDataPath || '').split('.').slice(1).join('.') || 'phone';
+                            const entity = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40);
+                            updateDesignerElement(el.id, { dataSource: 'none', customDataPath: /^[a-z][a-z0-9_]*$/.test(entity) ? `${entity}.${currentField}` : undefined });
                           }}
-                          className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
-                        >
-                          <option value="customers">{t('العملاء (customers)', 'Customers (customers)')}</option>
-                          <option value="invoices">{t('الفواتير (invoices)', 'Invoices (invoices)')}</option>
-                          <option value="representatives">{t('المناديب (representatives)', 'Representatives (representatives)')}</option>
-                          <option value="warehouses">{t('المخازن (warehouses)', 'Warehouses (warehouses)')}</option>
-                          <option value="company">{t('بيانات المنشأة (company)', 'Company (company)')}</option>
-                        </select>
+                          className="h-8 rounded border border-slate-300 px-2 bg-white dark:bg-[#081326]"
+                        />
                       </label>
                       <label className="col-span-2 flex flex-col gap-0.5 font-bold text-[10.5px]">
                         <span>{t('اسم الحقل في مصدر البيانات', 'Field key in the data source')}</span>
