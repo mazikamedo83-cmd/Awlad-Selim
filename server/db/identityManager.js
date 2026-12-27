@@ -146,7 +146,7 @@ const PHONE_ROLE_TABLES = {
   supplier: { table: 'suppliers', nameColumn: 'name', hasUserLink: false },
 };
 
-async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId = null }) {
+export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId = null }) {
   const normPhone = normalizePhoneDigits(phone);
   if (!normPhone) return;
   for (const [otherType, meta] of Object.entries(PHONE_ROLE_TABLES)) {
@@ -176,7 +176,7 @@ async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linke
   }
 }
 
-function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId = null }) {
+export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId = null }) {
   const normPhone = normalizePhoneDigits(phone);
   if (!normPhone) return;
   const collections = {
