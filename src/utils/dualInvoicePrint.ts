@@ -1688,9 +1688,11 @@ export function buildRepPreparationHtml(
   </div>
 
   <div class="meta-grid">
-    ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+    ${doc.issueTime && !repPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
     ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    ${doc.customerAddress && !repPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
     ${doc.representativeName && !repPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy && !repPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName && !repPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
@@ -1897,9 +1899,11 @@ export function buildCustomerConsolidatedHtml(
     ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
     ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
      ${doc.customerAddress && !custPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
-    ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+    ${doc.issueTime && !custPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
      ${!custPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy && !custPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
@@ -1924,7 +1928,7 @@ export function buildCustomerConsolidatedHtml(
   ${elsAfterTable}
 
   <div class="summary-wrap">
-    <div></div>
+    ${doc.notes && !custPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
       ${showCustomerTotalPieces && !custPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
       ${!custPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
