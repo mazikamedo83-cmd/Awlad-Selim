@@ -8016,6 +8016,8 @@ export async function updateRepresentative(id, updates, actor = null) {
     });
   } else {
     await withJsonTransaction((db) => {
+      const cur = (db.representatives || []).find((r) => r.id === id);
+      if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
       if (safeUpdates.phone !== undefined || safeUpdates.userId !== undefined) {
         const nextRepPhone = safeUpdates.phone !== undefined ? safeUpdates.phone : (cur.phone || '');
         assertValidEgyptianMobilePhone(nextRepPhone);
