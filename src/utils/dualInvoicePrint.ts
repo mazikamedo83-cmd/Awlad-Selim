@@ -766,6 +766,8 @@ export interface DualInvoiceBuildContext {
   currencyLabel?: string;
   customerRecord?: Record<string, unknown>;
   companyRecord?: Record<string, unknown>;
+  /** Additional entity records keyed by safe source name for universal designer bindings. */
+  customEntities?: Record<string, Record<string, unknown>>;
   /**
    * Grouping mode for the dual invoice bundle:
    * - Customer consolidated copy is ALWAYS grouped strictly by product group/category
@@ -1361,6 +1363,7 @@ export function buildDualInvoiceDocuments(
     isReprint: Boolean(context.isReprint),
     currencyLabel,
     customEntities: {
+      ...(context.customEntities || {}),
       customers: context.customerRecord || { name: invoice.customerName || '', phone: context.customerPhone || invoice.customerPhone || '', address: context.customerAddress || '' },
       invoices: invoice as unknown as Record<string, unknown>,
       representatives: (repObj || {}) as unknown as Record<string, unknown>,
