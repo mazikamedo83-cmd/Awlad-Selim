@@ -108,31 +108,19 @@ function normalizeBrandKey(name) {
 function deriveOfferStatusFromFlags({ status, isActive = true, isPublished = true, startsAt = null, endsAt = null }, nowMs = Date.now()) {
   const cleanStatus = status ? String(status).trim() : '';
   if (cleanStatus && VALID_OFFER_STATUSES.has(cleanStatus)) {
-    if (cleanStatus === 'published' && endsAt) {
-      const endMs = Date.parse(endsAt);
-      if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
-    }
     if (cleanStatus === 'published' && startsAt) {
       const startMs = Date.parse(startsAt);
       if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
     }
     if (cleanStatus === 'scheduled' && startsAt) {
       const startMs = Date.parse(startsAt);
-      if (Number.isFinite(startMs) && nowMs >= startMs) {
-        const endMs = endsAt ? Date.parse(endsAt) : NaN;
-        if (!Number.isFinite(endMs) || nowMs <= endMs) return 'published';
-        return 'ended';
-      }
+      if (Number.isFinite(startMs) && nowMs >= startMs) return 'published';
     }
     return cleanStatus;
   }
   if (isActive === false && isPublished === false) return 'ended';
   if (isActive === false) return 'paused';
   if (isPublished === false) return 'draft';
-  if (endsAt) {
-    const endMs = Date.parse(endsAt);
-    if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
-  }
   if (startsAt) {
     const startMs = Date.parse(startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
@@ -171,10 +159,6 @@ function isWindowActive(item, nowMs = Date.now()) {
   if (item.startsAt) {
     const startMs = Date.parse(item.startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return false;
-  }
-  if (item.endsAt) {
-    const endMs = Date.parse(item.endsAt);
-    if (Number.isFinite(endMs) && nowMs > endMs) return false;
   }
   return true;
 }
