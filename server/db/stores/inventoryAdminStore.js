@@ -4990,7 +4990,11 @@ export async function createAdminUser(payload, actor) {
       if (linkedEmployeeId) {
         await client.query('UPDATE employees SET user_id = $1 WHERE id = $2', [id, linkedEmployeeId]);
         const linkedEmpStatus = await client.query('SELECT status, full_name FROM employees WHERE id = $1 LIMIT 1', [linkedEmployeeId]);
-        if (payload.isActive !== false && String(linkedEmpStatus.rows[0]?.status || '').toLowerCase() === 'active') {
+        if (payload.isActive === false) {
+          await client.query("UPDATE employees SET status = 'inactive' WHERE id = $1", [linkedEmployeeId]);
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox'", [linkedEmployeeId]);
+        } else {
+          await client.query("UPDATE employees SET status = 'active' WHERE id = $1", [linkedEmployeeId]);
           const employeeCashbox = await ensureEmployeeCashboxPg(client, linkedEmployeeId, linkedEmpStatus.rows[0]?.full_name || fullName, id);
           linkedEmployeeCashboxId = employeeCashbox?.id || undefined;
         }
@@ -5029,6 +5033,12 @@ export async function createAdminUser(payload, actor) {
       }
       let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
+        if (payload.isActive === false) {
+          await client.query("UPDATE representatives SET status = 'inactive' WHERE id = $1", [resolvedLinkedRepId]);
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox'", [resolvedLinkedRepId]);
+        } else {
+          await client.query("UPDATE representatives SET status = 'active' WHERE id = $1", [resolvedLinkedRepId]);
+        }
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
           entityId: resolvedLinkedRepId,
@@ -5212,7 +5222,12 @@ export async function createAdminUser(payload, actor) {
     let sharedIdentityIdJson;
     if (linkedEmployeeId && linkedEmpObj) {
       linkedEmpObj.userId = id;
-      if (payload.isActive !== false && String(linkedEmpObj.status || '').toLowerCase() === 'active') {
+      if (payload.isActive === false) {
+        linkedEmpObj.status = 'inactive';
+        const employeeCashbox = (db.cashboxes || []).find((cb) => cb.employeeId === linkedEmployeeId && cb.subtype === 'employee_cashbox');
+        if (employeeCashbox) employeeCashbox.status = 'suspended';
+      } else {
+        linkedEmpObj.status = 'active';
         const employeeCashbox = ensureEmployeeCashboxJson(db, linkedEmployeeId);
         linkedEmployeeCashboxIdJson = employeeCashbox?.id || undefined;
       }
@@ -5252,6 +5267,10 @@ export async function createAdminUser(payload, actor) {
     }
     let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
+      const linkedRep = (db.representatives || []).find((rp) => rp.id === resolvedLinkedRepId);
+      if (linkedRep) linkedRep.status = payload.isActive === false ? 'inactive' : 'active';
+      const existingRepCashbox = (db.cashboxes || []).find((cb) => cb.representativeId === resolvedLinkedRepId && cb.subtype === 'rep_cashbox');
+      if (existingRepCashbox && payload.isActive === false) existingRepCashbox.status = 'suspended';
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: resolvedLinkedRepId,
@@ -5418,8 +5437,8 @@ export async function updateAdminUser(userId, updates, actor) {
       if (nextEmployeeId) {
         await client.query('UPDATE employees SET user_id = $1 WHERE id = $2', [userId, nextEmployeeId]);
       }
-      if (nextEmployeeId && updates.isActive !== undefined) {
-        const employeeStatus = updates.isActive === false ? 'inactive' : 'active';
+      if (nextEmployeeId && (updates.isActive !== undefined || empLinkChanged)) {
+        const employeeStatus = (updates.isActive ?? cur.is_active) === false ? 'inactive' : 'active';
         await client.query('UPDATE employees SET status = $1 WHERE id = $2', [employeeStatus, nextEmployeeId]);
         if (updates.isActive === false) {
           await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox'", [nextEmployeeId]);
@@ -5990,8 +6009,8 @@ export async function updateAdminUser(userId, updates, actor) {
     }
     let sharedUpdJsonIdentityId;
     if (nextEmployeeId && nextEmpObj) {
-      if (updates.isActive !== undefined) {
-        nextEmpObj.status = updates.isActive === false ? 'inactive' : 'active';
+      if (updates.isActive !== undefined || empLinkChanged) {
+        nextEmpObj.status = (updates.isActive ?? cur.isActive) === false ? 'inactive' : 'active';
         const empCashbox = (db.cashboxes || []).find((cb) => cb.employeeId === nextEmployeeId && cb.subtype === 'employee_cashbox');
         if (empCashbox && updates.isActive === false) empCashbox.status = 'suspended';
         else if (updates.isActive !== false) ensureEmployeeCashboxJson(db, nextEmployeeId);
