@@ -566,6 +566,9 @@ export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback =
     return cur;
   }
 
+  if (String(rep.status || '').toLowerCase() !== 'active') {
+    throw new AppError(409, 'لا يتم إنشاء خزنة المندوب إلا بعد تفعيله إداريًا', 'REP_NOT_ACTIVE');
+  }
   const id = `cb-rep-${rep.id}`;
   const code = await allocateUniquePgAccountCode(client, 'REP');
   const name = `خزنة المندوب - ${rep.name || repNameFallback || rep.id}`;
@@ -590,7 +593,7 @@ export function ensureRepCustodyCashboxJson(db, repId) {
   }
   let cb = db.cashboxes.find((c) => c.representativeId === rep.id && c.subtype === 'rep_cashbox');
   if (cb) {
-    if (cb.status === 'suspended' && rep.status !== 'inactive') cb.status = 'active';
+    if (cb.status === 'suspended' && String(rep.status || '').toLowerCase() === 'active') cb.status = 'active';
     if (rep.userId) {
       cb.responsibleUserId = rep.userId;
       const allowed = Array.isArray(cb.allowedUserIds) ? [...cb.allowedUserIds] : [];
@@ -602,6 +605,9 @@ export function ensureRepCustodyCashboxJson(db, repId) {
     if (!cb.responsibleUserName && rep.name) cb.responsibleUserName = rep.name;
     cb.updatedAt = nowIso();
     return cb;
+  }
+  if (String(rep.status || '').toLowerCase() !== 'active') {
+    throw new AppError(409, 'لا يتم إنشاء خزنة المندوب إلا بعد تفعيله إداريًا', 'REP_NOT_ACTIVE');
   }
   const seq = nextJsonSeq(db, 'treasuryAccountCode');
   cb = {
@@ -665,6 +671,9 @@ export async function ensureEmployeeCashboxPg(client, employeeId, employeeNameFa
     return cur;
   }
 
+  if (String(emp.status || '').toLowerCase() !== 'active') {
+    throw new AppError(409, 'لا يتم إنشاء خزنة الموظف إلا بعد تفعيله إداريًا', 'EMPLOYEE_NOT_ACTIVE');
+  }
   const id = `cb-emp-${emp.id}`;
   const code = await allocateUniquePgAccountCode(client, 'EMP');
   const displayName = emp.full_name || employeeNameFallback || emp.id;
@@ -698,6 +707,9 @@ export function ensureEmployeeCashboxJson(db, employeeId) {
     }
     cb.responsibleUserName = emp.name || emp.fullName || cb.responsibleUserName || '';
     return cb;
+  }
+  if (String(emp.status || '').toLowerCase() !== 'active') {
+    throw new AppError(409, 'لا يتم إنشاء خزنة الموظف إلا بعد تفعيله إداريًا', 'EMPLOYEE_NOT_ACTIVE');
   }
   const seq = nextJsonSeq(db, 'treasuryAccountCode');
   const displayName = emp.name || emp.fullName || emp.id;
