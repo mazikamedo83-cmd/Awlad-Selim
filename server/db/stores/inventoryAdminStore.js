@@ -7034,10 +7034,9 @@ export async function createCashbox(payload, actor) {
   }
   const type = subtype === 'bank' || payload?.type === 'bank' ? 'bank' : 'cashbox';
   const id = generateServerId(type === 'bank' ? 'BANK' : 'CASH');
-  const opening = round2(payload?.openingBalance || 0);
-  if (!Number.isFinite(opening) || opening < 0) {
-    throw new AppError(400, 'الرصيد الافتتاحي لا يمكن أن يكون سالبًا', 'INVALID_AMOUNT');
-  }
+  // Legacy API compatibility: new cashboxes must always start at zero.
+  // Any funding must be recorded later as an explicit deposit transaction.
+  const opening = 0;
   const status = payload?.status === 'suspended' ? 'suspended' : 'active';
   const isPrimary = Boolean(payload?.isPrimary ?? payload?.isDefault);
   if (isPrimary && status !== 'active') {
