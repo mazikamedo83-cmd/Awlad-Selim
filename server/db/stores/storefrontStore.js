@@ -490,10 +490,8 @@ export function isOfferWindowActive(item, nowMs = Date.now()) {
     const startMs = Date.parse(item.startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return false;
   }
-  if (item.endsAt) {
-    const endMs = Date.parse(item.endsAt);
-    if (Number.isFinite(endMs) && nowMs > endMs) return false;
-  }
+  // Published storefront offers remain active until an administrator pauses or removes them.
+  // Banner schedules are evaluated separately and may still have an end time.
   return true;
 }
 
