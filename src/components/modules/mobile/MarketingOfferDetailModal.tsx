@@ -90,7 +90,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
         : [...(offer.resolvedProductIds || []), ...(offer.targetProductIds || [])]
     );
     return products.filter((p) => p.status === 'active' && idSet.has(p.id));
-  }, [offer.resolvedProductIds, offer.targetProductIds, products]);
+  }, [offer.offerType, offer.bundleItems, offer.resolvedProductIds, offer.targetProductIds, products]);
 
   const activeImg = images[activeImageIdx] || images[0];
   const PrevIcon = isRtl ? ChevronRight : ChevronLeft;
@@ -368,6 +368,9 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             {offer.offerType === 'bundle' ? (
                               <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">
                                 {t('كمية الباقة:', 'Bundle qty:')} {formatLocaleNumber(bundleSpec?.quantity || 0)}
+                                {allowPriceView && bundleSpec?.offerUnitPrice !== undefined && bundleSpec?.offerUnitPrice !== null
+                                  ? ` · ${formatLocaleNumber(Number(bundleSpec.offerUnitPrice))} ${t(currency)}`
+                                  : ''}
                               </span>
                             ) : allowPriceView ? (
                               <span className="text-xs font-black text-[#003589] dark:text-[#85B8FF] awlad-tabular">
