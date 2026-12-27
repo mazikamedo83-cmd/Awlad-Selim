@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -67,6 +67,10 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
     const product = products.find((p) => p.id === spec.productId && p.status === 'active');
     return Boolean(product && isProductAvailableForStorefront(product, warehouses));
   });
+  useEffect(() => {
+    setBundleSets(1);
+    setSelectedUnits({});
+  }, [offer.id]);
 
   const images = useMemo(() => {
     const raw = Array.isArray(offer.images) ? [...offer.images] : [];
@@ -75,11 +79,11 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
   }, [offer.images]);
 
   const linkedProducts = useMemo(() => {
-    const idSet = new Set([
-      ...(offer.resolvedProductIds || []),
-      ...(offer.targetProductIds || []),
-      ...(offer.bundleItems || []).map((item) => item.productId),
-    ]);
+    const idSet = new Set(
+      offer.offerType === 'bundle'
+        ? (offer.bundleItems || []).map((item) => item.productId)
+        : [...(offer.resolvedProductIds || []), ...(offer.targetProductIds || [])]
+    );
     return products.filter((p) => p.status === 'active' && idSet.has(p.id));
   }, [offer.resolvedProductIds, offer.targetProductIds, products]);
 
