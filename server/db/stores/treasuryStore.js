@@ -3775,8 +3775,8 @@ export async function approveCustodyExpense(expenseId, actor) {
       const expIncNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
       await client.query(
         `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, notes, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number)
-         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10,$11,$12,'rep_custody_expense',$13,$14)`,
-        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '', exp.id, exp.expenseNumber]
+         VALUES ($1,$2,'expense',$3,$4,$5,$6,$7,'cash',$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '', exp.relatedDocType || 'rep_custody_expense', exp.relatedDocId || exp.id, exp.relatedDocNumber || exp.expenseNumber]
       );
 
       await insertPgCustodyLedger(client, {
@@ -3806,9 +3806,9 @@ export async function approveCustodyExpense(expenseId, actor) {
         credit: exp.amount,
         entryType: 'custody_expense',
         affectsPnl: true,
-        relatedDocType: 'rep_custody_expense',
-        relatedDocId: exp.id,
-        relatedDocNumber: exp.expenseNumber,
+        relatedDocType: exp.relatedDocType || 'rep_custody_expense',
+        relatedDocId: exp.relatedDocId || exp.id,
+        relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
         representativeId: exp.representativeId,
         description: `مصروف عهدة معتمد ${exp.expenseNumber} - ${exp.category}`,
         actor,
@@ -3822,8 +3822,8 @@ export async function approveCustodyExpense(expenseId, actor) {
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
           category, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id,
           linked_rep_transfer_id, linked_rep_transfer_number
-        ) VALUES ($1,$2,$3,'expense',$4,$5,$6,$7,$8,'rep_custody_expense',$9,$10,$11,$12,$13,$14,$15)`,
-        [ftxId, ftxNo, exp.expenseDate, exp.amount, repCb.id, repCb.name, repCb.currentBalance, exp.category, exp.id, exp.expenseNumber, `مصروف عهدة معتمد ${exp.expenseNumber}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '']
+        ) VALUES ($1,$2,$3,'expense',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [ftxId, ftxNo, exp.expenseDate, exp.amount, repCb.id, repCb.name, repCb.currentBalance, exp.category, exp.relatedDocType || 'rep_custody_expense', exp.relatedDocId || exp.id, exp.relatedDocNumber || exp.expenseNumber, `مصروف عهدة معتمد ${exp.expenseNumber}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '']
       );
 
       const upd = await client.query(
@@ -3868,9 +3868,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       description: `${exp.expenseNumber}: ${exp.description || exp.category}`,
       linkedRepTransferId: exp.linkedRepTransferId || null,
       linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
-      relatedDocType: 'rep_custody_expense',
-      relatedDocId: exp.id,
-      relatedDocNumber: exp.expenseNumber,
+      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
+      relatedDocId: exp.relatedDocId || exp.id,
+      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
       createdBy: actorName,
       createdAt: nowIso(),
     });
@@ -3900,9 +3900,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       credit: exp.amount,
       entryType: 'custody_expense',
       affectsPnl: true,
-      relatedDocType: 'rep_custody_expense',
-      relatedDocId: exp.id,
-      relatedDocNumber: exp.expenseNumber,
+      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
+      relatedDocId: exp.relatedDocId || exp.id,
+      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
       representativeId: exp.representativeId,
       description: `مصروف عهدة معتمد ${exp.expenseNumber} - ${exp.category}`,
       actor,
@@ -3920,6 +3920,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       paymentMethod: 'cash',
       referenceId: exp.id,
       referenceType: 'rep_custody_expense',
+      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
+      relatedDocId: exp.relatedDocId || exp.id,
+      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
       description: `مصروف عهدة معتمد ${exp.expenseNumber}`,
       createdBy: actorName,
       createdAt: nowIso(),
