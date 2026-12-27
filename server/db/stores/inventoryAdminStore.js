@@ -7834,6 +7834,7 @@ export async function addRepresentative(payload, actor) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           phone: payload.phone,
+          linkedUserId: payload.userId || null,
           allowPhoneOverlap: false,
         });
       }
@@ -7897,6 +7898,7 @@ export async function addRepresentative(payload, actor) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           phone: payload.phone,
+          linkedUserId: payload.userId || null,
           allowPhoneOverlap: false,
         });
       }
@@ -7933,6 +7935,7 @@ export async function updateRepresentative(id, updates, actor = null) {
           entityType: 'representative',
           excludeEntityId: id,
           phone: updates.phone,
+          linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.user_id || null),
           allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
         });
       }
@@ -7978,6 +7981,7 @@ export async function updateRepresentative(id, updates, actor = null) {
           entityType: 'representative',
           excludeEntityId: id,
           phone: updates.phone,
+          linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
           allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
         });
       }
@@ -8069,6 +8073,7 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
+        linkedUserId,
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
       await client.query(
@@ -8129,6 +8134,7 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
+        linkedUserId,
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
       const newEmp = {
@@ -8223,6 +8229,7 @@ export async function updateEmployee(id, updates, actor = null) {
         excludeEntityId: id,
         phone: nextPhone,
         nationalId: nextNationalId,
+        linkedUserId: updates.userId !== undefined ? (String(updates.userId || '').trim() || null) : (cur.user_id || null),
         allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
       });
       const hasUserUpdate = updates.userId !== undefined;
@@ -8330,6 +8337,7 @@ export async function updateEmployee(id, updates, actor = null) {
         excludeEntityId: id,
         phone: nextPhone,
         nationalId: nextNationalId,
+        linkedUserId: updates.userId !== undefined ? (String(updates.userId || '').trim() || null) : (cur.userId || null),
         allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
       });
       const hasUserUpdate = updates.userId !== undefined;
