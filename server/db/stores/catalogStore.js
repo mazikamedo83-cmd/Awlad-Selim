@@ -584,7 +584,9 @@ function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
   } else {
     nextPhones = normalizeCustomerPhonesList(cur.phones, cur.phone || '', cur.secondaryPhone || '');
   }
-  nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
+  if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+    nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
+  }
 
   const nextPrimary = nextPhones.find((p) => p.isPrimary)?.number || nextPhones[0]?.number || (updates.phone !== undefined ? String(updates.phone || '') : cur.phone || '');
   const nextSecondaryEntry = nextPhones.find((p) => !p.isPrimary && p.number !== nextPrimary) || nextPhones[1];
