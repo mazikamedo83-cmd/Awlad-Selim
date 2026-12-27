@@ -74,6 +74,7 @@ import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
   assertCrossRolePhoneUniquePgTx,
+  assertCrossRolePhoneUniqueJsonTx,
   resolveIdentityContextForUserPg,
   resolveIdentityContextForUserJson,
 } from '../identityManager.js';
@@ -2061,6 +2062,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           role === 'representative' ? REP_PHONE_CONFLICT_WARNING : CUSTOMER_PHONE_CONFLICT_WARNING,
           role === 'representative' ? 'REP_PHONE_CONFLICT' : 'CUSTOMER_PHONE_CONFLICT'
         );
+      }
+      if (normPhone) {
+        assertCrossRolePhoneUniqueJsonTx(db, { entityType: role, phone, linkedUserId: userId });
       }
 
       let customerProfile = null;
