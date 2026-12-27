@@ -2223,7 +2223,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           )}
           <input required type="number" step="0.01" min="0.01" value={settlementForm.amount} onChange={(e) => setSettlementForm({ ...settlementForm, amount: e.target.value })} placeholder="المبلغ" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <RelatedDocumentFields relatedDocType={settlementForm.relatedDocType} relatedDocId={settlementForm.relatedDocId} relatedDocNumber={settlementForm.relatedDocNumber} onChange={(patch) => setSettlementForm({ ...settlementForm, ...patch })} />
-          <input value={settlementForm.relatedDocNumber} onChange={(e) => setSettlementForm({ ...settlementForm, relatedDocNumber: e.target.value })} placeholder="رقم المستند الأصلي (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <textarea value={settlementForm.reason} onChange={(e) => setSettlementForm({ ...settlementForm, reason: e.target.value })} placeholder="سبب التسوية" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold cursor-pointer">حفظ الطلب للاعتماد</button>
         </form>
