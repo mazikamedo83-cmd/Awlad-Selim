@@ -1482,6 +1482,28 @@ async function provisionDatabaseAndRole({
 
   let dbAlreadyExisted = false;
   try {
+    // Check for legacy data before changing any database-role credentials.
+    if (String(pgDatabase).toLowerCase() === 'tejarty_store') {
+      const targetExists = await adminPool.query(
+        'SELECT 1 FROM pg_database WHERE LOWER(datname) = LOWER($1) LIMIT 1',
+        [pgDatabase]
+      );
+      if (targetExists.rows.length === 0) {
+        const legacyDbRes = await adminPool.query(
+          `SELECT datname FROM pg_database WHERE LOWER(datname) = ANY($1::text[]) ORDER BY datname`,
+          [['awlad_selim', 'awladselim']]
+        );
+        if (legacyDbRes.rows.length > 0) {
+          const legacyNames = legacyDbRes.rows.map((row) => String(row.datname || '')).filter(Boolean);
+          const migrationError = new Error(
+            `تم العثور على قاعدة البيانات القديمة (${legacyNames.join('، ')}). تم إيقاف إنشاء قاعدة فارغة (${pgDatabase}) لحماية البيانات. يلزم تنفيذ ترحيل PostgreSQL معتمد يحافظ على الجداول والملكية قبل متابعة التثبيت.`
+          );
+          migrationError.code = 'LEGACY_DATABASE_MIGRATION_REQUIRED';
+          migrationError.legacyDatabases = legacyNames;
+          throw migrationError;
+        }
+      }
+    }
     // Case-insensitive lookup prevents duplicates across Awlad_Selim vs awlad_selim
     const roleCheck = await adminPool.query(
       'SELECT rolname FROM pg_roles WHERE LOWER(rolname) = LOWER($1) LIMIT 1',
@@ -1510,23 +1532,6 @@ async function provisionDatabaseAndRole({
     }
     const safeDb = quotePgIdent(pgDatabase);
     if (dbCheck.rows.length === 0) {
-      // Never silently provision an empty target beside a populated legacy database.
-      // A live data-preserving migration must be performed explicitly before first boot.
-      if (String(pgDatabase).toLowerCase() === 'tejarty_store') {
-        const legacyDbRes = await adminPool.query(
-          `SELECT datname FROM pg_database WHERE LOWER(datname) = ANY($1::text[]) ORDER BY datname`,
-          [['awlad_selim', 'awladselim']]
-        );
-        if (legacyDbRes.rows.length > 0) {
-          const legacyNames = legacyDbRes.rows.map((row) => String(row.datname || '')).filter(Boolean);
-          const migrationError = new Error(
-            `تم العثور على قاعدة البيانات القديمة (${legacyNames.join('، ')}). تم إيقاف إنشاء قاعدة فارغة (${pgDatabase}) لحماية البيانات. يلزم تنفيذ ترحيل PostgreSQL معتمد يحافظ على الجداول والملكية قبل متابعة التثبيت.`
-          );
-          migrationError.code = 'LEGACY_DATABASE_MIGRATION_REQUIRED';
-          migrationError.legacyDatabases = legacyNames;
-          throw migrationError;
-        }
-      }
       await adminPool.query(
         `CREATE DATABASE ${safeDb} WITH OWNER ${safeUser} ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`
       );
