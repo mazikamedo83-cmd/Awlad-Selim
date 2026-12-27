@@ -473,7 +473,7 @@ export function normalizeCopyPrintSettings(
             dataSource: VALID_DATA_SOURCES.has(String(el.dataSource || 'none'))
               ? (String(el.dataSource || 'none') as InvoiceDesignerDataSource)
               : 'none',
-            customDataPath: /^[a-z][a-z0-9_]{0,39}\\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || ''))
+            customDataPath: /^[a-z][a-z0-9_]{0,39}\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || ''))
               ? String(el.customDataPath).slice(0, 100)
               : undefined,
             placement: VALID_PLACEMENTS.has(String(el.placement || 'after_table'))
@@ -638,7 +638,7 @@ export function renderDesignerElementsHtml(
         : '';
       const style = `margin-top:${mt}px;margin-bottom:${mb}px;text-align:${safeAlign};font-size:${Math.max(7, Math.min(26, Number(el.fontSizePx || 10)))}px;font-weight:${el.bold ? '800' : '500'};color:${safeColor};${fontCss}${bgCss}${borderCss}padding:${pad}px ${pad > 0 ? pad + 2 : 0}px;${minHeightCss}${transformCss}word-break:break-word;width:${w}%;margin-inline:auto;`;
 
-      const customPath = /^[a-z][a-z0-9_]{0,39}\\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || '')) ? String(el.customDataPath) : null;
+      const customPath = /^[a-z][a-z0-9_]{0,39}\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || '')) ? String(el.customDataPath) : null;
       const boundKey = customPath || (el.dataSource && el.dataSource !== 'none' && VALID_DATA_SOURCES.has(el.dataSource) ? el.dataSource : null);
       const resolvedBoundVal = boundKey && dataContext ? String(dataContext[boundKey] ?? '') : '';
       const composedText = (() => {
