@@ -1580,6 +1580,8 @@ export interface MarketingOffer {
   conflictPolicy?: MarketingOfferConflictPolicy;
   minCartTotal?: number;
   bundleItems?: MarketingBundleItem[];
+  allowRepeat?: boolean;
+  maxRepeatsPerInvoice?: number;
   maxTotalUses?: number | null;
   maxUsesPerCustomer?: number | null;
   usageCount?: number;
