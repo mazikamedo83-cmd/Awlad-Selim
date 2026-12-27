@@ -451,8 +451,8 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
               className="w-full h-9 bg-white border border-slate-300 rounded-md px-2.5 font-bold disabled:bg-slate-100"
             >
               <option value="">{t('بدون مستند مرتبط', 'No linked document')}</option>
-              <option value="sales_invoice">{t('فاتورة مبيعات', 'Sales invoice')}</option>
-              <option value="purchase_invoice">{t('فاتورة مشتريات', 'Purchase invoice')}</option>
+              <option value="sales">{t('فاتورة مبيعات', 'Sales invoice')}</option>
+              <option value="purchase">{t('فاتورة مشتريات', 'Purchase invoice')}</option>
               <option value="sales_return">{t('مرتجع مبيعات', 'Sales return')}</option>
               <option value="purchase_return">{t('مرتجع مشتريات', 'Purchase return')}</option>
               <option value="expense_income">{t('مصروف / إيراد', 'Expense / income')}</option>
