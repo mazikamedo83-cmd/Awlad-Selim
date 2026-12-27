@@ -1553,9 +1553,9 @@ export function buildRepPreparationHtml(
   const repVisibleWeightSum = safeRepColIndices.reduce((s, i) => s + (repCols[i] || 10), 0) || 100;
   const repScaledWidth = (i: number) => Math.round(((repCols[i] || 10) / repVisibleWeightSum) * 1000) / 10;
   const showTotalPieces = repPs ? repPs.showTotalPieces !== false : true;
-  const showCompanyName = centralTpl?.showCompanyName !== false;
-  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
-  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
+  const showCompanyName = centralTpl?.showCompanyName !== false && !repPs?.hiddenFields?.includes('companyName');
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false && !repPs?.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false && !repPs?.hiddenFields?.includes('companyPhones');
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
@@ -1714,7 +1714,7 @@ export function buildRepPreparationHtml(
     return `<div class="summary-wrap">
     ${doc.notes && !repPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
-      ${showTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+      ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
       ${!repPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
       ${fin.showManualDiscount && !repPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
