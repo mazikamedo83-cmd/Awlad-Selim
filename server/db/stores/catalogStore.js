@@ -64,6 +64,15 @@ export const DEFAULT_MOBILE_CONFIG = {
   requireOrderApproval: true,
 };
 
+function assertValidEgyptianMobilePhone(rawPhone) {
+  const raw = String(rawPhone || '').trim();
+  if (!raw) return;
+  const normalized = normalizePhoneDigitsShared(raw);
+  if (!/^01[0-9]{9}$/.test(normalized)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
+}
+
 export function normalizePhoneDigits(rawPhone) {
   let digits = String(rawPhone || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -352,6 +361,7 @@ export async function createCustomer(payload, actor) {
   const primaryPhone = normalizedPhones.find((p) => p.isPrimary)?.number || normalizedPhones[0]?.number || String(payload.phone || '').trim();
   const secondaryEntry = normalizedPhones.find((p) => !p.isPrimary && p.number !== primaryPhone) || normalizedPhones[1];
   const secondaryPhone = secondaryEntry?.number || (payload.secondaryPhone ? String(payload.secondaryPhone).trim() : null);
+  normalizedPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
 
   const safePhoto = sanitizeSafeImageUrl(payload.shopPhoto ?? payload.photo);
   const resolvedGeo = resolveCustomerGeoInput(payload, {});
@@ -574,6 +584,7 @@ function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
   } else {
     nextPhones = normalizeCustomerPhonesList(cur.phones, cur.phone || '', cur.secondaryPhone || '');
   }
+  nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
 
   const nextPrimary = nextPhones.find((p) => p.isPrimary)?.number || nextPhones[0]?.number || (updates.phone !== undefined ? String(updates.phone || '') : cur.phone || '');
   const nextSecondaryEntry = nextPhones.find((p) => !p.isPrimary && p.number !== nextPrimary) || nextPhones[1];
