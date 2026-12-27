@@ -67,12 +67,9 @@ import {
 import {
   getOrCreatePersistentDeviceId,
   isWindowsDesktopApp,
-  subscribeAppForeground,
   subscribeNetworkStatus,
 } from '../services/native';
 import {
-  AUTO_SYNC_FOREGROUND_MIN_GAP_MS,
-  AUTO_SYNC_INTERVAL_MS,
   AutoSyncDisplayState,
   CASHBOX_DIRECT_EDIT_OPS,
   REPRESENTATIVE_DIRECT_EDIT_OPS,
@@ -3382,20 +3379,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLastSuccessfulSyncAt(snap.serverTime || lastSyncMeta || snap.cachedAt || null);
         autoSyncAuthStoppedRef.current = false;
         setIsInitialLoaded(true);
-        // If a customer logs in with an empty/stale cached storefront (e.g. right after account activation),
-        // immediately pull fresh authoritative catalog, images, prices, and customer profile in the background.
-        const cachedCustomerNeedsRefresh =
-          currentUser.role === 'customer' &&
-          (!Array.isArray(snap.data.dbState.products) ||
-            snap.data.dbState.products.length === 0 ||
-            snap.customerProfile?.accountStatus !== 'active');
-        if (onlineNow && cachedCustomerNeedsRefresh && !cancelled) {
-          void loadRoleScopedData();
-        }
+        // Cached data is displayed immediately. A fresh server snapshot is fetched only after
+        // the user explicitly presses Receive in the Send & Receive workspace.
       } else {
-        // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
+        // A new device starts with an empty local baseline until the user explicitly receives data.
         autoSyncAuthStoppedRef.current = false;
-        await loadRoleScopedData();
+        setIsInitialLoaded(true);
+        setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'disconnected' : 'pending');
       }
     };
 
@@ -4534,91 +4524,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic 10-second Delta Sync scheduler (Windows & Android, offline-first).
-  // Strictly polls incremental changes (?since=) and pushes only safe non-financial/non-dispatch operations.
-  // NEVER touches manual Send/Receive dispatch batches, invoices, collections, treasury/cashboxes, or custody approvals.
+  // Connectivity is observed for status display only. No background polling, push, or pull is allowed.
+  // Every server send/receive is initiated by an explicit user action in the Send & Receive workspace.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
-    let disposed = false;
-
-    const runAutoDeltaTick = (forceFull = false) => {
-      if (disposed || autoSyncAuthStoppedRef.current) return;
-      if (isDbUnavailableRef.current) return;
-      if (typeof window !== 'undefined' && Boolean((window as any).awladDesktop?.offlineMode)) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setIsServerReachable(false);
-        setNetworkStatus('disconnected');
-        return;
-      }
-      if (isSyncingRef.current || technicalSyncPromiseRef.current) return;
-      void triggerTechnicalOutboxSync({
-        forceRetryFailed: false,
-        pullDelta: true,
-        forceFullPull: forceFull,
-        silent: true,
-        skipFinancialAndManualOps: true,
-        syncChannel: 'technical_delta',
-      });
-    };
-
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
-      if (disposed) return;
-      const wasOffline = !isServerReachableRef.current;
+      isServerReachableRef.current = connected;
       setIsServerReachable(connected);
       if (!connected) {
         setNetworkStatus('disconnected');
-        setLastAutoSyncError(null);
       } else {
-        setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
-        if (wasOffline) {
-          runAutoDeltaTick(false);
-        }
+        setNetworkStatus((prev) => prev === 'disconnected' ? 'connected' : prev);
       }
     });
-
-    const unsubscribeFg = subscribeAppForeground(() => {
-      if (disposed) return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
-    });
-
-    const handleVisibility = () => {
-      if (disposed || document.visibilityState !== 'visible') return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
-
-    const handleBrowserOnline = () => {
-      if (disposed) return;
-      setIsServerReachable(true);
-      runAutoDeltaTick(false);
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleBrowserOnline);
-    }
-
-    const intervalId = window.setInterval(() => {
-      runAutoDeltaTick(false);
-    }, AUTO_SYNC_INTERVAL_MS);
-
-    return () => {
-      disposed = true;
-      window.clearInterval(intervalId);
-      unsubscribeNet();
-      unsubscribeFg();
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleBrowserOnline);
-      }
-    };
-  }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
+    return () => unsubscribeNet();
+  }, [isAuthenticated, currentUser?.id, isInitialLoaded]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
