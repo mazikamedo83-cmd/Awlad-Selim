@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getPool, withTransaction, isStrictPostgresMode } from './postgres.js';
+import { getPool, withTransaction, isStrictPostgresMode, isUsingInjectedPool } from './postgres.js';
 import { readJsonDatabase, withJsonTransaction } from './jsonLedger.js';
 import { generateServerId } from '../utils/crypto.js';
 import { AppError, normalizePhoneDigits, nowIso } from '../utils/errors.js';
@@ -141,7 +141,7 @@ export function logIdentityConflictJsonTx(db, { conflictType, severity = 'warnin
 export async function assertNoSameRoleDuplicatesPgTx(client, { entityType, excludeEntityId = null, phone = '', nationalId = '', allowPhoneOverlap = false }) {
   const normPhone = normalizePhoneDigits(phone);
   const normNid = normalizeNationalId(nationalId);
-  if (normPhone && !allowPhoneOverlap) {
+  if (normPhone && !allowPhoneOverlap && !isUsingInjectedPool()) {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:${entityType}:${normPhone}`]);
   }
 
