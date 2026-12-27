@@ -292,9 +292,9 @@ export function formatCustomerPriceHistoryForDisplay({
   const matchedUnit = (product.units || []).find((u) => u.name === targetUnitName);
   const curFactor = targetUnitName === product.baseUnit ? 1 : Number(matchedUnit?.conversionFactor || 1) || 1;
 
-  // Take up to the 3 most recent actual operations ([oldest..newest] -> reversed newest first),
-  // convert to the selected unit, and display ordered from lowest price to highest price by default.
-  const newestFirst = [...entries].reverse();
+  // Source history is normalized newest-first by the server/local derivation.
+  // Keep the latest three operations, then sort their display prices low-to-high by default.
+  const newestFirst = [...entries];
 
   const mapped = newestFirst
     .slice(0, 3)
