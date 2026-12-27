@@ -1213,9 +1213,11 @@ export async function createTreasuryAccount(input, actor) {
       );
       const account = mapPgCashbox(inserted.rows[0]);
       if (openingBalance > 0) {
-        const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
-      const sourceDocId = requestedRelatedDocId || invoiceId || entry.id;
-      const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || entry.entryNumber;
+        const resolvedSourceDocId = sourceDocId || entry.id;
+      const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
+      entry.relatedDocType = sourceDocType;
+      entry.relatedDocId = resolvedSourceDocId;
+      entry.relatedDocNumber = resolvedSourceDocNumber;
 
       await insertPgSingleLedgerEntry(client, {
           journalGroupId: generateServerId('JGRP'),
@@ -1300,9 +1302,11 @@ export async function createTreasuryAccount(input, actor) {
     };
     db.cashboxes.push(account);
     if (openingBalance > 0) {
-      const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
-    const sourceDocId = requestedRelatedDocId || invoiceId || entry.id;
-    const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || entry.entryNumber;
+      const resolvedSourceDocId = sourceDocId || entry.id;
+    const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
+    entry.relatedDocType = sourceDocType;
+    entry.relatedDocId = resolvedSourceDocId;
+    entry.relatedDocNumber = resolvedSourceDocNumber;
 
     pushJsonSingleLedgerEntry(db, {
         journalGroupId: generateServerId('JGRP'),
@@ -3381,6 +3385,10 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         }
       }
 
+      const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
+      const sourceDocId = requestedRelatedDocId || invoiceId || null;
+      const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || '';
+
       // Reduce customer receivable debt (NOT new revenue!)
       const newCustBalance = round2(Number(customer.current_balance || 0) - amount);
       await client.query(`UPDATE customers SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [newCustBalance, customer.id]);
@@ -3425,8 +3433,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         entryType: 'customer_collection',
         affectsPnl: false,
         relatedDocType: sourceDocType,
-        relatedDocId: sourceDocId,
-        relatedDocNumber: sourceDocNumber,
+        relatedDocId: resolvedSourceDocId,
+        relatedDocNumber: resolvedSourceDocNumber,
         representativeId,
         description: `تحصيل عميل ${customer.name} بعهدة ${repName}`,
         actor,
@@ -3528,6 +3536,10 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         linkedRepTransferNumber = explicitLink.requestNumber;
       }
     }
+
+    const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
+    const sourceDocId = requestedRelatedDocId || invoiceId || null;
+    const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || '';
 
     customer.currentBalance = round2(Number(customer.currentBalance || 0) - amount);
     repCb.currentBalance = round2(Number(repCb.currentBalance || 0) + amount);
