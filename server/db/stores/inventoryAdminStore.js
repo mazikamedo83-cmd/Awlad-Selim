@@ -320,6 +320,8 @@ import {
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
+  assertCrossRolePhoneUniquePgTx,
+  assertCrossRolePhoneUniqueJsonTx,
   assertNoSameRoleDuplicatesPgTx,
   assertNoSameRoleDuplicatesJsonTx,
   splitDetachedEmployeeUserIdentityPgTx,
@@ -4796,9 +4798,14 @@ export async function createAdminUser(payload, actor) {
       if (dup.rows[0]) throw new AppError(409, 'اسم المستخدم مسجل مسبقًا', 'DUPLICATE_USERNAME');
       const normalizedPhone = normalizePhoneDigits(payload.phone || '');
       if (normalizedPhone) {
-        if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-user-phone:${normalizedPhone}`]);
+        if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normalizedPhone}`]);
         const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 LIMIT 1', [normalizedPhone]);
         if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+        await assertCrossRolePhoneUniquePgTx(client, {
+          entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
+          phone: payload.phone || '',
+          linkedUserId: id,
+        });
       }
 
       const linkedEmployeeId = requestedLinkedEmployeeId;
@@ -5310,9 +5317,10 @@ export async function updateAdminUser(userId, updates, actor) {
       if (updates.phone !== undefined) {
         const normalizedPhone = normalizePhoneDigits(nextPhoneVal);
         if (normalizedPhone) {
-          if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-user-phone:${normalizedPhone}`]);
+          if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normalizedPhone}`]);
           const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPhone, userId]);
           if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+          await assertCrossRolePhoneUniquePgTx(client, { entityType: 'user', phone: nextPhoneVal, linkedUserId: userId });
         }
       }
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
