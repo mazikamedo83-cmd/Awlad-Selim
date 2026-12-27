@@ -1691,10 +1691,8 @@ export function buildRepPreparationHtml(
   const elsAfterTable = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'after_table');
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
-  // Last 3 actual prices are OFF by default (preserving privacy test) and only printed if explicitly enabled in designer settings
-  const lastThreePricesHtml = repPs?.showLastThreePrices === true
-    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
-    : '';
+  // Actual customer price history is editor-only and must never appear in preview or printed output.
+  const lastThreePricesHtml = '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
