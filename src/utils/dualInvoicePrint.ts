@@ -139,6 +139,8 @@ export interface InvoiceDesignerElement {
   text?: string;
   imageUrl?: string;
   dataSource?: InvoiceDesignerDataSource;
+  /** Custom entity binding, e.g. customers.phone or invoices.invoiceNumber. */
+  customDataPath?: string;
   placement?: InvoiceDesignerPlacement;
   align?: 'right' | 'center' | 'left';
   fontFamily?: string;
@@ -471,6 +473,9 @@ export function normalizeCopyPrintSettings(
             dataSource: VALID_DATA_SOURCES.has(String(el.dataSource || 'none'))
               ? (String(el.dataSource || 'none') as InvoiceDesignerDataSource)
               : 'none',
+            customDataPath: /^[a-z][a-z0-9_]{0,39}\\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || ''))
+              ? String(el.customDataPath).slice(0, 100)
+              : undefined,
             placement: VALID_PLACEMENTS.has(String(el.placement || 'after_table'))
               ? (String(el.placement || 'after_table') as InvoiceDesignerPlacement)
               : 'after_table',
@@ -517,7 +522,7 @@ export function sanitizeDesignerImageUrl(url: string | undefined): string {
   return '';
 }
 
-export type InvoiceDesignerDataContext = Partial<Record<Exclude<InvoiceDesignerDataSource, 'none'>, string>>;
+export type InvoiceDesignerDataContext = Partial<Record<Exclude<InvoiceDesignerDataSource, 'none'>, string>> & Record<string, string | undefined>;
 
 export function buildDesignerDataContext(
   doc: {
@@ -554,7 +559,7 @@ export function buildDesignerDataContext(
 ): InvoiceDesignerDataContext {
   const cur = doc.currencyLabel || (lang === 'en' ? 'EGP' : 'ج.م');
   const pieceWord = lang === 'en' ? 'pcs' : 'قطعة';
-  return {
+  const result: InvoiceDesignerDataContext = {
     customerName: String(doc.customerName || ''),
     customerPhone: String(doc.customerPhone || ''),
     customerAddress: String(doc.customerAddress || ''),
@@ -581,6 +586,19 @@ export function buildDesignerDataContext(
     companyAddress: String(company?.companyAddress || ''),
     notes: String(doc.notes || ''),
   };
+  const entities = (doc as { customEntities?: Record<string, Record<string, unknown>> }).customEntities;
+  if (entities && typeof entities === 'object') {
+    for (const [entityName, entity] of Object.entries(entities)) {
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(entityName) || !entity || typeof entity !== 'object') continue;
+      for (const [fieldName, rawValue] of Object.entries(entity)) {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(fieldName)) continue;
+        if (rawValue === null || rawValue === undefined || ['string', 'number', 'boolean'].includes(typeof rawValue)) {
+          result[`${entityName}.${fieldName}`] = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 export function renderDesignerElementsHtml(
@@ -620,7 +638,8 @@ export function renderDesignerElementsHtml(
         : '';
       const style = `margin-top:${mt}px;margin-bottom:${mb}px;text-align:${safeAlign};font-size:${Math.max(7, Math.min(26, Number(el.fontSizePx || 10)))}px;font-weight:${el.bold ? '800' : '500'};color:${safeColor};${fontCss}${bgCss}${borderCss}padding:${pad}px ${pad > 0 ? pad + 2 : 0}px;${minHeightCss}${transformCss}word-break:break-word;width:${w}%;margin-inline:auto;`;
 
-      const boundKey = el.dataSource && el.dataSource !== 'none' && VALID_DATA_SOURCES.has(el.dataSource) ? el.dataSource : null;
+      const customPath = /^[a-z][a-z0-9_]{0,39}\\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || '')) ? String(el.customDataPath) : null;
+      const boundKey = customPath || (el.dataSource && el.dataSource !== 'none' && VALID_DATA_SOURCES.has(el.dataSource) ? el.dataSource : null);
       const resolvedBoundVal = boundKey && dataContext ? String(dataContext[boundKey] ?? '') : '';
       const composedText = (() => {
         if (el.type === 'field' || boundKey) {
@@ -745,6 +764,8 @@ export interface DualInvoiceBuildContext {
   customerAddress?: string;
   lang?: 'ar' | 'en';
   currencyLabel?: string;
+  customerRecord?: Record<string, unknown>;
+  companyRecord?: Record<string, unknown>;
   /**
    * Grouping mode for the dual invoice bundle:
    * - Customer consolidated copy is ALWAYS grouped strictly by product group/category
@@ -832,6 +853,7 @@ export interface RepPreparationInvoice {
   /** Optional last 3 actual confirmed prices for this customer per product (Rep copy ONLY) */
   lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   currencyLabel: string;
+  customEntities?: Record<string, Record<string, unknown>>;
 }
 
 export interface CustomerConsolidatedUnitQty {
@@ -898,6 +920,7 @@ export interface CustomerConsolidatedInvoice {
   reconciliationDelta: number;
   isReconciled: boolean;
   currencyLabel: string;
+  customEntities?: Record<string, Record<string, unknown>>;
 }
 
 export interface DualInvoiceBundle {
@@ -1337,6 +1360,13 @@ export function buildDualInvoiceDocuments(
     notes: invoice.notes || undefined,
     isReprint: Boolean(context.isReprint),
     currencyLabel,
+    customEntities: {
+      customers: context.customerRecord || { name: invoice.customerName || '', phone: context.customerPhone || invoice.customerPhone || '', address: context.customerAddress || '' },
+      invoices: invoice as unknown as Record<string, unknown>,
+      representatives: (repObj || {}) as unknown as Record<string, unknown>,
+      warehouses: (warehouseObj || {}) as unknown as Record<string, unknown>,
+      company: context.companyRecord || {},
+    },
   };
 
   const itemsCount = (invoice.items || []).length;
