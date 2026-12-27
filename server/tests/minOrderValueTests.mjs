@@ -298,7 +298,6 @@ try {
       body: { items: [{ productId: p1.id, unit: 'قطعة', unitFactor: 1, quantity: 1500 }] },
     });
     assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
-    order1500Id = accepted.json.order.id;
 
     const unaffected = await req(baseUrl, 'POST', '/api/orders', {
       token: c2.token,
@@ -489,7 +488,7 @@ try {
     assert.equal(settings.json.scopeMode, 'selected_only');
     const logs = settings.json.auditLogs || [];
     assert.ok(logs.some((entry) => entry.action === 'set_override' && entry.newAmount === 1500));
-    assert.ok(logs.some((entry) => entry.action === 'bulk_override' && entry.newAmount === 2200));
+    assert.ok(logs.some((entry) => entry.action === 'set_override' && entry.scope === 'bulk_override' && entry.newAmount === 2200));
     assert.ok(logs.some((entry) => entry.action === 'set_override' && entry.newAmount === 1800));
   });
 
