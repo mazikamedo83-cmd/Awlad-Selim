@@ -257,6 +257,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     feeAmount: '0',
     transferDate: todayStr(),
     notes: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
     attachmentName: '',
     sendNow: true,
     confirmImmediately: false,
@@ -1112,6 +1115,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       feeAmount: '0',
                       transferDate: todayStr(),
                       notes: '',
+                      relatedDocType: '',
+                      relatedDocId: '',
+                      relatedDocNumber: '',
                       attachmentName: '',
                       sendNow: true,
                       confirmImmediately: false,
@@ -2117,6 +2123,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             <input type="date" value={trfForm.transferDate} onChange={(e) => setTrfForm({ ...trfForm, transferDate: e.target.value })} className="px-3 py-2 border rounded-xl text-sm" />
           </div>
           <input value={trfForm.attachmentName} onChange={(e) => setTrfForm({ ...trfForm, attachmentName: e.target.value })} placeholder="اسم / مرجع المرفق (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={trfForm.relatedDocType} relatedDocId={trfForm.relatedDocId} relatedDocNumber={trfForm.relatedDocNumber} onChange={(patch) => setTrfForm({ ...trfForm, ...patch })} />
           <textarea value={trfForm.notes} onChange={(e) => setTrfForm({ ...trfForm, notes: e.target.value })} placeholder="ملاحظات التحويل" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <div className="flex flex-wrap gap-4 text-xs">
             <label className="flex items-center gap-1.5 cursor-pointer">
