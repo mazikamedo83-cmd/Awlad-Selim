@@ -153,14 +153,9 @@ export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone
     if (otherType === entityType) continue;
     const params = [normPhone];
     let where = 'normalized_phone = $1';
-    if (otherType === 'user') {
-      if (linkedUserId) {
-        params.push(String(linkedUserId));
-        where += ' AND id <> $2';
-      }
-    } else if (meta.hasUserLink && linkedUserId) {
+    if (otherType === 'user' && linkedUserId) {
       params.push(String(linkedUserId));
-      where += ' AND (user_id IS NULL OR user_id <> $2)';
+      where += ' AND id <> $2';
     }
     const row = (await client.query(
       `SELECT id, ${meta.nameColumn} AS display_name FROM ${meta.table} WHERE ${where} LIMIT 1`,
@@ -191,7 +186,7 @@ export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linked
     const row = rows.find((item) => {
       const itemPhone = normalizePhoneDigits(item.normalizedPhone || item.phone || '');
       if (itemPhone !== normPhone) return false;
-      if (linkedUserId && (otherType === 'user' ? item.id === linkedUserId : item.userId === linkedUserId)) return false;
+      if (linkedUserId && otherType === 'user' && item.id === linkedUserId) return false;
       return true;
     });
     if (row) {
