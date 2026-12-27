@@ -1222,30 +1222,6 @@ export async function createTreasuryAccount(input, actor) {
         ]
       );
       const account = mapPgCashbox(inserted.rows[0]);
-      if (openingBalance > 0) {
-        const resolvedSourceDocId = sourceDocId || entry.id;
-      const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
-      entry.relatedDocType = sourceDocType;
-      entry.relatedDocId = resolvedSourceDocId;
-      entry.relatedDocNumber = resolvedSourceDocNumber;
-
-      await insertPgSingleLedgerEntry(client, {
-          journalGroupId: generateServerId('JGRP'),
-          sourceKey: `opening:${id}`,
-          cashbox: account,
-          debit: openingBalance,
-          credit: 0,
-          entryType: 'opening_balance',
-          affectsPnl: false,
-          relatedDocType: 'cashbox',
-          relatedDocId: id,
-          relatedDocNumber: accountCode,
-          representativeId,
-          description: `رصيد افتتاحي لحساب ${name}`,
-          actor,
-          entryDate: todayIso(),
-        });
-      }
       await recordAuditLog({
         client,
         userId: actor?.id,
@@ -1311,30 +1287,6 @@ export async function createTreasuryAccount(input, actor) {
       updatedAt: nowIso(),
     };
     db.cashboxes.push(account);
-    if (openingBalance > 0) {
-      const resolvedSourceDocId = sourceDocId || entry.id;
-    const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
-    entry.relatedDocType = sourceDocType;
-    entry.relatedDocId = resolvedSourceDocId;
-    entry.relatedDocNumber = resolvedSourceDocNumber;
-
-    pushJsonSingleLedgerEntry(db, {
-        journalGroupId: generateServerId('JGRP'),
-        sourceKey: `opening:${id}`,
-        cashbox: account,
-        debit: openingBalance,
-        credit: 0,
-        entryType: 'opening_balance',
-        affectsPnl: false,
-        relatedDocType: 'cashbox',
-        relatedDocId: id,
-        relatedDocNumber: accountCode,
-        representativeId,
-        description: `رصيد افتتاحي لحساب ${name}`,
-        actor,
-        entryDate: todayIso(),
-      });
-    }
     return mapJsonCashbox(account);
   });
 }
