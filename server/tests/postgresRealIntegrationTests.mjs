@@ -198,6 +198,42 @@ try {
   let customerId = '';
   let productId = '';
 
+  await test('1A. Real PostgreSQL enforces 11-digit normalized phones and cross-role uniqueness without rewriting legacy rows', async () => {
+    const pool = getPool();
+    const firstId = 'phone_guard_customer_001';
+    const duplicateId = 'phone_guard_rep_001';
+    const invalidId = 'phone_guard_invalid_001';
+    try {
+      await pool.query(
+        `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+         VALUES ($1, $2, $3, 'x', 'customer', TRUE, $4, '')`,
+        [firstId, firstId, 'Phone Guard Customer', '٠١٠١٢٣٤٥٦٧٨']
+      );
+      const normalized = await pool.query('SELECT normalized_phone FROM users WHERE id = $1', [firstId]);
+      assert.equal(normalized.rows[0]?.normalized_phone, '01012345678');
+
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'representative', TRUE, $4, '')`,
+          [duplicateId, duplicateId, 'Phone Guard Representative', '+20 101 234 5678']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'users_normalized_phone_unique'
+      );
+
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'employee', TRUE, $4, '')`,
+          [invalidId, invalidId, 'Phone Guard Invalid', '0101234567']
+        ),
+        (err) => err?.code === '23514' && err?.constraint === 'users_egyptian_mobile_format'
+      );
+    } finally {
+      await pool.query('DELETE FROM users WHERE id = ANY($1::varchar[])', [[firstId, duplicateId, invalidId]]);
+    }
+  });
+
   await test('2. Concurrent bootstrap-admin & concurrent duplicate registration enforce real PG uniqueness', async () => {
     const [b1, b2] = await Promise.all([
       req(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
