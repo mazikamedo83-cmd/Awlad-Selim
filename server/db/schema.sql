@@ -1132,6 +1132,50 @@ CREATE INDEX IF NOT EXISTS idx_users_role_norm_phone ON users(role, normalized_p
 CREATE INDEX IF NOT EXISTS idx_customers_norm_phone ON customers(normalized_phone);
 CREATE INDEX IF NOT EXISTS idx_reps_norm_phone ON representatives(normalized_phone);
 
+-- Validate only new/changed user phone values; legacy rows remain untouched.
+CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
+RETURNS trigger
+LANGUAGE plpgsql
+AS 'DECLARE
+  normalized text;
+BEGIN
+  normalized := regexp_replace(
+    translate(COALESCE(NEW.phone, ''''), ''٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'', ''01234567890123456789''),
+    ''[^0-9]'', '''', ''g''
+  );
+  IF normalized = '''' THEN
+    NEW.normalized_phone := '''';
+    RETURN NEW;
+  END IF;
+  IF left(normalized, 4) = ''0020'' AND length(normalized) >= 13 THEN
+    normalized := ''0'' || substr(normalized, 5);
+  ELSIF left(normalized, 2) = ''20'' AND length(normalized) >= 12 THEN
+    normalized := ''0'' || substr(normalized, 3);
+  END IF;
+  IF length(normalized) <> 11 OR left(normalized, 2) <> ''01'' THEN
+    RAISE EXCEPTION ''رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01''
+      USING ERRCODE = ''23514'', CONSTRAINT = ''users_egyptian_mobile_format'';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(''tejarty-user-phone:'' || normalized, 0));
+  IF EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.normalized_phone = normalized
+      AND u.id IS DISTINCT FROM NEW.id
+      AND COALESCE(u.normalized_phone, '''') <> ''''
+  ) THEN
+    RAISE EXCEPTION ''رقم الهاتف مسجل مسبقًا لحساب آخر''
+      USING ERRCODE = ''23505'', CONSTRAINT = ''users_normalized_phone_unique'';
+  END IF;
+  NEW.normalized_phone := normalized;
+  RETURN NEW;
+END;';
+
+DROP TRIGGER IF EXISTS trg_tejarty_guard_user_phone ON users;
+CREATE TRIGGER trg_tejarty_guard_user_phone
+BEFORE INSERT OR UPDATE OF phone, normalized_phone ON users
+FOR EACH ROW EXECUTE FUNCTION tejarty_guard_user_phone();
+
+
 -- Composite indexes for enterprise report & ledger queries
 CREATE INDEX IF NOT EXISTS idx_invoices_wh_date ON invoices(warehouse_id, date DESC);
 CREATE INDEX IF NOT EXISTS idx_invoices_cust_date ON invoices(customer_id, date DESC);
