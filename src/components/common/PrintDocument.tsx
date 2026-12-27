@@ -217,6 +217,71 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const footerCustomFields = applicableCustomFields.filter((f) => f.placement === 'footer');
 
   const brandLang: 'ar' | 'en' = locale.toLowerCase().startsWith('en') ? 'en' : 'ar';
+  const designerCopySettings = useMemo(
+    () => resolveEffectiveCopyPrintSettings('customer', settings),
+    [settings]
+  );
+  const designerEntityRecords = useMemo(() => {
+    const partyRecord =
+      data?.partyEntityType === 'supplier'
+        ? suppliers.find((s) => s.id === data.partyId)
+        : data?.partyEntityType === 'customer'
+          ? customers.find((s) => s.id === data.partyId)
+          : undefined;
+    const repRecord = data?.representativeName
+      ? representatives.find((r) => r.name === data.representativeName)
+      : undefined;
+    return {
+      ...(data?.sourceEntities || {}),
+      customers: data?.partyEntityType === 'customer'
+        ? (partyRecord || { name: data.partyName || '', phone: data.partyPhone || '', address: data.partyAddress || '' }) as unknown as Record<string, unknown>
+        : {},
+      suppliers: data?.partyEntityType === 'supplier'
+        ? (partyRecord || { name: data.partyName || '', phone: data.partyPhone || '', address: data.partyAddress || '' }) as unknown as Record<string, unknown>
+        : {},
+      invoices: { id: data?.invoiceId || '', invoiceNumber: data?.docNumber || '', date: data?.date || '', docType: data?.docType || '', grandTotal: data?.grandTotal || 0 },
+      representatives: (repRecord || {}) as unknown as Record<string, unknown>,
+      warehouses: (matchedWarehouse || {}) as unknown as Record<string, unknown>,
+      company: { name: settings.companyName || '', phone: resolvedPhonesStr, address: settings.address || '' },
+    };
+  }, [data, suppliers, customers, representatives, matchedWarehouse, settings.companyName, settings.address, resolvedPhonesStr]);
+  const designerDataContext = useMemo(
+    () => buildDesignerDataContext({
+      customerName: data?.partyName,
+      customerPhone: data?.partyPhone,
+      customerAddress: data?.partyAddress,
+      representativeName: data?.representativeName,
+      issuedBy: data?.issuedBy,
+      warehouseName: data?.warehouseName,
+      invoiceNumber: data?.docNumber,
+      date: data?.date,
+      issueTime: data?.issueTime,
+      paymentTypeLabel: data?.paymentType,
+      itemsCount: data?.items?.length,
+      subtotal: data?.subtotal,
+      discountTotal: data?.discountTotal,
+      grandTotal: data?.grandTotal,
+      paidAmount: data?.paidAmount,
+      remainingAmount: data?.remainingAmount,
+      previousBalance: data?.previousBalance,
+      currentBalance: data?.currentBalance,
+      notes: data?.notes,
+      currencyLabel: displayCurrency,
+      customEntities: designerEntityRecords,
+    }, {
+      companyName: settings.companyName || '',
+      companyPhones: resolvedPhonesStr,
+      companyAddress: settings.address || '',
+    }, brandLang),
+    [data, designerEntityRecords, settings.companyName, settings.address, resolvedPhonesStr, displayCurrency, brandLang]
+  );
+  const renderDesignerPlacement = (placement: 'header' | 'meta' | 'after_table' | 'totals' | 'footer') =>
+    renderDesignerElementsHtml(designerCopySettings.customElements, layoutCfg.textAlign, designerDataContext, placement);
+  const designerHeaderHtml = renderDesignerPlacement('header');
+  const designerMetaHtml = renderDesignerPlacement('meta');
+  const designerAfterTableHtml = renderDesignerPlacement('after_table');
+  const designerTotalsHtml = renderDesignerPlacement('totals');
+  const designerFooterHtml = renderDesignerPlacement('footer');
   const displayCompanyName = resolveDisplayCompanyName(settings.companyName, brandLang);
   const resolvedFooterText = (
     tpl?.footerText ||
