@@ -178,7 +178,7 @@ async function runAll13Scenarios(modeLabel, mode) {
     assert.equal(accounts.some((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id), false,
       'Inactive representative must not receive an active personal cashbox');
 
-    await updateRepresentative(inactiveRep.id, { status: 'active' }, actor);
+    await updateRepresentative(inactiveRep.id, { status: 'active', openingBalance: 5000, currentBalance: 5000 }, actor);
     accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
     const repBox = accounts.find((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id);
     assert.ok(repBox, 'Activating a representative must create the personal cashbox');
