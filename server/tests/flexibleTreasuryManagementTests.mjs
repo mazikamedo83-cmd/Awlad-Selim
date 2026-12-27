@@ -170,7 +170,10 @@ async function runAll13Scenarios(modeLabel, mode) {
       name: `مندوب اختبار ${modeLabel}`,
       phone: '01012345670',
       status: 'inactive',
+      openingBalance: 5000, // Legacy caller input must never seed a new representative or custody cashbox.
     }, actor);
+    assert.equal(Number(inactiveRep.openingBalance || 0), 0, 'New representative opening balance must be zero even when a legacy amount is submitted');
+    assert.equal(Number(inactiveRep.currentBalance || 0), 0, 'New representative current balance must be zero before a recorded deposit');
     let accounts = await listTreasuryAccounts(actor, { includeSuspended: true, includeArchived: true });
     assert.equal(accounts.some((a) => a.subtype === 'rep_cashbox' && a.representativeId === inactiveRep.id), false,
       'Inactive representative must not receive an active personal cashbox');
