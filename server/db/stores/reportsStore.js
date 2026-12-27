@@ -4579,6 +4579,93 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
     }
   }
 
+  if (cleanType === 'expense_income' || cleanType === 'expense' || cleanType === 'income') {
+    if (isRep) return null;
+    const expense = (data.expenseIncomes || []).find((x) =>
+      x.id === cleanId || x.documentNumber === cleanId || x.number === cleanId
+    );
+    if (!expense) return null;
+    return {
+      docType: 'expense_income',
+      title: `${expense.type === 'income' ? 'سند إيراد' : 'سند مصروف'} رقم ${expense.documentNumber || expense.number || expense.id}`,
+      document: {
+        ...expense,
+        branchName: resolveBranchName(expense.warehouseId, expense.cashboxId),
+        cashboxName: resolveCashboxName(expense.cashboxId, expense.cashboxName),
+        actualDateTime: formatActualDateTimeAr(expense.createdAt, expense.date),
+      },
+      auditTrail: (data.auditLogs || []).filter((a) => a.recordId === expense.id),
+    };
+  }
+
+  if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
+    let transfer = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM treasury_transfers WHERE id = $1 LIMIT 1', [cleanId]);
+      transfer = result.rows[0] || null;
+    } else {
+      transfer = (readJsonDatabase().treasuryTransfers || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!transfer) return null;
+
+    if (isRep) {
+      const ownRep = await getRepresentativeByUserId(actor.id);
+      if (!ownRep) return null;
+      const relatedRep =
+        (transfer.source_rep_id || transfer.sourceRepId) === ownRep.id ||
+        (transfer.target_rep_id || transfer.targetRepId) === ownRep.id;
+      let ownsCashbox = false;
+      const sourceCashboxId = transfer.source_cashbox_id || transfer.sourceCashboxId;
+      const targetCashboxId = transfer.target_cashbox_id || transfer.targetCashboxId;
+      if (await isPgMode()) {
+        const owned = await getPool().query(
+          `SELECT id FROM cashboxes WHERE id = ANY($1::varchar[]) AND representative_id = $2 AND subtype = 'rep_cashbox'`,
+          [[sourceCashboxId, targetCashboxId].filter(Boolean), ownRep.id]
+        );
+        ownsCashbox = owned.rows.length > 0;
+      } else {
+        ownsCashbox = (readJsonDatabase().cashboxes || []).some((x) =>
+          [sourceCashboxId, targetCashboxId].includes(x.id) &&
+          x.representativeId === ownRep.id && x.subtype === 'rep_cashbox'
+        );
+      }
+      if (!relatedRep && !ownsCashbox) return null;
+    }
+
+    const mappedTransfer = {
+      id: transfer.id,
+      transferNumber: transfer.transfer_number || transfer.transferNumber,
+      transferType: transfer.transfer_type || transfer.transferType,
+      sourceCashboxId: transfer.source_cashbox_id || transfer.sourceCashboxId,
+      sourceCashboxName: transfer.source_cashbox_name || transfer.sourceCashboxName || '',
+      targetCashboxId: transfer.target_cashbox_id || transfer.targetCashboxId,
+      targetCashboxName: transfer.target_cashbox_name || transfer.targetCashboxName || '',
+      sourceRepId: transfer.source_rep_id || transfer.sourceRepId || undefined,
+      sourceRepName: transfer.source_rep_name || transfer.sourceRepName || '',
+      targetRepId: transfer.target_rep_id || transfer.targetRepId || undefined,
+      targetRepName: transfer.target_rep_name || transfer.targetRepName || '',
+      amount: round2(transfer.amount || 0),
+      feeAmount: round2(transfer.fee_amount || transfer.feeAmount || 0),
+      inTransitAmount: round2(transfer.in_transit_amount || transfer.inTransitAmount || 0),
+      transferDate: transfer.transfer_date || transfer.transferDate || '',
+      status: transfer.status,
+      notes: transfer.notes || '',
+      createdAt: transfer.created_at || transfer.createdAt,
+      updatedAt: transfer.updated_at || transfer.updatedAt,
+    };
+    return {
+      docType: 'treasury_transfer',
+      title: `تحويل خزينة رقم ${mappedTransfer.transferNumber || mappedTransfer.id}`,
+      document: {
+        ...mappedTransfer,
+        branchName: resolveBranchName(null, mappedTransfer.sourceCashboxId),
+        cashboxName: resolveCashboxName(mappedTransfer.sourceCashboxId, mappedTransfer.sourceCashboxName),
+        actualDateTime: formatActualDateTimeAr(mappedTransfer.createdAt, mappedTransfer.transferDate),
+      },
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === mappedTransfer.id),
+    };
+  }
+
   // Cash transaction / Expense / Payroll / Custody / Stock Movement fallback
   const ft = (data.financialTransactions || []).find((f) => f.id === cleanId || f.relatedDocId === cleanId);
   if (ft) {
