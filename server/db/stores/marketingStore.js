@@ -4351,7 +4351,7 @@ export async function getPublishedMarketingCatalogForActor(
         terms: off.terms || '',
         allowStacking: Boolean(off.allowStacking),
         saleChannel: off.saleChannel || 'both',
-        conflictPolicy: off.allowStacking === true ? (off.conflictPolicy || 'allow_stacking') : 'highest_discount',
+        conflictPolicy: off.allowStacking === true ? 'allow_stacking' : 'highest_discount',
         minCartTotal: round2(Number(off.minCartTotal || 0)),
         bundleItems: normalizeBundleItems(off.bundleItems),
         allowRepeat: off.allowRepeat === true,
