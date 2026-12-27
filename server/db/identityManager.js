@@ -141,6 +141,9 @@ export function logIdentityConflictJsonTx(db, { conflictType, severity = 'warnin
 export async function assertNoSameRoleDuplicatesPgTx(client, { entityType, excludeEntityId = null, phone = '', nationalId = '', allowPhoneOverlap = false }) {
   const normPhone = normalizePhoneDigits(phone);
   const normNid = normalizeNationalId(nationalId);
+  if (normPhone && !allowPhoneOverlap) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:${entityType}:${normPhone}`]);
+  }
 
   if (entityType === 'employee') {
     if (normNid) {
