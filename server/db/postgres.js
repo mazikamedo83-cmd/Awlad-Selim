@@ -1573,7 +1573,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         AS $phone$
         DECLARE normalized TEXT;
         BEGIN
-          normalized := tejarty_normalize_egypt_phone(NEW.phone);
+          normalized := tejarty_normalize_egypt_phone(COALESCE(NULLIF(NEW.phone, ''), NEW.normalized_phone));
           IF normalized = '' THEN
             NEW.normalized_phone := '';
             RETURN NEW;
@@ -1648,7 +1648,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           normalized TEXT;
           linked_user_id TEXT;
         BEGIN
-          normalized := tejarty_normalize_egypt_phone(NEW.phone);
+          normalized := tejarty_normalize_egypt_phone(COALESCE(NULLIF(NEW.phone, ''), NEW.normalized_phone));
           IF normalized = '' THEN
             NEW.normalized_phone := '';
             RETURN NEW;
