@@ -2184,14 +2184,14 @@ $$;
 -- 67. نظام الحد الأدنى لقيمة طلبات العملاء والاستثناءات الفردية وسجل التعديلات (v30)
 CREATE TABLE IF NOT EXISTS store_order_settings (
   id VARCHAR(64) PRIMARY KEY,
-  default_min_order_amount NUMERIC(14, 2) NOT NULL DEFAULT 1500.00 CHECK (default_min_order_amount >= 0),
+  default_min_order_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (default_min_order_amount >= 0),
   updated_by_user_id VARCHAR(64),
   updated_by_name TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 INSERT INTO store_order_settings (id, default_min_order_amount, updated_by_name)
-VALUES ('default', 1500.00, 'system')
+VALUES ('default', 0.00, 'system')
 ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS customer_min_order_overrides (
@@ -2430,6 +2430,9 @@ CREATE INDEX IF NOT EXISTS idx_invoices_sales_route ON invoices(sales_route_id);
 -- 69. تطوير نظام الحد الأدنى للطلب: التفعيل/التعطيل وطرق تحديد العملاء والإعفاء والتخصيص الفردي (v32 - آمن وقابل لإعادة التنفيذ)
 ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS scope_mode VARCHAR(32) NOT NULL DEFAULT 'all';
+
+-- The business policy is customer-specific only; preserve overrides while retiring any legacy global threshold.
+UPDATE store_order_settings SET default_min_order_amount = 0, scope_mode = 'selected_only' WHERE id = 'default';
 
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_exempt BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_targeted BOOLEAN NOT NULL DEFAULT FALSE;
