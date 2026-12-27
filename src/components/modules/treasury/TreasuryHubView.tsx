@@ -239,7 +239,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     name: '',
     subtype: 'sub_cashbox' as TreasuryAccountSubtype,
     accountNumber: '',
-    openingBalance: '0',
     responsibleUserName: '',
     notes: '',
     isPrimary: false,
@@ -525,7 +524,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           name: accForm.name,
           subtype: accForm.subtype,
           accountNumber: accForm.accountNumber,
-          openingBalance: Number(accForm.openingBalance || 0),
           responsibleUserName: accForm.responsibleUserName,
           notes: accForm.notes,
           isPrimary: accForm.isPrimary,
@@ -878,7 +876,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     name: '',
                     subtype: 'sub_cashbox',
                     accountNumber: '',
-                    openingBalance: '0',
                     responsibleUserName: '',
                     notes: '',
                     isPrimary: !primaryAccount,
@@ -1020,7 +1017,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                                     name: acc.name,
                                     subtype: acc.subtype === 'in_transit' ? 'sub_cashbox' : acc.subtype,
                                     accountNumber: acc.accountNumber || '',
-                                    openingBalance: String(acc.openingBalance),
                                     responsibleUserName: acc.responsibleUserName || '',
                                     notes: acc.notes || '',
                                     isPrimary: Boolean(acc.isPrimary),
@@ -2000,7 +1996,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </select>
           <input value={accForm.accountNumber} onChange={(e) => setAccForm({ ...accForm, accountNumber: e.target.value })} placeholder="رقم الحساب البنكي / المحفظة (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
           {!editingAccount && (
-            <input type="number" step="0.01" min="0" value={accForm.openingBalance} onChange={(e) => setAccForm({ ...accForm, openingBalance: e.target.value })} placeholder="الرصيد الافتتاحي" className="w-full px-3 py-2 border rounded-xl text-sm" />
+            <p className="text-xs text-slate-500 bg-slate-50 border rounded-xl p-3">تبدأ الخزنة برصيد صفر. أضف الأموال لاحقًا من خلال حركة إيداع مسجلة.</p>
           )}
           <input value={accForm.responsibleUserName} onChange={(e) => setAccForm({ ...accForm, responsibleUserName: e.target.value })} placeholder="اسم المسؤول عن الخزينة" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <textarea value={accForm.notes} onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
