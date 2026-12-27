@@ -8436,6 +8436,12 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         : 'مصروفات تشغيل')
   ).trim();
   const recipientOrPayer = String(payload.recipientOrPayer || '').trim();
+  const relatedDocType = String(payload.relatedDocType || '').trim().slice(0, 64) || undefined;
+  const relatedDocId = String(payload.relatedDocId || '').trim().slice(0, 64) || undefined;
+  const relatedDocNumber = String(payload.relatedDocNumber || '').trim().slice(0, 64) || undefined;
+  if ((relatedDocId || relatedDocNumber) && !relatedDocType) {
+    throw new AppError(400, 'يجب تحديد نوع المستند الأصلي عند ربط العملية النقدية', 'INVALID_SOURCE_DOCUMENT_LINK');
+  }
   const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
   const endpoint = 'POST /api/admin/cash-operations';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
@@ -8534,9 +8540,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         const voucherNo = `${opType === 'expense' ? 'EXP' : 'INC'}-${String(seqRes.rows[0].n).padStart(5, '0')}`;
         const expType = opType === 'expense' ? 'expense' : 'income';
         await client.query(
-          `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'cash',$9,$10,$11,$12,$13,$14,$15,$16)`,
-          [expId, voucherNo, expType, category, amt, dateStr, cb.id, cb.name, recipientOrPayer, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+          `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, related_doc_type, related_doc_id, related_doc_number, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'cash',$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          [expId, voucherNo, expType, category, amt, dateStr, cb.id, cb.name, recipientOrPayer, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, relatedDocType || null, relatedDocId || null, relatedDocNumber || null, now]
         );
         expenseIncomeRecord = {
           id: expId,
@@ -8555,6 +8561,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
           actorIdentityId: actorCtx.actorIdentityId || undefined,
           actorEmployeeId: actorCtx.actorEmployeeId || undefined,
           actingRole: actorCtx.actingRole || actor.role || undefined,
+          relatedDocType,
+          relatedDocId,
+          relatedDocNumber,
           createdAt: now,
         };
       }
