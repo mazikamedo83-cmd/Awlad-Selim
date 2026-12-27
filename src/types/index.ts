@@ -1282,6 +1282,7 @@ export interface DualInvoiceCopyLayoutConfig {
   tableToTotalsSpacingPx?: number;
   columnWidthsPct: number[];
   columnOrder?: number[];
+  columnLabels?: string[];
   hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
