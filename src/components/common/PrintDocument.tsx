@@ -26,7 +26,12 @@ import {
 import {
   measureElementHeightMm,
 } from '../../services/thermalPrintService';
-import { computeInvoicePrintFinancials } from '../../utils/dualInvoicePrint';
+import {
+  buildDesignerDataContext,
+  computeInvoicePrintFinancials,
+  renderDesignerElementsHtml,
+  resolveEffectiveCopyPrintSettings,
+} from '../../utils/dualInvoicePrint';
 import { resolveGlobalPrintConfig } from '../../utils/globalPrintConfig';
 
 export interface PrintStatementRow {
@@ -49,6 +54,10 @@ export interface PrintData {
   statementPeriod?: string;
   statementRows?: PrintStatementRow[];
   partyName?: string;
+  partyId?: string;
+  partyEntityType?: 'customer' | 'supplier';
+  invoiceId?: string;
+  sourceEntities?: Record<string, Record<string, unknown>>;
   partyPhone?: string;
   partyAddress?: string;
   warehouseName?: string;
@@ -89,7 +98,7 @@ interface PrintDocumentProps {
 const noopRegisterHandler = () => () => {};
 
 export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClose, data }) => {
-  const { settings, representatives, warehouses } = useData();
+  const { settings, representatives, warehouses, customers, suppliers } = useData();
   const shortcutsCtx = useOptionalShortcuts();
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
