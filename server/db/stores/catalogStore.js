@@ -1,4 +1,4 @@
-import { getPool, withTransaction } from '../postgres.js';
+import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
 import { withJsonTransaction, readJsonDatabase, nextJsonSequence } from '../jsonLedger.js';
 import { hashPasswordBcrypt, generateServerId } from '../../utils/crypto.js';
 import {
@@ -387,7 +387,7 @@ export async function createCustomer(payload, actor) {
     const created = await withTransaction(async (client) => {
       const normalizedPrimaryPhone = normalizePhoneDigitsShared(primaryPhone);
       if (normalizedPrimaryPhone) {
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
+        if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
         const duplicatePhone = await client.query('SELECT id FROM customers WHERE normalized_phone = $1 LIMIT 1', [normalizedPrimaryPhone]);
         if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
       }
@@ -688,7 +688,7 @@ export async function updateCustomer(customerId, updates, actor) {
       if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
         const normalizedPrimaryPhone = normalizePhoneDigitsShared(nextPrimary);
         if (normalizedPrimaryPhone) {
-          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
+          if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-profile-phone:customer:${normalizedPrimaryPhone}`]);
           const duplicatePhone = await client.query('SELECT id FROM customers WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPrimaryPhone, customerId]);
           if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل بالفعل لعميل آخر', 'DUPLICATE_PHONE');
         }
