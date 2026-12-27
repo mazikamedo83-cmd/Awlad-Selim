@@ -5773,6 +5773,9 @@ export async function updateAdminUser(userId, updates, actor) {
       if (normalizedPhone && (db.users || []).some((u) => u.id !== userId && normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
         throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
       }
+      if (normalizedPhone) {
+        assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'user', phone: rest.phone ?? cur.phone ?? '', linkedUserId: userId });
+      }
     }
     const oldSnapshotJson = {
       role: cur.role,
