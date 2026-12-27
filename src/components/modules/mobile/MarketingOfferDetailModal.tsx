@@ -14,7 +14,7 @@ import {
 import { MarketingOffer, Product, StockAvailabilityRequest, Warehouse } from '../../../types';
 import { usePreferences } from '../../../context/PreferencesContext';
 import { formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
-import { isProductAvailableForStorefront, ResolvedProductPromo } from '../../../utils/storefront';
+import { getProductAvailableQtyClient, isProductAvailableForStorefront, ResolvedProductPromo } from '../../../utils/storefront';
 import { resolveMarketingAssetUrl, resolveProductMediaUrl } from '../../../services/mediaCache';
 import { resolveProductOriginFromElement } from '../../../utils/flyingCartAnimation';
 
@@ -65,7 +65,12 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
     : 1;
   const bundleProductsAvailable = bundleSpecs.length > 0 && bundleSpecs.every((spec) => {
     const product = products.find((p) => p.id === spec.productId && p.status === 'active');
-    return Boolean(product && isProductAvailableForStorefront(product, warehouses));
+    if (!product || !isProductAvailableForStorefront(product, warehouses)) return false;
+    const unitFactor = spec.unit && spec.unit !== product.baseUnit
+      ? Number(product.units?.find((u) => u.name === spec.unit)?.conversionFactor || 1)
+      : 1;
+    const requiredBaseQty = Number(spec.quantity || 0) * unitFactor * Math.max(1, Math.min(bundleSets, bundleMaxSets));
+    return requiredBaseQty > 0 && getProductAvailableQtyClient(product, warehouses) >= requiredBaseQty;
   });
   useEffect(() => {
     setBundleSets(1);
@@ -297,7 +302,14 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                   ];
                   const promo = resolvePromo(prod, unitName);
                   const prodImg = resolveProductMediaUrl(prod, cachedProductMedia);
-                  const available = isProductAvailableForStorefront(prod, warehouses);
+                  const bundleUnitFactor = bundleSpec && bundleSpec.unit && bundleSpec.unit !== prod.baseUnit
+                    ? Number(prod.units?.find((u) => u.name === bundleSpec.unit)?.conversionFactor || 1)
+                    : 1;
+                  const bundleRequiredBaseQty = bundleSpec
+                    ? Number(bundleSpec.quantity || 0) * bundleUnitFactor * Math.max(1, Math.min(bundleSets, bundleMaxSets))
+                    : 0;
+                  const available = isProductAvailableForStorefront(prod, warehouses) &&
+                    (!bundleSpec || (bundleRequiredBaseQty > 0 && getProductAvailableQtyClient(prod, warehouses) >= bundleRequiredBaseQty));
                   const existingReq = availabilityRequests.find(
                     (r) =>
                       r.productId === prod.id &&
