@@ -1487,7 +1487,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
-    await runTrackedMigrationStep('10_v10_user_phone_guard_triggers', 'v10', async () => {
+    await runTrackedMigrationStep('04a_v8_user_phone_guard_triggers', 'v8_phone_guard', async () => {
       // PL/pgSQL triggers are unavailable in the injected pg-mem harness.
       if (isUsingInjectedPool()) {
         console.warn('[postgres] Skipping PL/pgSQL user-phone trigger in injected test pool.');
