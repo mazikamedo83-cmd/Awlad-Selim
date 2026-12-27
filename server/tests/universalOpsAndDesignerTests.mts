@@ -156,9 +156,9 @@ async function run() {
     lang: 'ar',
     printSettings: { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, showLastThreePrices: true },
   });
-  assert.ok(optInRepHtml.includes('INV-OLD-1'), 'Opt-in showLastThreePrices=true renders on Rep copy');
-  assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if flag forced');
-  console.log('  [PASS] 5. showLastThreePrices privacy guard (OFF by default, opt-in Rep-only)');
+  assert.ok(!optInRepHtml.includes('INV-OLD-1'), 'Last 3 customer prices must never appear in invoice preview or print, even when a legacy print flag is enabled');
+  assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if a legacy flag is forced');
+  console.log('  [PASS] 5. Last 3 customer prices remain editor-only and are suppressed from every invoice preview/print copy');
 
   // 6. Advanced designer elements: data-source binding, placements, styling, offsets, and XSS escaping
   const customDesignerSettings: InvoiceCopyPrintSettings = normalizeCopyPrintSettings(
