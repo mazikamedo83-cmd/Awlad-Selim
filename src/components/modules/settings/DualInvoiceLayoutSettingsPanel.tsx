@@ -1035,9 +1035,11 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                         onChange={(e) => {
                           const nextSource = e.target.value as InvoiceDesignerDataSource;
                           const meta = INVOICE_DESIGNER_DATA_SOURCES.find((d) => d.value === nextSource);
+                          const previousMeta = INVOICE_DESIGNER_DATA_SOURCES.find((d) => d.value === el.dataSource);
+                          const labelWasAuto = !el.label || el.label === previousMeta?.labelAr || el.label === previousMeta?.labelEn;
                           updateDesignerElement(el.id, {
                             dataSource: nextSource,
-                            label: el.label || (nextSource !== 'none' ? (isEn ? meta?.labelEn : meta?.labelAr) : undefined),
+                            label: nextSource === 'none' ? (labelWasAuto ? '' : el.label) : (labelWasAuto ? (isEn ? meta?.labelEn : meta?.labelAr) : el.label),
                           });
                         }}
                         className="h-8 rounded border border-slate-300 px-1.5 bg-white dark:bg-[#081326]"
