@@ -3981,6 +3981,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
           items: resolvedItemsRaw,
           discountTotal: updates.discountTotal ?? inv.discountTotal,
           paidAmount: nextDraftPaidAmount,
+          taxTotal: inv.taxTotal || 0,
           appliedAdvanceAmount: 0,
         },
         inv.items
@@ -4422,6 +4423,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         items: resolvedItemsRaw,
         discountTotal: updates.discountTotal ?? inv.discountTotal,
         paidAmount: nextDraftPaidAmount,
+        taxTotal: inv.taxTotal || 0,
         appliedAdvanceAmount: 0,
       },
       inv.items
