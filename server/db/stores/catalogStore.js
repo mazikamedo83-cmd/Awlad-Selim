@@ -690,6 +690,7 @@ export async function updateCustomer(customerId, updates, actor) {
           phone: nextPrimary,
           linkedUserId: nextUserId,
         });
+        await assertCrossRolePhoneUniquePgTx(client, { entityType: 'customer', phone: nextPrimary, linkedUserId: nextUserId, excludeEntityId: customerId });
       }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
@@ -853,6 +854,7 @@ export async function updateCustomer(customerId, updates, actor) {
         phone: nextPhoneSet.nextPrimary,
         linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
       });
+      assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'customer', phone: nextPhoneSet.nextPrimary, linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null), excludeEntityId: customerId });
     }
     if (!isRepActor && updates.userId && updates.userId !== cur.userId && db.customers.some((c) => c.userId === updates.userId && c.id !== customerId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط بعميل آخر', 'USER_ALREADY_LINKED');
