@@ -48,8 +48,6 @@ import {
   attachRecordToIdentityJsonTx,
   assertNoSameRoleDuplicatesPgTx,
   assertNoSameRoleDuplicatesJsonTx,
-  assertCrossRolePhoneUniquePgTx,
-  assertCrossRolePhoneUniqueJsonTx,
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
   logIdentityConflictPgTx,
@@ -390,7 +388,6 @@ export async function createCustomer(payload, actor) {
         phone: primaryPhone,
         linkedUserId: userId,
       });
-      await assertCrossRolePhoneUniquePgTx(client, { entityType: 'customer', phone: primaryPhone, linkedUserId: userId });
       if (userId) {
         const dupLink = await client.query('SELECT id FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
         if (dupLink.rows[0]) {
@@ -448,7 +445,6 @@ export async function createCustomer(payload, actor) {
         matchByUniquePhone: false,
         now,
       });
-      assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'customer', phone: primaryPhone, linkedUserId: userId });
       const normCustPh = normalizePhoneDigitsShared(primaryPhone);
       if (normCustPh) {
         const dupCustPhones = await client.query(
@@ -690,7 +686,6 @@ export async function updateCustomer(customerId, updates, actor) {
           phone: nextPrimary,
           linkedUserId: nextUserId,
         });
-        await assertCrossRolePhoneUniquePgTx(client, { entityType: 'customer', phone: nextPrimary, linkedUserId: nextUserId, excludeEntityId: customerId });
       }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
@@ -854,7 +849,6 @@ export async function updateCustomer(customerId, updates, actor) {
         phone: nextPhoneSet.nextPrimary,
         linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
       });
-      assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'customer', phone: nextPhoneSet.nextPrimary, linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null), excludeEntityId: customerId });
     }
     if (!isRepActor && updates.userId && updates.userId !== cur.userId && db.customers.some((c) => c.userId === updates.userId && c.id !== customerId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط بعميل آخر', 'USER_ALREADY_LINKED');
