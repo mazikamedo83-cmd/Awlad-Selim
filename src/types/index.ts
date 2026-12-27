@@ -1234,6 +1234,7 @@ export interface DualInvoiceDesignerElementConfig {
     | 'invoiceTime'
     | 'saleChannelLabel'
     | 'paymentTypeLabel'
+    | 'statusLabel'
     | 'itemsCount'
     | 'totalPieces'
     | 'subtotal'
@@ -1290,7 +1291,7 @@ export interface DualInvoiceCopyLayoutConfig {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
-  hiddenFields?: string[];
+  hiddenFields?: Array<Exclude<NonNullable<DualInvoiceDesignerElementConfig['dataSource']>, 'none'>>;
   sectionOffsets?: Partial<Record<'header' | 'meta' | 'table' | 'totals' | 'footer', { x: number; y: number }>>;
   customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
