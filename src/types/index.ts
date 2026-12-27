@@ -2932,6 +2932,9 @@ export interface CashOperationPayload {
   category?: string;
   recipientOrPayer?: string;
   notes?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   idempotencyKey?: string;
 }
 
