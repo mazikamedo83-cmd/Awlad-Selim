@@ -1734,6 +1734,17 @@ export async function initializeSchema(customPool = null, options = {}) {
       await currentPool.query(phoneGuardSql);
     });
 
+    await runTrackedMigrationStep('04c_v39_custody_expense_source_refs', 'v39_custody_expense_source_refs', async () => {
+      await currentPool.query(`
+        ALTER TABLE rep_custody_expenses
+          ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(48) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64) DEFAULT '';
+        CREATE INDEX IF NOT EXISTS idx_rep_custody_expenses_related_doc
+          ON rep_custody_expenses(related_doc_type, related_doc_id);
+      `);
+    });
+
     await runTrackedMigrationStep('05_v9_purchase_returns_and_ownership_backfill', 'v9', async () => {
       const v9Statements = [
         `CREATE TABLE IF NOT EXISTS purchase_return_requests (
