@@ -405,6 +405,7 @@ async function runSuite(label, isPg) {
           body: {
             representativeId: rep1.id,
             customerId: customer.id,
+            invoiceId: createdSaleIds[0],
             amount: 100,
             relatedDocType: 'sales',
             relatedDocId: createdSaleIds[0],
