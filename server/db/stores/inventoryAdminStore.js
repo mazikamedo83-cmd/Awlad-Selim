@@ -7978,12 +7978,12 @@ export async function updateRepresentative(id, updates, actor = null) {
           entityType: 'representative',
           excludeEntityId: id,
           phone: nextRepPhone,
-          linkedUserId: safeUpdates.userId !== undefined ? (safeUpdates.userId || null) : (cur.user_id || null),
+          linkedUserId: safeUpdates.userId ?? cur.user_id ?? null,
           allowPhoneOverlap: Boolean(safeUpdates.allowPhoneOverlap),
         });
       }
       await client.query(
-        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = CASE WHEN $11 THEN $7 ELSE user_id END, notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id) WHERE id = $10`,
+        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id) WHERE id = $10`,
         [
           safeUpdates.name ?? null,
           safeUpdates.phone ?? null,
@@ -7995,7 +7995,6 @@ export async function updateRepresentative(id, updates, actor = null) {
           safeUpdates.notes ?? null,
           safeUpdates.warehouseId ?? null,
           id,
-          safeUpdates.userId !== undefined,
         ]
       );
       await attachRecordToIdentityPgTx(client, {
