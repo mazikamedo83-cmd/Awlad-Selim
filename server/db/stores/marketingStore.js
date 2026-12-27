@@ -379,6 +379,8 @@ function mapPgOfferRow(row, images = []) {
     conflictPolicy,
     minCartTotal: round2(Math.max(0, Number(row.min_cart_total || 0))),
     bundleItems: normalizeBundleItems(row.bundle_items),
+    allowRepeat: Boolean(row.allow_repeat),
+    maxRepeatsPerInvoice: Math.max(1, Math.floor(Number(row.max_repeats_per_invoice || 1))),
     maxTotalUses:
       row.max_total_uses !== null && row.max_total_uses !== undefined
         ? Math.max(1, Math.floor(Number(row.max_total_uses)))
@@ -1419,6 +1421,16 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     }
   }
 
+  const allowRepeat = offerType === 'bundle'
+    ? (payload.allowRepeat !== undefined ? Boolean(payload.allowRepeat) : Boolean(existing?.allowRepeat))
+    : false;
+  const maxRepeatsPerInvoice = allowRepeat
+    ? Math.floor(Number(payload.maxRepeatsPerInvoice ?? existing?.maxRepeatsPerInvoice ?? 1))
+    : 1;
+  if (!Number.isFinite(maxRepeatsPerInvoice) || maxRepeatsPerInvoice < 1 || maxRepeatsPerInvoice > 100) {
+    throw new AppError(400, 'الحد الأقصى لتكرار الباقة داخل الفاتورة يجب أن يكون من 1 إلى 100', 'INVALID_BUNDLE_REPEAT_LIMIT');
+  }
+
   const maxTotalUses =
     payload.maxTotalUses !== undefined
       ? payload.maxTotalUses === null || payload.maxTotalUses === ''
@@ -1541,6 +1553,8 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     conflictPolicy,
     minCartTotal,
     bundleItems,
+    allowRepeat,
+    maxRepeatsPerInvoice,
     maxTotalUses,
     maxUsesPerCustomer,
     usageCount: Math.max(0, Math.floor(Number(existing?.usageCount || 0))),
@@ -1584,8 +1598,8 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           max_total_uses, max_uses_per_customer, usage_count, priority,
           status, target_product_ids, target_collection_ids, target_brand_ids, target_customer_ids, target_customer_groups,
           starts_at, ends_at, is_active, is_published, sort_order,
-          created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$37,$38,$38)`,
+          created_by, updated_by, created_at, updated_at, allow_repeat, max_repeats_per_invoice
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$37,$38,$38,$39,$40)`,
         [
           id,
           normalized.internalName,
@@ -1625,6 +1639,8 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           sortOrder,
           actor?.id || null,
           now,
+          normalized.allowRepeat,
+          normalized.maxRepeatsPerInvoice,
         ]
       );
       for (const img of normalized.images) {
@@ -1700,8 +1716,8 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           max_total_uses = $21, max_uses_per_customer = $22, priority = $23, status = $24,
           target_product_ids = $25, target_collection_ids = $26, target_brand_ids = $27, target_customer_ids = $28, target_customer_groups = $29,
           starts_at = $30, ends_at = $31, is_active = $32, is_published = $33, sort_order = $34,
-          updated_by = $35, updated_at = $36
-         WHERE id = $37`,
+          updated_by = $35, updated_at = $36, allow_repeat = $37, max_repeats_per_invoice = $38
+         WHERE id = $39`,
         [
           normalized.internalName,
           normalized.title,
@@ -1739,6 +1755,8 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           normalized.sortOrder,
           actor?.id || null,
           now,
+          normalized.allowRepeat,
+          normalized.maxRepeatsPerInvoice,
           cleanId,
         ]
       );
@@ -3343,6 +3361,10 @@ export function evaluateCartPricingAndOffers({
       if (setsForSpec < maxSets) maxSets = setsForSpec;
     }
     if (!Number.isFinite(maxSets) || maxSets <= 0) continue;
+    // A bundle is one complete set per invoice by default. Repetition is an explicit admin opt-in.
+    maxSets = bundle.allowRepeat === true
+      ? Math.min(maxSets, Math.max(1, Math.floor(Number(bundle.maxRepeatsPerInvoice || 1))))
+      : 1;
 
     // Collect slices for maxSets
     const allocations = [];
