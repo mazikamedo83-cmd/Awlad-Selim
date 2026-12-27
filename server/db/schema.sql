@@ -412,6 +412,9 @@ CREATE TABLE IF NOT EXISTS invoice_returns (
   type VARCHAR(32) NOT NULL, -- 'sales_return' | 'purchase_return'
   original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
   original_invoice_number VARCHAR(64) NOT NULL,
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   date DATE NOT NULL,
   party_id VARCHAR(64) NOT NULL,
   party_name TEXT NOT NULL,
@@ -668,6 +671,9 @@ CREATE TABLE IF NOT EXISTS expenses_incomes (
   notes TEXT,
   created_by VARCHAR(64) NOT NULL,
   created_by_user_id VARCHAR(64),
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -2602,6 +2608,9 @@ CREATE TABLE IF NOT EXISTS treasury_transfers (
   is_reversal BOOLEAN NOT NULL DEFAULT FALSE,
   affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
   notes TEXT DEFAULT '',
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   attachment_name TEXT DEFAULT '',
   attachment_data_ref TEXT DEFAULT '',
   audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb,
