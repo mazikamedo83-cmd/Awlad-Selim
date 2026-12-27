@@ -1799,9 +1799,9 @@ export function buildCustomerConsolidatedHtml(
         doc.rows.flatMap((r) => (r.unitQuantities || []).map((uq) => ({ quantity: uq.quantity })))
       );
 
-  const showCompanyName = centralTpl?.showCompanyName !== false;
-  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
-  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
+  const showCompanyName = centralTpl?.showCompanyName !== false && !custPs?.hiddenFields?.includes('companyName');
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false && !custPs?.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false && !custPs?.hiddenFields?.includes('companyPhones');
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
@@ -1893,11 +1893,12 @@ export function buildCustomerConsolidatedHtml(
   <div class="meta-grid">
     ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
     ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+     ${doc.customerAddress && !custPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
-    ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
+    ${doc.issuedBy && !custPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
   </div>
   ${elsMeta}
 
@@ -1921,15 +1922,15 @@ export function buildCustomerConsolidatedHtml(
   <div class="summary-wrap">
     <div></div>
     <div class="totals-box">
-      ${showCustomerTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
-      ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${showCustomerTotalPieces && !custPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showManualDiscount && !custPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
-      ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showRemainingAmount ? `<div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showPreviousBalance && !custPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount && !custPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance && !custPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
   </div>
 
