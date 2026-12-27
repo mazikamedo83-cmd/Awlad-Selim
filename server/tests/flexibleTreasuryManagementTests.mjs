@@ -157,6 +157,14 @@ async function runAll13Scenarios(modeLabel, mode) {
   };
 
   await runTest(`${modeLabel}: rep/employee cashboxes are created only on activation and suspended without deleting history`, async () => {
+    await assert.rejects(
+      () => addRepresentative({ name: 'مندوب برقم غير صالح', phone: '0101234567' }, actor),
+      (err) => err?.code === 'INVALID_PHONE_FORMAT'
+    );
+    await assert.rejects(
+      () => addEmployee({ name: 'موظف برقم غير صالح', code: `EMP-BAD-${modeLabel}`, jobTitle: 'اختبار', phone: '0101234567' }, actor),
+      (err) => err?.code === 'INVALID_PHONE_FORMAT'
+    );
     const inactiveRep = await addRepresentative({
       name: `مندوب اختبار ${modeLabel}`,
       phone: '01012345670',
