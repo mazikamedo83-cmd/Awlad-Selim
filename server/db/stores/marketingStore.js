@@ -364,12 +364,8 @@ function mapPgOfferRow(row, images = []) {
   });
   const saleChannel = VALID_SALE_CHANNELS.has(row.sale_channel) ? row.sale_channel : 'both';
   const rawConflict = row.conflict_policy;
-  const allowStacking = Boolean(row.allow_stacking) || rawConflict === 'allow_stacking';
-  const conflictPolicy = VALID_CONFLICT_POLICIES.has(rawConflict)
-    ? rawConflict
-    : allowStacking
-    ? 'allow_stacking'
-    : 'highest_discount';
+  const allowStacking = row.allow_stacking === true;
+  const conflictPolicy = allowStacking ? 'allow_stacking' : (rawConflict === 'highest_priority' ? 'highest_priority' : 'highest_discount');
   return {
     id: row.id,
     internalName: row.internal_name || '',
@@ -547,12 +543,8 @@ async function readRawMarketingState() {
     offers: [...(db.marketingOffers || [])]
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((off) => {
-        const allowStacking = Boolean(off.allowStacking) || off.conflictPolicy === 'allow_stacking';
-        const conflictPolicy = VALID_CONFLICT_POLICIES.has(off.conflictPolicy)
-          ? off.conflictPolicy
-          : allowStacking
-          ? 'allow_stacking'
-          : 'highest_discount';
+        const allowStacking = off.allowStacking === true;
+        const conflictPolicy = allowStacking ? 'allow_stacking' : (off.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
         return {
           ...off,
           internalName: off.internalName || '',
@@ -1417,7 +1409,8 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   if (payload.conflictPolicy === undefined && rawAllowStacking !== undefined) {
     conflictPolicy = rawAllowStacking ? 'allow_stacking' : (existing?.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
   }
-  const allowStacking = conflictPolicy === 'allow_stacking' || Boolean(rawAllowStacking ?? (payload.conflictPolicy ? false : existing?.allowStacking));
+  const allowStacking = rawAllowStacking !== undefined ? rawAllowStacking : existing?.allowStacking === true;
+  conflictPolicy = allowStacking ? 'allow_stacking' : 'highest_discount';
 
   const minCartTotal =
     payload.minCartTotal !== undefined
@@ -3015,7 +3008,7 @@ function selectWinningItemOffers(regularPrice, candidates = []) {
   }
 
   const stackable = candidates
-    .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking === true)
+    .filter((c) => c.allowStacking === true)
     .sort((a, b) => {
       if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
       return (a.sortOrder || 0) - (b.sortOrder || 0);
@@ -3212,7 +3205,7 @@ export function resolveActiveMarketingPromoForProduct(
       effectivePrice: discounted.effectivePrice,
       discountAmount: round2(regularPrice - discounted.effectivePrice),
       allowStacking: Boolean(offer.allowStacking),
-      conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
+      conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : 'highest_discount',
       priority: Number(offer.priority || 0),
       sortOrder: Number(offer.sortOrder || 0),
       offer,
@@ -3346,7 +3339,7 @@ export function evaluateCartPricingAndOffers({
       badgeText: offer.badgeText || '',
       discountType: offer.discountType || 'none',
       saleChannel: offer.saleChannel || 'both',
-      conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
+      conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : 'highest_discount',
       discountAmount: 0,
       giftValue: 0,
       freeGiftQty: 0,
@@ -3474,7 +3467,7 @@ export function evaluateCartPricingAndOffers({
             giftValue: round2(freeQty * line.regularUnitPrice),
             priority: Number(offer.priority || 0),
             sortOrder: Number(offer.sortOrder || 0),
-            conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
+            conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : 'highest_discount',
           };
         })
         .filter((g) => g.freeQty > 0);
@@ -3557,7 +3550,7 @@ export function evaluateCartPricingAndOffers({
           regularPrice: line.regularUnitPrice,
           effectivePrice: discounted.effectivePrice,
           allowStacking: Boolean(offer.allowStacking),
-          conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
+          conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : 'highest_discount',
           priority: Number(offer.priority || 0),
           sortOrder: Number(offer.sortOrder || 0),
           offer,
@@ -3661,7 +3654,7 @@ export function evaluateCartPricingAndOffers({
         discountAmount: disc,
         effectivePrice: round2(subtotalAfterLineOffers - disc),
         allowStacking: Boolean(offer.allowStacking),
-        conflictPolicy: offer.allowStacking === true ? (offer.conflictPolicy || 'allow_stacking') : 'highest_discount',
+        conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : 'highest_discount',
         priority: Number(offer.priority || 0),
         sortOrder: Number(offer.sortOrder || 0),
       });
@@ -3682,7 +3675,7 @@ export function evaluateCartPricingAndOffers({
         recordAppliedOffer(best.offer, { discountDelta: cartOfferDiscount });
       } else {
         const stackable = cartCandidates
-          .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking)
+          .filter((c) => c.allowStacking === true)
           .sort((a, b) => b.priority - a.priority || a.sortOrder - b.sortOrder);
 
         let stackedTotal = subtotalAfterLineOffers;
