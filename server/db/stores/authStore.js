@@ -1384,6 +1384,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         await acquirePgTxAdvisoryLock(client, 849202, toAdvisoryLockInt32(`u:${cleanUsernameLower}`));
         if (normPhone) {
           await acquirePgTxAdvisoryLock(client, 849203, toAdvisoryLockInt32(`p:${normPhone}`));
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normPhone}`]);
         }
 
         if (scopedIdem) {
