@@ -5327,7 +5327,7 @@ export async function updateAdminUser(userId, updates, actor) {
           if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normalizedPhone}`]);
           const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPhone, userId]);
           if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
-          await assertCrossRolePhoneUniquePgTx(client, { entityType: 'user', phone: nextPhoneVal, linkedUserId: userId });
+          await assertCrossRolePhoneUniquePgTx(client, { entityType: ['customer', 'representative', 'employee'].includes(effectiveRole) ? effectiveRole : 'user', phone: nextPhoneVal, linkedUserId: userId });
         }
       }
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
@@ -5774,7 +5774,7 @@ export async function updateAdminUser(userId, updates, actor) {
         throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
       }
       if (normalizedPhone) {
-        assertCrossRolePhoneUniqueJsonTx(db, { entityType: 'user', phone: rest.phone ?? cur.phone ?? '', linkedUserId: userId });
+        assertCrossRolePhoneUniqueJsonTx(db, { entityType: ['customer', 'representative', 'employee'].includes(effectiveRole) ? effectiveRole : 'user', phone: rest.phone ?? cur.phone ?? '', linkedUserId: userId });
       }
     }
     const oldSnapshotJson = {
