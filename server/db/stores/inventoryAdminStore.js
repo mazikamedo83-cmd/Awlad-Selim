@@ -7798,6 +7798,15 @@ export async function addRepresentative(payload, actor) {
         const existingRes = await client.query('SELECT * FROM representatives WHERE user_id = $1 LIMIT 1', [payload.userId]);
         if (existingRes.rows[0]) {
           const cur = existingRes.rows[0];
+          if (payload.phone !== undefined) {
+            await assertNoSameRoleDuplicatesPgTx(client, {
+              entityType: 'representative',
+              excludeEntityId: cur.id,
+              phone: payload.phone,
+              linkedUserId: payload.userId || null,
+              allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+            });
+          }
           const nextOpening = Math.abs(Number(cur.opening_balance || 0)) < 0.001 && Math.abs(Number(cur.current_balance || 0)) < 0.001 ? opening : Number(cur.opening_balance || 0);
           const nextCurrent = Math.abs(Number(cur.opening_balance || 0)) < 0.001 && Math.abs(Number(cur.current_balance || 0)) < 0.001 ? opening : Number(cur.current_balance || 0);
           await client.query(
@@ -7830,12 +7839,12 @@ export async function addRepresentative(payload, actor) {
           };
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (payload.phone) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           phone: payload.phone,
           linkedUserId: payload.userId || null,
-          allowPhoneOverlap: false,
+          allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
         });
       }
       await client.query(
@@ -7865,6 +7874,15 @@ export async function addRepresentative(payload, actor) {
         const idx = (db.representatives || []).findIndex((r) => r.userId === payload.userId);
         if (idx !== -1) {
           const cur = db.representatives[idx];
+          if (payload.phone !== undefined) {
+            assertNoSameRoleDuplicatesJsonTx(db, {
+              entityType: 'representative',
+              excludeEntityId: cur.id,
+              phone: payload.phone,
+              linkedUserId: payload.userId || null,
+              allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+            });
+          }
           const canUpdateBal = Math.abs(Number(cur.openingBalance || 0)) < 0.001 && Math.abs(Number(cur.currentBalance || 0)) < 0.001;
           db.representatives[idx] = {
             ...cur,
@@ -7894,12 +7912,12 @@ export async function addRepresentative(payload, actor) {
           return;
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (payload.phone) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           phone: payload.phone,
           linkedUserId: payload.userId || null,
-          allowPhoneOverlap: false,
+          allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
         });
       }
       newRepObj = { ...payload, id, openingBalance: opening, currentBalance: opening };
