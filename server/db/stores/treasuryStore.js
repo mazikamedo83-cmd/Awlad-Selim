@@ -116,16 +116,17 @@ function ensureJsonTreasuryState(db) {
     if (!Number.isFinite(Number(db.sequences[k]))) db.sequences[k] = 0;
   }
 
-  // Upgrade legacy cashbox rows lazily without mutating balances or deleting history.
-  // cb-in-transit is NEVER auto-created on fresh databases; existing historical rows are treated as normal manageable non-primary cashboxes.
+  // Upgrade legacy cashbox rows lazily without changing balances or deleting ledger history.
+  // Historical in-transit accounts remain visible for audit, but are system-protected and suspended.
   let cbIdx = db.cashboxes.length;
   for (const cb of db.cashboxes) {
     if (!cb.subtype) cb.subtype = deriveSubtype('', cb.type);
-    if (cb.id === IN_TRANSIT_ACCOUNT_ID || cb.subtype === 'in_transit') {
-      cb.isSystem = false;
+    if (cb.id === IN_TRANSIT_ACCOUNT_ID || String(cb.subtype || '').toLowerCase() === 'in_transit') {
+      cb.subtype = 'in_transit';
+      cb.isSystem = true;
       cb.isPrimary = false;
       cb.isDefault = false;
-      if (cb.subtype === 'in_transit') cb.subtype = 'sub_cashbox';
+      cb.status = 'suspended';
     }
     if (!cb.status) cb.status = 'active';
     if (!Array.isArray(cb.allowedUserIds)) cb.allowedUserIds = [];
@@ -1475,11 +1476,11 @@ export async function setPrimaryTreasuryAccount(accountId, actor) {
       const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
       const target = mapPgCashbox(targetRes.rows[0]);
-      if (target.isArchived || target.status !== 'active') {
-        throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
-      }
       if (target.id === IN_TRANSIT_ACCOUNT_ID || target.subtype === 'in_transit' || target.isSystem) {
         throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى أو حساب نظام كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
+      }
+      if (target.isArchived || target.status !== 'active') {
+        throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
       }
       const prevRes = await client.query(`SELECT id, name FROM cashboxes WHERE COALESCE(is_primary, FALSE) = TRUE OR COALESCE(is_default, FALSE) = TRUE`);
       const prevPrimary = prevRes.rows[0] || null;
