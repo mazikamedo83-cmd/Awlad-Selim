@@ -1410,6 +1410,18 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               role === 'representative' ? 'REP_PHONE_CONFLICT' : 'CUSTOMER_PHONE_CONFLICT'
             );
           }
+          const otherRoleTables = role === 'customer'
+            ? [{ table: 'representatives', name: 'name' }, { table: 'employees', name: 'full_name' }, { table: 'suppliers', name: 'name' }]
+            : [{ table: 'customers', name: 'name' }, { table: 'employees', name: 'full_name' }, { table: 'suppliers', name: 'name' }];
+          for (const other of otherRoleTables) {
+            const duplicate = (await client.query(
+              `SELECT id, ${other.name} AS display_name FROM ${other.table} WHERE normalized_phone = $1 LIMIT 1`,
+              [normPhone]
+            )).rows[0];
+            if (duplicate) {
+              throw new AppError(409, `رقم الهاتف مسجل بالفعل في سجل آخر (${duplicate.display_name || duplicate.id}) ولا يمكن تسجيله بدور مختلف.`, 'DUPLICATE_PHONE_CROSS_ROLE');
+            }
+          }
         }
 
         let customerProfile = null;
