@@ -191,6 +191,7 @@ export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linked
     });
     if (row) {
       throw new AppError(
+        409,
         `رقم الهاتف (${phone}) مسجل مسبقًا في سجل ${otherType} (${row.fullName || row.name || row.username || row.id}). لا يمكن استخدامه لأكثر من دور.`,
         'DUPLICATE_PHONE_CROSS_ROLE'
       );
@@ -285,6 +286,7 @@ export function assertNoSameRoleDuplicatesJsonTx(db, {
         candidateRecords: [{ entityType: 'employee', id: dupNid.id, name: dupNid.name, code: dupNid.code, nationalId: dupNid.nationalId }],
       });
       throw new AppError(
+        409,
         `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid.name} - ${dupNid.code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
         'DUPLICATE_EMPLOYEE_NATIONAL_ID'
       );
