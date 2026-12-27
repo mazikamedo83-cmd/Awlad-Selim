@@ -19,6 +19,8 @@ export type InvoiceDesignerDataSource =
   | 'customerPhone'
   | 'customerAddress'
   | 'repName'
+  | 'issuedBy'
+  | 'warehouseName'
   | 'invoiceNumber'
   | 'invoiceDate'
   | 'invoiceTime'
@@ -57,6 +59,8 @@ export const INVOICE_DESIGNER_DATA_SOURCES: Array<{
   { value: 'customerPhone', labelAr: 'هاتف العميل', labelEn: 'Customer Phone' },
   { value: 'customerAddress', labelAr: 'عنوان العميل', labelEn: 'Customer Address' },
   { value: 'repName', labelAr: 'اسم المندوب', labelEn: 'Representative Name' },
+  { value: 'issuedBy', labelAr: 'اسم المستخدم', labelEn: 'Issued By' },
+  { value: 'warehouseName', labelAr: 'المخزن', labelEn: 'Warehouse' }, 
   { value: 'invoiceNumber', labelAr: 'رقم الفاتورة', labelEn: 'Invoice Number' },
   { value: 'invoiceDate', labelAr: 'تاريخ الفاتورة', labelEn: 'Invoice Date' },
   { value: 'invoiceTime', labelAr: 'وقت الإصدار', labelEn: 'Issue Time' },
@@ -515,6 +519,8 @@ export function buildDesignerDataContext(
     customerPhone?: string;
     customerAddress?: string;
     representativeName?: string;
+    issuedBy?: string;
+    warehouseName?: string;
     invoiceNumber?: string;
     date?: string;
     issueTime?: string;
@@ -546,6 +552,8 @@ export function buildDesignerDataContext(
     customerPhone: String(doc.customerPhone || ''),
     customerAddress: String(doc.customerAddress || ''),
     repName: String(doc.representativeName || ''),
+    issuedBy: String(doc.issuedBy || ''),
+    warehouseName: String(doc.warehouseName || ''),
     invoiceNumber: String(doc.invoiceNumber || ''),
     invoiceDate: String(doc.date || ''),
     invoiceTime: String(doc.issueTime || ''),
@@ -1669,7 +1677,7 @@ export function buildRepPreparationHtml(
     </div>
     <div class="doc-badge">
       <span class="doc-kind">${escapeHtml(lang === 'en' ? '1. Rep Detailed Invoice' : '1. فاتورة المندوب التفصيلية')}</span>
-      <span class="doc-num">${escapeHtml(doc.invoiceNumber)}</span>
+      ${!repPs?.hiddenFields?.includes('invoiceNumber') ? `<span class="doc-num" data-field="invoiceNumber">${escapeHtml(doc.invoiceNumber)}</span>` : ''}
     </div>
   </div>
 
@@ -1677,7 +1685,7 @@ export function buildRepPreparationHtml(
     ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
     ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
-    ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
+    ${doc.representativeName && !repPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
     <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
@@ -1875,7 +1883,7 @@ export function buildCustomerConsolidatedHtml(
     </div>
     <div class="doc-badge">
       <span class="doc-kind">${escapeHtml(lang === 'en' ? 'Customer Invoice' : 'فاتورة مبيعات العميل')}</span>
-      <span class="doc-num">${escapeHtml(doc.invoiceNumber)}</span>
+      ${!custPs?.hiddenFields?.includes('invoiceNumber') ? `<span class="doc-num" data-field="invoiceNumber">${escapeHtml(doc.invoiceNumber)}</span>` : ''}
     </div>
   </div>
 
@@ -1883,9 +1891,9 @@ export function buildCustomerConsolidatedHtml(
     ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
     ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>` : ''}
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>
-    ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
+    ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
   </div>
   ${elsMeta}
