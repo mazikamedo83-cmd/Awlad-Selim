@@ -7430,8 +7430,8 @@ export async function addExpenseOrIncome(payload, actor) {
         [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, relatedDocType || null, relatedDocId || null, relatedDocNumber || null, now]
       );
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'expense_income',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [generateServerId('FT'), `TRX-${Date.now().toString().slice(-6)}`, dateStr, payload.type, amt, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, payload.category, id, recordNumber, expLink.id, expLink.number, `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'}: ${payload.category}`, payload.notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
     });
@@ -7475,6 +7475,7 @@ export async function addExpenseOrIncome(payload, actor) {
         balanceAfter: cb.currentBalance,
         amount: amt,
         category: payload.category,
+        relatedDocType: 'expense_income',
         relatedDocId: id,
         relatedDocNumber: recordNumber,
         ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
