@@ -677,7 +677,7 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
-      if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+      if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined || updates.userId !== undefined) {
         assertValidEgyptianMobilePhone(nextPrimary);
         nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
         await assertNoSameRoleDuplicatesPgTx(client, {
@@ -840,7 +840,7 @@ export async function updateCustomer(customerId, updates, actor) {
     if (idx === -1) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     const cur = normalizeCustomerRecordShape(db.customers[idx]);
     const nextPhoneSet = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
-    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined || updates.userId !== undefined) {
       assertValidEgyptianMobilePhone(nextPhoneSet.nextPrimary);
       nextPhoneSet.nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
       assertNoSameRoleDuplicatesJsonTx(db, {
