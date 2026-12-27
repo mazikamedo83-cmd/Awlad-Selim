@@ -8946,6 +8946,9 @@ export async function getLegacyOwnershipDiagnostics() {
       type: r.type,
       date: r.date,
       originalInvoiceId: r.original_invoice_id || undefined,
+      relatedDocType: r.related_doc_type || undefined,
+      relatedDocId: r.related_doc_id || undefined,
+      relatedDocNumber: r.related_doc_number || undefined,
       createdBy: r.created_by || '',
       grandTotal: Number(r.grand_total || 0),
     }));
@@ -8990,6 +8993,9 @@ export async function getLegacyOwnershipDiagnostics() {
         type: r.type,
         date: r.date,
         originalInvoiceId: r.originalInvoiceId || undefined,
+        relatedDocType: r.relatedDocType || undefined,
+        relatedDocId: r.relatedDocId || undefined,
+        relatedDocNumber: r.relatedDocNumber || undefined,
         createdBy: r.createdBy || '',
         grandTotal: Number(r.grandTotal || 0),
       }));
