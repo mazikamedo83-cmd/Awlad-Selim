@@ -171,7 +171,8 @@ export interface LastThreePriceEntry {
 /** Adapt the authoritative customer price-history API shape to the Rep print model. */
 export function mapCustomerPriceHistoryToRepPrint(
   history: Record<string, CustomerPriceHistoryEntry[]> | null | undefined,
-  products: Product[]
+  products: Product[],
+  excludeInvoiceId?: string
 ): Record<string, LastThreePriceEntry[]> | undefined {
   if (!history || typeof history !== 'object' || !Array.isArray(products)) return undefined;
   const result: Record<string, LastThreePriceEntry[]> = {};
@@ -179,13 +180,16 @@ export function mapCustomerPriceHistoryToRepPrint(
     const product = products.find((candidate) => candidate.id === productId);
     const productName = String(product?.name || '').trim();
     if (!productName || !Array.isArray(entries) || entries.length === 0) continue;
-    result[productName] = entries.slice(0, 3).map((entry) => ({
+    result[productName] = entries
+      .filter((entry) => !excludeInvoiceId || entry.invoiceId !== excludeInvoiceId)
+      .slice(0, 3)
+      .map((entry) => ({
       date: String(entry.date || ''),
       unitPrice: Number(entry.price || 0),
       quantity: Number(entry.quantity || 0),
       unit: String(entry.unit || ''),
-      invoiceNumber: String(entry.invoiceNumber || ''),
-    }));
+        invoiceNumber: String(entry.invoiceNumber || ''),
+      }));
   }
   return Object.keys(result).length ? result : undefined;
 }
