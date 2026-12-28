@@ -3732,7 +3732,8 @@ const ORDER_STAGE_TRANSITIONS = {
   needs_review: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
   reviewed: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
   approved: new Set(['preparing', 'rep_assigned', 'cancelled']),
-  rep_assigned: new Set(['preparing', 'cancelled']),
+  // Admin may dispatch an already-assigned, prepared order directly; reps still cannot dispatch.
+  rep_assigned: new Set(['preparing', 'out_for_delivery', 'cancelled']),
   invoiced: new Set(['preparing', 'rep_assigned', 'collected']),
   preparing: new Set(['rep_assigned', 'out_for_delivery', 'cancelled']),
   // Legacy ready_for_delivery remains readable for existing records.
