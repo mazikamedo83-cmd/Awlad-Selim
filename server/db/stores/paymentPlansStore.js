@@ -665,9 +665,9 @@ export async function recordScheduledPayment(
       await client.query(
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
-          category, related_doc_id, related_entity_id, related_entity_name, description, notes,
+          category, related_doc_type, related_doc_id, related_doc_number, related_entity_id, related_entity_name, description, notes,
           created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at
-        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول','installment_schedule',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [
           txId,
           txNumber,
@@ -677,6 +677,7 @@ export async function recordScheduledPayment(
           resolvedCb.name,
           nextCbBalance,
           scheduleId,
+          sched.schedule_number,
           sched.customer_id,
           sched.customer_name,
           `سداد دفعة رقم ${updatedItem.installmentNumber} من جدول ${sched.schedule_number} (${methodLabel})`,
@@ -798,7 +799,9 @@ export async function recordScheduledPayment(
       balanceAfter: resolvedCb.currentBalance,
       amount: amt,
       category: 'سداد قسط مجدول',
+      relatedDocType: 'installment_schedule',
       relatedDocId: scheduleId,
+      relatedDocNumber: sched.scheduleNumber,
       partyId: sched.customerId,
       partyName: sched.customerName,
       description: `سداد دفعة رقم ${updatedItem.installmentNumber} من جدول ${sched.scheduleNumber} (${methodLabel})`,
