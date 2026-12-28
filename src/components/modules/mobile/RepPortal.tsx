@@ -4401,7 +4401,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const collectedNum = Number(deliveryCollectedAmount || 0);
     const methodSnapshot = deliveryMethod;
     const recipientName = window.prompt(t('اسم مستلم الطلب (اختياري):', 'Recipient name (optional):'))?.trim() || '';
-    const notesSnapshot = [recipientName ? `${t('استلمه:', 'Received by:')} ${recipientName}` : '', deliveryNotes.trim()].filter(Boolean).join(' | ');
+    const notesSnapshot = deliveryNotes.trim();
     const todayStr = new Date().toISOString().split('T')[0];
     const resolvedDeliveryCashboxId = resolveValidCashboxId(deliveryCashboxId);
     if (!isRepRoleAccount && canCashOps && collectedNum > 0 && !resolvedDeliveryCashboxId) {
@@ -4419,6 +4419,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         paymentMethod: methodSnapshot,
         deliveryNotes: notesSnapshot || undefined,
         deliveryProof: deliveryProof || undefined,
+        deliveryRecipientName: recipientName || undefined,
       });
       if (res.success) {
         const methodLabel =
@@ -4448,6 +4449,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               meta: [
                 { label: t('العميل', 'Customer'), value: ordSnapshot.shopName || ordSnapshot.customerName },
                 { label: t('طريقة التحصيل', 'Collection Method'), value: methodLabel },
+                ...(recipientName ? [{ label: t('اسم المستلم', 'Recipient'), value: recipientName }] : []),
               ],
               tableHeaders: [t('م', '#'), t('الصنف', 'Product'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الإجمالي', 'Total')],
               tableRows: (ordSnapshot.items || []).map((it, idx) => [
