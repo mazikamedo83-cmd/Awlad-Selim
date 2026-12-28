@@ -605,6 +605,25 @@ await (async () => {
       assert.equal(convertRes.status, 201);
       const linkedInvId = convertRes.json.invoice.id;
 
+      const customerInvoices = await req(baseUrl, 'GET', '/api/invoices/my', { token: customerToken });
+      assert.equal(customerInvoices.status, 200);
+      const customerInvoice = (customerInvoices.json.invoices || []).find((inv) => inv.id === linkedInvId);
+      assert.ok(customerInvoice, 'Customer must see the approved invoice in the self-only invoice registry');
+      assert.equal(Array.isArray(customerInvoice.items) && customerInvoice.items.length, 0, 'Customer invoice must not expose individual product lines');
+      assert.ok(Array.isArray(customerInvoice.consolidatedGroups), 'Customer invoice must expose consolidated group rows');
+      for (const key of [
+        'salesRouteId', 'salesRouteName', 'representativeId', 'representativeName',
+        'deliveryRepId', 'deliveryRepName', 'cashboxId', 'cashboxName',
+        'linkedRepTransferId', 'linkedRepTransferNumber', 'createdBy', 'createdByUserId',
+      ]) {
+        assert.equal(key in customerInvoice, false, `Customer invoice must not expose ${key}`);
+      }
+      for (const payment of customerInvoice.payments || []) {
+        for (const key of ['cashboxId', 'cashboxName', 'createdBy', 'createdByUserId', 'linkedRepTransferId', 'linkedRepTransferNumber']) {
+          assert.equal(key in payment, false, `Customer invoice payment must not expose ${key}`);
+        }
+      }
+
       for (const stage of ['preparing', 'out_for_delivery', 'delivered']) {
         const stageRes = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, { token: adminToken, body: { stage } });
         assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
