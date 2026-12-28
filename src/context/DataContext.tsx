@@ -515,6 +515,7 @@ export interface DataContextType extends DatabaseState {
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       deliveryProof?: string;
+      deliveryRecipientName?: string;
     }
   ) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; queuedOffline?: boolean; error?: string }>;
   advanceOrderStage: (
@@ -8079,12 +8080,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateOrderDeliveryStatus = async (
     orderId: string,
     payload: {
-      status: 'out_for_delivery' | 'delivered';
+      status: 'out_for_delivery' | 'delivered' | 'delivery_failed';
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       deliveryProof?: string;
+      deliveryRecipientName?: string;
     }
   ) => {
     const idempotencyKey = generateId('DELIV');
@@ -8094,7 +8096,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         operationType: 'update_order_delivery',
         entityType: 'order',
         entityId: orderId,
-        summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
+        summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : payload.status === 'delivery_failed' ? 'تعذر تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
         payload: { orderId, ...payload },
       });
       return { success: true, queuedOffline: true };
