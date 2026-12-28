@@ -146,7 +146,7 @@ const PHONE_ROLE_TABLES = {
   supplier: { table: 'suppliers', nameColumn: 'name', hasUserLink: false },
 };
 
-export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId = null }) {
+export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId = null, linkedEmployeeId = null }) {
   const normPhone = normalizePhoneDigits(phone);
   if (!normPhone) return;
   for (const [otherType, meta] of Object.entries(PHONE_ROLE_TABLES)) {
@@ -155,7 +155,11 @@ export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone
     let where = 'normalized_phone = $1';
     if (otherType === 'user' && linkedUserId) {
       params.push(String(linkedUserId));
-      where += ' AND id <> $2';
+      where += ` AND id <> ${params.length}`;
+    }
+    if (otherType === 'employee' && linkedEmployeeId) {
+      params.push(String(linkedEmployeeId));
+      where += ` AND id <> ${params.length}`;
     }
     const row = (await client.query(
       `SELECT id, ${meta.nameColumn} AS display_name FROM ${meta.table} WHERE ${where} LIMIT 1`,
@@ -171,7 +175,7 @@ export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone
   }
 }
 
-export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId = null }) {
+export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId = null, linkedEmployeeId = null }) {
   const normPhone = normalizePhoneDigits(phone);
   if (!normPhone) return;
   const collections = {
@@ -187,6 +191,7 @@ export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linked
       const itemPhone = normalizePhoneDigits(item.normalizedPhone || item.phone || '');
       if (itemPhone !== normPhone) return false;
       if (linkedUserId && otherType === 'user' && item.id === linkedUserId) return false;
+      if (linkedEmployeeId && otherType === 'employee' && item.id === linkedEmployeeId) return false;
       return true;
     });
     if (row) {
