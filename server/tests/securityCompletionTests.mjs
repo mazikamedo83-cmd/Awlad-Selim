@@ -507,6 +507,18 @@ await (async () => {
       assert.equal(custLogin.status, 200);
       customerToken = custLogin.json.accessToken;
 
+      const customerAuthMe = await req(baseUrl, 'GET', '/api/auth/me', { token: customerToken });
+      assert.equal(customerAuthMe.status, 200);
+      assert.ok(customerAuthMe.json.customerProfile, 'Customer auth profile should remain available');
+      for (const internalKey of [
+        'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+        'routeId', 'routeName', 'assignedRepId', 'assignedRepName',
+        'representativeId', 'representativeName', 'deliveryRepId', 'deliveryRepName',
+      ]) {
+        assert.equal(internalKey in customerAuthMe.json.customerProfile, false, `Customer /auth/me must not expose ${internalKey}`);
+      }
+      assert.equal(customerAuthMe.json.representativeProfile, null, 'Customer /auth/me must not return a representative profile');
+
       const regRep = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
           role: 'representative',
