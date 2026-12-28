@@ -309,22 +309,9 @@ async function runSuite(label, isPg = false, pgPool = null) {
       cbMainId = (
         await req(baseUrl, 'POST', '/api/admin/cashboxes', {
           token: adminToken,
-          body: { name: 'الخزينة الرئيسية', type: 'cash', openingBalance: 10000 },
+          body: { name: 'الخزينة الرئيسية', type: 'cash', openingBalance: 0 },
         })
       ).json.cashbox.id;
-
-      // Cashboxes must start at zero; fund this purchase explicitly with a recorded deposit.
-      const purchaseFunding = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
-        token: adminToken,
-        body: {
-          type: 'cash_deposit',
-          cashboxId: cbMainId,
-          amount: 10000,
-          date: '2026-12-22',
-          notes: 'إيداع نقدي فعلي قبل اختبار سداد فاتورة الشراء',
-        },
-      });
-      assert.equal(purchaseFunding.status, 201, JSON.stringify(purchaseFunding.json));
 
       suppId = (
         await req(baseUrl, 'POST', '/api/admin/suppliers', {
@@ -576,6 +563,20 @@ async function runSuite(label, isPg = false, pgPool = null) {
     // Scenario 6: Admin confirms draft purchase -> posts stock, weighted avg cost, supplier balance & cashbox; double confirm blocked
     // ------------------------------------------------------------------
     await test(`${label} | 6. Admin confirms purchase draft -> updates stock, weighted avg cost, supplier & cashbox; blocks double confirm`, async () => {
+      // Keep the new cashbox at zero throughout draft/send/receive/reject checks.
+      // Fund it with a real, auditable deposit only when the admin is about to confirm the paid purchase.
+      const purchaseFunding = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: {
+          type: 'cash_deposit',
+          cashboxId: cbMainId,
+          amount: 10000,
+          date: '2026-12-22',
+          notes: 'إيداع نقدي فعلي قبل اعتماد وسداد فاتورة الشراء',
+        },
+      });
+      assert.equal(purchaseFunding.status, 201, JSON.stringify(purchaseFunding.json));
+
       const confirmRes = await req(baseUrl, 'POST', `/api/invoices/${repDraftInvId}/confirm`, {
         token: adminToken,
         body: { cashboxId: cbMainId },

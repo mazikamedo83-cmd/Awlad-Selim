@@ -473,9 +473,9 @@ async function runComprehensiveScenario(modeLabel) {
     await test(`[${modeLabel}] Source document inspection loads rep_custody operations accurately`, async () => {
       const repRes = await req(baseUrl, 'POST', '/api/admin/representatives', {
         token: adminToken,
-        body: { name: 'مندوب العهدة للاختبار', phone: '01588887770' },
+        body: { name: 'مندوب العهدة للاختبار', phone: `015${String(Date.now()).slice(-6)}${String(Math.floor(Math.random() * 90) + 10)}` },
       });
-      assert.equal(repRes.status, 201);
+      assert.equal(repRes.status, 201, JSON.stringify(repRes.json));
       const repId = repRes.json.representative.id;
 
       const vanRes = await req(baseUrl, 'POST', '/api/inventory/rep-van-warehouse', {
