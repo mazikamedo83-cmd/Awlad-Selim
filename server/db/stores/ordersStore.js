@@ -749,12 +749,7 @@ export async function createCustomerOrder(payload, authContext) {
           throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
         }
         const routeScope = await getRepRouteScope(repProfile);
-        if (!canRepAccessCustomerByRoute(
-          { salesRouteId: cust.sales_route_id || null, accountStatus: cust.account_status || 'active' },
-          routeScope
-        )) {
-          throw new AppError(403, 'لا يمكنك إنشاء طلب لعميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-        }
+        assertRepCustomerRouteAccess(cust, routeScope);
       }
 
       const customerPriceCtx = {
@@ -1013,23 +1008,7 @@ export async function createCustomerOrder(payload, authContext) {
       if (!repProfile) {
         throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
       }
-      const allRoutes = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
-      const routeScope = allRoutes.length === 0
-        ? { active: false, allowedRouteIds: new Set() }
-        : {
-            active: true,
-            allowedRouteIds: new Set(
-              allRoutes
-                .filter((route) => route.status === 'active' && route.representativeId === repProfile.id)
-                .map((route) => route.id)
-            ),
-          };
-      if (!canRepAccessCustomerByRoute(
-        { salesRouteId: cust.salesRouteId || cust.sales_route_id || null, accountStatus: cust.accountStatus || cust.account_status || cust.status || 'active' },
-        routeScope
-      )) {
-        throw new AppError(403, 'لا يمكنك إنشاء طلب لعميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-      }
+      assertRepCustomerRouteAccessJsonTx(db, cust, repProfile);
     }
 
     const productsById = new Map((db.products || []).map((p) => [p.id, p]));
@@ -1184,6 +1163,44 @@ export async function createCustomerOrder(payload, authContext) {
   return isCustomer ? { ...result, order: sanitizeCustomerVisibleOrder(result.order) } : result;
 }
 
+function buildRepRouteScopeFromJson(db, repProfile) {
+  const allRoutes = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
+  if (allRoutes.length === 0) return { active: false, allowedRouteIds: new Set() };
+  return {
+    active: true,
+    allowedRouteIds: new Set(
+      allRoutes
+        .filter((route) => route.status === 'active' && route.representativeId === repProfile?.id)
+        .map((route) => route.id)
+    ),
+  };
+}
+
+function assertRepCustomerRouteAccess(customer, scope) {
+  if (!canRepAccessCustomerByRoute(
+    {
+      salesRouteId: customer?.salesRouteId || customer?.sales_route_id || null,
+      accountStatus: customer?.accountStatus || customer?.account_status || customer?.status || 'active',
+    },
+    scope
+  )) {
+    throw new AppError(403, 'لا يمكنك الوصول إلى عميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
+  }
+}
+
+async function assertRepCustomerRouteAccessPgTx(client, customerId, repProfile) {
+  const scope = await getRepRouteScope(repProfile);
+  const result = await client.query(
+    'SELECT sales_route_id, account_status FROM customers WHERE id = $1 LIMIT 1',
+    [customerId]
+  );
+  assertRepCustomerRouteAccess(result.rows[0], scope);
+}
+
+function assertRepCustomerRouteAccessJsonTx(db, customer, repProfile) {
+  assertRepCustomerRouteAccess(customer, buildRepRouteScopeFromJson(db, repProfile));
+}
+
 function assertPendingOrderOwnership(ord, authContext) {
   const actor = authContext.user;
   if (actor.role === 'customer') {
@@ -1231,6 +1248,11 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       const row = ordRes.rows[0];
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
       assertPendingOrderOwnership(mapPgOrderRow(row, [], []), authContext);
+      if (actor.role === 'representative') {
+        const repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+        if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+        await assertRepCustomerRouteAccessPgTx(client, row.customer_id, repProfile);
+      }
       if (actor.role === 'customer') {
         const custAccRes = await client.query(`SELECT account_status FROM customers WHERE id = $1 LIMIT 1`, [row.customer_id]);
         const accStatus = String(custAccRes.rows[0]?.account_status || 'active');
@@ -1421,6 +1443,11 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
     const ord = db.customerItemOrders.find((o) => o.id === orderId);
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     assertPendingOrderOwnership(ord, authContext);
+    if (actor.role === 'representative') {
+      const repProfile = authContext.representativeProfile || (db.representatives || []).find((r) => r.userId === actor.id);
+      if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+      assertRepCustomerRouteAccessJsonTx(db, (db.customers || []).find((c) => c.id === ord.customerId), repProfile);
+    }
     if (actor.role === 'customer') {
       const custAcc = db.customers.find((c) => c.id === ord.customerId);
       const accStatus = String(custAcc?.accountStatus || 'active');
@@ -1541,6 +1568,11 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
       const ordMapped = mapPgOrderRow(row, [], []);
       if (actor.role === 'customer' || actor.role === 'representative') {
         assertPendingOrderOwnership(ordMapped, authContext);
+        if (actor.role === 'representative') {
+          const repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+          if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+          await assertRepCustomerRouteAccessPgTx(client, row.customer_id, repProfile);
+        }
       } else if (!isStaffCanceller) {
         throw new AppError(403, 'ليس لديك صلاحية إلغاء هذا الطلب', 'FORBIDDEN');
       } else if (BLOCKED_STAFF_CANCEL_STATUSES.has(row.status) || row.invoice_id) {
@@ -1588,6 +1620,11 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
     if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
     if (actor.role === 'customer' || actor.role === 'representative') {
       assertPendingOrderOwnership(ord, authContext);
+      if (actor.role === 'representative') {
+        const repProfile = authContext.representativeProfile || (db.representatives || []).find((r) => r.userId === actor.id);
+        if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+        assertRepCustomerRouteAccessJsonTx(db, (db.customers || []).find((c) => c.id === ord.customerId), repProfile);
+      }
     } else if (!isStaffCanceller) {
       throw new AppError(403, 'ليس لديك صلاحية إلغاء هذا الطلب', 'FORBIDDEN');
     } else if (BLOCKED_STAFF_CANCEL_STATUSES.has(ord.status) || ord.invoiceId) {
