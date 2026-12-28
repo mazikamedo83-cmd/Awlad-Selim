@@ -2,6 +2,9 @@ export interface EgyptGovernorate {
   id: string;
   name: string;
   districts: string[];
+  sourceId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface GeoGovernorate {
@@ -9,12 +12,18 @@ export interface GeoGovernorate {
   code: string;
   name: string;
   sortOrder?: number;
+  sourceId?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface GeoCity {
   id: string;
   governorateId: string;
   name: string;
+  sourceId?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface GeoNeighborhood {
@@ -26,6 +35,11 @@ export interface GeoNeighborhood {
   hasAssignedRoute?: boolean;
   boundRouteId?: string | null;
   boundRouteName?: string | null;
+  sourceId?: string;
+  nameEn?: string;
+  latitude?: number;
+  longitude?: number;
+  source?: string;
 }
 
 /**
