@@ -12,6 +12,7 @@ process.env.JWT_SECRET = 'geo_sales_routes_test_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
+const { EGYPT_GOVERNORATES, GEO_GOVERNORATES, GEO_CITIES, GEO_NEIGHBORHOODS, findStaticGovernorate, findStaticCity, findStaticNeighborhood } = await import('../utils/egyptLocations.js');
 
 let passed = 0;
 
@@ -101,6 +102,26 @@ async function runSuite(modeName, setupFn) {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
+    await test('0. Full attributed Egypt geography catalog and legacy ID compatibility', async () => {
+      assert.equal(EGYPT_GOVERNORATES.length, 27, 'All 27 governorates must be present');
+      assert.equal(GEO_GOVERNORATES.length, 27, 'All 27 normalized governorates must be present');
+      assert.equal(GEO_CITIES.filter((city) => city.sourceId).length, 365, 'All 365 source districts must map to a city record');
+      assert.ok(GEO_NEIGHBORHOODS.filter((nb) => nb.source === 'open-admin-data').length > 5_000, 'The 5,716-shiyakha source catalog must be substantially represented');
+      assert.ok(GEO_NEIGHBORHOODS.length >= 5_716, 'Existing curated neighborhoods plus source shiyakhas must remain available');
+
+      const sharqia = findStaticGovernorate('EG13');
+      assert.equal(sharqia?.id, 'gov_sharqia', 'Legacy governorate ID must remain stable');
+      const zagazig = GEO_CITIES.find((city) => city.name === 'الزقازيق' && city.governorateId === 'gov_sharqia');
+      assert.equal(zagazig?.id, 'city_sharqia_الزقازيق', 'Legacy city ID must remain stable');
+      const qawmiya = GEO_NEIGHBORHOODS.find((nb) => nb.name === 'القومية' && nb.cityId === zagazig?.id);
+      assert.equal(qawmiya?.id, 'nb_sharqia_الزقازيق_القومية', 'Curated neighborhood ID must remain stable');
+
+      const sourceDistrict = findStaticCity('EG1209');
+      assert.equal(sourceDistrict?.name, 'مركز دكرنس', 'Source district ID must resolve');
+      const sourceShiyakha = findStaticNeighborhood('EG120918');
+      assert.equal(sourceShiyakha?.name, 'الجزيره', 'Source shiyakha ID must resolve');
+    });
+
     // Bootstrap admin and log in
     const adminUsername = `admin_${modeName.toLowerCase()}`;
     const adminPassword = 'AdminPassword123!';
