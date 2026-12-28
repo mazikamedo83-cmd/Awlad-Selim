@@ -4298,7 +4298,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t(`تم حفظ الطلب في قائمة الإرسال اليدوي (${requestNumber}).`, `Order saved locally (${requestNumber}) pending sync.`)
+          ? t(`تم حفظ الطلب في قائمة الإرسال اليدوي (${requestNumber}).`, `Order saved in the manual send queue (${requestNumber}).`)
           : t(`تم إرسال الطلب رقم ${requestNumber} للإدارة.`, `Order #${requestNumber} sent to management.`),
       });
     } else {
@@ -4331,7 +4331,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم تسجيل بدء التوصيل للطلب ${ord.requestNumber} محلياً.`, `Delivery start for order ${ord.requestNumber} saved in the manual send queue.`)
+            ? t(`تم حفظ بدء التوصيل للطلب ${ord.requestNumber} في قائمة الإرسال اليدوي.`, `Delivery start for order ${ord.requestNumber} saved in the manual send queue.`)
             : t(`الطلب ${ord.requestNumber} الآن في حالة (جاري التوصيل).`, `Order ${ord.requestNumber} is now Out for Delivery.`),
         });
       } else {
@@ -4470,7 +4470,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} محلياً.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved in the manual send queue.`)
+            ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} في قائمة الإرسال اليدوي.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved in the manual send queue.`)
             : t(`تم تسجيل تسليم الطلب ${ordSnapshot.requestNumber} بنجاح.`, `Order ${ordSnapshot.requestNumber} delivery recorded successfully.`),
         });
       } else {
