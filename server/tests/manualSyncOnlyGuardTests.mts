@@ -24,10 +24,13 @@ console.log('\n=== Manual-Only Sync Guard Verification Suite ===');
 test('1. DataContext performs no background push/pull; all business synchronization is explicit', () => {
   const ctx = read('src/context/DataContext.tsx');
   const eng = read('src/services/syncEngine.ts');
-  assert.ok(!ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must not schedule timed delta sync');
+  assert.ok(ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'Windows desktop may periodically refresh server-side data');
+  assert.ok(ctx.includes('if (!isWindowsDesktopApp() || !isAuthenticated'), 'Timed refresh must be Windows-only and require an authenticated user');
+  assert.ok(ctx.includes('pullOnly: true,'), 'Timed Windows refresh must be pull-only');
+  assert.ok(ctx.includes('skipFinancialAndManualOps: true,'), 'Timed Windows refresh must skip financial and manual operations');
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not keep a background delta-sync runner');
-  assert.ok(!/setInterval\s*\(/.test(ctx), 'DataContext must not schedule background sync intervals');
-  assert.ok(!ctx.includes("syncChannel: 'technical_delta'"), 'DataContext must not auto-run technical delta pull/push');
+  assert.ok(ctx.includes('window.setInterval(pullServerUpdates, AUTO_SYNC_INTERVAL_MS)'), 'Only the guarded Windows pull-only refresh may use a timer');
+  assert.ok(!ctx.includes('runAutoDeltaTick'), 'No general background delta push/pull runner may remain');
   assert.ok(ctx.includes('Connectivity is observed for status display only'), 'Network listeners may update connectivity status only');
   assert.ok(ctx.includes('mode: \'send_only\''), 'Send must remain an explicit send-only action');
   assert.ok(ctx.includes('mode: \'receive_only\''), 'Receive must remain an explicit receive-only action');
