@@ -177,7 +177,7 @@ const REP_ORDER_STATUS_LABELS: Record<string, string> = {
   approved: 'مقبول',
   invoiced: 'مفوتر',
   preparing: 'قيد التجهيز',
-  ready_for_delivery: 'جاهز للتوصيل',
+  ready_for_delivery: 'بانتظار خروج الطلب للتوصيل',
   rep_assigned: 'تم تعيين مندوب',
   out_for_delivery: 'جاري التوصيل',
   delivery_failed: 'تعذر التسليم',
@@ -195,7 +195,7 @@ const REP_ORDER_STATUS_LABELS_EN: Record<string, string> = {
   approved: 'Approved',
   invoiced: 'Invoiced',
   preparing: 'Preparing',
-  ready_for_delivery: 'Ready for Delivery',
+  ready_for_delivery: 'Awaiting dispatch',
   rep_assigned: 'Rep Assigned',
   out_for_delivery: 'Out for Delivery',
   delivery_failed: 'Delivery Failed',
@@ -4321,27 +4321,6 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       )
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [data.customerItemOrders, rep]);
-
-  const handleStartDelivery = async (ord: CustomerItemOrderRequest) => {
-    if (isUpdatingDelivery) return;
-    setFeedback(null);
-    setIsUpdatingDelivery(true);
-    try {
-      const res = await data.updateOrderDeliveryStatus(ord.id, { status: 'out_for_delivery' });
-      if (res.success) {
-        setFeedback({
-          type: res.queuedOffline ? 'warning' : 'success',
-          text: res.queuedOffline
-            ? t(`تم حفظ بدء التوصيل للطلب ${ord.requestNumber} في قائمة الإرسال اليدوي.`, `Delivery start for order ${ord.requestNumber} saved in the manual send queue.`)
-            : t(`الطلب ${ord.requestNumber} الآن في حالة (جاري التوصيل).`, `Order ${ord.requestNumber} is now Out for Delivery.`),
-        });
-      } else {
-        setFeedback({ type: 'error', text: res.error || t('تعذر تحديث حالة التوصيل', 'Failed to update delivery status') });
-      }
-    } finally {
-      setIsUpdatingDelivery(false);
-    }
-  };
 
   const handleDeliveryFailure = async (ord: CustomerItemOrderRequest) => {
     if (isUpdatingDelivery) return;
