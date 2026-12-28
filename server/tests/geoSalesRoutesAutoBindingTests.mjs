@@ -123,6 +123,13 @@ async function runSuite(modeName, setupFn) {
       const sourceShiyakha = findStaticNeighborhood('EG120918');
       assert.equal(sourceShiyakha?.name, 'الجزيره', 'Source shiyakha ID must resolve');
       assert.equal(findStaticNeighborhood('EG120918', 'EG1209')?.id, sourceShiyakha?.id, 'Source district ID must scope shiyakha lookup');
+
+      const geoCitiesResponse = await req(baseUrl, 'GET', `/api/sales-routes/geo/cities?governorateId=${findStaticGovernorate('EG12').id}`);
+      assert.equal(geoCitiesResponse.status, 200);
+      assert.ok(geoCitiesResponse.json.cities.some((city) => city.id === sourceDistrict?.id), 'Geo API must expose source district records');
+      const geoNeighborhoodsResponse = await req(baseUrl, 'GET', `/api/sales-routes/geo/neighborhoods?cityId=${sourceDistrict.id}&governorateId=${findStaticGovernorate('EG12').id}`);
+      assert.equal(geoNeighborhoodsResponse.status, 200);
+      assert.ok(geoNeighborhoodsResponse.json.neighborhoods.some((nb) => nb.id === sourceShiyakha?.id), 'Geo API must expose source shiyakha records');
     });
 
     // Bootstrap admin and log in
