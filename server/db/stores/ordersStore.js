@@ -3679,7 +3679,7 @@ const ORDER_STAGE_TRANSITIONS = {
   preparing: new Set(['rep_assigned', 'ready_for_delivery', 'cancelled']),
   ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
   delivery_failed: new Set(['ready_for_delivery', 'cancelled']),
-  out_for_delivery: new Set(['delivered', 'collected', 'cancelled']),
+  out_for_delivery: new Set(['delivered', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
 };
