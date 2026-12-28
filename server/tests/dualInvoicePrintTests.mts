@@ -305,12 +305,15 @@ await test('5. Rep preparation copy prints the last three actual customer sellin
     grandTotal: 30,
   });
   const historical = [
-    makeInvoice({ id: 'h-30', invoiceNumber: 'INV-30', date: '2026-12-27', createdAt: '2026-12-27T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 4, unitPrice: 30, total: 120 })] }),
-    makeInvoice({ id: 'h-20', invoiceNumber: 'INV-20', date: '2026-12-26', createdAt: '2026-12-26T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 20, total: 40 })] }),
-    makeInvoice({ id: 'h-25', invoiceNumber: 'INV-25', date: '2026-12-25', createdAt: '2026-12-25T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 3, unitPrice: 25, total: 75 })] }),
-    makeInvoice({ id: 'h-cancelled', invoiceNumber: 'INV-CANCELLED', date: '2026-12-24', createdAt: '2026-12-24T10:00:00.000Z', customerId: 'cust-1', status: 'cancelled', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 5, total: 5 })] }),
-    makeInvoice({ id: 'h-offer', invoiceNumber: 'INV-OFFER', date: '2026-12-23', createdAt: '2026-12-23T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 4, total: 4, appliedOfferId: 'offer-1' })] }),
-    makeInvoice({ id: 'h-other', invoiceNumber: 'INV-OTHER', date: '2026-12-22', createdAt: '2026-12-22T10:00:00.000Z', customerId: 'cust-2', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 3, total: 3 })] }),
+    makeInvoice({ id: 'h-30', invoiceNumber: 'INV-30', date: '2026-12-26', createdAt: '2026-12-26T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 4, unitPrice: 30, total: 120 })] }),
+    makeInvoice({ id: 'h-20', invoiceNumber: 'INV-20', date: '2026-12-25', createdAt: '2026-12-25T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 20, total: 40 })] }),
+    makeInvoice({ id: 'h-25', invoiceNumber: 'INV-25', date: '2026-12-24', createdAt: '2026-12-24T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 3, unitPrice: 25, total: 75 })] }),
+    makeInvoice({ id: 'h-cancelled', invoiceNumber: 'INV-CANCELLED', date: '2026-12-27', createdAt: '2026-12-27T10:00:00.000Z', customerId: 'cust-1', status: 'cancelled', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 5, total: 5 })] }),
+    makeInvoice({ id: 'h-offer', invoiceNumber: 'INV-OFFER', date: '2026-12-26', createdAt: '2026-12-26T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 4, total: 4, appliedOfferId: 'offer-1' })] }),
+    makeInvoice({ id: 'h-other', invoiceNumber: 'INV-OTHER', date: '2026-12-25', createdAt: '2026-12-25T10:00:00.000Z', customerId: 'cust-2', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 3, total: 3 })] }),
+    makeInvoice({ id: 'h-cart-offer', invoiceNumber: 'INV-CART-OFFER', date: '2026-12-25', createdAt: '2026-12-25T09:00:00.000Z', customerId: 'cust-1', cartOfferId: 'bundle-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 2, total: 2 })] }),
+    makeInvoice({ id: 'h-purchase', invoiceNumber: 'PUR-001', type: 'purchase', date: '2026-12-25', createdAt: '2026-12-25T08:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 1, total: 1 })] }),
+    makeInvoice({ id: 'h-draft', invoiceNumber: 'INV-DRAFT', date: '2026-12-25', createdAt: '2026-12-25T07:00:00.000Z', customerId: 'cust-1', status: 'draft', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 1, total: 1 })] }),
   ];
   const priceHistory = buildLastThreeActualSellingPrices([...historical, currentInvoice], currentInvoice);
   assert.deepEqual(priceHistory?.['لمبة ليد 12 وات سيكريت ألفا']?.map((entry) => entry.invoiceNumber), ['INV-30', 'INV-20', 'INV-25']);
@@ -327,6 +330,10 @@ await test('5. Rep preparation copy prints the last three actual customer sellin
   assert.ok(repHtml.indexOf('INV-25') < repHtml.indexOf('INV-30'));
   assert.ok(!repHtml.includes('INV-CANCELLED'));
   assert.ok(!repHtml.includes('INV-OFFER'));
+  assert.ok(!repHtml.includes('INV-OTHER'));
+  assert.ok(!repHtml.includes('INV-CART-OFFER'));
+  assert.ok(!repHtml.includes('PUR-001'));
+  assert.ok(!repHtml.includes('INV-DRAFT'));
   assert.ok(!customerHtml.includes('آخر 3 أسعار'));
   assert.ok(!customerHtml.includes('INV-20'));
 });
