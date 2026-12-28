@@ -28,7 +28,7 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
   useEffect(() => { if (isRep && myRep?.id) setRepId(myRep.id); }, [isRep, myRep?.id]);
 
   const scopedRequests = useMemo(() => [...repCustodyReturnRequests].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))), [repCustodyReturnRequests]);
-  const activeWarehouses = warehouses.filter((w) => !w.status || w.status === 'active');
+  const activeWarehouses = warehouses.filter((w) => (!w.status || w.status === 'active') && (!myRep?.warehouseId || w.id !== myRep.warehouseId));
   const selectableReps = isRep ? representatives.filter((r) => r.id === myRep?.id) : representatives;
 
   const submitRequest = async () => {
