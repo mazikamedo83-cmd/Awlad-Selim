@@ -11957,6 +11957,9 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
           ? parseFiniteNonNegativeQty(override.approvedQty, 'الكميات المستلمة والمعتمدة يجب أن لا تقل عن صفر')
           : actualReceivedQty;
 
+        if (actualReceivedQty > requestedQty) {
+          throw new AppError(400, `الكمية المستلمة فعلياً للصنف (${row.product_name}) لا يمكن أن تتجاوز الكمية المطلوبة (${requestedQty})`, 'INVALID_QUANTITY');
+        }
         if (approvedQty > actualReceivedQty) {
           throw new AppError(400, `الكمية المعتمدة للصنف (${row.product_name}) لا يمكن أن تتجاوز الكمية المستلمة فعلياً (${actualReceivedQty})`, 'INVALID_QUANTITY');
         }
@@ -12156,6 +12159,9 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
           ? parseFiniteNonNegativeQty(override.approvedQty, 'الكميات المستلمة والمعتمدة يجب أن لا تقل عن صفر')
           : actualReceivedQty;
 
+        if (actualReceivedQty > requestedQty) {
+          throw new AppError(400, `الكمية المستلمة فعلياً للصنف (${row.productName}) لا يمكن أن تتجاوز الكمية المطلوبة (${requestedQty})`, 'INVALID_QUANTITY');
+        }
         if (approvedQty > actualReceivedQty) {
           throw new AppError(400, `الكمية المعتمدة للصنف (${row.productName}) لا يمكن أن تتجاوز الكمية المستلمة فعلياً (${actualReceivedQty})`, 'INVALID_QUANTITY');
         }
