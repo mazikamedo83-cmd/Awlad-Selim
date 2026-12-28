@@ -563,6 +563,11 @@ async function runSuite(label, isPg) {
       assert.ok(ledger.invoices.length >= 1, 'ledger must show linked sales invoice');
       assert.ok(ledger.returns.length >= 1, 'ledger must show linked sales return');
       assert.ok(ledger.custodyExpenses.length >= 1, 'ledger must show linked custody expense');
+      assert.ok(Array.isArray(ledger.financialTransactions), 'ledger must expose the financial transaction collection');
+      assert.ok(
+        ledger.financialTransactions.every((tx) => tx.linkedRepTransferId === transferOrder.id),
+        'financial ledger must contain only transactions linked to the requested transfer'
+      );
 
       const reportRes = await req(
         baseUrl,
