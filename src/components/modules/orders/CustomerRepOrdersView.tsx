@@ -31,6 +31,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
   approved: { labelAr: 'معتمد', labelEn: 'Approved', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   invoiced: { labelAr: 'تمت الفوترة', labelEn: 'Invoiced', cls: 'bg-[#DCE6F5] text-[#011E58] border-[#B8CAE8]' },
   preparing: { labelAr: 'قيد التجهيز', labelEn: 'Preparing', cls: 'bg-[#EEF3FA] text-[#003589] border-[#B8CAE8]' },
+  ready_for_delivery: { labelAr: 'جاهز للتوصيل', labelEn: 'Ready for Delivery', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   rep_assigned: { labelAr: 'مُسند لمندوب', labelEn: 'Assigned to Rep', cls: 'bg-[#DCE6F5] text-[#002160] border-[#B8CAE8]' },
   out_for_delivery: { labelAr: 'خرج للتوصيل', labelEn: 'Out for Delivery', cls: 'bg-[#003589]/10 text-[#003589] border-[#003589]/30' },
   delivered: { labelAr: 'تم التسليم', labelEn: 'Delivered', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
@@ -815,7 +816,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                       {t('مراحل التسليم المتقدمة (اختياري)', 'Advanced Delivery Stages (Optional)')}
                     </summary>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                    {['approved', 'invoiced'].includes(selectedOrder.status) && (
+                    {['approved', 'invoiced', 'rep_assigned'].includes(selectedOrder.status) && (
                       <button
                         type="button"
                         disabled={busy}
@@ -830,7 +831,22 @@ export const CustomerRepOrdersView: React.FC = () => {
                         {t('بدء التجهيز', 'Start Preparing')}
                       </button>
                     )}
-                    {['preparing', 'rep_assigned', 'approved', 'invoiced'].includes(selectedOrder.status) && (
+                    {selectedOrder.status === 'preparing' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'ready_for_delivery' }),
+                            t('تم تأكيد اكتمال تجهيز الطلب', 'Order preparation confirmed')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('تأكيد اكتمال التجهيز', 'Confirm Preparation Complete')}
+                      </button>
+                    )}
+                    {selectedOrder.status === 'ready_for_delivery' && (
                       <button
                         type="button"
                         disabled={busy}
