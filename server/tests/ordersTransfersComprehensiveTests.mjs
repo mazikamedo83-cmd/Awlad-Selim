@@ -822,9 +822,9 @@ async function runSuite(label, isPg) {
         })
       ).json.order;
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/approve`, { token: adminToken, body: {} });
+      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/assign-rep`, { token: adminToken, body: { repId: rep1Id } });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'preparing' } });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'ready_for_delivery' } });
-      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/assign-rep`, { token: adminToken, body: { repId: rep1Id } });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'out_for_delivery' } });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'delivered' } });
 
