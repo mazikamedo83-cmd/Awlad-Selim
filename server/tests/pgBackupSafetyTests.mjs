@@ -114,11 +114,21 @@ try {
     assert.throws(() => verifyPostgreSqlBackupFile(file), /إجمالي السجلات/);
   });
 
-  await test('5. strict restore rejects missing backed-up table with rows BEFORE any DELETE', async () => {
+  await test('5. clean restore is denied by the restore API before querying or deleting anything unless explicitly confirmed', async () => {
+    const file = makeSnapshotFile('direct-restore-denied.json', basePayload);
+    const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'] });
+    await assert.rejects(
+      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true }),
+      /تم رفض الاستعادة المدمرة افتراضيًا/
+    );
+    assert.equal(pool.queries.length, 0, 'must reject before issuing database queries');
+  });
+
+  await test('6. strict restore rejects missing backed-up table with rows BEFORE any DELETE', async () => {
     const file = makeSnapshotFile('missing-tbl.json', basePayload);
     const pool = makeMockRestorePool({ existingTables: ['customers'] });
     await assert.rejects(
-      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true }),
+      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true, allowCleanRestore: true, confirmDatabase: 'tejarty_test', targetDatabaseName: 'tejarty_test' }),
       /invoices/
     );
     assert.equal(
