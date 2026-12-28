@@ -12,7 +12,7 @@ const SUPPORTED_MODES = new Set(['clean_restore', 'preserve_upsert']);
 
 function parseArgs(argv) {
   const cmd = argv[2] || 'backup';
-  const args = { cmd, dir: '', file: '', mode: 'clean_restore', strict: true };
+  const args = { cmd, dir: '', file: '', mode: 'clean_restore', strict: true, allowCleanRestore: false, confirmDatabase: '' };
   for (let i = 3; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === '--dir') {
@@ -24,10 +24,15 @@ function parseArgs(argv) {
     } else if (token === '--mode') {
       if (!argv[i + 1]) throw new Error('--mode requires clean_restore or preserve_upsert.');
       args.mode = argv[++i];
+    } else if (token === '--allow-clean-restore') {
+      args.allowCleanRestore = true;
+    } else if (token === '--confirm-database') {
+      if (!argv[i + 1]) throw new Error('--confirm-database requires the exact target database name.');
+      args.confirmDatabase = argv[++i];
     } else if (token === '--allow-partial') {
       args.strict = false;
     } else {
-      throw new Error(`Unknown flag "${token}". Supported flags: --dir, --file, --mode, --allow-partial`);
+      throw new Error(`Unknown flag "${token}". Supported flags: --dir, --file, --mode, --allow-partial, --allow-clean-restore, --confirm-database`);
     }
   }
   return args;
@@ -75,6 +80,16 @@ async function main() {
     );
   }
   const pgConfig = getPostgresConfig();
+
+  if (args.cmd === 'restore' && args.mode === 'clean_restore') {
+    if (!args.allowCleanRestore) {
+      throw new Error('تم رفض الاستعادة المدمرة افتراضيًا. أضف --allow-clean-restore مع --confirm-database واسم قاعدة الهدف حرفيًا بعد أخذ نسخة احتياطية مستقلة.');
+    }
+    const expectedDatabase = String(pgConfig?.database || '').trim();
+    if (!expectedDatabase || args.confirmDatabase !== expectedDatabase) {
+      throw new Error('تم رفض الاستعادة: يجب أن يطابق --confirm-database اسم قاعدة PostgreSQL الهدف حرفيًا.');
+    }
+  }
 
   try {
     if (args.cmd === 'backup') {
