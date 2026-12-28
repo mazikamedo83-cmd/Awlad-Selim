@@ -184,3 +184,11 @@
 - Added a regression case for negative previous and current balances in `server/tests/dualInvoicePrintTests.mts`.
 - Commits: `83f65d9b716f5d4174c383dae0963c1b3292f117` (logic), `344f614f9420a9af80262fa37106301a747487c5` (regression test).
 - Tests have not been run; visual print verification remains pending.
+
+
+## 2026-12-28 — Strict real-PostgreSQL suite cannot be sliced out
+- Fixed `scripts/run-all-server-tests.mjs`: when `--require-real-pg` is active, a selected `--slice` that omits `postgresRealIntegrationTests.mjs` now fails immediately instead of silently running without the required database suite.
+- Added source-guard regression assertions in `server/tests/testRunnerSkipDetectionTests.mjs`.
+- Strengthened transfer settlement E2E assertions to verify that the authorized transfer ledger exposes its financial transaction collection and that every returned financial row belongs to the requested transfer.
+- Commits: `36b96f35b57ec59f23e413e5157fa9498acc453a`, `877559bb6494e00bf995be1ed979bd8c1a051799`, `49ccbbe7272e69105d71138295362a9201cca662`.
+- Tests have not been run. The new E2E assertion remains pending execution against the real server/database test harness.
