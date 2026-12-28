@@ -793,6 +793,9 @@ try {
         pool: restorePool,
         backupPath: preUpgradeSnap.snapshotPath,
         mode: 'clean_restore',
+        allowCleanRestore: true,
+        confirmDatabase: restoreDbName,
+        targetDatabaseName: restoreDbName,
       });
       assert.equal(restoreRes.ok, true);
       assert.equal(restoreRes.restoredRows, preUpgradeSnap.totalRows);
@@ -1150,6 +1153,9 @@ try {
         pool: restorePool,
         backupPath: backupSnap.snapshotPath,
         mode: 'clean_restore',
+        allowCleanRestore: true,
+        confirmDatabase: restoreDbName,
+        targetDatabaseName: restoreDbName,
       });
       assert.equal(restoreRes.ok, true);
       const postRestoreReMig = await initializeSchema(restorePool, { preMigrationBackup: false });
