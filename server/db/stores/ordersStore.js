@@ -753,8 +753,7 @@ export async function createCustomerOrder(payload, authContext) {
         if (!repProfile) {
           throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
         }
-        const routeScope = await getRepRouteScope(repProfile);
-        assertRepCustomerRouteAccess(cust, routeScope);
+        await assertRepCustomerRouteAccessPgTx(client, cust.id, repProfile);
       }
 
       const customerPriceCtx = {
@@ -1203,7 +1202,19 @@ function assertRepCustomerRouteAccess(customer, scope) {
 }
 
 async function assertRepCustomerRouteAccessPgTx(client, customerId, repProfile) {
-  const scope = await getRepRouteScope(repProfile);
+  // Use the transaction's client rather than pool.query so a pool size of 1 cannot deadlock.
+  const routesResult = await client.query('SELECT id, representative_id, status FROM sales_routes');
+  const routes = routesResult.rows || [];
+  const scope = routes.length === 0
+    ? { active: false, allowedRouteIds: new Set() }
+    : {
+        active: true,
+        allowedRouteIds: new Set(
+          routes
+            .filter((route) => route.status === 'active' && route.representative_id === repProfile?.id)
+            .map((route) => route.id)
+        ),
+      };
   const result = await client.query(
     'SELECT sales_route_id, account_status FROM customers WHERE id = $1 LIMIT 1',
     [customerId]
