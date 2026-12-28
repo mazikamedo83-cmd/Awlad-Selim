@@ -620,7 +620,7 @@ async function runSuite(label, isPg) {
       // the source invoice/return; linking only the business document is incomplete.
       const financialRes = await req(baseUrl, 'GET', '/api/records/financial_transactions?limit=500', { token: adminToken });
       assert.equal(financialRes.status, 200, JSON.stringify(financialRes.json));
-      const financialRows = financialRes.json.items || financialRes.json.rows || [];
+      const financialRows = financialRes.json.items || financialRes.json.rows || financialRes.json.data?.items || financialRes.json.data?.rows || [];
       const saleCashRows = financialRows.filter((tx) => tx.relatedDocId === createdSaleIds[0]);
       assert.ok(saleCashRows.length > 0, 'Cash-at-invoice must create a native financial transaction');
       for (const tx of saleCashRows) {
