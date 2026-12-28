@@ -1546,7 +1546,7 @@ export async function initializeSchema(customPool = null, options = {}) {
     });
 
     await runTrackedMigrationStep('04b_v38_cross_role_phone_guard_triggers', 'v38_phone_guard', async () => {
-      if (isUsingInjectedPool()) {
+      if (isUsingInjectedPool() || Boolean(customPool)) {
         console.warn('[postgres] Skipping PL/pgSQL cross-role phone triggers in injected test pool.');
         return;
       }
