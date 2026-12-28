@@ -467,19 +467,26 @@ async function getRawDispatchBatchById(batchId, actor = null) {
 }
 
 async function findBatchByIdempotency(clientBatchUuid, idempotencyKey, actor = null) {
+  // Idempotency keys are scoped to the sender: another account must never receive
+  // an existing sender's batch as a deduplicated response.
+  if (!actor?.id) return null;
   if (await isPgMode()) {
     const pool = getPool();
     const res = await pool.query(
-      `SELECT * FROM sync_dispatch_batches WHERE client_batch_uuid = $1 OR idempotency_key = $2 LIMIT 1`,
-      [clientBatchUuid || '__none__', idempotencyKey || '__none__']
+      `SELECT * FROM sync_dispatch_batches
+       WHERE sender_user_id = $3
+         AND (client_batch_uuid = $1 OR idempotency_key = $2)
+       ORDER BY created_at DESC LIMIT 1`,
+      [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
     );
     return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
   }
   const db = readJsonDatabase();
   const found = (db.syncDispatchBatches || []).find(
     (b) =>
-      (clientBatchUuid && b.clientBatchUuid === clientBatchUuid) ||
-      (idempotencyKey && b.idempotencyKey === idempotencyKey)
+      (b.senderUserId || b.sender_user_id) === actor.id &&
+      ((clientBatchUuid && b.clientBatchUuid === clientBatchUuid) ||
+       (idempotencyKey && b.idempotencyKey === idempotencyKey))
   );
   return found ? sanitizeJsonBatchForViewer(found, actor) : null;
 }
