@@ -932,7 +932,7 @@ export async function createCustomerOrder(payload, authContext) {
         }).catch(() => {});
       }
     }
-    return result;
+    return isCustomer ? { ...result, order: sanitizeCustomerVisibleOrder(result.order) } : result;
   }
 
   // JSON Ledger fallback
