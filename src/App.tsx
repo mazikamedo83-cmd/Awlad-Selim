@@ -888,7 +888,7 @@ const MainAppContent: React.FC = () => {
           {renderDbOrSyncAlert()}
           {renderActivePage()}
         </StaffMobileShell>
-      ) : !isMobilePreviewOpen ? (
+      ) : (
         <div
           dir={dir}
           className={`${
@@ -927,7 +927,7 @@ const MainAppContent: React.FC = () => {
             </main>
           </div>
         </div>
-      ) : null}
+      )}
     </ShortcutsProvider>
   );
 };
