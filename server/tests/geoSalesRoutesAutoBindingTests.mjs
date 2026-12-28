@@ -428,7 +428,10 @@ async function runSuite(modeName, setupFn) {
         { token: adminToken }
       );
       assert.equal(resolveAfter.json.assigned, true);
-      assert.equal(resolveAfter.json.route.id, routeB.id);
+      assert.equal('route' in resolveAfter.json, false, 'Public resolver must not disclose route identity even to an authenticated caller');
+      const movedCustomerBootstrap = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+      const movedCustomer = movedCustomerBootstrap.json.data.customers.find((customer) => customer.id === custBound.id);
+      assert.equal(movedCustomer?.salesRouteId, routeB.id, 'Internal customer assignment must move to Route B');
 
       // Old order & invoice keep Route A snapshot!
       const ordersRes = await req(baseUrl, 'GET', '/api/orders', { token: adminToken });
@@ -455,8 +458,12 @@ async function runSuite(modeName, setupFn) {
         'GET',
         `/api/sales-routes/resolve?governorateId=${encodeURIComponent(sharqia.id)}&cityId=${encodeURIComponent(zagazig.id)}&neighborhoodId=${encodeURIComponent(qawmiya.id)}`
       );
-      assert.equal(resolveEdited.json.route.id, routeB.id);
-      assert.equal(resolveEdited.json.route.name, 'خط قطاع الغرب المحدث');
+      assert.equal(resolveEdited.json.assigned, true);
+      assert.equal('route' in resolveEdited.json, false, 'Public resolver must not disclose route identity');
+      const adminNeighborhoodsAfterRename = await req(baseUrl, 'GET', `/api/sales-routes/admin/geo/neighborhoods?cityId=${encodeURIComponent(zagazig.id)}`, { token: adminToken });
+      const renamedNeighborhood = adminNeighborhoodsAfterRename.json.neighborhoods.find((n) => n.id === qawmiya.id);
+      assert.equal(renamedNeighborhood?.boundRouteId, routeB.id);
+      assert.equal(renamedNeighborhood?.boundRouteName, 'خط قطاع الغرب المحدث');
     });
 
     await test(`[${modeName}] 11. RBAC blocks customer from creating, updating, moving, or deleting routes`, async () => {
