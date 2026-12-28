@@ -7120,7 +7120,12 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
 
         const stRes = await client.query(`SELECT allow_negative_stock FROM system_settings LIMIT 1`);
         const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
-        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
+        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
+        }
+        const refundType = isRepApprover
+          ? 'balance'
+          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
@@ -8085,16 +8090,22 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
 }
 
 export async function approveSalesReturnRequest(requestId, payload = {}, actor, idempotencyKey = '') {
-  if (!actor || actor.role === 'representative' || actor.role === 'customer') {
-    throw new AppError(403, 'اعتماد طلبات مرتجع المبيعات مخصص للإدارة ومسؤولي المبيعات والخزينة فقط', 'FORBIDDEN_APPROVE_RETURN_REQUEST');
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح لك باعتماد طلب مرتجع المبيعات', 'FORBIDDEN_APPROVE_RETURN_REQUEST');
   }
+  const isRepApprover = actor.role === 'representative';
   if (
+    !isRepApprover &&
     actor.role !== 'admin' &&
     !actor.permissions?.canManageSales &&
     !actor.permissions?.canApprove &&
     !hasTreasuryAuthority(actor)
   ) {
     throw new AppError(403, 'ليس لديك صلاحية اعتماد طلبات مرتجع المبيعات', 'FORBIDDEN_PERMISSION');
+  }
+  const repActor = isRepApprover ? await getRepresentativeByUserId(actor.id) : null;
+  if (isRepApprover && !repActor) {
+    throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   }
 
   const now = nowIso();
@@ -8117,6 +8128,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           await client.query(`SELECT * FROM sales_return_request_items WHERE request_id = $1`, [requestId])
         ).rows;
         const reqObj = mapPgSalesReturnRequestRow(reqRow, reqItemRows);
+        if (isRepApprover && (!reqObj.representativeId || reqObj.representativeId !== repActor.id)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات مرتجعات فواتيره هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
 
         const orig = await fetchFullInvoicePg(client, reqObj.originalInvoiceId);
         if (!orig) throw new AppError(404, 'فاتورة المبيعات الأصلية غير موجودة', 'INVOICE_NOT_FOUND');
@@ -8129,8 +8143,15 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (!String(orig.customerId || '').trim() && !String(orig.customerName || '').trim()) {
           throw new AppError(400, 'بيانات العميل في فاتورة المبيعات الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
         }
+        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
+        }
 
-        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
+        // Representatives may approve only their own sales-return requests, as a customer-balance
+        // credit. Cash refunds remain restricted to treasury-authorized staff.
+        const refundType = isRepApprover
+          ? 'balance'
+          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
@@ -8426,6 +8447,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (!reqObj) throw new AppError(404, 'طلب مرتجع المبيعات غير موجود', 'RETURN_REQUEST_NOT_FOUND');
         if (reqObj.status !== 'pending') {
           throw new AppError(409, `تمت معالجة هذا الطلب مسبقًا (${reqObj.status})`, 'REQUEST_ALREADY_PROCESSED');
+        }
+        if (isRepApprover && (!repActor?.id || reqObj.representativeId !== repActor.id)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات مرتجعات فواتيره هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
         }
 
         const orig = db.invoices.find((i) => i.id === reqObj.originalInvoiceId);
