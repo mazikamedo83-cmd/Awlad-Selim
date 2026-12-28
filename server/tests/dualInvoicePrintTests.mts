@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
+  buildLastThreeActualSellingPrices,
   buildRepPreparationHtml,
   type DualInvoiceBuildContext,
 } from '../../src/utils/dualInvoicePrint.ts';
@@ -293,20 +294,29 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
 });
 
 await test('5. Rep preparation copy prints the last three actual customer selling prices in ascending price order; customer copy never exposes them', () => {
-  const priceHistory = {
-    'لمبة ليد 12 وات سيكريت ألفا': [
-      { date: '2026-12-20', unitPrice: 30, quantity: 4, unit: 'قطعة', invoiceNumber: 'INV-30' },
-      { date: '2026-12-18', unitPrice: 20, quantity: 2, unit: 'قطعة', invoiceNumber: 'INV-20' },
-      { date: '2026-12-19', unitPrice: 25, quantity: 3, unit: 'قطعة', invoiceNumber: 'INV-25' },
-    ],
-  };
-  const context = { ...baseContext, lastThreePricesByProduct: priceHistory };
-  const inv = makeInvoice({
+  const currentInvoice = makeInvoice({
+    id: 'inv-current',
+    invoiceNumber: 'INV-CURRENT',
+    date: '2026-12-28',
+    createdAt: '2026-12-28T10:00:00.000Z',
+    customerId: 'cust-1',
     items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
     subtotal: 30,
     grandTotal: 30,
   });
-  const bundle = buildDualInvoiceDocuments(inv, context);
+  const historical = [
+    makeInvoice({ id: 'h-30', invoiceNumber: 'INV-30', date: '2026-12-27', createdAt: '2026-12-27T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 4, unitPrice: 30, total: 120 })] }),
+    makeInvoice({ id: 'h-20', invoiceNumber: 'INV-20', date: '2026-12-26', createdAt: '2026-12-26T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 20, total: 40 })] }),
+    makeInvoice({ id: 'h-25', invoiceNumber: 'INV-25', date: '2026-12-25', createdAt: '2026-12-25T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 3, unitPrice: 25, total: 75 })] }),
+    makeInvoice({ id: 'h-cancelled', invoiceNumber: 'INV-CANCELLED', date: '2026-12-24', createdAt: '2026-12-24T10:00:00.000Z', customerId: 'cust-1', status: 'cancelled', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 5, total: 5 })] }),
+    makeInvoice({ id: 'h-offer', invoiceNumber: 'INV-OFFER', date: '2026-12-23', createdAt: '2026-12-23T10:00:00.000Z', customerId: 'cust-1', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 4, total: 4, appliedOfferId: 'offer-1' })] }),
+    makeInvoice({ id: 'h-other', invoiceNumber: 'INV-OTHER', date: '2026-12-22', createdAt: '2026-12-22T10:00:00.000Z', customerId: 'cust-2', items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 3, total: 3 })] }),
+  ];
+  const priceHistory = buildLastThreeActualSellingPrices([...historical, currentInvoice], currentInvoice);
+  assert.deepEqual(priceHistory?.['لمبة ليد 12 وات سيكريت ألفا']?.map((entry) => entry.invoiceNumber), ['INV-30', 'INV-20', 'INV-25']);
+
+  const context = { ...baseContext, lastThreePricesByProduct: priceHistory };
+  const bundle = buildDualInvoiceDocuments(currentInvoice, context);
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
   assert.ok(repHtml.includes('آخر 3 أسعار بيع فعلية'));
@@ -315,6 +325,8 @@ await test('5. Rep preparation copy prints the last three actual customer sellin
   assert.ok(repHtml.includes('INV-30'));
   assert.ok(repHtml.indexOf('INV-20') < repHtml.indexOf('INV-25'));
   assert.ok(repHtml.indexOf('INV-25') < repHtml.indexOf('INV-30'));
+  assert.ok(!repHtml.includes('INV-CANCELLED'));
+  assert.ok(!repHtml.includes('INV-OFFER'));
   assert.ok(!customerHtml.includes('آخر 3 أسعار'));
   assert.ok(!customerHtml.includes('INV-20'));
 });
