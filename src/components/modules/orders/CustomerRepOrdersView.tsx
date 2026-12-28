@@ -31,7 +31,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
   approved: { labelAr: 'معتمد', labelEn: 'Approved', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   invoiced: { labelAr: 'تمت الفوترة', labelEn: 'Invoiced', cls: 'bg-[#DCE6F5] text-[#011E58] border-[#B8CAE8]' },
   preparing: { labelAr: 'قيد التجهيز', labelEn: 'Preparing', cls: 'bg-[#EEF3FA] text-[#003589] border-[#B8CAE8]' },
-  ready_for_delivery: { labelAr: 'جاهز للتوصيل', labelEn: 'Ready for Delivery', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  ready_for_delivery: { labelAr: 'بانتظار خروج الطلب للتوصيل', labelEn: 'Awaiting Dispatch', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   delivery_failed: { labelAr: 'تعذر التسليم', labelEn: 'Delivery Failed', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
   rep_assigned: { labelAr: 'مُسند لمندوب', labelEn: 'Assigned to Rep', cls: 'bg-[#DCE6F5] text-[#002160] border-[#B8CAE8]' },
   out_for_delivery: { labelAr: 'خرج للتوصيل', labelEn: 'Out for Delivery', cls: 'bg-[#003589]/10 text-[#003589] border-[#003589]/30' },
