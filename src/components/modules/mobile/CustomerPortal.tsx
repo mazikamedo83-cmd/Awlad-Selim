@@ -281,13 +281,21 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             const product = data.products.find((p) => p.id === item?.productId);
             const quantity = Number(item?.quantity);
             const unitFactor = Number(item?.unitFactor || 1);
-            if (!product || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitFactor) || unitFactor <= 0) return [];
+            const unitPrice = item?.unitPrice === null || item?.unitPrice === undefined ? undefined : Number(item.unitPrice);
+            if (
+              !product ||
+              !Number.isFinite(quantity) ||
+              quantity <= 0 ||
+              !Number.isFinite(unitFactor) ||
+              unitFactor <= 0 ||
+              (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
+            ) return [];
             return [{
               product,
               quantity,
               unitName: String(item?.unitName || product.baseUnit),
               unitFactor,
-              unitPrice: item?.unitPrice === null || item?.unitPrice === undefined ? undefined : Number(item.unitPrice),
+              unitPrice,
             }];
           });
         }
