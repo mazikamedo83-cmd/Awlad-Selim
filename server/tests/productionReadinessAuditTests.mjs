@@ -514,10 +514,10 @@ async function runDualModeSuite(modeName) {
         token: adminToken, body: { stage: 'preparing' },
       });
       assert.equal(prepForDelivery.status, 200);
-      const readyForDelivery = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
-        token: adminToken, body: { stage: 'ready_for_delivery' },
+      const dispatched = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, body: { stage: 'out_for_delivery' },
       });
-      assert.equal(readyForDelivery.status, 200);
+      assert.equal(dispatched.status, 200);
       // salesNoPriv tries overriding deliveryRepId via stage advance -> 403 FORBIDDEN_ORDER_REP_OVERRIDE
       const stageRepBlocked = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
         token: salesNoPrivToken,
