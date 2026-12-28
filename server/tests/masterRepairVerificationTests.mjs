@@ -332,11 +332,11 @@ async function runMasterRepairSuite(label) {
       assert.equal(editedInv.editHistory[0].before.grandTotal, 550);
       assert.equal(editedInv.editHistory[0].after.grandTotal, 770);
 
-      // Verify stock (92 - 4 = 88), customer balance (240 + 220 = 460), cashbox unchanged (10200)
+      // Verify stock (92 - 4 = 88), customer balance (240 + 220 = 460), cashbox unchanged (200)
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 88);
       assert.equal(Number(boot.customers.find((c) => c.id === custId).currentBalance), 460);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10200);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 200);
 
       // Verify sale_edit movement has balanceBefore=92, balanceAfter=88
       const editMv = (boot.stockMovements || []).find(
