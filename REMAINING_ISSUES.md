@@ -168,3 +168,5 @@
 - الملفات: src/context/DataContext.tsx وserver/tests/securityCompletionTests.mjs.
 - commits: 9a6c897f2719879873fff474c5a2e1cc7d843b8e و933fbfd4c8fb45dea8515f5c567a128a1ac0593c وfa491c6adba48db30eaaf441a8d885f1332a9f87 و794f91d18b1f1063f7609fe1724efbb9b0cfa0ff.
 - **الحالة:** إصلاح المصدر واختبار الانحدار موجودان على main؛ لم يتم تشغيلهما بعد.
+
+- متابعة ربط التسوية: تمت مواءمة مسار JSON مع PostgreSQL؛ أصبحت قيود `financialTransactions` تُربط باستخدام معرف مستند العملية ومعرف المستند المالي المصدر المحلول (عند اختلافهما)، مع عدم استبدال أي ربط تحويل سابق. هذا تعديل كود فقط ولم يُختبر بعد.
