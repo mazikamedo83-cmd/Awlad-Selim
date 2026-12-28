@@ -569,6 +569,19 @@ await (async () => {
         assert.equal(key in customerOrderDetail.json.order, false, `Customer order detail must not expose ${key}`);
       }
 
+      const customerStatement = await req(baseUrl, 'GET', '/api/customers/me/statement', { token: customerToken });
+      assert.equal(customerStatement.status, 200);
+      for (const key of ['salesRouteId', 'salesRouteName', 'assignedRepId', 'assignedRep', 'routeAssignmentStatus']) {
+        assert.equal(key in customerStatement.json.customer, false, `Customer statement must not expose ${key}`);
+      }
+      assert.ok(Array.isArray(customerStatement.json.orders));
+      for (const key of internalOrderKeys) {
+        assert.equal(key in customerStatement.json.orders[0], false, `Customer statement order must not expose ${key}`);
+      }
+      for (const key of ['createdBy', 'createdByUserId', 'cashboxId', 'relatedDocId']) {
+        assert.equal(key in (customerStatement.json.entries[0] || {}), false, `Customer statement entry must not expose ${key}`);
+      }
+
       // Direct delivery update from pending MUST be rejected with 409 INVALID_ORDER_TRANSITION
       const invalidDelivery = await req(baseUrl, 'POST', `/api/orders/${orderId}/delivery-status`, {
         token: adminToken,
