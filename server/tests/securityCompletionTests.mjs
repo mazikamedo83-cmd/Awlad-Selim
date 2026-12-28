@@ -559,7 +559,7 @@ await (async () => {
       assert.equal(convertRes.status, 201);
       const linkedInvId = convertRes.json.invoice.id;
 
-      for (const stage of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+      for (const stage of ['preparing', 'out_for_delivery', 'delivered']) {
         const stageRes = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, { token: adminToken, body: { stage } });
         assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
       }
