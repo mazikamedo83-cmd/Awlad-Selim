@@ -17,6 +17,7 @@ const { readJsonDatabase, writeJsonDatabase, createEmptyDatabaseState } = await 
 const {
   IN_TRANSIT_ACCOUNT_ID,
   listTreasuryAccounts,
+  listTreasuryTransfers,
   createTreasuryAccount,
   setTreasuryAccountStatus,
   createTreasuryTransfer,
@@ -427,6 +428,10 @@ async function runSuiteForMode(mode) {
 }
 
 // Regression: broad cashbox-management permission alone must not expose rep custody records.
+await assert.rejects(
+  () => listTreasuryTransfers(VIEWER_DENIED, {}),
+  (e) => e.code === 'FORBIDDEN_TREASURY_TRANSFERS_VIEW'
+);
 await assert.rejects(
   () => listCustodyExpenses(VIEWER_DENIED, {}),
   (e) => e.code === 'FORBIDDEN_REP_CUSTODY_VIEW'
