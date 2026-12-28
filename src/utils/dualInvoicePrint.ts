@@ -1863,9 +1863,9 @@ export function buildCustomerConsolidatedHtml(
     ? custPs.columnWidthsPct
     : DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct;
   const custColOrder = custPs?.columnOrder && custPs.columnOrder.length === 4 ? custPs.columnOrder : [0, 1, 2, 3];
-  const custHiddenSet = new Set(custPs?.hiddenColumns || []);
-  const activeCustColIndices = custColOrder.filter((i) => !custHiddenSet.has(i));
-  const safeCustColIndices = activeCustColIndices.length > 0 ? activeCustColIndices : [0, 1, 2, 3];
+  // The customer copy is a fixed four-column business document. User print
+  // preferences may reorder/resize the columns, but may not hide any of them.
+  const safeCustColIndices = custColOrder;
   const custVisibleWeightSum = safeCustColIndices.reduce((s, i) => s + (custCols[i] || 25), 0) || 100;
   const custScaledWidth = (i: number) => Math.round(((custCols[i] || 25) / custVisibleWeightSum) * 1000) / 10;
   const showTotalPiecesSetting = custPs ? custPs.showTotalPieces !== false : true;
