@@ -732,7 +732,7 @@ async function runLegacyInTransitUnlockTest() {
     assert.ok(transitRow && realRow);
     assert.equal(transitRow.is_primary, false, 'Legacy cb-in-transit MUST NOT stay primary');
     assert.equal(transitRow.is_default, false, 'Legacy cb-in-transit MUST NOT stay default');
-    assert.equal(transitRow.subtype, 'sub_cashbox');
+    assert.equal(transitRow.subtype, 'in_transit', 'Historical transit identity must remain intact while operational use is suspended');
     assert.equal(Number(transitRow.current_balance), 500, 'Legacy balance preserved intact');
     assert.equal(realRow.is_primary, true, 'Real operational cashbox MUST be promoted to primary');
     assert.equal(realRow.is_default, true, 'Real operational cashbox MUST be synced with is_default');
