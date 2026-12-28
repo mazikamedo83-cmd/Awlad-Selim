@@ -4533,40 +4533,28 @@ function computeCustomerProductPriceHistoryFromRows({
   return historyMap;
 }
 
-export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, customerRow, productId = null) {
+export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, customerRow, productId = null, excludeInvoiceId = null) {
   const customerId = customerRow.id;
   const cleanProdId = productId ? String(productId).trim() : null;
+  const cleanExcludeInvoiceId = excludeInvoiceId ? String(excludeInvoiceId).trim() : null;
 
-  const itemsRes = cleanProdId
-    ? await dbClientOrPool.query(
-        `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-         FROM invoices i
-         JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.customer_id = $1
-           AND i.type = 'sales'
-           AND i.status = 'confirmed'
-           AND it.product_id = $2
-           AND COALESCE(it.is_free_gift, FALSE) = FALSE
-           AND it.applied_offer_id IS NULL
-           AND it.gift_source_offer_id IS NULL
-           AND COALESCE(it.offer_discount, 0) = 0
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-        [customerId, cleanProdId]
-      )
-    : await dbClientOrPool.query(
-        `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
-         FROM invoices i
-         JOIN invoice_items it ON it.invoice_id = i.id
-         WHERE i.customer_id = $1
-           AND i.type = 'sales'
-           AND i.status = 'confirmed'
-           AND COALESCE(it.is_free_gift, FALSE) = FALSE
-           AND it.applied_offer_id IS NULL
-           AND it.gift_source_offer_id IS NULL
-           AND COALESCE(it.offer_discount, 0) = 0
-         ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`,
-        [customerId]
-      );
+  const itemsQuery = `SELECT i.id, i.invoice_number, i.date, i.created_at, it.product_id, it.unit, it.unit_factor, it.quantity, it.unit_price
+    FROM invoices i
+    JOIN invoice_items it ON it.invoice_id = i.id
+    WHERE i.customer_id = $1
+      AND i.type = 'sales'
+      AND i.status = 'confirmed'
+      AND COALESCE(it.is_free_gift, FALSE) = FALSE
+      AND it.applied_offer_id IS NULL
+      AND it.gift_source_offer_id IS NULL
+      AND COALESCE(it.offer_discount, 0) = 0
+      ${cleanProdId ? 'AND it.product_id = $2' : ''}
+      ${cleanExcludeInvoiceId ? `AND i.id <> ${cleanProdId ? 3 : 2}` : ''}
+    ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`;
+  const itemsParams = [customerId];
+  if (cleanProdId) itemsParams.push(cleanProdId);
+  if (cleanExcludeInvoiceId) itemsParams.push(cleanExcludeInvoiceId);
+  const itemsRes = await dbClientOrPool.query(itemsQuery, itemsParams);
 
   const retRes = await dbClientOrPool.query(
     `SELECT r.original_invoice_id, iri.product_id, iri.unit_factor, iri.quantity
@@ -4593,11 +4581,12 @@ export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, cust
   });
 }
 
-export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null) {
+export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null, excludeInvoiceId = null) {
   const customerId = customerObj.id;
   const cleanProdId = productId ? String(productId).trim() : null;
+  const cleanExcludeInvoiceId = excludeInvoiceId ? String(excludeInvoiceId).trim() : null;
   const custInvoices = (db.invoices || [])
-    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed')
+    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed' && (!cleanExcludeInvoiceId || i.id !== cleanExcludeInvoiceId))
     .sort(
       (a, b) =>
         String(b.date || '').localeCompare(String(a.date || '')) ||
@@ -4676,15 +4665,15 @@ export function syncCustomerPriceHistoryCacheJsonTx(db, customerId) {
   return nextHistory;
 }
 
-export async function getCustomerProductPriceHistory(customerId, productId = null) {
+export async function getCustomerProductPriceHistory(customerId, productId = null, excludeInvoiceId = null) {
   const customer = await getCustomerById(customerId);
   if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
 
   if (await isPgMode()) {
-    return getCustomerProductPriceHistoryPgQuery(getPool(), customer, productId);
+    return getCustomerProductPriceHistoryPgQuery(getPool(), customer, productId, excludeInvoiceId);
   }
   const db = readJsonDatabase();
-  return getCustomerProductPriceHistoryJsonDb(db, customer, productId);
+  return getCustomerProductPriceHistoryJsonDb(db, customer, productId, excludeInvoiceId);
 }
 
 export async function getSupplierProductPriceHistory(supplierId, productId = null) {
