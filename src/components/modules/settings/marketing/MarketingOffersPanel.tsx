@@ -1907,9 +1907,11 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-[#97AECE] awlad-tabular">
-                        {offer.discountType === 'fixed_price' && offer.offerPrice
-                          ? `${t('سعر خاص:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
-                          : offer.discountType === 'percent' && offer.discountValue > 0
+                        {offer.offerType === 'bundle' && (offer.bundleItems || []).some((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null)
+                          ? t('تسعير مخصص لكل صنف داخل الباقة', 'Custom price per bundle item')
+                          : offer.discountType === 'fixed_price' && offer.offerPrice
+                            ? `${t('سعر خاص:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
+                            : offer.discountType === 'percent' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)}%`
                           : offer.discountType === 'fixed_amount' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)} ${t(currency)}`
