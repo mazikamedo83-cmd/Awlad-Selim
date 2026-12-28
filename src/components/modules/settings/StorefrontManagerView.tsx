@@ -321,14 +321,22 @@ export const StorefrontManagerView: React.FC = () => {
     if (isSavingDraft || isPublishing) return;
     setIsSavingDraft(true);
     setFeedback(null);
-    const res = await saveStorefrontDraft(draft);
-    setIsSavingDraft(false);
-    if (res.success) {
-      if (res.draft) setDraft(cloneStorefront(res.draft));
-      setHasUnsavedEdits(false);
-      setFeedback({ type: 'success', text: t('تم حفظ المسودة في السيرفر بنجاح. اضغط "نشر للتطبيق" لتظهر للعملاء.', 'Draft saved on server successfully. Click "Publish to App" to make it live for customers.') });
-    } else {
-      setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ مسودة الواجهة', 'Could not save storefront draft') });
+    try {
+      const res = await saveStorefrontDraft(draft);
+      if (res.success) {
+        if (res.draft) setDraft(cloneStorefront(res.draft));
+        setHasUnsavedEdits(false);
+        setFeedback({ type: 'success', text: t('تم حفظ المسودة في السيرفر بنجاح. اضغط "نشر للتطبيق" لتظهر للعملاء.', 'Draft saved on server successfully. Click "Publish to App" to make it live for customers.') });
+      } else {
+        setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر حفظ مسودة الواجهة', 'Could not save storefront draft') });
+      }
+    } catch (error: any) {
+      setFeedback({
+        type: 'error',
+        text: String(error?.message || t('تعذر حفظ مسودة الواجهة.', 'Could not save storefront draft.')),
+      });
+    } finally {
+      setIsSavingDraft(false);
     }
   };
 
@@ -398,20 +406,35 @@ export const StorefrontManagerView: React.FC = () => {
   const handleRefresh = async () => {
     setIsLoadingCms(true);
     setFeedback(null);
-    const [res, mktRes] = await Promise.all([
-      refreshStorefrontAdmin(),
-      refreshMarketingAdmin(),
-    ]);
-    await refreshPublishedMarketing();
-    setIsLoadingCms(false);
-    if (res.success && res.draft) {
-      setDraft(cloneStorefront(res.draft));
-      setHasUnsavedEdits(false);
-    } else if (!res.success) {
-      setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحميل بيانات واجهة المتجر', 'Could not load storefront data') });
-    }
-    if (mktRes.success && mktRes.snapshot) {
-      setLocalMarketingAdmin(mktRes.snapshot);
+    try {
+      const [res, mktRes] = await Promise.all([
+        refreshStorefrontAdmin(),
+        refreshMarketingAdmin(),
+      ]);
+      await refreshPublishedMarketing();
+      if (res.success && res.draft) {
+        setDraft(cloneStorefront(res.draft));
+        setHasUnsavedEdits(false);
+      } else if (!res.success) {
+        setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر تحميل بيانات واجهة المتجر', 'Could not load storefront data') });
+      }
+      if (mktRes.success && mktRes.snapshot) {
+        setLocalMarketingAdmin(mktRes.snapshot);
+      } else if (!mktRes.success) {
+        setFeedback({
+          type: 'error',
+          text: mktRes.error
+            ? t(mktRes.error)
+            : t('تعذر تحميل بيانات التسويق.', 'Could not load marketing data.'),
+        });
+      }
+    } catch (error: any) {
+      setFeedback({
+        type: 'error',
+        text: String(error?.message || t('تعذر تحديث بيانات واجهة المتجر.', 'Could not refresh storefront data.')),
+      });
+    } finally {
+      setIsLoadingCms(false);
     }
   };
 
