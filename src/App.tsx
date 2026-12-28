@@ -463,21 +463,21 @@ const MainAppContent: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div dir={dir} className="flex items-center justify-center min-h-screen tejarty-brand-gradient text-white font-sans">
-        <div className="text-center space-y-3 px-4">
-          <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
-            <img
-              src="/tejarty-store-logo.png"
-              alt={t('تجارتي ستور', 'TEJARTY STORE')}
-              className="h-16 w-auto object-contain"
-            />
+      <main dir={dir} className="tejarty-launch-screen min-h-screen w-full flex items-center justify-center text-white font-sans">
+        <div className="tejarty-launch-orbit" aria-hidden="true" />
+        <div className="relative z-10 flex flex-col items-center text-center px-6">
+          <div className="tejarty-launch-logo inline-flex items-center justify-center bg-white/95 rounded-[1.65rem] p-4 sm:p-5 border border-[#F4D38A]/70">
+            <img src="/tejarty-store-logo.png" alt={t('تجارتي ستور', 'TEJARTY STORE')} className="h-20 sm:h-24 w-auto max-w-[72vw] object-contain" />
           </div>
-          <div className="w-10 h-10 border-4 border-[#FFC000] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-sm font-bold text-blue-100">
-            {t('جاري تشغيل نظام تجارتي ستور...', 'Starting TEJARTY STORE...')}
-          </p>
+          <h1 className="mt-7 text-2xl sm:text-3xl font-black tracking-wide text-white">{t('تجارتي ستور', 'TEJARTY STORE')}</h1>
+          <p className="mt-2 text-xs sm:text-sm font-semibold text-blue-100/90">{t('كل تجارتك… في مكان واحد', 'Your business, beautifully connected.')}</p>
+          <div className="flex items-center justify-center gap-2 mt-7" role="status" aria-label={t('لحظة واحدة', 'One moment')}>
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
