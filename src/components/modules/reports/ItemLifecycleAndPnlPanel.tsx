@@ -587,7 +587,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
                 align: 'center',
                 sortable: true,
                 sortValue: (lt) => lt.lossAmount,
-                exportValue: (lt) => -lt.lossAmount,
+                exportValue: (lt) => Math.abs(lt.lossAmount),
                 render: (lt) => <span className="font-mono font-black text-rose-700 tabular-nums">{fmt(lt.lossAmount)}</span>,
               },
               {
