@@ -121,7 +121,7 @@ async function seedMode(mode) {
       remainingAmount: 12000,
       payments: [],
     });
-    writeJsonDatabase(db);
+    await writeJsonDatabase(db);
     return;
   }
 
