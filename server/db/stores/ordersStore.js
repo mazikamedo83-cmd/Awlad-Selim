@@ -395,9 +395,14 @@ export async function listOrders(authContext, filters = {}) {
         if (routeIds.length === 0) return [];
         const routeParams = routeIds.map((rid) => {
           params.push(rid);
-          return `$${params.length}`;
+          return `${params.length}`;
         });
-        clauses.push(`customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}))`);
+        clauses.push(
+          `customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}) AND status = 'active')`
+        );
+      } else {
+        // With no configured routes, reps may only see customers not assigned to an orphaned/legacy route.
+        clauses.push('customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL)');
       }
     }
     if (cleanStatus) {
@@ -521,12 +526,12 @@ export async function listOrders(authContext, filters = {}) {
           o.userId === actor.id ||
           (rep && (o.representativeId === rep.id || o.deliveryRepId === rep.id));
         if (!ownedByRepUser) return false;
-        if (repRouteScope?.active) {
-          if (!repRouteScope.allowedRouteIds || repRouteScope.allowedRouteIds.size === 0) return false;
-          const cust = (db.customers || []).find((c) => c.id === o.customerId);
-          if (!cust || !cust.salesRouteId || !repRouteScope.allowedRouteIds.has(cust.salesRouteId)) {
-            return false;
-          }
+        const cust = (db.customers || []).find((c) => c.id === o.customerId);
+        if (!canRepAccessCustomerByRoute(
+          { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.status || cust?.accountStatus },
+          repRouteScope
+        )) {
+          return false;
         }
       }
       return true;
