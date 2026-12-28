@@ -186,6 +186,15 @@
 - Tests have not been run; visual print verification remains pending.
 
 
+## 2026-12-28 — Positive-only financial amounts in dual invoice printing
+
+- Updated the shared invoice-print financial formatter so every displayed financial amount in the representative and customer invoice totals is rendered as a non-negative magnitude; accounting values and their stored signs are not modified.
+- Previous/current balances retain their semantic distinction through explicit labels: customer debt for positive balances and customer credit for negative balances. The numeric amount is shown without a minus sign.
+- Manual discount is now printed as a positive amount without a leading minus sign; the row label identifies it as a discount.
+- Updated regression coverage to assert positive-only previous/current balance and discount display, plus the explicit customer-credit label.
+- Commits: `c2bb2b810c3f68fef12197a981dede351310d530`, `80a22f2a084e8cc900e8682bfd4683c584ba03ec`, `6b62e4b2d1e5549b861573ff65211a7886acac6a`, `893438559afab5a57f7fb36aa9bc3fc414ae89dd`.
+- Tests and visual printing have not been run; this is a source-level implementation and regression-test update only.
+
 ## 2026-12-28 — Strict real-PostgreSQL suite cannot be sliced out
 - Fixed `scripts/run-all-server-tests.mjs`: when `--require-real-pg` is active, a selected `--slice` that omits `postgresRealIntegrationTests.mjs` now fails immediately instead of silently running without the required database suite.
 - Added source-guard regression assertions in `server/tests/testRunnerSkipDetectionTests.mjs`.
