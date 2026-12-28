@@ -4841,13 +4841,13 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
 }
 
 function sanitizeCustomerStatementCustomer(customer) {
-  const {
-    salesRouteId, salesRouteName, sales_route_id, sales_route_name,
-    assignedRepId, assignedRep, assignedRepName, assignedRepPhone,
-    assigned_rep_id, assigned_rep_name, assigned_rep_phone,
-    proposedRouteId, proposed_route_id, routeAssignmentStatus, route_assignment_status,
-    ...safe
-  } = customer || {};
+  const safe = { ...(customer || {}) };
+  for (const key of [
+    'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+    'assignedRepId', 'assignedRep', 'assignedRepName', 'assignedRepPhone',
+    'assigned_rep_id', 'assigned_rep_name', 'assigned_rep_phone',
+    'proposedRouteId', 'proposed_route_id', 'routeAssignmentStatus', 'route_assignment_status',
+  ]) delete safe[key];
   return safe;
 }
 
