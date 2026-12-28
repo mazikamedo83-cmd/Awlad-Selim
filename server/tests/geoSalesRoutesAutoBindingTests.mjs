@@ -370,7 +370,7 @@ async function runSuite(modeName, setupFn) {
       });
       assert.equal(loginRes.status, 200);
       custToken = loginRes.json.accessToken;
-      assert.equal(loginRes.json.customerProfile?.salesRouteName, 'خط قطاع الشمال التجاري');
+      assert.equal(loginRes.json.customerProfile?.salesRouteName, undefined, 'Customer login profile must not expose internal sales-route assignments');
 
       const ordRes = await req(baseUrl, 'POST', '/api/orders', {
         token: custToken,
