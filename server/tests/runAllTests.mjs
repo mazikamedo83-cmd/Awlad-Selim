@@ -4017,7 +4017,7 @@ async function runSuiteB_PostgresPgMem() {
         201
       );
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'preparing' } })).status, 200);
-            assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'out_for_delivery' } })).status, 200);
+      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'out_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'delivered' } })).status, 200);
       const collectPgRes = await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, {
         token: pgRepToken,
