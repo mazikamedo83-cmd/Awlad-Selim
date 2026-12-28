@@ -858,7 +858,7 @@ const MainAppContent: React.FC = () => {
                 <div className="relative flex-1 min-h-0 w-full bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden transition-[max-width] duration-200" style={{ maxWidth: `${mobilePreviewWidth}px` }}>
                   <div className="absolute top-0 left-1/2 -translate-x-1/2 z-[80] w-24 h-4 rounded-b-xl bg-slate-900" />
                   <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)] pointer-events-none select-none" aria-label={t('معاينة مرئية للقراءة فقط؛ التفاعل مع الأزرار والعمليات معطل لحماية البيانات الحقيقية.')}>
-                    {currentUser.role === 'customer' || currentUser.role === 'representative' ? (
+                    {String(currentUser.role) === 'customer' || String(currentUser.role) === 'representative' ? (
                       <MobilePortal />
                     ) : (
                       <StaffMobileShell
