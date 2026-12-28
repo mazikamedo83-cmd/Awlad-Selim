@@ -67,6 +67,29 @@ function redactCostFieldsDeep(row) {
   return copy;
 }
 
+function sanitizeCustomerOrderForResponse(row) {
+  if (!row || typeof row !== 'object') return row;
+  const safe = { ...row };
+  for (const key of [
+    'representativeId', 'representative_id', 'representativeName', 'representative_name',
+    'deliveryRepId', 'delivery_rep_id', 'deliveryRepName', 'delivery_rep_name',
+    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name',
+    'routeId', 'route_id', 'routeName', 'route_name',
+    'assignedRepId', 'assigned_rep_id', 'assignedRepName', 'assigned_rep_name',
+    'internalNotes', 'internal_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
+    'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+  ]) delete safe[key];
+  if (Array.isArray(safe.statusHistory)) {
+    safe.statusHistory = safe.statusHistory.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const clean = { ...entry };
+      for (const key of ['actorName', 'actor_name', 'userName', 'user_name', 'employeeName', 'employee_name', 'representativeName', 'representative_name', 'notes', 'internalNotes', 'internal_notes']) delete clean[key];
+      return clean;
+    });
+  }
+  return safe;
+}
+
 function safeUserDto(row) {
   const mapped = mapPgUserRow(row);
   if (!mapped) return null;
@@ -1935,7 +1958,10 @@ router.get(
       const pageRows = hasMore ? rowsRes.rows.slice(0, parsed.limit) : rowsRes.rows;
 
       let items = pageRows.map((r) => {
-        const mapped = def.mapRow(r);
+        let mapped = def.mapRow(r);
+        if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+          mapped = sanitizeCustomerOrderForResponse(mapped);
+        }
         return shouldRedact ? redactCostFieldsDeep(mapped) : mapped;
       });
 
@@ -2135,6 +2161,9 @@ router.get(
     const mappedItems = list.map((item) => {
       if (entity === 'installments') {
         return mapInstallmentScheduleRow(item, false);
+      }
+      if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+        return sanitizeCustomerOrderForResponse(item);
       }
       const copy = { ...item };
       if (entity === 'users') {
