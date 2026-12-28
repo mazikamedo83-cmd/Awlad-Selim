@@ -587,12 +587,23 @@ export function buildDesignerDataContext(
     companyAddress: String(company?.companyAddress || ''),
     notes: String(doc.notes || ''),
   };
+  // Designer bindings are intentionally allowlisted: custom labels may read known
+  // business fields, but must never expose arbitrary record properties or secrets.
+  const allowedEntityFields: Record<string, ReadonlySet<string>> = {
+    customers: new Set(['id', 'code', 'name', 'phone', 'phone2', 'address', 'city', 'area', 'routeName', 'balance', 'previousBalance', 'currentBalance']),
+    suppliers: new Set(['id', 'code', 'name', 'phone', 'phone2', 'address', 'balance']),
+    invoices: new Set(['id', 'invoiceNumber', 'date', 'type', 'status', 'customerName', 'customerPhone', 'supplierName', 'representativeName', 'warehouseName', 'subtotal', 'discount', 'discountTotal', 'grandTotal', 'paidAmount', 'remainingAmount', 'notes']),
+    representatives: new Set(['id', 'code', 'name', 'phone', 'address']),
+    warehouses: new Set(['id', 'code', 'name', 'address']),
+    company: new Set(['companyName', 'companyPhones', 'companyAddress', 'address', 'phone1', 'phone2']),
+  };
   const entities = (doc as { customEntities?: Record<string, Record<string, unknown>> }).customEntities;
-  if (entities && typeof entities === 'object') {
+  if (entities && typeof entities === 'object' && !Array.isArray(entities)) {
     for (const [entityName, entity] of Object.entries(entities)) {
-      if (!/^[a-z][a-z0-9_]{0,39}$/.test(entityName) || !entity || typeof entity !== 'object') continue;
+      const allowedFields = allowedEntityFields[entityName];
+      if (!allowedFields || !entity || typeof entity !== 'object' || Array.isArray(entity)) continue;
       for (const [fieldName, rawValue] of Object.entries(entity)) {
-        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(fieldName)) continue;
+        if (!allowedFields.has(fieldName)) continue;
         if (rawValue === null || rawValue === undefined || ['string', 'number', 'boolean'].includes(typeof rawValue)) {
           result[`${entityName}.${fieldName}`] = rawValue === null || rawValue === undefined ? '' : String(rawValue);
         }
