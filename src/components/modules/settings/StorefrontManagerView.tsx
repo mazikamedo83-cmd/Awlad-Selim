@@ -336,18 +336,62 @@ export const StorefrontManagerView: React.FC = () => {
     if (isPublishing || isSavingDraft) return;
     setIsPublishing(true);
     setFeedback(null);
-    const [res] = await Promise.all([
-      publishStorefront(draft),
-      publishMarketingCatalogApi().catch(() => null),
-    ]);
-    await refreshPublishedMarketing();
-    setIsPublishing(false);
-    if (res.success) {
-      if (res.draft) setDraft(cloneStorefront(res.draft));
+    try {
+      const storefrontResult = await publishStorefront(draft);
+      if (!storefrontResult.success) {
+        setFeedback({
+          type: 'error',
+          text: storefrontResult.error
+            ? t(storefrontResult.error)
+            : t('تعذر نشر واجهة المتجر', 'Could not publish storefront'),
+        });
+        return;
+      }
+
+      if (storefrontResult.draft) setDraft(cloneStorefront(storefrontResult.draft));
       setHasUnsavedEdits(false);
-      setFeedback({ type: 'success', text: t('تم نشر العروض والأقسام والبانرات وبثها مباشرة لتطبيق العملاء.', 'Offers, collections, banners, and storefront published live to customer app.') });
-    } else {
-      setFeedback({ type: 'error', text: res.error ? t(res.error) : t('تعذر نشر واجهة المتجر', 'Could not publish storefront') });
+
+      let marketingPublished = false;
+      let marketingError = '';
+      try {
+        const marketingResult = await publishMarketingCatalogApi();
+        marketingPublished = marketingResult?.ok === true;
+        if (!marketingPublished) {
+          marketingError = t(
+            'استجاب خادم التسويق دون تأكيد النشر.',
+            'Marketing server did not confirm publication.'
+          );
+        }
+      } catch (error: any) {
+        marketingError = String(error?.message || t('تعذر نشر كتالوج التسويق.', 'Could not publish marketing catalog.'));
+      }
+
+      await refreshPublishedMarketing();
+      if (!marketingPublished) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            `تم نشر واجهة المتجر الأساسية، لكن لم يتم تأكيد نشر العروض والأقسام والبانرات: ${marketingError}`,
+            `The base storefront was published, but offers, collections, and banners were not confirmed as published: ${marketingError}`
+          ),
+        });
+        return;
+      }
+
+      setFeedback({
+        type: 'success',
+        text: t(
+          'تم نشر واجهة المتجر والعروض والأقسام والبانرات، وتأكد الخادم من النشر.',
+          'Storefront, offers, collections, and banners were published and confirmed by the server.'
+        ),
+      });
+    } catch (error: any) {
+      setFeedback({
+        type: 'error',
+        text: String(error?.message || t('تعذر إكمال عملية النشر.', 'Could not complete publication.')),
+      });
+    } finally {
+      setIsPublishing(false);
     }
   };
 
