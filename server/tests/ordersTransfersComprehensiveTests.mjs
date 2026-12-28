@@ -436,9 +436,16 @@ async function runSuite(label, isPg) {
       assert.equal(r1.status, 200);
       assert.equal(r1.json.order.status, 'preparing');
 
+      const ready = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: adminToken,
+        body: { stage: 'ready_for_delivery', sourcePlatform: 'windows' },
+      });
+      assert.equal(ready.status, 200);
+      assert.equal(ready.json.order.status, 'ready_for_delivery');
+
       const r2 = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
-        body: { stage: 'في الطريق', deliveryRepId: rep2Id, sourcePlatform: 'android' },
+        body: { stage: 'out_for_delivery', deliveryRepId: rep2Id, sourcePlatform: 'android' },
       });
       assert.equal(r2.status, 200);
       assert.equal(r2.json.order.status, 'out_for_delivery');
