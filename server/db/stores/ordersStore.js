@@ -172,43 +172,54 @@ export function attachCustomerDisplayOrderMeta(ord) {
 
 function sanitizeCustomerVisibleOrder(order) {
   if (!order || typeof order !== 'object') return order;
-  const {
-    salesRouteId: _salesRouteId,
-    salesRouteName: _salesRouteName,
-    representativeId: _representativeId,
-    representativeName: _representativeName,
-    deliveryRepId: _deliveryRepId,
-    deliveryRepName: _deliveryRepName,
-    linkedRepTransferId: _linkedRepTransferId,
-    linkedRepTransferNumber: _linkedRepTransferNumber,
-    deliveryNotes: _deliveryNotes,
-    deliveryProof: _deliveryProof,
-    deliveryRecipientName: _deliveryRecipientName,
-    rejectionReason: _rejectionReason,
-    statusHistory: _statusHistory,
-    submittedByName: _submittedByName,
-    ...safeOrder
-  } = order;
+  const safeOrder = { ...order };
+  for (const key of [
+    'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+    'routeId', 'routeName', 'route_id', 'route_name',
+    'routeAssignmentStatus', 'route_assignment_status', 'proposedRouteId', 'proposed_route_id',
+    'representativeId', 'representativeName', 'representativePhone',
+    'representative_id', 'representative_name', 'representative_phone', 'representative',
+    'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone',
+    'delivery_rep_id', 'delivery_rep_name', 'delivery_rep_phone',
+    'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
+    'assigned_rep_id', 'assigned_rep_name', 'assigned_rep_phone',
+    'driverName', 'driverPhone', 'driver_name', 'driver_phone',
+    'assignedByName', 'assigned_by_name', 'approvedByName', 'approved_by_name',
+    'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
+    'linkedRepTransferId', 'linkedRepTransferNumber',
+    'linked_rep_transfer_id', 'linked_rep_transfer_number',
+    'deliveryNotes', 'delivery_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
+    'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+    'internalNotes', 'internal_notes', 'rejectionReason', 'rejection_reason',
+    'submittedByName',
+  ]) delete safeOrder[key];
+
+  const statusHistory = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const paymentsHistory = Array.isArray(order.paymentsHistory) ? order.paymentsHistory : [];
   return {
     ...safeOrder,
     submittedByName: '',
-    statusHistory: (order.statusHistory || []).map((event) => ({
-      id: event.id,
-      fromStatus: event.fromStatus || null,
-      toStatus: event.toStatus,
+    statusHistory: statusHistory.map((event) => ({
+      id: event?.id,
+      fromStatus: event?.fromStatus || null,
+      toStatus: event?.toStatus,
       changedByName: '',
-      reason: event.toStatus === 'rejected'
+      reason: event?.toStatus === 'rejected'
         ? 'تم رفض الطلب من الإدارة'
-        : event.toStatus === 'cancelled'
+        : event?.toStatus === 'cancelled'
           ? 'تم إلغاء الطلب'
           : undefined,
-      changedAt: event.changedAt,
+      changedAt: event?.changedAt,
     })),
-    paymentsHistory: (order.paymentsHistory || []).map((payment) => ({
+    paymentsHistory: paymentsHistory.map((payment) => ({
       ...payment,
+      cashboxId: undefined,
+      cashbox_id: undefined,
       cashboxName: '',
+      cashbox_name: '',
       createdBy: '',
-      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+      created_by: '',
+      notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
     })),
   };
 }
