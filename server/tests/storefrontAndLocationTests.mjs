@@ -472,6 +472,23 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
+  const storefrontManagerSource = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/modules/settings/StorefrontManagerView.tsx'),
+    'utf8'
+  );
+  assert.ok(
+    !storefrontManagerSource.includes('publishMarketingCatalogApi().catch(() => null)'),
+    'Marketing publication failures must never be silently swallowed'
+  );
+  assert.ok(
+    storefrontManagerSource.includes('marketingResult?.ok === true'),
+    'The storefront UI must require explicit marketing publication confirmation'
+  );
+  assert.ok(
+    storefrontManagerSource.includes('finally {\n      setIsPublishing(false);'),
+    'The publishing busy state must always be cleared after success or failure'
+  );
+
   await runSuite('JSON_LEDGER');
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
   console.log(`\nALL STOREFRONT & LOCATION TESTS PASSED (${passed} checks)\n`);
