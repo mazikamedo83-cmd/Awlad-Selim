@@ -2098,10 +2098,11 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           const custodySource = (db.repCustodyLedger || []).find((x) => x.id === docId);
           financialSourceDocId = custodySource?.relatedInvoiceId || '';
         }
-        if (financialSourceDocId) {
+        const financialSourceDocIds = new Set([docId, financialSourceDocId].filter(Boolean).map(String));
+        if (financialSourceDocIds.size > 0) {
           for (const transaction of db.financialTransactions || []) {
             if (
-              transaction.relatedDocId === financialSourceDocId &&
+              financialSourceDocIds.has(String(transaction.relatedDocId || '')) &&
               !transaction.linkedRepTransferId
             ) {
               transaction.linkedRepTransferId = transferObj.id;
