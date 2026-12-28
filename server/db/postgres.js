@@ -4987,8 +4987,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       } catch (err) {
         const message = String(err?.message || '');
         const pgMemParserGap = (isUsingInjectedPool() || Boolean(customPool)) &&
-          (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message)) &&
-          /Your query failed to parse/i.test(message);
+          (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message));
         if (!pgMemParserGap) throw attachPgErrorDiagnostics(err, statusConstraintSql, '09q_v40_customer_order_delivery_states');
         console.warn('[postgres] pg-mem does not implement ADD CONSTRAINT; real PostgreSQL enforces this migration.');
       }
