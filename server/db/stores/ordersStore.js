@@ -170,6 +170,38 @@ export function attachCustomerDisplayOrderMeta(ord) {
   return { ...ord, ...meta };
 }
 
+function sanitizeCustomerVisibleOrder(order) {
+  if (!order || typeof order !== 'object') return order;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    representativeId: _representativeId,
+    representativeName: _representativeName,
+    deliveryRepId: _deliveryRepId,
+    deliveryRepName: _deliveryRepName,
+    linkedRepTransferId: _linkedRepTransferId,
+    linkedRepTransferNumber: _linkedRepTransferNumber,
+    deliveryNotes: _deliveryNotes,
+    deliveryProof: _deliveryProof,
+    rejectionReason: _rejectionReason,
+    statusHistory: _statusHistory,
+    submittedByName: _submittedByName,
+    ...safeOrder
+  } = order;
+  return {
+    ...safeOrder,
+    requesterType: 'customer',
+    submittedByName: '',
+    statusHistory: [],
+    paymentsHistory: (order.paymentsHistory || []).map((payment) => ({
+      ...payment,
+      cashboxName: '',
+      createdBy: '',
+      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+    })),
+  };
+}
+
 function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = new Map(), viewer = null) {
   const hideCashboxMeta = Boolean(viewer && !canViewCashboxBalances(viewer));
   return (orders || []).map((ord) => {
@@ -440,7 +472,8 @@ export async function listOrders(authContext, filters = {}) {
       advPaymentsMap,
       actor
     );
-    return list.filter((o) => matchesOrderFilters(o, filters));
+    const filtered = list.filter((o) => matchesOrderFilters(o, filters));
+    return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
   }
 
   const db = readJsonDatabase();
@@ -472,9 +505,10 @@ export async function listOrders(authContext, filters = {}) {
     })
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
-  return enrichOrderCollection(scoped, invoiceMap, advPaymentsMap, actor).filter((o) =>
+  const filtered = enrichOrderCollection(scoped, invoiceMap, advPaymentsMap, actor).filter((o) =>
     matchesOrderFilters(o, filters)
   );
+  return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
 }
 
 export async function getOrderById(orderId, authContext) {
@@ -553,12 +587,13 @@ export async function getOrderById(orderId, authContext) {
       orderId,
       advPayRes.rows.map((a) => ({ ...a, date: isoDateOnly(a.date), createdAt: isoTimestamp(a.created_at) }))
     );
-    return enrichOrderCollection(
+    const detailedOrder = enrichOrderCollection(
       [mapPgOrderRow(row, itemsRes.rows, histRes.rows)],
       invoiceMap,
       advPaymentsMap,
       actor
     )[0];
+    return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
   }
 
   const db = readJsonDatabase();
@@ -587,7 +622,8 @@ export async function getOrderById(orderId, authContext) {
   const advPaymentsMap = new Map([
     [orderId, (db.orderAdvancePayments || []).filter((a) => a.orderId === orderId)],
   ]);
-  return enrichOrderCollection([order], invoiceMap, advPaymentsMap, actor)[0];
+  const detailedOrder = enrichOrderCollection([order], invoiceMap, advPaymentsMap, actor)[0];
+  return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
 }
 
 export async function createCustomerOrder(payload, authContext) {
