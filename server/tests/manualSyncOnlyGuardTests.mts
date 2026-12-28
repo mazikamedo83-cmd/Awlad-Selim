@@ -31,7 +31,10 @@ test('1. DataContext performs no background push/pull; all business synchronizat
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not keep a background delta-sync runner');
   assert.ok(ctx.includes('window.setInterval(pullServerUpdates, AUTO_SYNC_INTERVAL_MS)'), 'Only the guarded Windows pull-only refresh may use a timer');
   assert.ok(!ctx.includes('runAutoDeltaTick'), 'No general background delta push/pull runner may remain');
-  assert.ok(ctx.includes('Connectivity is observed for status display only'), 'Network listeners may update connectivity status only');
+  assert.ok(ctx.includes('Connectivity is observed for status display.'), 'Network listeners may update connectivity status only');
+  const connectivityEffect = ctx.slice(ctx.indexOf('const unsubscribeNet = subscribeNetworkStatus'), ctx.indexOf('return () => unsubscribeNet()'));
+  assert.ok(connectivityEffect.includes('setIsServerReachable(connected)'), 'Connectivity listener may update reachability state');
+  assert.ok(!/triggerTechnicalOutboxSync|runAutoDeltaTick|sendPending|pushDelta/.test(connectivityEffect), 'Connectivity listener must never trigger synchronization');
   assert.ok(ctx.includes('mode: \'send_only\''), 'Send must remain an explicit send-only action');
   assert.ok(ctx.includes('mode: \'receive_only\''), 'Receive must remain an explicit receive-only action');
   assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain disabled');
