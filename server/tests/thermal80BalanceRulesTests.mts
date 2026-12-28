@@ -332,9 +332,9 @@ await test('Case 5: Credit balance (< 0) is NEVER treated as debt on previous or
     { products, productGroups: groups, categories, previousBalance: -400, currentBalance: -100, lang: 'ar' }
   );
   const custHtml5a = buildCustomerConsolidatedHtml(bundleCredit.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
-  assert.ok(!custHtml5a.includes('<span>الرصيد السابق</span>'), 'Credit balance must NOT show as previous debt');
+  assert.ok(custHtml5a.includes('الرصيد السابق — رصيد دائن للعميل'), 'Credit balance must be labeled as customer credit');
   assert.ok(custHtml5a.includes('<span>المتبقي من الفاتورة</span>'), 'Unpaid invoice remaining must show');
-  assert.ok(!custHtml5a.includes('<span>الرصيد الحالي بعد الفاتورة</span>'), 'Remaining credit balance must NOT show as debt');
+  assert.ok(custHtml5a.includes('الرصيد الحالي بعد الفاتورة — رصيد دائن للعميل'), 'Current credit must be labeled as customer credit');
   assert.ok(!custHtml5a.includes('-400.00'));
   assert.ok(!custHtml5a.includes('-100.00'));
 
@@ -344,9 +344,9 @@ await test('Case 5: Credit balance (< 0) is NEVER treated as debt on previous or
     { products, productGroups: groups, categories, previousBalance: -400, currentBalance: 100, lang: 'ar' }
   );
   const custHtml5b = buildCustomerConsolidatedHtml(bundleFlip.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
-  assert.ok(!custHtml5b.includes('<span>الرصيد السابق</span>'), 'Credit balance must NOT show as previous debt');
+  assert.ok(custHtml5b.includes('الرصيد السابق — رصيد دائن للعميل'), 'Previous credit must be labeled as customer credit');
   assert.ok(custHtml5b.includes('<span>المتبقي من الفاتورة</span>'));
-  assert.ok(custHtml5b.includes('<span>الرصيد الحالي بعد الفاتورة</span>'), 'Positive balance after invoice must show');
+  assert.ok(custHtml5b.includes('الرصيد الحالي بعد الفاتورة — مديونية على العميل'), 'Positive balance after invoice must be labeled as customer debt');
   assert.ok(custHtml5b.includes('100.00'));
 
   // 5c: DualInvoicePrintModal accounts for appliedAdvanceAmount when deriving previousBalance
