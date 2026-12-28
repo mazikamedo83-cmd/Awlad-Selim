@@ -1030,9 +1030,11 @@ function pushJsonCustodyLedger(db, payload) {
   if (payload.clientUuid && db.repCustodyLedger.some((e) => e.clientUuid === payload.clientUuid)) {
     return null;
   }
+  const id = generateServerId('CLD');
+  const entryNumber = formatYearDocNo('CL', nextJsonSeq(db, 'custodyEntryNo'));
   const entry = {
-    id: generateServerId('CLD'),
-    entryNumber: formatYearDocNo('CL', nextJsonSeq(db, 'custodyEntryNo')),
+    id,
+    entryNumber,
     sourceKey: payload.sourceKey || null,
     clientUuid: payload.clientUuid || null,
     representativeId: payload.representativeId,
@@ -1049,8 +1051,8 @@ function pushJsonCustodyLedger(db, payload) {
     relatedInvoiceId: payload.relatedInvoiceId || null,
     relatedInvoiceNumber: payload.relatedInvoiceNumber || '',
     relatedDocType: payload.relatedDocType || '',
-    relatedDocId: payload.relatedDocId || entry.id,
-    relatedDocNumber: payload.relatedDocNumber || entry.entryNumber,
+    relatedDocId: payload.relatedDocId || id,
+    relatedDocNumber: payload.relatedDocNumber || entryNumber,
     relatedCustomerId: payload.relatedCustomerId || null,
     relatedCustomerName: payload.relatedCustomerName || '',
     relatedExpenseId: payload.relatedExpenseId || null,
