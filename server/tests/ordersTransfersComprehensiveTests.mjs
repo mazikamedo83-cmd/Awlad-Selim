@@ -409,7 +409,7 @@ async function runSuite(label, isPg) {
 
       const afterBoot = await getBootstrap(baseUrl, adminToken);
       const cb = afterBoot.cashboxes.find((c) => c.id === cbMainId);
-      assert.equal(cb.currentBalance, 1050, 'Cashbox reflects exactly 50 collected');
+      assert.equal(cb.currentBalance, 50, 'New cashbox starts at zero and reflects only the 50 actually collected');
     });
 
     // Scenario 2: Windows & Android Arabic/English aliases parity
