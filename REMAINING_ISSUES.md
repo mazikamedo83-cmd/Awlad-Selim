@@ -186,6 +186,14 @@
 - Tests have not been run; visual print verification remains pending.
 
 
+## 2026-12-28 — Unified print page-fit settings across roles
+
+- The customer print layout is now the shared page-fit source for customer, representative, and admin print jobs: paper margins, font sizes, line height, row height, spacing, alignment, wrapping, and logo sizing are resolved consistently.
+- Representative/customer content remains distinct: role-specific table column widths and custom designer elements are preserved; admin custom elements remain isolated.
+- Added a regression test with deliberately conflicting representative margins/font sizes to ensure all roles inherit the same page geometry while representative columns remain role-specific.
+- This addresses configuration drift between print roles; it does not prove every real printer/driver renders every document without clipping. Physical A4/80mm/58mm print validation and the full test suite remain pending.
+- Commits: `89bcf3b5ff82ed5b543a58093e306884ad043a9a`, `ca9f0f9a5ae1e96e6e3115e2d6e1142cf7ca57a9`.
+
 ## 2026-12-28 — Custom print, PDF, and CSV positive-only display follow-up
 
 - Audited custom renderers that bypass the shared locale formatter: `PrintDocument.tsx`, `PdfExporter.ts`, `ExcelExporter.ts`, and the customer invoice HTML branch in `dualInvoicePrint.ts`.
