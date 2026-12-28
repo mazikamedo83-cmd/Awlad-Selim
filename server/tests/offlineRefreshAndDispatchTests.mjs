@@ -213,6 +213,7 @@ await test('Scenario 20: Representative settlement sends are serialized across P
   assert.ok(unlockAt > snapshotAt, 'Release the representative lock after the send flow');
   const retryCheckAt = settlementStore.indexOf('duplicateAfterLock', lockAt);
   assert.ok(retryCheckAt > lockAt && retryCheckAt < snapshotAt, 'Recheck same-key retries after waiting for the representative lock');
+  assert.ok(settlementStore.includes('pgSendLockClient.release(releaseError || undefined)'), 'A session whose lock cleanup fails must be discarded instead of returned to the pool');
   assert.match(settlementStore, /\['tejarty-rep-send-all', String\(actor\.id\)\]/);
   assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(\)/);
 });
@@ -227,6 +228,7 @@ await test('Scenario 21: Dispatch UUID collisions are rejected before applying o
   const lockBody = dispatchStore.slice(lockStart, lockEnd);
   assert.ok(lockBody.includes('pg_advisory_lock(hashtext($1), hashtext($2))'));
   assert.ok(lockBody.includes('pg_advisory_unlock_all()'));
+  assert.ok(lockBody.includes('pgLockClient.release(releaseError || undefined)'), 'Dispatch lock sessions must be discarded when cleanup fails');
   assert.ok(dispatchStore.includes("['tejarty-dispatch-key', key]"));
   const sendStart = dispatchStore.indexOf('export async function createAndSendDispatchBatch');
   const preflightAt = dispatchStore.indexOf('await assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, user)', sendStart);
