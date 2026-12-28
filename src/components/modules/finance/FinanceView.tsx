@@ -1531,7 +1531,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
               exportValue: (cb) => (cb.balanceHidden ? t('محجوب', 'Hidden') : Number(cb.currentBalance ?? 0)),
               render: (cb) => (
                 <span className="font-mono text-sm font-black text-blue-950 tabular-nums">
-                  {cb.balanceHidden ? t('محجوب', 'Hidden') : `${formatLocaleNumber(cb.currentBalance ?? 0)} ${t(settings.currency)}`}
+                  {cb.balanceHidden
+                    ? t('محجوب', 'Hidden')
+                    : `${formatLocaleNumber(cb.currentBalance ?? 0)} ${t(settings.currency)} — ${Number(cb.currentBalance ?? 0) < -0.005 ? t('عجز بالخزينة', 'Cashbox deficit') : t('متاح بالخزينة', 'Available cash')}`}
                 </span>
               ),
             },
