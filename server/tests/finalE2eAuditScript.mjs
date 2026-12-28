@@ -77,6 +77,9 @@ try {
   db.customers = [
     { id: 'cust-1', userId: 'u-cust1', name: 'متجر الهدى', shopName: 'متجر الهدى', phone: '01111111111', currentBalance: 5000, creditLimit: 50000, allowCredit: true, defaultSaleChannel: 'wholesale', accountStatus: 'active', status: 'active', createdAt: now },
   ];
+  db.customerMinOrderOverrides = [
+    { customerId: 'cust-1', minOrderAmount: 1000, isExempt: false, isTargeted: true, updatedAt: now },
+  ];
   db.cashboxes = [
     { id: 'cb-drawer', name: 'الدرج', code: 'CB-DRAWER', subtype: 'drawer', accountType: 'cashbox', openingBalance: 20000, currentBalance: 20000, isDefault: true, isActive: true, status: 'active', createdAt: now },
     { id: 'cb-rep-1', name: 'عهدة أحمد مندوب', code: 'CB-REP-1', subtype: 'rep_cashbox', accountType: 'cashbox', representativeId: 'rep-1', openingBalance: 0, currentBalance: 0, isDefault: false, isActive: true, status: 'active', createdAt: now },

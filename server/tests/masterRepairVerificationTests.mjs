@@ -128,6 +128,11 @@ async function runMasterRepairSuite(label) {
       });
       assert.equal(cbRes.status, 201);
       cbMainId = cbRes.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: cbMainId, amount: 10000, category: 'إيداع فعلي لتمويل اختبار الإلغاء' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       // Two reps to verify rep ownership on invoice edit
       const rep1User = await req(baseUrl, 'POST', '/api/admin/users', {

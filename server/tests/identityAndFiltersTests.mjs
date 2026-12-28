@@ -208,14 +208,13 @@ async function runSuite(modeLabel, pgPool = null) {
       const c1IdentityId = c1.json.customer.identityId;
       assert.ok(c1IdentityId);
 
-      // Creating customer B with allowPhoneOverlap shares phone cleanly without merging identities
+      // Mandatory cross-record phone uniqueness cannot be bypassed by the legacy overlap flag.
       const c2 = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
         body: { name: 'ماركت الأخوة', phone: '01055566677', allowPhoneOverlap: true, openingBalance: 0 },
       });
-      assert.equal(c2.status, 201);
-      cust2Id = c2.json.customer.id;
-      assert.notEqual(c2.json.customer.identityId, c1IdentityId, 'Shared-phone distinct customers remain separate identities');
+      assert.equal(c2.status, 409, 'Duplicate phone must be rejected even when allowPhoneOverlap is submitted');
+      assert.equal(c2.json.customer, undefined, 'Rejected duplicate must not create another customer identity');
 
       // Mobile customer self-registration links to existing user/customer safely or creates dedicated customer identity
       const regCust = await req(baseUrl, 'POST', '/api/auth/register', {

@@ -313,6 +313,13 @@ async function runModeSuite(modeLabel, usePg) {
       assert.equal(snap.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId], 80);
       assert.equal(snap.cashboxes.find((c) => c.id === tightCashboxId).currentBalance, 0);
 
+      // Fund the cashbox explicitly only after proving the zero-balance guard.
+      const fundTightCashbox = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: tightCashboxId, amount: 100, category: 'إيداع فعلي لاختبار حد المرتجعات' },
+      });
+      assert.equal(fundTightCashbox.status, 201, JSON.stringify(fundTightCashbox.json));
+
       // Submit a Rep sales return request for 120 cash, then admin attempts approve -> MUST fail 409 INSUFFICIENT_CASHBOX
       const srrRes = await req(baseUrl, 'POST', '/api/invoices/sales-return-requests', {
         token: repToken,

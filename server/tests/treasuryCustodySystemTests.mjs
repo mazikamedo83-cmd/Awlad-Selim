@@ -97,7 +97,10 @@ async function seedMode(mode) {
     setInjectedPool(null);
     setPgActive(false);
     const db = createEmptyDatabaseState();
-    db.cashboxes.push({ id: 'cb-main', name: 'الخزينة الرئيسية التاريخية', type: 'cashbox', subtype: 'main_cashbox', accountCode: 'CB-0001', openingBalance: 50000, currentBalance: 50000, isPrimary: true, isDefault: true, isSystem: false, status: 'active' });
+    const historicalMain = { id: 'cb-main', name: 'الخزينة الرئيسية التاريخية', type: 'cashbox', subtype: 'main_cashbox', accountCode: 'CB-0001', openingBalance: 50000, currentBalance: 50000, isPrimary: true, isDefault: true, isSystem: false, status: 'active' };
+    const existingMainIndex = db.cashboxes.findIndex((cashbox) => cashbox.id === historicalMain.id);
+    if (existingMainIndex >= 0) Object.assign(db.cashboxes[existingMainIndex], historicalMain);
+    else db.cashboxes.push(historicalMain);
     db.representatives.push(
       { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001' },
       { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002' }
@@ -135,7 +138,7 @@ async function seedMode(mode) {
   await pool.query(
     `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status)
      VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 'CB-0001', 'main_cashbox', 50000, 50000, TRUE, FALSE, 'active')
-     ON CONFLICT (id) DO NOTHING`
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type, account_code = EXCLUDED.account_code, subtype = EXCLUDED.subtype, opening_balance = EXCLUDED.opening_balance, current_balance = EXCLUDED.current_balance, is_default = EXCLUDED.is_default, is_system = EXCLUDED.is_system, status = EXCLUDED.status`
   );
   await pool.query(
     `INSERT INTO users (id, username, full_name, password_hash, role, is_active)
