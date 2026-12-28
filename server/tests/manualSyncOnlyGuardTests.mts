@@ -103,4 +103,16 @@ test('6. QR / pairing / mobile components do not auto-trigger push/pull sync', (
   }
 });
 
-console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/6)!\n`);
+test('7. Server dispatch-batch guard fails closed and checks all historical batch bindings', () => {
+  const serverSync = read('server/routes/sync.js');
+  const guardStart = serverSync.indexOf('async function loadBoundDispatchOperationIds()');
+  const guardEnd = serverSync.indexOf('\nfunction checkAutoPushGuard', guardStart);
+  assert.ok(guardStart >= 0 && guardEnd > guardStart, 'Authoritative server dispatch guard must exist');
+  const guard = serverSync.slice(guardStart, guardEnd);
+  assert.ok(!/LIMIT\\s+1000/i.test(guard), 'Every historical dispatch batch must be checked');
+  assert.ok(guard.includes('SYNC_DISPATCH_GUARD_UNAVAILABLE'), 'A failed lookup must stop technical sync with a dedicated error');
+  assert.ok(guard.includes('throw new AppError(\\n      503'), 'The guard must fail closed with HTTP 503');
+  assert.ok(!guard.includes('return bound;\\n  } catch'), 'Database/index errors must never return an empty allow-all set');
+});
+
+console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/7)!\n`);

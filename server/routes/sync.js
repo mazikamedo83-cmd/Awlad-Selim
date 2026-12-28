@@ -1406,26 +1406,37 @@ async function loadBoundDispatchOperationIds() {
   try {
     if (await isPgMode()) {
       const pool = getPool();
+      // Read every server-bound operation ID. A row limit can leave older manual batches
+      // outside the guard and allow their operations to be replayed through technical sync.
       const res = await pool.query(
-        'SELECT operation_ids FROM sync_dispatch_batches WHERE operation_ids IS NOT NULL LIMIT 1000'
+        'SELECT operation_ids FROM sync_dispatch_batches WHERE operation_ids IS NOT NULL'
       );
       for (const row of res.rows || []) {
-        const ids = Array.isArray(row.operation_ids) ? row.operation_ids : [];
-        for (const id of ids) {
+        if (!Array.isArray(row.operation_ids)) {
+          throw new Error('Invalid dispatch operation_ids data');
+        }
+        for (const id of row.operation_ids) {
           if (id) bound.add(String(id));
         }
       }
     } else {
       const db = readJsonDatabase();
       for (const batch of db.syncDispatchBatches || []) {
-        const ids = Array.isArray(batch?.operationIds) ? batch.operationIds : [];
-        for (const id of ids) {
+        if (!Array.isArray(batch?.operationIds)) {
+          throw new Error('Invalid dispatch operationIds data');
+        }
+        for (const id of batch.operationIds) {
           if (id) bound.add(String(id));
         }
       }
     }
   } catch {
-    // Non-fatal fallback: explicit hold/batch/role/context checks still enforce protection
+    // Never fail open: without the authoritative batch index, technical sync must stop.
+    throw new AppError(
+      503,
+      'تعذر التحقق من دفعات الإرسال اليدوي؛ تم إيقاف المزامنة التقنية لحماية المعاملات.',
+      'SYNC_DISPATCH_GUARD_UNAVAILABLE'
+    );
   }
   return bound;
 }
