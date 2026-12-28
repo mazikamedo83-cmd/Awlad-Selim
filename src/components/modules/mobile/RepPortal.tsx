@@ -3141,8 +3141,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         if (res.success) {
           const collectedCustId = depCustomerId;
           const docNumber = `COL-${Date.now().toString().slice(-6)}`;
-          const methodLabel =
-            snapshotMethod === 'bank' ? t('تحويل بنكي', 'Bank Transfer') : snapshotMethod === 'cheque' ? t('شيك', 'Cheque') : t('نقدي', 'Cash');
+          const methodLabel = t('نقدي', 'Cash');
           setDepAmount('');
           setDepInvoiceId('');
           setDepNotes('');
