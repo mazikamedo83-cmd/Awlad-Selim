@@ -5038,6 +5038,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     'confirm_custody_receipt',
     'record_custody_delivery',
     'record_custody_return',
+    'execute_cash_operation',
   ]);
 
   // Representative commercial operations are held until explicit manual Send; other roles perform direct user-initiated saves
@@ -7466,7 +7467,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCbTransfer();
     }
     try {
@@ -7503,7 +7504,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       await queueLocalExp();
       return;
     }
@@ -8672,7 +8673,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCashOp();
     }
     try {
