@@ -11100,7 +11100,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       {/* ==================== CUSTODY & TRANSFERS ==================== */}
       {(activeTab === 'custody' || activeTab === 'custody-transfer') && (
         <div className="space-y-2">
-          <div className="grid grid-cols-7 gap-1 bg-white p-1 rounded-lg border border-slate-200 text-[10px]">
+          <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 bg-white p-1 rounded-lg border border-slate-200 text-[10px]">
             {[
               { key: 'van' as const, label: t('السيارة', 'Van') },
               { key: 'items' as const, label: t(`تحويل (${myItemTransfers.length})`, `Transfer (${myItemTransfers.length})`) },
@@ -11108,7 +11108,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
               { key: 'return' as const, label: t('إرجاع مخزن', 'WH Return') },
               { key: 'cash' as const, label: t(`نقدي (${myCashTransfers.length})`, `Cash (${myCashTransfers.length})`) },
               { key: 'unified' as const, label: t('كشف موحد', 'Unified') },
-              { key: 'return-requests' as const, label: t('طلبات الإرجاع', 'Return Requests') },
+              { key: 'return-requests' as const, label: t('طلبات الإرجاع', 'Returns') },
             ].map((st) => (
               <button
                 key={st.key}
