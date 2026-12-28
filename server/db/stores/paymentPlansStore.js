@@ -662,33 +662,47 @@ export async function recordScheduledPayment(
       await client.query(`UPDATE customers SET current_balance = current_balance - $1 WHERE id = $2`, [amt, sched.customer_id]);
 
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
+      const transactionParams = [
+        txId,
+        txNumber,
+        dateStr,
+        amt,
+        resolvedCb.id,
+        resolvedCb.name,
+        nextCbBalance,
+        scheduleId,
+        sched.schedule_number,
+        sched.customer_id,
+        sched.customer_name,
+        `سداد دفعة رقم ${updatedItem.installmentNumber} من جدول ${sched.schedule_number} (${methodLabel})`,
+        String(notes || '').trim(),
+        actor.id,
+        actor.fullName || actor.username || '',
+      ];
+      const bindTransactionValue = (value) => {
+        transactionParams.push(value);
+        return `${transactionParams.length}`;
+      };
+      // Use SQL NULL for absent optional actor IDs instead of binding an untyped
+      // JavaScript null; pg-mem cannot infer the type for those nullable binds.
+      const actorIdentitySql = actorCtx.actorIdentityId
+        ? bindTransactionValue(String(actorCtx.actorIdentityId))
+        : 'NULL';
+      const actorEmployeeSql = actorCtx.actorEmployeeId
+        ? bindTransactionValue(String(actorCtx.actorEmployeeId))
+        : 'NULL';
+      const actingRole = actorCtx.actingRole || actor.role || null;
+      const actingRoleSql = actingRole
+        ? bindTransactionValue(String(actingRole).slice(0, 32))
+        : 'NULL';
+      const createdAtSql = bindTransactionValue(now);
       await client.query(
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
           category, related_doc_type, related_doc_id, related_doc_number, related_entity_id, related_entity_name, description, notes,
           created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at
-        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول','installment_schedule',$8,$9,$10,$11,$12,$13,$14,$15,CAST($16 AS VARCHAR(64)),CAST($17 AS VARCHAR(64)),$18,$19)`,
-        [
-          txId,
-          txNumber,
-          dateStr,
-          amt,
-          resolvedCb.id,
-          resolvedCb.name,
-          nextCbBalance,
-          scheduleId,
-          sched.schedule_number,
-          sched.customer_id,
-          sched.customer_name,
-          `سداد دفعة رقم ${updatedItem.installmentNumber} من جدول ${sched.schedule_number} (${methodLabel})`,
-          String(notes || '').trim(),
-          actor.id,
-          actor.fullName || actor.username || '',
-          actorCtx.actorIdentityId || null,
-          actorCtx.actorEmployeeId || null,
-          actorCtx.actingRole || actor.role || null,
-          now,
-        ]
+        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول','installment_schedule',$8,$9,$10,$11,$12,$13,$14,$15,${actorIdentitySql},${actorEmployeeSql},${actingRoleSql},${createdAtSql})`,
+        transactionParams
       );
 
       const finalRow = await client.query(`SELECT * FROM installments WHERE id = $1`, [scheduleId]);
