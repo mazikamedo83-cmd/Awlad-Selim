@@ -7882,7 +7882,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const idempotencyKey = payload.idempotencyKey || generateId('RCRQ');
       const res = await createRepCustodyReturnRequestApi({ ...payload, idempotencyKey });
-      await loadRoleScopedData();
+      // A representative's explicit request submission must not trigger an implicit receive/pull.
+      setData((prev) => ({
+        ...prev,
+        repCustodyReturnRequests: [
+          res.request,
+          ...(prev.repCustodyReturnRequests || []).filter((item) => item.id !== res.request.id),
+        ],
+      }));
       return { success: true, request: res.request };
     } catch (err: any) {
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إرسال طلب إرجاع البضاعة', 'Could not submit custody return request') };
