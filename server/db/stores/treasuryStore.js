@@ -3363,9 +3363,16 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       let linkedRepTransferId = null;
       let linkedRepTransferNumber = '';
       if (invoiceId) {
-        const invRes = await client.query(`SELECT id, invoice_number, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
+        const invRes = await client.query(`SELECT id, invoice_number, customer_id, type, status, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
         const inv = invRes.rows[0];
         if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
+        if (String(inv.customer_id || '') !== String(customer.id)) {
+          throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
+        }
+        const invoiceRemaining = round2(Math.max(0, Number(inv.remaining_amount ?? (Number(inv.grand_total || 0) - Number(inv.paid_amount || 0)))));
+        if (amount > invoiceRemaining) {
+          throw new AppError(400, 'مبلغ التحصيل يتجاوز المتبقي على الفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
+        }
         invoiceNumber = inv.invoice_number;
         if (inv.linked_rep_transfer_id) {
           linkedRepTransferId = inv.linked_rep_transfer_id;
@@ -3515,6 +3522,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
     if (invoiceId) {
       const inv = db.invoices.find((i) => i.id === invoiceId);
       if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
+      if (String(inv.customerId || '') !== String(customer.id)) {
+        throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
+      }
+      const invoiceRemaining = round2(Math.max(0, Number(inv.remainingAmount ?? (Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0)))));
+      if (amount > invoiceRemaining) {
+        throw new AppError(400, 'مبلغ التحصيل يتجاوز المتبقي على الفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
+      }
       invoiceNumber = inv.invoiceNumber;
       if (inv.linkedRepTransferId) {
         linkedRepTransferId = inv.linkedRepTransferId;
