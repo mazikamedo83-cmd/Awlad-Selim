@@ -2,14 +2,17 @@
 
 آخر مراجعة: 2026-12-28
 الفرع المعتمد للعمل: `main`
-رأس الفرع وقت المراجعة: `6a05f6b46511fd0e2c4f3f4284ff54061cacbe22`
+رأس الفرع وقت المراجعة: `c1adc4ca07d965f520a656ea7a2f30a9464db299`
 
 > **تنبيه الحالة:** هذا الملف سجل تدقيق ونواقص، وليس شهادة اكتمال. وجود شاشة أو endpoint أو اختبار يحمل اسم الميزة لا يثبت اكتمال دورة العمل على الأجهزة الفعلية. لا تُنفذ أي خطوة على قاعدة الإنتاج أثناء التطوير.
 
 ## 1. ما تم التحقق منه على رأس main
 
 - PR #11 مدموج بالفعل في `main`؛ لا توجد حاجة إلى إعادة دمجه أو التعامل معه كعمل معلّق.
-- CI run [52270609226](https://github.com/mazikamedo83-cmd/Awlad-Selim/actions/runs/52270609226) اكتمل بنجاح على commit أعلاه.
+- CI run [52270609226](https://github.com/mazikamedo83-cmd/Awlad-Selim/actions/runs/52270609226) اكتمل بنجاح على commit أقدم؛ لا يُعد إثباتًا لرأس `main` الحالي.
+- CI run [52276498547](https://github.com/mazikamedo83-cmd/Awlad-Selim/actions/runs/52276498547) مرتبط مباشرةً بالرأس الحالي `c1adc4c`، وكان ما يزال `in_progress` عند آخر تحقق في 2026-12-28؛ وظيفتا PostgreSQL 16 و18 لم تقدما نتيجة نهائية بعد.
+- تم التحقق من أن `createCashbox` يفرض `openingBalance=0` في مساري PostgreSQL وJSON، وأن اختبارات دورة التحويلات الحالية تتضمن إرسالًا جماعيًا، منع تكرار إعادة المحاولة، عزل المندوب، ومراجعة/تسوية إدارية. هذا تحقق من الكود والاختبارات، وليس تشغيلًا جديدًا لهذه السيناريوهات.
+- لا توجد artifacts في run `52276498547` عند آخر تحقق؛ لا يوجد دليل تسليم EXE أو APK/AAB من هذا التشغيل.
 - شمل CI فحص preflight، تثبيت الاعتماديات من lockfile، TypeScript، بناء الويب، مجموعات backend/reports/audit/pairing/client، فحوص Windows installer/launcher/startup، PostgreSQL 16 و18، ونسخ/استعادة وترقية/rollback لقاعدة اختبار معزولة.
 - لا يحتوي هذا الـrun على artifacts؛ لا يثبت تسليم EXE أو APK/AAB.
 - Workflow الإنتاج `.github/workflows/tejarty-production-release.yml` يعمل يدويًا فقط بعد اختيار `PUBLISH`، ويتطلب أسرار توقيع Android. لم يثبت تشغيل Release إنتاجي أو نشره.
