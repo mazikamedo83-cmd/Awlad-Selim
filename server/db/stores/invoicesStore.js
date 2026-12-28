@@ -7120,12 +7120,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
 
         const stRes = await client.query(`SELECT allow_negative_stock FROM system_settings LIMIT 1`);
         const allowNeg = Boolean(stRes.rows[0]?.allow_negative_stock) && Boolean(actor?.permissions?.canAllowNegativeInventory);
-        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
-          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
-        }
-        const refundType = isRepApprover
-          ? 'balance'
-          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
+        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
