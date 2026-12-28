@@ -904,6 +904,12 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(stOut.status, 200);
 
+      const stDelivered = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: repAToken,
+        body: { stage: 'delivered' },
+      });
+      assert.equal(stDelivered.status, 200, JSON.stringify(stDelivered.json));
+
       const stCollected = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: repAToken,
         body: { stage: 'collected', collectedAmount: 30, cashboxId: cb2Id },
