@@ -450,6 +450,7 @@ async function runSuite(modeName, setupFn) {
       const customerInvoice = customerInvoicesRes.json.invoices.find((invoice) => invoice.id === invoice1.id);
       assert.ok(customerInvoice, 'Customer invoice list must include the invoice');
       assert.equal(customerInvoice.salesRouteId, undefined, 'Customer invoice response must hide route ID');
+      assert.equal(customerInvoice.representativeId, undefined, 'Customer invoice response must hide representative ID');
       assert.equal(customerInvoice.representativeName, undefined, 'Customer invoice response must hide representative identity');
     });
 
