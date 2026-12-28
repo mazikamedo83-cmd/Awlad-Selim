@@ -19,6 +19,7 @@ import type { Invoice } from '../../types';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
+  buildLastThreeActualSellingPrices,
   buildRepPreparationHtml,
   resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
@@ -180,6 +181,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     return { previousBalance, currentBalance };
   }, [invoice, customerRecord]);
 
+  const lastThreePricesByProduct = useMemo(
+    () => (invoice ? buildLastThreeActualSellingPrices(invoices, invoice) : undefined),
+    [invoices, invoice]
+  );
+
   const bundle = useMemo(() => {
     if (!invoice) return null;
     return buildDualInvoiceDocuments(invoice, {
@@ -216,6 +222,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       },
       previousBalance: realBalances.previousBalance,
       currentBalance: realBalances.currentBalance,
+      lastThreePricesByProduct,
       lang,
       currencyLabel: t(settings.currency),
       groupBy: 'group',
@@ -238,6 +245,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     settings.currency,
     realBalances.previousBalance,
     realBalances.currentBalance,
+    lastThreePricesByProduct,
     lang,
     settings.currency,
     t,
