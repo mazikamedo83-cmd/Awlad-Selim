@@ -372,7 +372,7 @@ async function runSuite(label, isPg) {
         body: { status: 'out_for_delivery', sourcePlatform: 'android' },
       });
       assert.equal(repDispatchBlocked.status, 403);
-      assert.equal(repDispatchBlocked.json.code, 'FORBIDDEN_STAGE_BY_REP');
+      assert.equal(repDispatchBlocked.json.code, 'FORBIDDEN_DISPATCH_BY_REP');
       const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
         token: adminToken,
         body: { status: 'out_for_delivery', deliveryNotes: 'تم خروج الطلب للتوصيل' },
