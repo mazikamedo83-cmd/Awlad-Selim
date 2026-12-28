@@ -363,6 +363,7 @@ await test('7. DualInvoicePrintModal wires exact preview HTML and format key cle
   assert.ok(printDocumentSrc.includes('Math.abs(Number(n || 0)).toFixed(2)'), 'PrintDocument money amounts must render as positive magnitudes');
   assert.ok(printDocumentSrc.includes('رصيد دائن للعميل'), 'PrintDocument must label customer credit');
   assert.ok(printDocumentSrc.includes('مديونية على العميل'), 'PrintDocument must label customer debt');
+  assert.ok(printDocumentSrc.includes("t('ماعليكش حاجة', 'Nothing Due')"), 'Zero customer balance must say nothing is due');
   assert.ok(!printDocumentSrc.includes('-{fmtMoney(fin.discountTotal)}'), 'PrintDocument discounts must not render a minus sign');
 
   const excelExpSrc = fs.readFileSync(path.join(root, 'src/components/common/ExcelExporter.ts'), 'utf8');
