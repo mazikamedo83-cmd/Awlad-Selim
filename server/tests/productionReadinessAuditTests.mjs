@@ -891,16 +891,23 @@ async function runDualModeSuite(modeName) {
         body: { stage: 'preparing' },
       });
       assert.equal(preparingForDelivery.status, 200);
-      const readyForDelivery = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
-        token: managerToken,
-        body: { stage: 'ready_for_delivery' },
-      });
-      assert.equal(readyForDelivery.status, 200);
-
-      // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
       const stOut = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: managerToken,
+        body: { stage: 'out_for_delivery' },
+      });
+      assert.equal(stOut.status, 200);
+
+      // Rep records delivery outcome only after the admin has dispatched the order.
+      const repCannotDispatch = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: repAToken,
         body: { stage: 'out_for_delivery' },
+      });
+      assert.equal(repCannotDispatch.status, 403);
+
+      // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
+      const stOutRepCheck = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: repAToken,
+        body: { stage: 'delivered' },
       });
       assert.equal(stOut.status, 200);
 
