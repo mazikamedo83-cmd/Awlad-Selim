@@ -71,8 +71,9 @@ function sanitizeCustomerOrderForResponse(row) {
   if (!row || typeof row !== 'object') return row;
   const safe = { ...row };
   for (const key of [
-    'representativeId', 'representative_id', 'representativeName', 'representative_name',
-    'deliveryRepId', 'delivery_rep_id', 'deliveryRepName', 'delivery_rep_name',
+    'representativeId', 'representative_id', 'representativeName', 'representative_name', 'representativePhone', 'representative_phone', 'representative',
+    'deliveryRepId', 'delivery_rep_id', 'deliveryRepName', 'delivery_rep_name', 'deliveryRepPhone', 'delivery_rep_phone',
+    'driverName', 'driver_name', 'driverPhone', 'driver_phone', 'assignedRepPhone', 'assigned_rep_phone', 'assignedByName', 'assigned_by_name', 'approvedByName', 'approved_by_name',
     'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name',
     'routeId', 'route_id', 'routeName', 'route_name',
     'assignedRepId', 'assigned_rep_id', 'assignedRepName', 'assigned_rep_name',
@@ -113,8 +114,8 @@ function sanitizeCustomerInvoiceForResponse(row) {
   if (!row || typeof row !== 'object') return row;
   const safe = { ...row };
   for (const key of [
-    'representativeId', 'representative_id', 'representativeName', 'representative_name',
-    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name',
+    'representativeId', 'representative_id', 'representativeName', 'representative_name', 'representativePhone', 'representative_phone', 'representative',
+    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name', 'routeId', 'route_id', 'routeName', 'route_name',
     'createdByUserId', 'created_by_user_id', 'issuedBy', 'issued_by',
   ]) delete safe[key];
   return safe;
