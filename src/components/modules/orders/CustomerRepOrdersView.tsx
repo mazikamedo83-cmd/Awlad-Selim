@@ -194,7 +194,7 @@ export const CustomerRepOrdersView: React.FC = () => {
     return {
       pending: customerItemOrders.filter((o) => o.status === 'pending').length,
       inProgress: customerItemOrders.filter((o) => ['under_review', 'approved', 'invoiced'].includes(o.status)).length,
-      delivery: customerItemOrders.filter((o) => ['preparing', 'rep_assigned', 'out_for_delivery'].includes(o.status)).length,
+      delivery: customerItemOrders.filter((o) => ['preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery'].includes(o.status)).length,
       done: customerItemOrders.filter((o) => ['delivered', 'collected', 'closed'].includes(o.status)).length,
     };
   }, [customerItemOrders]);
@@ -703,11 +703,11 @@ export const CustomerRepOrdersView: React.FC = () => {
                 )}
 
                 {canManageSales &&
-                  ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(
+                  ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(
                     ord.status
                   ) && (
                     <>
-                      {['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
+                      {['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -759,7 +759,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                           </button>
                         </>
                       )}
-                      {!ord.invoiceId && ['approved', 'preparing', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
+                      {!ord.invoiceId && ['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
                         <button
                           type="button"
                           disabled={busy}
@@ -810,7 +810,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                 </button>
               </div>
               {canManageSales &&
-                ['approved', 'invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
+                ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
                   <details className="group">
                     <summary className="h-8 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center cursor-pointer list-none select-none">
                       {t('مراحل التسليم المتقدمة (اختياري)', 'Advanced Delivery Stages (Optional)')}
