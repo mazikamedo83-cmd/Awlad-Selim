@@ -173,6 +173,10 @@ try {
 
   await test('10. CLI rejects unknown cmd, unknown flag, and typo --mode without DB pool', async () => {
     const cliPath = path.resolve('scripts/pg-backup-restore.mjs');
+    const cliSource = fs.readFileSync(cliPath, 'utf8');
+    const actualDbGuardIndex = cliSource.indexOf("SELECT current_database() AS database_name");
+    const schemaInitIndex = cliSource.indexOf('await initializeSchema(pool);', actualDbGuardIndex);
+    assert.ok(actualDbGuardIndex >= 0 && schemaInitIndex > actualDbGuardIndex, 'CLI must verify the connected database before initializeSchema can mutate it');
     const file = makeSnapshotFile('cli-valid.json', basePayload);
 
     const badMode = spawnSync(process.execPath, [cliPath, 'restore', '--file', file, '--mode', 'typo_mode'], {
