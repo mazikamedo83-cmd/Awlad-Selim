@@ -328,6 +328,10 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(wysiwygSrc.includes('waitForElementAssetsReady'));
   assert.ok(wysiwygSrc.includes('afterprint'));
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
+  assert.ok(
+    wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
+    'Print sanitizer must inspect the captured root element as well as descendants'
+  );
 
   const mainCjs = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(mainCjs.includes('paintWhenInitiallyHidden: true'), 'Electron hidden print window must paint');
