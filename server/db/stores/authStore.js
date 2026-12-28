@@ -763,6 +763,20 @@ export async function bootstrapAdmin(
   });
 }
 
+function sanitizeCustomerProfileForSelf(profile) {
+  if (!profile || typeof profile !== 'object') return profile || null;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    assignedRepId: _assignedRepId,
+    assignedRep: _assignedRep,
+    proposedRouteId: _proposedRouteId,
+    routeAssignmentStatus: _routeAssignmentStatus,
+    ...safeProfile
+  } = profile;
+  return safeProfile;
+}
+
 async function resolveLinkedProfilesPg(clientOrPool, user) {
   let customerProfile = null;
   let representativeProfile = null;
@@ -771,29 +785,7 @@ async function resolveLinkedProfilesPg(clientOrPool, user) {
   if (user.role === 'customer') {
     const custRes = await clientOrPool.query('SELECT * FROM customers WHERE user_id = $1 LIMIT 1', [user.id]);
     if (custRes.rows[0]) {
-      customerProfile = mapPgCustomerRow(custRes.rows[0]);
-      if (customerProfile?.salesRouteId) {
-        const srRes = await clientOrPool.query(
-          'SELECT name FROM sales_routes WHERE id = $1 LIMIT 1',
-          [customerProfile.salesRouteId]
-        );
-        if (srRes.rows[0]) {
-          customerProfile.salesRouteName = srRes.rows[0].name;
-        }
-      }
-      if (customerProfile?.assignedRepId) {
-        const repRes = await clientOrPool.query(
-          'SELECT id, name, phone FROM representatives WHERE id = $1 LIMIT 1',
-          [customerProfile.assignedRepId]
-        );
-        if (repRes.rows[0]) {
-          customerProfile.assignedRep = {
-            id: repRes.rows[0].id,
-            name: repRes.rows[0].name,
-            phone: repRes.rows[0].phone || '',
-          };
-        }
-      }
+      customerProfile = sanitizeCustomerProfileForSelf(mapPgCustomerRow(custRes.rows[0]));
     } else if (String(user.notes || '').includes(CUSTOMER_PHONE_CONFLICT_MARKER)) {
       linkWarning = CUSTOMER_PHONE_CONFLICT_WARNING;
     } else {
@@ -838,22 +830,7 @@ function resolveLinkedProfilesJson(db, user) {
   if (user.role === 'customer') {
     const cust = db.customers.find((c) => c.userId === user.id);
     if (cust) {
-      const cloned = structuredClone(cust);
-      if (cloned.salesRouteId) {
-        const route = (db.salesRoutes || []).find((r) => r && r.id === cloned.salesRouteId);
-        if (route) cloned.salesRouteName = route.name;
-      }
-      if (cloned.assignedRepId) {
-        const rep = (db.representatives || []).find((r) => r.id === cloned.assignedRepId);
-        if (rep) {
-          cloned.assignedRep = {
-            id: rep.id,
-            name: rep.name,
-            phone: rep.phone || '',
-          };
-        }
-      }
-      customerProfile = cloned;
+      customerProfile = sanitizeCustomerProfileForSelf(structuredClone(cust));
     } else if (String(user.notes || '').includes(CUSTOMER_PHONE_CONFLICT_MARKER)) {
       linkWarning = CUSTOMER_PHONE_CONFLICT_WARNING;
     } else {
