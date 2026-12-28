@@ -905,12 +905,6 @@ async function runDualModeSuite(modeName) {
       assert.equal(repCannotDispatch.status, 403);
 
       // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
-      const stOutRepCheck = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
-        token: repAToken,
-        body: { stage: 'delivered' },
-      });
-      assert.equal(stOut.status, 200);
-
       const stDelivered = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: repAToken,
         body: { stage: 'delivered' },
