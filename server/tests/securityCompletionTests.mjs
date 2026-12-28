@@ -86,6 +86,19 @@ function extractCookieHeader(setCookies) {
     .join('; ');
 }
 
+await test('0. Customer price-history authorization failures never fall back to local cached invoices', async () => {
+  const dataContextSource = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
+  assert.ok(dataContextSource.includes("import {\n  apiRequest,\n  ApiError,"));
+  assert.ok(dataContextSource.includes('error instanceof ApiError'));
+  assert.ok(dataContextSource.includes('[401, 403, 404, 429].includes(error.status)'));
+  assert.ok(dataContextSource.includes("error.code === 'FORBIDDEN_PRICE_HISTORY'"));
+  const denyGuard = dataContextSource.indexOf('[401, 403, 404, 429].includes(error.status)');
+  const localFallback = dataContextSource.indexOf('return deriveCustomerPriceHistoryFromLocalData({', denyGuard);
+  assert.ok(denyGuard >= 0 && localFallback > denyGuard, 'Permission-denied branch must be checked before local fallback');
+  const deniedBranch = dataContextSource.slice(denyGuard, localFallback);
+  assert.ok(deniedBranch.includes('return {};'), 'Denied requests must return an empty price-history result');
+});
+
 console.log('\n=== Backend Security, Concurrency, CORS, HTTPS, Cookie/CSRF, Orders & Reports RBAC Completion Tests ===');
 
 // --- Suite A: PostgreSQL Concurrent Bootstrap & Registration (pg-mem) ---
