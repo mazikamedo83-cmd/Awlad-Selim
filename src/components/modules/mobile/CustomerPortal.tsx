@@ -322,7 +322,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     } catch {
       setFeedback({ type: 'warning', text: t('تعذر حفظ نسخة محلية من السلة على هذا الجهاز. أرسل الطلب قبل إغلاق التطبيق.', 'Could not save a local cart copy on this device. Submit the order before closing the app.') });
     }
-  }, [currentCustomerId, cartHydratedForCustomerId, cartItems, orderNotes]);
+  }, [currentCustomerId, cartHydratedForCustomerId, cartItems, orderNotes, t]);
 
   const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
     const items: TaxonomyMediaItem[] = [];
