@@ -12,7 +12,7 @@ process.env.JWT_SECRET = 'geo_sales_routes_test_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { EGYPT_GOVERNORATES, GEO_GOVERNORATES, GEO_CITIES, GEO_NEIGHBORHOODS, findStaticGovernorate, findStaticCity, findStaticNeighborhood } = await import('../utils/egyptLocations.js');
+const { EGYPT_GOVERNORATES, GEO_GOVERNORATES, GEO_CITIES, GEO_NEIGHBORHOODS, findStaticGovernorate, findStaticCity, findStaticNeighborhood, getDistrictsForGovernorate } = await import('../utils/egyptLocations.js');
 
 let passed = 0;
 
@@ -118,8 +118,11 @@ async function runSuite(modeName, setupFn) {
 
       const sourceDistrict = findStaticCity('EG1209');
       assert.equal(sourceDistrict?.name, 'مركز دكرنس', 'Source district ID must resolve');
+      assert.equal(findStaticCity('EG1209', 'EG12')?.id, sourceDistrict?.id, 'Source governorate and district IDs must resolve together');
+      assert.ok(getDistrictsForGovernorate('EG12').includes('مركز دكرنس'), 'District list must accept source governorate IDs');
       const sourceShiyakha = findStaticNeighborhood('EG120918');
       assert.equal(sourceShiyakha?.name, 'الجزيره', 'Source shiyakha ID must resolve');
+      assert.equal(findStaticNeighborhood('EG120918', 'EG1209')?.id, sourceShiyakha?.id, 'Source district ID must scope shiyakha lookup');
     });
 
     // Bootstrap admin and log in
