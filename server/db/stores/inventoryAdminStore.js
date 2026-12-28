@@ -4804,7 +4804,6 @@ export async function createAdminUser(payload, actor) {
         await assertCrossRolePhoneUniquePgTx(client, {
           entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
           phone: payload.phone || '',
-          linkedUserId: id,
           linkedEmployeeId: requestedLinkedEmployeeId,
         });
       }
@@ -5086,7 +5085,6 @@ export async function createAdminUser(payload, actor) {
       assertCrossRolePhoneUniqueJsonTx(db, {
         entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
         phone: payload.phone || '',
-        linkedUserId: id,
         linkedEmployeeId: requestedLinkedEmployeeId,
       });
     }
