@@ -126,6 +126,15 @@ async function seedMode(mode) {
       currentBalance: 12000,
       status: 'active',
     });
+    db.customers.push({
+      id: 'cust-2',
+      code: 'C-0002',
+      name: 'عميل آخر',
+      phone: '01022222222',
+      openingBalance: 5000,
+      currentBalance: 5000,
+      status: 'active',
+    });
     db.invoices.push({
       id: 'inv-1',
       invoiceNumber: 'INV-2026-00001',
@@ -165,7 +174,8 @@ async function seedMode(mode) {
   );
   await pool.query(
     `INSERT INTO customers (id, code, name, phone, opening_balance, current_balance, status)
-     VALUES ('cust-1', 'C-0001', 'عميل النور', '01011111111', 12000, 12000, 'active')`
+     VALUES ('cust-1', 'C-0001', 'عميل النور', '01011111111', 12000, 12000, 'active'),
+            ('cust-2', 'C-0002', 'عميل آخر', '01022222222', 5000, 5000, 'active')`
   );
   await pool.query(
     `INSERT INTO warehouses (id, name, code, is_default, status) VALUES ('wh-main', 'المستودع الرئيسي', 'WH-01', TRUE, 'active')`
@@ -272,7 +282,22 @@ async function runSuiteForMode(mode) {
   assert.equal(colRes.custodyBalanceAfter, 15000);
   assert.equal(colRes.customerBalanceAfter, 7000);
   assert.equal(await getCustBal(mode, 'cust-1'), 7000);
-  console.log('  [PASS] 4. Customer collection +5,000 EGP updates debt & custody without new revenue');
+  await assert.rejects(
+    () => recordCustodyCustomerCollection(
+      { representativeId: 'rep-1', customerId: 'cust-2', invoiceId: 'inv-1', amount: 100 },
+      REP_USER
+    ),
+    (e) => e.code === 'INVOICE_CUSTOMER_MISMATCH'
+  );
+  await assert.rejects(
+    () => recordCustodyCustomerCollection(
+      { representativeId: 'rep-1', customerId: 'cust-1', invoiceId: 'inv-1', amount: 7001 },
+      REP_USER
+    ),
+    (e) => e.code === 'COLLECTION_EXCEEDS_INVOICE_BALANCE'
+  );
+  assert.equal(await getCustBal(mode, 'cust-1'), 7000, 'Rejected cross-customer/over-balance collection must not mutate debt');
+  console.log('  [PASS] 4. Customer collection updates debt; invoice ownership and remaining balance are enforced');
 
   // TEST 8: Duplicate collection / handover with same idempotency key does NOT double-post
   await recordCustodyCustomerCollection(
