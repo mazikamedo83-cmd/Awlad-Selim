@@ -14,7 +14,7 @@ const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { bootstrapAdmin, registerMobileAccount } = await import('../db/stores/authStore.js');
-const { resetAllRateLimitsForTests, checkLoginRateLimit, checkRegisterRateLimit, checkBootstrapRateLimit, checkRefreshRateLimit, checkPairingRateLimit } = await import('../middleware/auth.js');
+const { resetAllRateLimitsForTests, checkLoginRateLimit, checkRegisterRateLimit, checkBootstrapRateLimit, checkRefreshRateLimit, checkPairingRateLimit, recordLoginFailure } = await import('../middleware/auth.js');
 
 let passed = 0;
 
@@ -772,7 +772,27 @@ await (async () => {
       }
       assert.equal(got429Refresh, true, 'Must rate limit /refresh by actual socket IP');
     });
-    await test('11. Every IP/login rate-limit map is bounded and fails closed at capacity', async () => {
+    await test('11. Persisted login rate-limit cache is a regular owner-only file', async () => {
+      resetAllRateLimitsForTests();
+      const req = {
+        ip: '198.51.100.77',
+        socket: { remoteAddress: '198.51.100.77' },
+        body: { username: 'permission-cache-test' },
+        _rateLimitKey: '198.51.100.77::permission-cache-test',
+        get: () => 'security-test',
+      };
+      await recordLoginFailure(req, 'permission-cache-test');
+      const cachePath = path.join(tempDataDir, 'login_rate_limits.json');
+      const stat = fs.lstatSync(cachePath);
+      assert.equal(stat.isFile(), true, 'Rate-limit cache must be a regular file');
+      assert.equal(stat.isSymbolicLink(), false, 'Rate-limit cache must not be a symlink');
+      if (process.platform !== 'win32') {
+        assert.equal(stat.mode & 0o777, 0o600, 'Rate-limit cache permissions must be owner-only');
+      }
+      const cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      assert.equal(cache[req._rateLimitKey].count, 1);
+    });
+    await test('12. Every IP/login rate-limit map is bounded and fails closed at capacity', async () => {
       const maxTrackedKeys = 10_000;
       const limiters = [
         ['login', checkLoginRateLimit],
