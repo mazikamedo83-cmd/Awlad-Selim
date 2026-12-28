@@ -42,8 +42,18 @@ function redactCostFieldsDeep(row) {
   delete copy.unitCost;
   delete copy.unit_cost;
   delete copy.costPrice;
+  delete copy.cost_price;
+  delete copy.cost;
+  delete copy.purchaseCost;
+  delete copy.purchase_cost;
   delete copy.profit;
+  delete copy.profitAmount;
+  delete copy.profit_amount;
+  delete copy.grossProfit;
+  delete copy.gross_profit;
   delete copy.margin;
+  delete copy.profitMargin;
+  delete copy.profit_margin;
   if (Array.isArray(copy.units)) {
     copy.units = copy.units.map((u) => {
       if (!u || typeof u !== 'object') return u;
@@ -126,8 +136,27 @@ function sanitizeCustomerInvoiceForResponse(row) {
   for (const key of [
     'representativeId', 'representative_id', 'representativeName', 'representative_name', 'representativePhone', 'representative_phone', 'representative',
     'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name', 'routeId', 'route_id', 'routeName', 'route_name',
-    'createdByUserId', 'created_by_user_id', 'issuedBy', 'issued_by',
+    'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
+    'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone', 'driverName', 'driverPhone',
+    'createdByUserId', 'created_by_user_id', 'createdBy', 'created_by', 'issuedBy', 'issued_by',
+    'approvedBy', 'approvedByName', 'reviewedBy', 'reviewedByName',
+    'internalNotes', 'internal_notes', 'deliveryNotes', 'delivery_notes', 'deliveryProof', 'delivery_proof',
+    'deliveryRecipientName', 'delivery_recipient_name',
+    'linkedRepTransferId', 'linkedRepTransferNumber', 'linked_rep_transfer_id', 'linked_rep_transfer_number',
   ]) delete safe[key];
+  if (Array.isArray(safe.payments)) {
+    safe.payments = safe.payments.map((payment) => {
+      const safePayment = { ...(payment || {}) };
+      for (const key of [
+        'cashboxId', 'cashbox_id', 'cashboxName', 'cashbox_name',
+        'createdByUserId', 'created_by_user_id', 'createdBy', 'created_by',
+        'linkedRepTransferId', 'linkedRepTransferNumber',
+        'relatedDocType', 'relatedDocId', 'relatedDocNumber',
+        'related_doc_type', 'related_doc_id', 'related_doc_number',
+      ]) delete safePayment[key];
+      return { ...safePayment, cashboxName: '', createdBy: '', notes: '' };
+    });
+  }
   return safe;
 }
 
