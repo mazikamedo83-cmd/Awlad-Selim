@@ -2926,6 +2926,10 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
         throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
       }
       if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
+      const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [trf.targetCashboxId]);
+      if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة المستهدفة غير موجودة', 'NOT_FOUND');
+      const repProfile = await resolveRepProfilePg(client, actor);
+      assertAccountAccessible(mapPgCashbox(targetRes.rows[0]), actor, repProfile?.id || null);
 
       if (trf.inTransitAmount > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
         const ids = [trf.sourceCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
@@ -2978,6 +2982,10 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
     if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
     if (trf.status === 'completed') throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
     if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
+    const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
+    if (!targetCb) throw new AppError(404, 'الخزينة المستهدفة غير موجودة', 'NOT_FOUND');
+    const repProfileId = resolveRepIdForActor(actor, db.representatives);
+    assertAccountAccessible(targetCb, actor, repProfileId);
     if (trf.inTransitAmount > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
       const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
       const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
