@@ -841,7 +841,7 @@ const MainAppContent: React.FC = () => {
             <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
               <div className="w-full max-w-[430px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
                 <div className="w-full flex items-center justify-between text-white text-xs font-bold px-2">
-                  <span>{t('معاينة تفاعلية —')} {currentUser.name || currentUser.username || currentUser.role}</span>
+                  <span>{t('معاينة تفاعلية —')} {currentUser.fullName || currentUser.role}</span>
                   <button type="button" onClick={() => setIsMobilePreviewOpen(false)} className="p-2 rounded-full bg-white/15 hover:bg-white/25" aria-label={t('إغلاق')}><X className="w-4 h-4" /></button>
                 </div>
                 <div className="relative flex-1 min-h-0 w-full max-w-[390px] bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden">
