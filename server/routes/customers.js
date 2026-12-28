@@ -498,7 +498,8 @@ router.get(
       await assertRepCanAccessCustomer(customer, req.auth.user, rep);
     }
     const productId = typeof req.query.productId === 'string' ? req.query.productId : null;
-    const rawHistory = await getCustomerProductPriceHistory(customer.id, productId);
+    const excludeInvoiceId = typeof req.query.excludeInvoiceId === 'string' ? req.query.excludeInvoiceId : null;
+    const rawHistory = await getCustomerProductPriceHistory(customer.id, productId, excludeInvoiceId);
     const sortAsc = (entries) =>
       [...(Array.isArray(entries) ? entries : [])].sort(
         (a, b) => Number(a?.price || 0) - Number(b?.price || 0) || String(b?.date || '').localeCompare(String(a?.date || ''))
