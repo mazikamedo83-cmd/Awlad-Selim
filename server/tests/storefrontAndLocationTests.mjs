@@ -488,6 +488,14 @@ try {
     storefrontManagerSource.includes('finally {\n      setIsPublishing(false);'),
     'The publishing busy state must always be cleared after success or failure'
   );
+  assert.ok(
+    storefrontManagerSource.includes('finally {\n      setIsSavingDraft(false);'),
+    'The draft-saving busy state must always be cleared after success or failure'
+  );
+  assert.ok(
+    storefrontManagerSource.includes('finally {\n      setIsLoadingCms(false);'),
+    'The storefront refresh busy state must always be cleared after success or failure'
+  );
 
   await runSuite('JSON_LEDGER');
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
