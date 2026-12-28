@@ -2642,6 +2642,7 @@ export interface CustomerItemOrderRequest {
   representativeName?: string;
   deliveryRepId?: string;
   deliveryRepName?: string;
+  deliveryRecipientName?: string;
   deliveredAt?: string;
   deliveryNotes?: string;
   deliveryProof?: string;
