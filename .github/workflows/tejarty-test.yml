@@ -204,19 +204,34 @@ jobs:
             $sizeMb = [Math]::Round($file.Length / 1MB, 2)
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash |"
           }
-          $unpackedApp = "dist-electron/win-unpacked/resources/app"
-          foreach ($required in @("$unpackedApp/dist/index.html", "$unpackedApp/dist/tejarty-store-logo.png", "$unpackedApp/server/utils/egyptAdministrativeDivisions.json")) {
-            if (-not (Test-Path $required)) { Write-Error "Missing packaged runtime asset: $required"; exit 1 }
+          $resources = "dist-electron/win-unpacked/resources"
+          $unpackedApp = Join-Path $resources "app"
+          $extractedApp = $false
+          if (-not (Test-Path $unpackedApp)) {
+            $asarPath = Join-Path $resources "app.asar"
+            if (-not (Test-Path $asarPath)) { throw "Neither unpacked app directory nor app.asar exists in $resources" }
+            $unpackedApp = "dist-electron/verification-app-asar"
+            if (Test-Path $unpackedApp) { Remove-Item -Recurse -Force $unpackedApp }
+            node -e 'const { extractAll } = require("@electron/asar"); extractAll(process.argv[1], process.argv[2]).catch((error) => { console.error(error); process.exitCode = 1; });' $asarPath $unpackedApp
+            if ($LASTEXITCODE -ne 0) { throw "Failed to extract app.asar for package verification" }
+            $extractedApp = $true
           }
-          foreach ($forbidden in @("$unpackedApp/AWLAD_SELIM_BACKUP", "$unpackedApp/dist/product-images", "$unpackedApp/dist/assets/aistudio", "$unpackedApp/server/data", "$unpackedApp/server/tests", "$unpackedApp/.env")) {
-            if (Test-Path $forbidden) { Write-Error "Forbidden file leaked into package: $forbidden"; exit 1 }
+          try {
+            foreach ($required in @("$unpackedApp/dist/index.html", "$unpackedApp/dist/tejarty-store-logo.png", "$unpackedApp/server/utils/egyptLocations.js", "$unpackedApp/server/utils/egyptAdministrativeDivisions.json")) {
+              if (-not (Test-Path $required)) { throw "Missing packaged runtime asset: $required" }
+            }
+            foreach ($forbidden in @("$unpackedApp/AWLAD_SELIM_BACKUP", "$unpackedApp/dist/product-images", "$unpackedApp/dist/assets/aistudio", "$unpackedApp/server/data", "$unpackedApp/server/tests", "$unpackedApp/.env")) {
+              if (Test-Path $forbidden) { throw "Forbidden file leaked into package: $forbidden" }
+            }
+            $jsFiles = Get-ChildItem -Path "$unpackedApp/dist/assets" -Filter "index-*.js"
+            if (-not $jsFiles -or $jsFiles.Count -eq 0) { throw "Missing compiled JS bundle" }
+            if (-not (Get-Content $jsFiles[0].FullName -Raw).Contains("v$version")) { throw "Bundle version marker mismatch" }
+            $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
+            $zipHash = (Get-FileHash -Path $customerZip -Algorithm SHA256).Hash.ToLowerInvariant()
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $customerZip | $zipHash |"
+          } finally {
+            if ($extractedApp -and (Test-Path $unpackedApp)) { Remove-Item -Recurse -Force $unpackedApp }
           }
-          $jsFiles = Get-ChildItem -Path "$unpackedApp/dist/assets" -Filter "index-*.js"
-          if (-not $jsFiles -or $jsFiles.Count -eq 0) { Write-Error "Missing compiled JS bundle"; exit 1 }
-          if (-not (Get-Content $jsFiles[0].FullName -Raw).Contains("v$version")) { Write-Error "Bundle version marker mismatch"; exit 1 }
-          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
-          $zipHash = (Get-FileHash -Path $customerZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $customerZip | $zipHash |"
       - uses: actions/upload-artifact@v6
         with:
           name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}

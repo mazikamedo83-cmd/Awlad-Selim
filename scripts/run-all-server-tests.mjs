@@ -65,6 +65,7 @@ console.log(
   `\n=== TEJARTY STORE Complete Server/Client Test Runner (${testFiles.length} suites | target=${targetPlatform}${sliceLabel}) ===\n`
 );
 
+const TEST_SUITE_TIMEOUT_MS = 5 * 60 * 1000;
 const results = [];
 let failedCount = 0;
 
@@ -81,6 +82,7 @@ for (const fileName of testFiles) {
       AWLAD_TEST_TARGET: targetPlatform,
     },
     maxBuffer: 32 * 1024 * 1024,
+    timeout: TEST_SUITE_TIMEOUT_MS,
   });
   const elapsedMs = Date.now() - startedAt;
 
@@ -97,7 +99,9 @@ for (const fileName of testFiles) {
   if (proc.error || proc.status !== 0 || (requireRealPg && isRealPg && wasSkipped)) {
     failedCount += 1;
     const reason = proc.error
-      ? `Spawn error: ${proc.error.message}`
+      ? proc.error.code === 'ETIMEDOUT'
+        ? `Suite exceeded its ${TEST_SUITE_TIMEOUT_MS}ms execution limit`
+        : `Spawn error: ${proc.error.message}`
       : requireRealPg && isRealPg && wasSkipped
       ? 'Real PostgreSQL test reported SKIPPED when strict PG verification was required'
       : `Exited with status ${proc.status ?? 'null'}`;
