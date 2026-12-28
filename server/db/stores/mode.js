@@ -923,6 +923,7 @@ export function mapPgOrderRow(r, items = [], history = []) {
     representativeName: r.representative_name || undefined,
     deliveryRepId: r.delivery_rep_id || undefined,
     deliveryRepName: r.delivery_rep_name || undefined,
+    deliveryRecipientName: r.delivery_recipient_name || undefined,
     deliveredAt: r.delivered_at ? isoTimestamp(r.delivered_at) : undefined,
     deliveryNotes: r.delivery_notes || undefined,
     deliveryProof: r.delivery_proof || undefined,
