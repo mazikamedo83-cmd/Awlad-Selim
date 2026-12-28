@@ -149,6 +149,9 @@ export function resolveCustomerDisplayOrderMeta(rawStatus, hasInvoice = false) {
   if (s === 'cancelled' || s === 'canceled') {
     return { customerDisplayStatus: 'cancelled', customerDisplayLabel: 'تم إلغاء الطلب' };
   }
+  if (s === 'delivery_failed') {
+    return { customerDisplayStatus: 'delivery_failed', customerDisplayLabel: 'تعذر تسليم الطلب' };
+  }
   if (
     hasInvoice ||
     ['invoice_approved', 'converted', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'closed', 'completed'].includes(s)
