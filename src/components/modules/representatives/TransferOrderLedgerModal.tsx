@@ -218,7 +218,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
   }, [isOpen, transferId, loadLedger]);
 
   const fmtMoney = (v?: number) => `${formatLocaleNumber(Number(v || 0))} ${t(currency)}`;
-  const relatedDocLabel = (row: Record<string, unknown>) => {
+  const relatedDocLabel = (row: any) => {
     const number = String(row.relatedDocNumber || row.relatedInvoiceNumber || row.linkedExpenseIncomeId || '').trim();
     const type = String(row.relatedDocType || '').trim();
     return number ? t(`مستند مرتبط: ${type ? type + ' ' : ''}${number}`, `Linked document: ${type ? type + ' ' : ''}${number}`) : '';
