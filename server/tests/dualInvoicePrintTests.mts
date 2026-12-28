@@ -324,6 +324,7 @@ await test('4b. Customer invoice prints positive amounts with explicit debt/cred
   assert.ok(html.includes('رصيد دائن للعميل'));
   assert.ok(!html.includes('-75.00'));
   assert.ok(html.includes('الرصيد الحالي بعد الفاتورة'));
+  assert.ok(html.includes('رصيد دائن للعميل'));
   assert.ok(html.includes('45.00'));
   assert.ok(!html.includes('-45.00'));
 });
