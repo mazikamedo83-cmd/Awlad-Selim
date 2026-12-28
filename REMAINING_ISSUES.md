@@ -194,6 +194,15 @@
 - This addresses configuration drift between print roles; it does not prove every real printer/driver renders every document without clipping. Physical A4/80mm/58mm print validation and the full test suite remain pending.
 - Commits: `89bcf3b5ff82ed5b543a58093e306884ad043a9a`, `ca9f0f9a5ae1e96e6e3115e2d6e1142cf7ca57a9`.
 
+## 2026-12-28 — Prevent long print text from being clipped
+
+- PDF/export print CSS no longer uses `white-space: nowrap; overflow: hidden` for general printable content when the wrap preference is disabled; it wraps long text within the configured paper width.
+- Dual customer/representative invoice HTML also always wraps non-numeric text inside the paper width. Numeric amount cells retain their dedicated LTR formatting.
+- This prioritizes complete readable output over the old no-wrap preference, which could clip text or push it outside narrow thermal paper.
+- Added a source-level regression guard in `globalPrintingSystemTests.mts`.
+- Commits: `a6f3bba85652d468f89492133199584e547e0890`, `e84034bf01d2fa1f451dd9334307a15ed34b0506`, `c6ccf0605af5bd40a3b453680af872ad45bfd17a`.
+- Physical A4/80mm/58mm print validation and automated test execution remain pending; this source change alone does not prove every printer driver paginates identically.
+
 ## 2026-12-28 — Custom print, PDF, and CSV positive-only display follow-up
 
 - Audited custom renderers that bypass the shared locale formatter: `PrintDocument.tsx`, `PdfExporter.ts`, `ExcelExporter.ts`, and the customer invoice HTML branch in `dualInvoicePrint.ts`.
