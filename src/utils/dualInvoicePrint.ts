@@ -178,7 +178,7 @@ export function buildLastThreeActualSellingPrices(
   currentInvoice: Invoice
 ): Record<string, LastThreePriceEntry[]> | undefined {
   const customerId = String(currentInvoice.customerId || '').trim();
-  if (!customerId || !Array.isArray(allInvoices)) return undefined;
+  if (currentInvoice.type !== 'sales' || !customerId || !Array.isArray(allInvoices)) return undefined;
 
   const currentTime = Date.parse(String(currentInvoice.createdAt || currentInvoice.date || ''));
   const eligibleInvoices = allInvoices
