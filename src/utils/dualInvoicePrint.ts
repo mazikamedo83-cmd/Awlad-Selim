@@ -180,16 +180,17 @@ export function mapCustomerPriceHistoryToRepPrint(
     const product = products.find((candidate) => candidate.id === productId);
     const productName = String(product?.name || '').trim();
     if (!productName || !Array.isArray(entries) || entries.length === 0) continue;
-    result[productName] = entries
+    const printableEntries = entries
       .filter((entry) => !excludeInvoiceId || entry.invoiceId !== excludeInvoiceId)
-      .slice(0, 3)
-      .map((entry) => ({
+      .slice(0, 3);
+    if (printableEntries.length === 0) continue;
+    result[productName] = printableEntries.map((entry) => ({
       date: String(entry.date || ''),
       unitPrice: Number(entry.price || 0),
       quantity: Number(entry.quantity || 0),
       unit: String(entry.unit || ''),
-        invoiceNumber: String(entry.invoiceNumber || ''),
-      }));
+      invoiceNumber: String(entry.invoiceNumber || ''),
+    }));
   }
   return Object.keys(result).length ? result : undefined;
 }
