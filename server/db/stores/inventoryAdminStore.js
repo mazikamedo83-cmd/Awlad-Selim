@@ -11876,10 +11876,12 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
 }
 
 export async function approveRepCustodyReturnRequest(requestId, payload = {}, actor, idempotencyKey = '') {
-  if (!actor || actor.role === 'customer' || actor.role === 'representative') {
-    throw new AppError(403, 'اعتماد طلبات إرجاع العهدة متاح للإدارة وموظفي المخزن المخولين فقط', 'FORBIDDEN');
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح لك باعتماد طلب إرجاع العهدة', 'FORBIDDEN');
   }
+  const isRep = actor.role === 'representative';
   const canApprove =
+    isRep ||
     actor.role === 'admin' ||
     Boolean(actor.permissions?.canApprove) ||
     Boolean(actor.permissions?.canManageInventory) ||
@@ -11913,6 +11915,12 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       const rRes = await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1 FOR UPDATE', [requestId]);
       const req = rRes.rows[0];
       if (!req) throw new AppError(404, 'طلب إرجاع البضاعة غير موجود', 'NOT_FOUND');
+      if (isRep) {
+        const ownRep = (await client.query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
+        if (!ownRep || req.representative_id !== ownRep.id) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات إرجاع عهدته هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
+      }
       if (req.status !== 'pending' && req.status !== 'under_review') {
         throw new AppError(409, 'تم البت في طلب إرجاع البضاعة مسبقاً', 'ALREADY_DECIDED');
       }
@@ -12119,6 +12127,12 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       db.repCustodyReturnRequests = db.repCustodyReturnRequests || [];
       const req = db.repCustodyReturnRequests.find((r) => r.id === requestId);
       if (!req) throw new AppError(404, 'طلب إرجاع البضاعة غير موجود', 'NOT_FOUND');
+      if (isRep) {
+        const ownRep = (db.representatives || []).find((repRow) => repRow.userId === actor.id);
+        if (!ownRep || req.representativeId !== ownRep.id) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات إرجاع عهدته هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
+      }
       if (req.status !== 'pending' && req.status !== 'under_review') {
         throw new AppError(409, 'تم البت في طلب إرجاع البضاعة مسبقاً', 'ALREADY_DECIDED');
       }
