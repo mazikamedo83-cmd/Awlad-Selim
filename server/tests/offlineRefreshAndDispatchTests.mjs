@@ -201,6 +201,20 @@ await test('Scenario 16: Full Manual Control SendReceiveView contract (Send, Rec
   assert.ok(!srSrc.includes('الإرسال الإجباري'), 'SendReceiveView.tsx must NOT contain mandatory auto-send countdowns');
 });
 
+await test('Scenario 20: Representative settlement sends are serialized across PostgreSQL workers', async () => {
+  const settlementStore = fs.readFileSync(
+    path.join(projectRoot, 'server', 'db', 'stores', 'transferSettlementStore.js'),
+    'utf8'
+  );
+  const lockAt = settlementStore.indexOf("pg_advisory_lock(hashtext($1), hashtext($2))");
+  const snapshotAt = settlementStore.indexOf('getPendingRepOperationsSummary(', settlementStore.indexOf('export async function sendAllPendingRepOperations'));
+  const unlockAt = settlementStore.indexOf("pg_advisory_unlock(hashtext($1), hashtext($2))");
+  assert.ok(lockAt >= 0 && snapshotAt > lockAt, 'Acquire the representative lock before reading pending operations');
+  assert.ok(unlockAt > snapshotAt, 'Release the representative lock after the send flow');
+  assert.match(settlementStore, /\['tejarty-rep-send-all', String\(actor\.id\)\]/);
+  assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(\)/);
+});
+
 await test('Scenario 19: Dispatch idempotency lookup is scoped to the original sender', async () => {
   const dispatchStore = fs.readFileSync(
     path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'),
