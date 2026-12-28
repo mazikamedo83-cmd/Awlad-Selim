@@ -26,7 +26,7 @@ import {
   getRepresentativeByUserId,
   getSystemSettingsSafe,
 } from './catalogStore.js';
-import { getRepRouteScope } from './routesStore.js';
+import { getRepRouteScope, canRepAccessCustomerByRoute } from './routesStore.js';
 import {
   getPublishedStorefront,
   resolveActiveStorefrontPromo,
@@ -567,12 +567,16 @@ export async function getOrderById(orderId, authContext) {
         throw new AppError(403, 'غير مصرح لك بعرض طلبات غير مخصصة لك', 'FORBIDDEN_ORDER_ACCESS');
       }
       const scope = await getRepRouteScope(rep);
-      if (scope.active) {
-        const custRes = await pool.query('SELECT sales_route_id FROM customers WHERE id = $1 LIMIT 1', [row.customer_id]);
-        const custRouteId = custRes.rows[0]?.sales_route_id || null;
-        if (!custRouteId || !scope.allowedRouteIds?.has(custRouteId)) {
-          throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-        }
+      const custRes = await pool.query(
+        'SELECT sales_route_id, status FROM customers WHERE id = $1 LIMIT 1',
+        [row.customer_id]
+      );
+      const customerRow = custRes.rows[0];
+      if (!canRepAccessCustomerByRoute(
+        { salesRouteId: customerRow?.sales_route_id || null, accountStatus: customerRow?.status },
+        scope
+      )) {
+        throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
       }
     }
 
@@ -639,11 +643,12 @@ export async function getOrderById(orderId, authContext) {
       throw new AppError(403, 'غير مصرح لك بعرض طلبات غير مخصصة لك', 'FORBIDDEN_ORDER_ACCESS');
     }
     const scope = await getRepRouteScope(rep);
-    if (scope.active) {
-      const cust = (db.customers || []).find((c) => c.id === order.customerId);
-      if (!cust || !cust.salesRouteId || !scope.allowedRouteIds?.has(cust.salesRouteId)) {
-        throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-      }
+    const cust = (db.customers || []).find((c) => c.id === order.customerId);
+    if (!canRepAccessCustomerByRoute(
+      { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.status || cust?.accountStatus },
+      scope
+    )) {
+      throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
     }
   }
   const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
@@ -2834,15 +2839,16 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
         const routeScope = await getRepRouteScope(rep);
-        if (routeScope.active) {
-          const customerRoute = await client.query(
-            'SELECT sales_route_id FROM customers WHERE id = $1 LIMIT 1',
-            [row.customer_id]
-          );
-          const routeId = customerRoute.rows[0]?.sales_route_id || null;
-          if (!routeId || !routeScope.allowedRouteIds?.has(routeId)) {
-            throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-          }
+        const customerRoute = await client.query(
+          'SELECT sales_route_id, status FROM customers WHERE id = $1 LIMIT 1',
+          [row.customer_id]
+        );
+        const customerRow = customerRoute.rows[0];
+        if (!canRepAccessCustomerByRoute(
+          { salesRouteId: customerRow?.sales_route_id || null, accountStatus: customerRow?.status },
+          routeScope
+        )) {
+          throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
         }
       }
 
@@ -3014,12 +3020,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id;
       if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
       const routeScope = await getRepRouteScope(rep);
-      if (routeScope.active) {
-        const customer = (db.customers || []).find((item) => item.id === ord.customerId);
-        const routeId = customer?.salesRouteId || customer?.sales_route_id || null;
-        if (!routeId || !routeScope.allowedRouteIds?.has(routeId)) {
-          throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-        }
+      const customer = (db.customers || []).find((item) => item.id === ord.customerId);
+      if (!canRepAccessCustomerByRoute(
+        { salesRouteId: customer?.salesRouteId || customer?.sales_route_id || null, accountStatus: customer?.status || customer?.accountStatus },
+        routeScope
+      )) {
+        throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
       }
     }
 
