@@ -4836,11 +4836,58 @@ export async function getSupplierProductPriceHistory(supplierId, productId = nul
   return historyMap;
 }
 
+function sanitizeCustomerStatementCustomer(customer) {
+  const {
+    salesRouteId, salesRouteName, sales_route_id, sales_route_name,
+    assignedRepId, assignedRep, assignedRepName, assignedRepPhone,
+    proposedRouteId, routeAssignmentStatus,
+    ...safe
+  } = customer || {};
+  return safe;
+}
+
+function sanitizeCustomerStatementOrder(order) {
+  if (!order || typeof order !== 'object') return order;
+  const safe = { ...order };
+  for (const key of [
+    'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+    'routeId', 'routeName', 'route_id', 'route_name',
+    'routeAssignmentStatus', 'proposedRouteId',
+    'representativeId', 'representativeName', 'representativePhone',
+    'representative_id', 'representative_name', 'representative_phone', 'representative',
+    'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone',
+    'delivery_rep_id', 'delivery_rep_name', 'delivery_rep_phone',
+    'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
+    'driverName', 'driverPhone', 'driver_name', 'driver_phone',
+    'linkedRepTransferId', 'linkedRepTransferNumber',
+    'deliveryNotes', 'deliveryNotesInternal', 'deliveryProof', 'deliveryRecipientName',
+    'internalNotes', 'rejectionReason', 'submittedByName', 'reviewedBy', 'reviewedByName',
+  ]) delete safe[key];
+  safe.statusHistory = (Array.isArray(order.statusHistory) ? order.statusHistory : []).map((event) => ({
+    id: event?.id,
+    fromStatus: event?.fromStatus || null,
+    toStatus: event?.toStatus,
+    changedByName: '',
+    reason: event?.toStatus === 'rejected' ? 'تم رفض الطلب من الإدارة' : event?.toStatus === 'cancelled' ? 'تم إلغاء الطلب' : undefined,
+    changedAt: event?.changedAt,
+  }));
+  safe.paymentsHistory = (Array.isArray(order.paymentsHistory) ? order.paymentsHistory : []).map((payment) => ({
+    type: payment?.type,
+    amount: payment?.amount,
+    date: payment?.date,
+    cashboxName: '',
+    createdBy: '',
+    notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+  }));
+  return safe;
+}
+
 export async function getCustomerStatementData(customerId, { allowPriceView = true, actor = null } = {}) {
   const customer = await getCustomerById(customerId);
   if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
   const isRep = actor?.role === 'representative';
-  const hideCashboxMeta = isRep || actor?.role === 'customer';
+  const isCustomerActor = actor?.role === 'customer';
+  const hideCashboxMeta = isRep || isCustomerActor;
   const repProfile = isRep ? await getRepresentativeByUserId(actor.id) : null;
   const isRepOwnCustInv = (inv) => isRepOwnerOfInvoice(inv, actor, repProfile);
 
@@ -4853,7 +4900,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
 
   if (await isPgMode()) {
     const pool = getPool();
-    if (customer.assignedRepId) {
+    if (customer.assignedRepId && !isCustomerActor) {
       const repRes = await pool.query('SELECT id, name, phone FROM representatives WHERE id = $1 LIMIT 1', [
         customer.assignedRepId,
       ]);
@@ -4964,7 +5011,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     }));
   } else {
     const db = readJsonDatabase();
-    if (customer.assignedRepId) {
+    if (customer.assignedRepId && !isCustomerActor) {
       const rep = (db.representatives || []).find((r) => r.id === customer.assignedRepId);
       if (rep) {
         assignedRep = { id: rep.id, name: rep.name, phone: rep.phone || '' };
@@ -4989,7 +5036,6 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
 
   const visibleInvoices = isRep ? invoices.filter(isRepOwnCustInv) : invoices;
   const visibleInvoiceIds = new Set(visibleInvoices.map((i) => i.id));
-  const isCustomerActor = actor?.role === 'customer';
   const sanitizedInvoices = visibleInvoices.map((inv) => {
     if (isCustomerActor) {
       return redactInvoiceForCustomer(inv, { allowPriceView });
@@ -5216,6 +5262,53 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
   const lastPay = sortedPaymentsByDate[0] || null;
   const lastEntry = entries.length > 0 ? entries[entries.length - 1] : null;
 
+  const statementCustomer = isCustomerActor
+    ? sanitizeCustomerStatementCustomer(customer)
+    : { ...customer, assignedRep: assignedRep || customer.assignedRep || undefined };
+  const statementReturns = scopedReturnsRaw.map((r) => {
+    const safe = { ...r, grandTotal: allowPriceView ? r.grandTotal : 0 };
+    if (isCustomerActor) {
+      delete safe.cashboxId;
+      delete safe.createdBy;
+      delete safe.createdByUserId;
+      delete safe.relatedDocType;
+      delete safe.relatedDocId;
+      delete safe.relatedDocNumber;
+    }
+    return safe;
+  });
+  const statementOrders = scopedOrders.map((o) => {
+    const safe = isCustomerActor ? sanitizeCustomerStatementOrder(o) : o;
+    return {
+      ...safe,
+      totalAmount: allowPriceView ? safe.totalAmount : 0,
+      advancePaidAmount: allowPriceView ? safe.advancePaidAmount : 0,
+      remainingAmount: allowPriceView ? safe.remainingAmount : 0,
+    };
+  });
+  const statementAdvancePayments = scopedAdvancePayments.map((a) => {
+    const safe = {
+      ...a,
+      ...(hideCashboxMeta ? { cashboxId: '', cashboxName: '-' } : {}),
+      amount: allowPriceView ? a.amount : 0,
+    };
+    if (isCustomerActor) {
+      delete safe.createdByUserId;
+      safe.createdBy = '';
+      safe.notes = 'دفعة مسجلة على الطلب';
+    }
+    return safe;
+  });
+  const statementEntries = isCustomerActor
+    ? entries.map((entry) => {
+        const safe = { ...entry };
+        delete safe.docId;
+        delete safe.createdBy;
+        delete safe.createdByUserId;
+        return safe;
+      })
+    : entries;
+
   return {
     allowPriceView: Boolean(allowPriceView),
     scope: {
@@ -5224,26 +5317,16 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       operationsScope: isRep ? 'representative_own_only' : 'company_wide',
     },
     customer: {
-      ...customer,
-      assignedRep: assignedRep || customer.assignedRep || undefined,
+      ...statementCustomer,
       openingBalance: allowPriceView ? customer.openingBalance : 0,
       currentBalance: allowPriceView ? customer.currentBalance : 0,
       priceHistory: allowPriceView ? customer.priceHistory : {},
     },
     customerType,
     invoices: sanitizedInvoices,
-    returns: scopedReturnsRaw.map((r) => ({ ...r, grandTotal: allowPriceView ? r.grandTotal : 0 })),
-    orders: scopedOrders.map((o) => ({
-      ...o,
-      totalAmount: allowPriceView ? o.totalAmount : 0,
-      advancePaidAmount: allowPriceView ? o.advancePaidAmount : 0,
-      remainingAmount: allowPriceView ? o.remainingAmount : 0,
-    })),
-    advancePayments: scopedAdvancePayments.map((a) => ({
-      ...a,
-      ...(hideCashboxMeta ? { cashboxId: '', cashboxName: '-' } : {}),
-      amount: allowPriceView ? a.amount : 0,
-    })),
+    returns: statementReturns,
+    orders: statementOrders,
+    advancePayments: statementAdvancePayments,
     summary: {
       openingBalance: allowPriceView ? (isRep ? 0 : openingBal) : null,
       totalDebit: allowPriceView ? totalDebit : null,
@@ -5270,6 +5353,6 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       lastPaymentAmount: allowPriceView ? (lastPay ? round2(lastPay.amount || 0) : null) : null,
       lastTransactionDate: lastEntry?.date || null,
     },
-    entries,
+    entries: statementEntries,
   };
 }
