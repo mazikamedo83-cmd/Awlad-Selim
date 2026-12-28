@@ -453,7 +453,7 @@ async function runOrderStageSuite(label) {
       assert.equal(reloaded.status, 200);
       assert.equal(reloaded.json.order.status, 'closed');
       assert.equal(Number(reloaded.json.order.collectedAmount), 150);
-      assert.equal(reloaded.json.order.statusHistory.length, 6);
+      assert.equal(reloaded.json.order.statusHistory.length, 7);
 
       // Verify accounting/inventory isolation & zero unintended mutations
       const bootAfter = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
