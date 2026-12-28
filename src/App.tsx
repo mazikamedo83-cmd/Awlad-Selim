@@ -182,6 +182,7 @@ const MainAppContent: React.FC = () => {
   );
   const [isSectionsOpen, setIsSectionsOpen] = useState<boolean>(true);
   const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
+  const [mobilePreviewWidth, setMobilePreviewWidth] = useState<360 | 390 | 430>(390);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [cashOpModal, setCashOpModal] = useState<{ open: boolean; mode: CashOperationType }>({
     open: false,
@@ -839,12 +840,22 @@ const MainAppContent: React.FC = () => {
           </button>
           {isMobilePreviewOpen && (
             <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
-              <div className="w-full max-w-[430px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
-                <div className="w-full flex items-center justify-between text-white text-xs font-bold px-2">
-                  <span>{t('معاينة تفاعلية —')} {currentUser.fullName || currentUser.role}</span>
-                  <button type="button" onClick={() => setIsMobilePreviewOpen(false)} className="p-2 rounded-full bg-white/15 hover:bg-white/25" aria-label={t('إغلاق')}><X className="w-4 h-4" /></button>
+              <div className="w-full max-w-[460px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
+                <div className="w-full flex items-center justify-between gap-2 text-white text-xs font-bold px-2">
+                  <div className="min-w-0">
+                    <span className="block">{t('معاينة واجهة الموبايل —')} {currentUser.fullName || currentUser.role}</span>
+                    <span className="block mt-1 text-[10px] text-white/70">{t('نفس دور الحساب الحالي وصلاحياته')}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select aria-label={t('عرض شاشة الموبايل')} value={mobilePreviewWidth} onChange={(event) => setMobilePreviewWidth(Number(event.target.value) as 360 | 390 | 430)} className="h-8 rounded-lg bg-white/15 border border-white/20 px-2 text-white text-[11px] font-bold outline-none">
+                      <option value={360} className="text-slate-900">360 px</option>
+                      <option value={390} className="text-slate-900">390 px</option>
+                      <option value={430} className="text-slate-900">430 px</option>
+                    </select>
+                    <button type="button" onClick={() => setIsMobilePreviewOpen(false)} className="p-2 rounded-full bg-white/15 hover:bg-white/25" aria-label={t('إغلاق')}><X className="w-4 h-4" /></button>
+                  </div>
                 </div>
-                <div className="relative flex-1 min-h-0 w-full max-w-[390px] bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden">
+                <div className="relative flex-1 min-h-0 w-full bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden transition-[max-width] duration-200" style={{ maxWidth: `${mobilePreviewWidth}px` }}>
                   <div className="absolute top-0 left-1/2 -translate-x-1/2 z-[80] w-24 h-4 rounded-b-xl bg-slate-900" />
                   <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)]">
                     {currentUser.role === 'customer' || currentUser.role === 'representative' ? (
@@ -861,7 +872,7 @@ const MainAppContent: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <p className="text-[10px] text-center text-white/85 max-w-[390px]">{t('المعاينة تستخدم الحساب الحالي وبياناته وصلاحياته؛ التفاعلات المتصلة بالخادم حقيقية وليست وضعًا تجريبيًا معزولًا.')}</p>
+                <p className="text-[10px] text-center text-white/85 max-w-[430px]">{t('تنبيه: المعاينة الحالية مرتبطة بالحساب الحقيقي؛ أي عملية تحفظها قد تؤثر على بيانات النظام. لا تستخدمها لتجربة عمليات مالية أو مخزنية.')}</p>
               </div>
             </div>
           )}
