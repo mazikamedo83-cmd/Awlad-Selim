@@ -35,6 +35,15 @@ await test('Settlement goods snapshot retains zero-balance products with opening
   assert.equal(source.split(expected).length - 1, 2, 'Both PostgreSQL and JSON goods snapshots must retain all movement-history categories');
 });
 
+await test('Pending rep operations are permission-gated and manual batch sending is representative-only', async () => {
+  const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
+  const source = fs.readFileSync(storePath, 'utf8');
+  assert.ok(source.includes('function canViewRepPendingOperations(user)'), 'Pending summary must have a dedicated view policy');
+  assert.ok(source.includes("hasGranularPerm(user, 'canViewRepCustody')") && source.includes("hasGranularPerm(user, 'canViewRepStatement')"), 'Staff summary access must require a relevant read permission');
+  assert.ok(source.includes('if (!canViewRepPendingOperations(actor))'), 'Pending summary must enforce the read policy');
+  assert.ok(source.includes("actor.role !== 'representative' || !hasGranularPerm(actor, 'canSend')"), 'Only an authorized representative may manually send their pending batch');
+});
+
 await test('Settlement batch list and detail endpoints require explicit staff view permission', async () => {
   const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
   const source = fs.readFileSync(storePath, 'utf8');
