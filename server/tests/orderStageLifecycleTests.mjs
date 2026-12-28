@@ -58,6 +58,14 @@ await test('Representative order access denies customers assigned to orphaned ro
     'utf8'
   );
   assert.ok(ordersStoreSource.includes('canRepAccessCustomerByRoute'));
+  const pgRouteHelperStart = ordersStoreSource.indexOf('async function assertRepCustomerRouteAccessPgTx');
+  const pgRouteHelperEnd = ordersStoreSource.indexOf('function assertRepCustomerRouteAccessJsonTx', pgRouteHelperStart);
+  const pgRouteHelperSource = ordersStoreSource.slice(pgRouteHelperStart, pgRouteHelperEnd);
+  assert.ok(pgRouteHelperSource.includes('client.query(\'SELECT id, representative_id, status FROM sales_routes\')'));
+  assert.ok(
+    !pgRouteHelperSource.includes('getRepRouteScope'),
+    'Transactional route checks must not acquire another pool connection'
+  );
   const createOrderStart = ordersStoreSource.indexOf('export async function createCustomerOrder');
   const createOrderEnd = ordersStoreSource.indexOf('export async function updateOwnPendingOrder', createOrderStart);
   const createOrderSource = ordersStoreSource.slice(createOrderStart, createOrderEnd);
