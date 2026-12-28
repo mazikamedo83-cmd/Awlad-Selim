@@ -292,9 +292,12 @@ export function formatCustomerPriceHistoryForDisplay({
   const matchedUnit = (product.units || []).find((u) => u.name === targetUnitName);
   const curFactor = targetUnitName === product.baseUnit ? 1 : Number(matchedUnit?.conversionFactor || 1) || 1;
 
-  // Source history is normalized newest-first by the server/local derivation.
-  // Keep the latest three operations, then sort their display prices low-to-high by default.
-  const newestFirst = [...entries];
+  // Sort by the actual sale date so callers with ascending or unsorted histories
+  // still receive the latest three operations. Price sorting is display-only.
+  const newestFirst = [...entries].sort((a, b) => {
+    if (typeof a === 'number' || typeof b === 'number') return 0;
+    return String(b.date || '').localeCompare(String(a.date || ''));
+  });
 
   const mapped = newestFirst
     .slice(0, 3)
