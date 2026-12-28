@@ -2455,13 +2455,24 @@ async function runFullModeAudit(modeName) {
       assert.equal(getCbBal(cbPending, cashboxId), cb1Start);
       assert.equal(getCbBal(cbPending, cashbox2Id), cb2Start);
 
-      // Rep cannot approve or reject own/other sales return request
-      const repApproveSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/approve`, {
+      // Representative may approve a request tied to their own invoice, but the refund is balance-only.
+      const repOwnSrrRes = await req(baseUrl, 'POST', '/api/invoices/sales-return-requests', {
         token: rep18Token,
-        body: { cashboxId },
+        body: {
+          originalInvoiceId: rep18SaleId,
+          refundType: 'cash',
+          reason: 'اختبار اعتماد المندوب لمرتجع على رصيد العميل فقط',
+          items: [{ productId, quantity: 1, unit: 'زجاجة', unitFactor: 1, unitPrice: 60 }],
+        },
       });
-      assert.equal(repApproveSrr.status, 403);
-      assert.equal(repApproveSrr.json.code, 'FORBIDDEN_APPROVE_RETURN_REQUEST');
+      assert.equal(repOwnSrrRes.status, 201);
+      const repOwnSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${repOwnSrrRes.json.request.id}/approve`, {
+        token: rep18Token,
+        body: { cashboxId: '' },
+      });
+      assert.equal(repOwnSrr.status, 200);
+      assert.equal(repOwnSrr.json.invoiceReturn.refundType, 'balance');
+      assert.ok(!repOwnSrr.json.invoiceReturn.cashboxId, 'Representative approval must never select or affect a cashbox');
 
       const repRejectSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/reject`, {
         token: rep18Token,
