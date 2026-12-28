@@ -2321,7 +2321,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         <UnifiedRepStatementView isRepMode={isRepUser} initialRepId={custodyRepId} />
       )}
 
-      {activeTab === 'custody-returns' && <RepCustodyReturnRequestsPanel />}
+      {(activeTab === 'custody-returns' || (embeddedMode && activeTab === 'rep-custody-statement')) && <RepCustodyReturnRequestsPanel />}
 
       {/* TAB 4: Rep Custody & Account Statement */}
       {activeTab === 'rep-custody-statement' && (
