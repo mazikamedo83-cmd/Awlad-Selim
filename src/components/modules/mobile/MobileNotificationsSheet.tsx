@@ -14,8 +14,8 @@ interface MobileNotificationsSheetProps {
   unreadCount: number;
   onMarkAllRead: () => void;
   onSelectNotification: (item: MobileNotificationItem) => void;
-  notificationPreferences: { soundEnabled: boolean; orderAlerts: boolean; marketingAlerts: boolean; vibrationEnabled: boolean; quietHoursEnabled: boolean };
-  onNotificationPreferenceChange: (key: 'soundEnabled' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => void;
+  notificationPreferences?: { soundEnabled: boolean; orderAlerts: boolean; marketingAlerts: boolean; vibrationEnabled: boolean; quietHoursEnabled: boolean };
+  onNotificationPreferenceChange?: (key: 'soundEnabled' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => void;
 }
 
 export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> = ({
@@ -25,10 +25,24 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   unreadCount,
   onMarkAllRead,
   onSelectNotification,
-  notificationPreferences,
+  notificationPreferences: suppliedNotificationPreferences,
   onNotificationPreferenceChange,
 }) => {
   const { t, dir, isRtl } = usePreferences();
+  const [localNotificationPreferences, setLocalNotificationPreferences] = useState({
+    soundEnabled: true,
+    orderAlerts: true,
+    marketingAlerts: true,
+    vibrationEnabled: false,
+    quietHoursEnabled: false,
+  });
+  const notificationPreferences = suppliedNotificationPreferences ?? localNotificationPreferences;
+  const changeNotificationPreference = (key: keyof typeof localNotificationPreferences) => {
+    if (!suppliedNotificationPreferences) {
+      setLocalNotificationPreferences((current) => ({ ...current, [key]: !current[key] }));
+    }
+    onNotificationPreferenceChange?.(key);
+  };
   const scrollListRef = useRef<HTMLDivElement | null>(null);
   const previousNotificationIdsRef = useRef<Set<string> | null>(null);
   const soundEnabled = notificationPreferences.soundEnabled !== false;
@@ -149,7 +163,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               type="button"
               onClick={() => {
                 const next = !soundEnabled;
-                onNotificationPreferenceChange('soundEnabled');
+                changeNotificationPreference('soundEnabled');
               }}
               className="h-8 w-8 flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer"
               aria-label={soundEnabled ? t('إيقاف صوت الإشعارات', 'Mute notification sound') : t('تشغيل صوت الإشعارات', 'Enable notification sound')}
@@ -191,7 +205,7 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
               <label key={setting.key} className="flex items-center justify-between gap-3 py-1 cursor-pointer">
                 <span className="text-slate-700 dark:text-slate-200">{setting.label}</span>
                 <input type="checkbox" checked={setting.value} onChange={(event) => {
-                  onNotificationPreferenceChange(setting.key);
+                  changeNotificationPreference(setting.key);
                 }} className="h-4 w-4 accent-blue-700" />
               </label>
             ))}
