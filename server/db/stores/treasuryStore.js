@@ -3340,16 +3340,18 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup) return dup;
       }
-      if (clientUuid) {
-        const dup = await client.query(`SELECT * FROM rep_custody_ledger WHERE client_uuid = $1 LIMIT 1`, [clientUuid]);
-        if (dup.rows[0]) return { duplicated: true, entry: mapPgCustodyEntry(dup.rows[0]) };
-      }
-
       const repProfile = await resolveRepProfilePg(client, actor);
       const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
         ? repProfile?.id
         : cleanStr(input.representativeId, 64) || repProfile?.id;
       if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
+      if (clientUuid) {
+        const dup = await client.query(
+          `SELECT * FROM rep_custody_ledger WHERE client_uuid = $1 AND representative_id = $2 LIMIT 1`,
+          [clientUuid, representativeId]
+        );
+        if (dup.rows[0]) return { duplicated: true, entry: mapPgCustodyEntry(dup.rows[0]) };
+      }
 
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
       const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [repCb.id]);
@@ -3503,15 +3505,15 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       const dup = findJsonIdempotency(scopedIdem);
       if (dup) return dup;
     }
-    if (clientUuid) {
-      const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid);
-      if (dup) return { duplicated: true, entry: dup };
-    }
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
     const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
       ? repProfileId
       : cleanStr(input.representativeId, 64) || repProfileId;
     if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
+    if (clientUuid) {
+      const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid && e.representativeId === representativeId);
+      if (dup) return { duplicated: true, entry: dup };
+    }
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
     const customer = db.customers.find((c) => c.id === customerId);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
