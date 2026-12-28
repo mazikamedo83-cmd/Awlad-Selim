@@ -298,9 +298,9 @@ async function runComprehensiveScenario(modeLabel) {
     // Rep cash handover (توريد تحصيلات مندوب) + Cash withdrawal + Customer payment
     const cashRepRes = await req(baseUrl, 'POST', '/api/admin/representatives', {
       token: adminToken,
-      body: { name: 'مندوب التحصيل اليومي', phone: '01088776656' },
+      body: { name: 'مندوب التحصيل اليومي', phone: '01577778889', status: 'active' },
     });
-    assert.equal(cashRepRes.status, 201);
+    assert.equal(cashRepRes.status, 201, JSON.stringify(cashRepRes.json));
     const cashRepId = cashRepRes.json.representative.id;
     const repCustodyFunding = await req(baseUrl, 'POST', '/api/treasury/custody/handovers', {
       token: adminToken,

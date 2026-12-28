@@ -467,6 +467,8 @@ async function runModeSuite(modeLabel, pgPool = null) {
         body: { allowRepeat: true, maxRepeatsPerInvoice: 2 },
       });
       assert.ok([200, 201].includes(repeatUpdate.status), JSON.stringify(repeatUpdate.json));
+      assert.equal(repeatUpdate.json.offer?.allowRepeat, true, 'Admin repeat opt-in must persist on the saved bundle');
+      assert.equal(repeatUpdate.json.offer?.maxRepeatsPerInvoice, 2, 'Saved bundle repeat cap must be two');
 
       const twoSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
         token: tokenWholesale,

@@ -352,7 +352,7 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
           rows: suppRows,
         },
       });
-      assert.equal(resSupp.status, 201);
+      assert.equal(resSupp.status, 201, `Supplier import failed: ${JSON.stringify(resSupp.json)}`);
       assert.equal(resSupp.json.createdCount, 1000);
 
       // 1,000 Products with Groups, Categories, Units, Wholesale Tiers & Opening Stock
