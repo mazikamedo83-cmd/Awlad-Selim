@@ -291,6 +291,15 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(!customerHtml.includes('6220002002'));
   assert.ok(!customerHtml.includes('secret-bulb-img.png'));
   assert.ok(!customerHtml.includes('secret-cable-img.png'));
+
+  // Customer invoices have a fixed four-column contract. Legacy/custom print
+  // preferences may resize/reorder columns but cannot hide required columns.
+  const configuredHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, {
+    format: 'a4',
+    lang: 'ar',
+    printSettings: { hiddenColumns: [1, 2, 3] },
+  });
+  assert.equal((configuredHtml.match(/<th(?:\\s|>)/g) || []).length, 4);
 });
 
 await test('5. Rep preparation copy prints canonical customer price history in ascending price order; customer copy never exposes it', () => {
