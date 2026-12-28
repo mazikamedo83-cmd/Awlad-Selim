@@ -12083,16 +12083,6 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           <span>{t('الموقع', 'Location')}</span>
                         </button>
                       )}
-                      {(ord.status === 'ready_for_delivery') && (
-                        <button
-                          type="button"
-                          disabled={isUpdatingDelivery}
-                          onClick={() => handleStartDelivery(ord)}
-                          className="px-2 py-0.5 rounded-md bg-[#011E58] hover:bg-[#003589] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
-                        >
-                          {t('بدء التوصيل', 'Start Delivery')}
-                        </button>
-                      )}
                       {(ord.status === 'out_for_delivery') && (
                         <button
                           type="button"
