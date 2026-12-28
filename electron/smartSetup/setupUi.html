@@ -742,7 +742,7 @@
         appendTextWithLtrTokens(reasonSpan, state.errorMessage || 'حدث خطأ أثناء التثبيت.');
         errorMsg.appendChild(reasonSpan);
 
-        if (state.errorCode === 'LEGACY_DATABASE_MIGRATION_REQUIRED') {
+        if (state.errorCode === 'LEGACY_DATABASE_MIGRATION_REQUIRED' || state.errorCode === 'LEGACY_DATABASE_MIGRATION_CHECK_FAILED') {
           const migrationGuide = document.createElement('div');
           migrationGuide.style.marginTop = '10px';
           migrationGuide.style.padding = '10px 12px';
