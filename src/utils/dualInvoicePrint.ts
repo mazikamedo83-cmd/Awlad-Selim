@@ -356,11 +356,11 @@ export function computeInvoicePrintFinancials(params: {
     netTotal,
     paidAmount,
     previousBalance,
-    showPreviousBalance: previousBalance !== undefined && previousBalance > EPS,
+    showPreviousBalance: previousBalance !== undefined && Math.abs(previousBalance) > EPS,
     remainingAmount,
     showRemainingAmount: remainingAmount > EPS,
     currentBalance,
-    showCurrentBalance: currentBalance !== undefined && currentBalance > EPS,
+    showCurrentBalance: currentBalance !== undefined && Math.abs(currentBalance) > EPS,
   };
 }
 
