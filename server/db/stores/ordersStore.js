@@ -3053,6 +3053,42 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       module: 'طلبات العملاء والمندوبين',
       recordId: orderId,
     });
+    if (out.order?.customerId) {
+      const notificationByStatus = {
+        out_for_delivery: {
+          title: `طلبك خرج للتوصيل (${out.order.requestNumber})`,
+          body: 'تم تجهيز طلبك وتسليمه لفريق التوصيل.',
+          severity: 'info',
+        },
+        delivered: {
+          title: `تم تسليم طلبك (${out.order.requestNumber})`,
+          body: collectedAmount > 0 ? 'تم تسجيل التسليم والتحصيل النقدي الفعلي.' : 'تم تسجيل تسليم الطلب بنجاح.',
+          severity: 'success',
+        },
+        delivery_failed: {
+          title: `تعذر تسليم الطلب (${out.order.requestNumber})`,
+          body: 'تعذر إتمام التسليم. ستراجع الإدارة الحالة وتحدد الخطوة التالية.',
+          severity: 'warning',
+        },
+      };
+      const notice = notificationByStatus[targetStatus];
+      if (notice) {
+        await emitCentralNotification({
+          recipientRole: 'customer',
+          recipientUserId: out.order.requesterType === 'customer' ? out.order.userId || null : null,
+          recipientCustomerId: out.order.customerId,
+          type: 'order_status_updated',
+          severity: notice.severity,
+          title: notice.title,
+          body: notice.body,
+          entityType: 'order',
+          entityId: out.order.id,
+          actionRoute: 'orders',
+          dedupKey: `ord-delivery-${out.order.id}-${targetStatus}-${out.order.version || now}`,
+          metadata: { orderId: out.order.id, status: targetStatus },
+        }).catch(() => {});
+      }
+    }
   }
   return { deduplicated: Boolean(out.deduplicated), order: out.order, invoice: out.invoice || null, advancePayment: out.advancePayment || null };
   });
