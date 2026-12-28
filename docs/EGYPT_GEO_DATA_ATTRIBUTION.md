@@ -1,6 +1,6 @@
 # Egypt administrative geography data attribution
 
-The static geographic catalog in `server/data/egyptAdministrativeDivisions.json` is derived from:
+The static geographic catalog in `server/utils/egyptAdministrativeDivisions.json` is derived from:
 
 - Dataset: Egypt Administrative Divisions
 - Publisher: Open Admin Data
