@@ -437,13 +437,6 @@ async function runSuite(label, isPg) {
       assert.equal(r1.status, 200);
       assert.equal(r1.json.order.status, 'preparing');
 
-      const ready = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
-        token: adminToken,
-        body: { stage: 'ready_for_delivery', sourcePlatform: 'windows' },
-      });
-      assert.equal(ready.status, 200);
-      assert.equal(ready.json.order.status, 'ready_for_delivery');
-
       const r2 = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
         body: { stage: 'out_for_delivery', deliveryRepId: rep2Id, sourcePlatform: 'android' },
@@ -825,8 +818,10 @@ async function runSuite(label, isPg) {
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/approve`, { token: adminToken, body: {} });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/assign-rep`, { token: adminToken, body: { repId: rep1Id } });
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'preparing' } });
-      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'ready_for_delivery' } });
-      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'out_for_delivery' } });
+      const dispatched = await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'out_for_delivery' } });
+      assert.equal(dispatched.status, 200);
+      const repDispatchDenied = await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'out_for_delivery' } });
+      assert.equal(repDispatchDenied.status, 403);
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'delivered' } });
 
       const cbBeforeSync = (await getBootstrap(baseUrl, adminToken)).cashboxes.find((c) => c.id === cbMainId).currentBalance;
@@ -944,7 +939,7 @@ async function runSuite(label, isPg) {
           })
         ).json.order;
         await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/approve`, { token: adminToken, body: {} });
-        for (const status of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+        for (const status of ['preparing', 'out_for_delivery', 'delivered']) {
           const stageRes = await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, {
             token: adminToken,
             body: { status, ...(status === 'preparing' ? { deliveryRepId: rep1Id } : {}) },
