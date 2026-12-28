@@ -76,11 +76,19 @@ await test('Representative order access denies customers assigned to orphaned ro
     ordersStoreSource.slice(advancePaymentStart, advancePaymentEnd).includes('assertRepCustomerRouteAccessPgTx'),
     'Representative advance payments must enforce route scope in PostgreSQL'
   );
+  assert.ok(
+    ordersStoreSource.slice(advancePaymentStart, advancePaymentEnd).includes('a.created_by_user_id !== actor?.id'),
+    'PostgreSQL advance-payment idempotency replays must be scoped to their creator'
+  );
   const advancePaymentJsonStart = ordersStoreSource.indexOf('export function recordOrderAdvancePaymentJsonTx');
   const advancePaymentJsonEnd = ordersStoreSource.indexOf('export async function recordOrderAdvancePayment(', advancePaymentJsonStart);
   assert.ok(
     ordersStoreSource.slice(advancePaymentJsonStart, advancePaymentJsonEnd).includes('assertRepCustomerRouteAccessJsonTx'),
     'Representative advance payments must enforce route scope in JSON'
+  );
+  assert.ok(
+    ordersStoreSource.slice(advancePaymentJsonStart, advancePaymentJsonEnd).includes('dupAdv.createdByUserId !== actor?.id'),
+    'JSON advance-payment idempotency replays must be scoped to their creator'
   );
   const advanceStageStart = ordersStoreSource.indexOf('export async function advanceOrderStage');
   const advanceStageSource = ordersStoreSource.slice(advanceStageStart);
