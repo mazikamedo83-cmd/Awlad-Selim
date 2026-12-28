@@ -639,11 +639,14 @@ if (runTarget('ci')) {
         fail(cat, `Hardcoded shared dump path /tmp/awlad_selim_ci_sample.dump in ${wfRel}`, 'fix: use mktemp -d isolated temp directory');
       }
 
-      if (wf === 'ci.yml') {
-        if (content.includes('mktemp -d') && content.includes('trap cleanup EXIT')) {
-          pass(cat, 'ci.yml uses isolated mktemp -d + EXIT cleanup trap for pg_dump/pg_restore');
+      // Apply the isolated temporary-directory requirement to the workflow that actually
+      // invokes PostgreSQL dump/restore commands; do not bind this safety check to a
+      // historical filename such as ci.yml.
+      if (/\b(?:pg_dump|pg_restore)\b/.test(content)) {
+        if (content.includes('mktemp -d') && /trap\s+cleanup\s+EXIT/.test(content)) {
+          pass(cat, `${wfRel} uses isolated mktemp -d + EXIT cleanup trap for pg_dump/pg_restore`);
         } else {
-          fail(cat, 'ci.yml missing isolated mktemp -d or cleanup trap for pg_dump/pg_restore', 'fix: create dump dir via mktemp -d and remove it in trap cleanup EXIT');
+          fail(cat, `PostgreSQL dump/restore workflow lacks isolated temp cleanup: ${wfRel}`, 'fix: create dump dir via mktemp -d and remove it in trap cleanup EXIT');
         }
       }
 
