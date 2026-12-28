@@ -150,3 +150,12 @@
 - الملفات: src/utils/dualInvoicePrint.ts وsrc/components/common/DualInvoicePrintModal.tsx وserver/tests/dualInvoicePrintTests.mts.
 - commits: 2dd5dbcd524655b02ac905bb81d577d415fc8855 وe4afffceefe9429f19c81179962c24802cc821d3 و356509d1558e2d47410f68361e06f5a9c1724b34 و1bcd5190d542b3d90cdb3ca36d84b85fd0436544 وb29380a935c1ca37053ce983d78d26544238b4df وa6568f588e911e00ab92ea280d0c6bec4ab17031 و374ef875ad8214978acca1b158c8c649b5da0025 وb2e6b3539f92210c000a93a87804fe6a102573db و7d4f14894a2a8ad3a0187757e745f119ec7cb8f0 وf215daeec616634dcdefeaab7977ac710595daa8 وfcfb9ecbf7a06ad3c93f50d65b12fa4babbc4116 و6e0885038151ad7ade67e0ce02a1e476e10a2952 وb0394e8b7c04470d3a3713cf840cc9112b1a68d1 و4ec912c4076790e9b5ab0f7ecca6e75bde9a1dcc و164838d112440138d865910146dd48c1d0ced38b و669605e2cdbdb3071d280cf7e58adfd0aefeefd1 و35a3180ab3eb09a4c7b243de6b4341cadbd14a33.
 - **الحالة:** تعديل المصدر وربط البيانات واختبار الانحدار موجودة على main. لم يتم تشغيل الاختبار أو بناء الواجهة بعد؛ لا توجد نتيجة PASS حتى الآن.
+## 12. منع تجاوز صلاحية سجل أسعار العميل عبر التخزين المحلي — 2026-12-28
+
+- كشف التدقيق أن DataContext.getCustomerPriceHistory كان يعيد بناء سجل الأسعار محليًا عند أي فشل من API، بما في ذلك HTTP 403 الناتج عن منع canViewCustomerPriceHistory؛ وهذا كان قد يحول رفض الصلاحية من الخادم إلى كشف بيانات من ذاكرة العميل.
+- تم إصلاح السلوك: رفض 401/403/404/429 أو FORBIDDEN_PRICE_HISTORY يعيد سجلًا فارغًا ولا يستخدم fallback محليًا، كما أن وجود رفض صريح للصلاحية في currentUser يمنع القراءة المحلية حتى دون اتصال.
+- أخطاء الشبكة/الخادم المؤقتة غير المرتبطة برفض الصلاحية ما زالت تسمح بالـfallback المحلي لتوافق وضع offline، دون تغيير قواعد صلاحيات الخادم.
+- أضيف regression source guard إلى server/tests/securityCompletionTests.mjs للتحقق من أن رفض الصلاحية يسبق أي local fallback، وأن المنع الصريح يُحترم.
+- الملفات: src/context/DataContext.tsx وserver/tests/securityCompletionTests.mjs.
+- commits: 9a6c897f2719879873fff474c5a2e1cc7d843b8e و933fbfd4c8fb45dea8515f5c567a128a1ac0593c وfa491c6adba48db30eaaf441a8d885f1332a9f87 و794f91d18b1f1063f7609fe1724efbb9b0cfa0ff.
+- **الحالة:** إصلاح المصدر واختبار الانحدار موجودان على main؛ لم يتم تشغيلهما بعد.
