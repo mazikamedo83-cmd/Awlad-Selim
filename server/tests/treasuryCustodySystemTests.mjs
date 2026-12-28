@@ -32,6 +32,8 @@ const {
   createCustodySettlement,
   approveCustodySettlement,
   getRepFinancialCustodyStatement,
+  listCustodyExpenses,
+  listCustodySettlements,
   listMoneyMovements,
   createReconciliation,
   getTreasuryReports,
@@ -423,6 +425,21 @@ async function runSuiteForMode(mode) {
   assert.ok(Array.isArray(rpts.auditLogs));
   console.log('  [PASS] 15. Settlements, legacy records & all 10 treasury reports verified cleanly');
 }
+
+// Regression: broad cashbox-management permission alone must not expose rep custody records.
+await assert.rejects(
+  () => listCustodyExpenses(VIEWER_DENIED, {}),
+  (e) => e.code === 'FORBIDDEN_REP_CUSTODY_VIEW'
+);
+await assert.rejects(
+  () => listCustodySettlements(VIEWER_DENIED, {}),
+  (e) => e.code === 'FORBIDDEN_REP_CUSTODY_VIEW'
+);
+await assert.rejects(
+  () => getRepFinancialCustodyStatement(VIEWER_DENIED, { representativeId: 'rep-1' }),
+  (e) => e.code === 'FORBIDDEN_REP_CUSTODY_VIEW'
+);
+console.log('  [PASS] Rep custody lists and statements reject staff without explicit custody/report view permission');
 
 try {
   await runSuiteForMode('json');
