@@ -201,6 +201,16 @@ await test('Scenario 16: Full Manual Control SendReceiveView contract (Send, Rec
   assert.ok(!srSrc.includes('الإرسال الإجباري'), 'SendReceiveView.tsx must NOT contain mandatory auto-send countdowns');
 });
 
+await test('Scenario 19: Dispatch idempotency lookup is scoped to the original sender', async () => {
+  const dispatchStore = fs.readFileSync(
+    path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'),
+    'utf8'
+  );
+  assert.match(dispatchStore, /WHERE sender_user_id = \$3[\s\S]*client_batch_uuid = \$1 OR idempotency_key = \$2/);
+  assert.match(dispatchStore, /\(b\.senderUserId \|\| b\.sender_user_id\) === actor\.id/);
+  assert.match(dispatchStore, /if \(!actor\?\.id\) return null/);
+});
+
 await test('Scenario 17: Key modules use UnifiedDataTable consistently', async () => {
   const unifiedTargets = [
     'src/components/modules/mobile/RepPortal.tsx',
