@@ -4986,7 +4986,7 @@ export async function initializeSchema(customPool = null, options = {}) {
         await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() ? '' : ' NOT VALID'}`);
       } catch (err) {
         const message = String(err?.message || '');
-        const pgMemParserGap = isUsingInjectedPool() &&
+        const pgMemParserGap = (isUsingInjectedPool() || Boolean(customPool)) &&
           (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message)) &&
           /ADD CONSTRAINT customer_item_orders_status_check/i.test(message);
         if (!pgMemParserGap) throw attachPgErrorDiagnostics(err, statusConstraintSql, '09q_v40_customer_order_delivery_states');
