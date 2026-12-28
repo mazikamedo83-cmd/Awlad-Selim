@@ -177,3 +177,10 @@
 - تدقيق الطباعة 28-12-2026: تم إصلاح تعارض بين عقد فاتورة العميل المعتمد (أربعة أعمدة ثابتة: المجموعة/إجمالي الكمية/الوحدة/إجمالي القيمة) وبين إعدادات الطباعة التي كانت تسمح بإخفاء أعمدة، ما قد ينتج فاتورة بثلاثة أعمدة أو أقل. الإعدادات ما زالت تتحكم في ترتيب الأعمدة وعروضها، لكن الأعمدة الأربعة تظل ظاهرة. أضيف regression test لإعداد يخفي ثلاثة أعمدة. لم يُشغّل الاختبار أو اختبار طباعة بصري بعد.
 
 - تدقيق Preflight 28-12-2026: أضيفت فحوصات static ضمن هدف PostgreSQL للتأكد من وجود عمودي ربط التحويل في عقد CORE_REQUIRED_COLUMNS وschema.sql، ومن وجود migration الإضافية المتتبعة v42 في postgres.js. صُحح نمط المطابقة بعد مراجعته نصيًا. لم يتم تشغيل preflight أو أي اختبارات بعد.
+
+
+## 2026-12-28 — Preserve credit balances on printed customer invoices
+- Customer invoice financial summary now displays non-zero negative previous/current balances as well as positive debit balances; negative balances represent customer credit and must not disappear from the printout.
+- Added a regression case for negative previous and current balances in `server/tests/dualInvoicePrintTests.mts`.
+- Commits: `83f65d9b716f5d4174c383dae0963c1b3292f117` (logic), `344f614f9420a9af80262fa37106301a747487c5` (regression test).
+- Tests have not been run; visual print verification remains pending.
