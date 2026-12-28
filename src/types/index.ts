@@ -2582,6 +2582,7 @@ export type CustomerItemOrderStatus =
   | 'rep_assigned'
   | 'out_for_delivery'
   | 'delivered'
+  | 'delivery_failed'
   | 'collected'
   | 'closed'
   | 'needs_review'
