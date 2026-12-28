@@ -388,17 +388,29 @@ export function verifyPostgreSqlBackupFile(backupPath) {
   };
 }
 
-/** @param {{ pool?: any; backupPath?: string; schema?: string; mode?: string; strict?: boolean }} [options] */
+/** @param {{ pool?: any; backupPath?: string; schema?: string; mode?: string; strict?: boolean; allowCleanRestore?: boolean; confirmDatabase?: string; targetDatabaseName?: string }} [options] */
 export async function restorePostgreSqlBackup({
   pool = null,
   backupPath = '',
   schema = 'public',
   mode = 'clean_restore',
   strict = false,
+  allowCleanRestore = false,
+  confirmDatabase = '',
+  targetDatabaseName = '',
 } = {}) {
   if (!pool) throw new Error('PostgreSQL pool is required for restore.');
   if (mode !== 'clean_restore' && mode !== 'preserve_upsert') {
     throw new Error(`وضع الاستعادة غير صالح: "${mode}". القيم المسموحة: clean_restore, preserve_upsert`);
+  }
+  if (mode === 'clean_restore') {
+    const expectedDatabase = String(targetDatabaseName || '').trim();
+    if (!allowCleanRestore) {
+      throw new Error('تم رفض الاستعادة المدمرة افتراضيًا. يلزم تصريح صريح وتأكيد اسم قاعدة الهدف.');
+    }
+    if (!expectedDatabase || confirmDatabase !== expectedDatabase) {
+      throw new Error('تم رفض الاستعادة: يجب أن يطابق تأكيد اسم قاعدة البيانات الهدف حرفيًا.');
+    }
   }
   const verified = verifyPostgreSqlBackupFile(backupPath);
   const { payload } = verified.envelope;
