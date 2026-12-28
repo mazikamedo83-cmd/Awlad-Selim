@@ -7,7 +7,7 @@ The static geographic catalog in `server/utils/egyptAdministrativeDivisions.json
 - Upstream repository: https://github.com/open-admin-data/egypt-administrative-divisions
 - Underlying administrative-boundary source: OCHA COD-AB (CAPMAS source)
 - License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-- Upstream snapshot commit: `3ba252ecfb183a78d53207ab0409303a42f4ac04`
+- Upstream snapshot commit: `76b47b22872288c0d8b0c757975980e6986945e8`
 - Snapshot date: 2026-12-28
 
 Included counts in the source snapshot:
