@@ -857,7 +857,7 @@ const MainAppContent: React.FC = () => {
                 </div>
                 <div className="relative flex-1 min-h-0 w-full bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden transition-[max-width] duration-200" style={{ maxWidth: `${mobilePreviewWidth}px` }}>
                   <div className="absolute top-0 left-1/2 -translate-x-1/2 z-[80] w-24 h-4 rounded-b-xl bg-slate-900" />
-                  <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)]">
+                  <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)] pointer-events-none select-none" aria-label={t('معاينة مرئية للقراءة فقط؛ التفاعل مع الأزرار والعمليات معطل لحماية البيانات الحقيقية.')}>
                     {currentUser.role === 'customer' || currentUser.role === 'representative' ? (
                       <MobilePortal />
                     ) : (
@@ -872,7 +872,7 @@ const MainAppContent: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <p className="text-[10px] text-center text-white/85 max-w-[430px]">{t('تنبيه: المعاينة الحالية مرتبطة بالحساب الحقيقي؛ أي عملية تحفظها قد تؤثر على بيانات النظام. لا تستخدمها لتجربة عمليات مالية أو مخزنية.')}</p>
+                <p className="text-[10px] text-center text-white/85 max-w-[430px]">{t('المعاينة للعرض والقراءة فقط؛ التفاعل مع الأزرار والعمليات معطل لحماية بيانات الحساب الحقيقي. استخدم التطبيق الفعلي لتنفيذ العمليات.')}</p>
               </div>
             </div>
           )}
