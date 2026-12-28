@@ -2744,6 +2744,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         'approved',
         'rep_assigned',
         'preparing',
+        'ready_for_delivery',
         'out_for_delivery',
         'invoiced',
         'delivered',
