@@ -18,9 +18,9 @@ function stableGeoId(prefix, ...parts) {
 }
 
 /**
- * Curated real neighborhoods for prominent cities (examples for admin selection).
- * Any city without a custom list automatically gets baseline default zones (وسط المدينة، الحي الأول، ...)
- * and admins can also add unlimited custom neighborhoods in PostgreSQL.
+ * Curated real neighborhoods for selected cities. Other cities intentionally start
+ * without invented placeholder zones; administrators can add verified neighborhoods
+ * through the geographic settings before customers select them.
  */
 const CITY_NEIGHBORHOODS_SEED = {
   'الشرقية::الزقازيق': [
@@ -86,7 +86,7 @@ const CITY_NEIGHBORHOODS_SEED = {
   'سوهاج::سوهاج': ['حي شرق', 'حي غرب', 'الشهيد', 'مدينة ناصر', 'أسيوط البحري'],
 };
 
-const DEFAULT_CITY_NEIGHBORHOODS = ['وسط المدينة', 'الحي الشرقي', 'الحي الغربي', 'الحي الشمالي', 'الحي الجنوبي'];
+const DEFAULT_CITY_NEIGHBORHOODS = []; // Never present generic, potentially false neighborhoods as real locations.
 
 export const EGYPT_GOVERNORATES = [
   {
