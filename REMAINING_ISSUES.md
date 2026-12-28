@@ -148,5 +148,5 @@
 - الأسعار الثلاثة المختارة حسب الأحدث تُعرض تصاعديًا حسب سعر الوحدة، مع التاريخ والكمية والوحدة ورقم الفاتورة، دون عرض الباركود.
 - أضيف اختبار انحدار في server/tests/dualInvoicePrintTests.mts لاختبار استخراج السجل واستبعاد السجلات غير المؤهلة وترتيب العرض وحماية نسخة العميل.
 - الملفات: src/utils/dualInvoicePrint.ts وsrc/components/common/DualInvoicePrintModal.tsx وserver/tests/dualInvoicePrintTests.mts.
-- commits: 2dd5dbcd524655b02ac905bb81d577d415fc8855 وe4afffceefe9429f19c81179962c24802cc821d3 و356509d1558e2d47410f68361e06f5a9c1724b34 و1bcd5190d542b3d90cdb3ca36d84b85fd0436544 وb29380a935c1ca37053ce983d78d26544238b4df.
+- commits: 2dd5dbcd524655b02ac905bb81d577d415fc8855 وe4afffceefe9429f19c81179962c24802cc821d3 و356509d1558e2d47410f68361e06f5a9c1724b34 و1bcd5190d542b3d90cdb3ca36d84b85fd0436544 وb29380a935c1ca37053ce983d78d26544238b4df وa6568f588e911e00ab92ea280d0c6bec4ab17031 و374ef875ad8214978acca1b158c8c649b5da0025 وb2e6b3539f92210c000a93a87804fe6a102573db.
 - **الحالة:** تعديل المصدر وربط البيانات واختبار الانحدار موجودة على main. لم يتم تشغيل الاختبار أو بناء الواجهة بعد؛ لا توجد نتيجة PASS حتى الآن.
