@@ -305,7 +305,8 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
 await test('4b. Customer invoice prints positive amounts with explicit debt/credit labels', () => {
   const inv = makeInvoice({
     items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
-    subtotal: 30,
+    subtotal: 35,
+    discountTotal: 5,
     grandTotal: 30,
     paidAmount: 30,
     remainingAmount: 0,
@@ -317,6 +318,8 @@ await test('4b. Customer invoice prints positive amounts with explicit debt/cred
   });
   const html = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
   assert.ok(html.includes('الرصيد السابق'));
+  assert.ok(html.includes('5.00'));
+  assert.ok(!html.includes('-5.00'));
   assert.ok(html.includes('75.00'));
   assert.ok(html.includes('رصيد دائن للعميل'));
   assert.ok(!html.includes('-75.00'));
