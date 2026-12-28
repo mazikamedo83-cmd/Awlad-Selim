@@ -616,6 +616,22 @@ async function runSuite(label, isPg) {
     await step(`[${label}] 7. All 16+ documents appear in original native registries with zero duplicates & exact stock`, async () => {
       const sFinal = await fetchBootstrap(baseUrl, adminToken);
 
+      // The native financial ledger must carry the same transfer reference as
+      // the source invoice/return; linking only the business document is incomplete.
+      const financialRes = await req(baseUrl, 'GET', '/api/records/financial_transactions?limit=500', { token: adminToken });
+      assert.equal(financialRes.status, 200, JSON.stringify(financialRes.json));
+      const financialRows = financialRes.json.items || financialRes.json.rows || [];
+      const saleCashRows = financialRows.filter((tx) => tx.relatedDocId === createdSaleIds[0]);
+      assert.ok(saleCashRows.length > 0, 'Cash-at-invoice must create a native financial transaction');
+      for (const tx of saleCashRows) {
+        assert.equal(tx.linkedRepTransferId, transferOrder.id, 'Invoice cash transaction must link to the transfer order');
+      }
+      const returnCashRows = financialRows.filter((tx) => tx.relatedDocId === salesReturnDoc.id);
+      assert.ok(returnCashRows.length > 0, 'Cash sales return must create a native financial transaction');
+      for (const tx of returnCashRows) {
+        assert.equal(tx.linkedRepTransferId, transferOrder.id, 'Sales-return financial transaction must link to the transfer order');
+      }
+
       const salesInRegistry = sFinal.invoices.filter((i) => createdSaleIds.includes(i.id));
       assert.equal(salesInRegistry.length, 5, 'All 5 sales invoices must appear in native invoices registry');
       for (const inv of salesInRegistry) {
