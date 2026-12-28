@@ -2342,7 +2342,21 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     );
     if (dupAdv.rows[0]) {
       const a = dupAdv.rows[0];
+      if (a.created_by_user_id !== actor?.id || a.order_id !== orderId) {
+        throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لدفعة أخرى', 'IDEMPOTENCY_KEY_CONFLICT');
+      }
       const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [a.order_id]);
+      const existingOrder = ordRes.rows[0];
+      if (!existingOrder) throw new AppError(404, 'الطلب المرتبط بالدفعة غير موجود', 'ORDER_NOT_FOUND');
+      if (actor?.role === 'representative') {
+        const repRes = await client.query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id]);
+        const repProfile = repRes.rows[0];
+        if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+        const ownsOrder = existingOrder.delivery_rep_id === repProfile.id ||
+          existingOrder.representative_id === repProfile.id || existingOrder.user_id === actor.id;
+        if (!ownsOrder) throw new AppError(403, 'غير مصرح لك بالوصول إلى هذه الدفعة', 'FORBIDDEN_ORDER_ACCESS');
+        await assertRepCustomerRouteAccessPgTx(client, existingOrder.customer_id, repProfile);
+      }
       const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [a.order_id]);
       const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [a.order_id]);
       return {
@@ -2594,7 +2608,23 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   if (cleanIdem) {
     const dupAdv = db.orderAdvancePayments.find((a) => a.idempotencyKey === cleanIdem || a.idempotencyKey === rawCleanIdem);
     if (dupAdv) {
+      if (dupAdv.createdByUserId !== actor?.id || dupAdv.orderId !== orderId) {
+        throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لدفعة أخرى', 'IDEMPOTENCY_KEY_CONFLICT');
+      }
       const existingOrd = db.customerItemOrders.find((o) => o.id === dupAdv.orderId);
+      if (!existingOrd) throw new AppError(404, 'الطلب المرتبط بالدفعة غير موجود', 'ORDER_NOT_FOUND');
+      if (actor?.role === 'representative') {
+        const repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
+        if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+        const ownsOrder = existingOrd.deliveryRepId === repProfile.id ||
+          existingOrd.representativeId === repProfile.id || existingOrd.userId === actor.id;
+        if (!ownsOrder) throw new AppError(403, 'غير مصرح لك بالوصول إلى هذه الدفعة', 'FORBIDDEN_ORDER_ACCESS');
+        assertRepCustomerRouteAccessJsonTx(
+          db,
+          (db.customers || []).find((customer) => customer.id === existingOrd.customerId),
+          repProfile
+        );
+      }
       return { deduplicated: true, advancePayment: dupAdv, order: existingOrd };
     }
   }
