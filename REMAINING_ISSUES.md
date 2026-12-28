@@ -191,6 +191,7 @@
 - Centralized the display rule in `formatLocaleNumber`: finite values are rendered as non-negative magnitudes. This affects financial amounts across finance, customer/supplier statements, cashboxes, representative custody and transfers, reports, purchase/sales screens, owner accounts, and customer payment plans wherever the shared formatter is used.
 - Kept transaction direction and semantic labels in their surrounding UI (for example collections/payments, deposits/withdrawals, customer debt/customer credit, supplier payable/advance, and incoming/outgoing custody rows); the change does not alter stored values, calculations, sorting, APIs, or accounting signs.
 - Removed an explicit minus prefix from the below-cost/loss amount display; the loss category/column supplies the meaning.
+- Added contextual labels for cashbox deficits and negative report balances, and changed report profit labels to "loss" when the underlying result is below zero; displayed magnitudes remain positive.
 - Updated legacy dual-invoice print summary fields to use the same positive-magnitude formatter, in addition to the newer customer/representative print totals.
 - Added regression assertions that negative values format identically to their positive magnitudes.
 - Commits: `3b637421689bc32f109ee9ce6f7cd8a5b7deabdf`, `97f4ad66e819102a65109c83901d55aedc311332`, `6d1e333a77aa0aeef2075c580a5658f570fdffdc`, `341c2a80207eeb18318d3a6d81cedbb4d13da3f4`.
