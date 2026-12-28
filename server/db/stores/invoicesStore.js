@@ -8463,8 +8463,14 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (!String(orig.customerId || '').trim() && !String(orig.customerName || '').trim()) {
           throw new AppError(400, 'بيانات العميل في فاتورة المبيعات الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
         }
+        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
+        }
 
-        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
+        // Match PostgreSQL policy: representative approvals are always customer-balance credits.
+        const refundType = isRepApprover
+          ? 'balance'
+          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
