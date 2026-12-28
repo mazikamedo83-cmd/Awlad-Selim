@@ -6,7 +6,7 @@
  * in a single pass. Never stops at the first failure and never masks real errors.
  *
  * Usage:
- *   node scripts/ci-preflight.mjs [--target=all|windows|android|postgres|ci] [--require-icons]
+ *   node scripts/ci-preflight.mjs [--target=all|windows|android|ios|postgres|ci] [--require-icons]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const targetArg = args.find((a) => a.startsWith('--target='));
 const TARGET = (targetArg ? targetArg.split('=')[1] : 'all').trim().toLowerCase();
 const REQUIRE_ICONS = args.includes('--require-icons');
 
-const VALID_TARGETS = new Set(['all', 'windows', 'android', 'postgres', 'ci']);
+const VALID_TARGETS = new Set(['all', 'windows', 'android', 'ios', 'postgres', 'ci']);
 if (!VALID_TARGETS.has(TARGET)) {
   console.error(`Invalid --target value: ${TARGET}. Allowed: ${[...VALID_TARGETS].join(', ')}`);
   process.exit(2);
