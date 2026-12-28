@@ -78,7 +78,14 @@ router.get(
     const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : '';
     const neighborhoodId = typeof req.query.neighborhoodId === 'string' ? req.query.neighborhoodId : '';
     const result = await resolveRouteByGeoIds({ governorateId, cityId, neighborhoodId });
-    res.json({ ok: true, ...result });
+    // Public registration may confirm coverage, but must never disclose route or representative identity.
+    res.json({
+      ok: true,
+      assigned: Boolean(result.assigned),
+      message: result.assigned
+        ? 'تم تحديد التغطية الجغرافية بنجاح'
+        : 'سيتم مراجعة التغطية الجغرافية من الإدارة',
+    });
   })
 );
 
