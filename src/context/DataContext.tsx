@@ -508,7 +508,8 @@ export interface DataContextType extends DatabaseState {
   updateOrderDeliveryStatus: (
     orderId: string,
     payload: {
-      status: 'out_for_delivery' | 'delivered';
+      status: 'out_for_delivery' | 'delivered' | 'delivery_failed';
+      deliveryFailureReason?: string;
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
