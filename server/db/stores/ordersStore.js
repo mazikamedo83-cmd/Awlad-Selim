@@ -2755,6 +2755,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(row.status || ''))) {
         throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
       }
+      if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن تأكيد التسليم قبل تسجيل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+      }
+      if (targetStatus === 'delivery_failed' && !['out_for_delivery', 'delivery_failed'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن تسجيل تعذر التسليم قبل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+      }
       if (isRep) {
         const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
@@ -2911,6 +2917,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
     }
     if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(ord.status || ''))) {
       throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
+    }
+    if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن تأكيد التسليم قبل تسجيل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+    }
+    if (targetStatus === 'delivery_failed' && !['out_for_delivery', 'delivery_failed'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن تسجيل تعذر التسليم قبل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
     }
     if (isRep) {
       const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id;
@@ -3629,6 +3641,7 @@ const ORDER_STAGE_TRANSITIONS = {
   invoiced: new Set(['preparing', 'rep_assigned', 'collected']),
   preparing: new Set(['rep_assigned', 'ready_for_delivery', 'cancelled']),
   ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
+  delivery_failed: new Set(['ready_for_delivery', 'cancelled']),
   out_for_delivery: new Set(['delivered', 'collected', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
