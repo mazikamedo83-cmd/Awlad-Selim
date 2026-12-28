@@ -70,6 +70,7 @@ import {
   subscribeNetworkStatus,
 } from '../services/native';
 import {
+  AUTO_SYNC_INTERVAL_MS,
   AutoSyncDisplayState,
   CASHBOX_DIRECT_EDIT_OPS,
   REPRESENTATIVE_DIRECT_EDIT_OPS,
@@ -4351,6 +4352,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       silent?: boolean;
       skipFinancialAndManualOps?: boolean;
       syncChannel?: SyncChannel;
+      pullOnly?: boolean;
     }) => {
       if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) {
         return { ok: false, syncedCount: 0, failedCount: 0, conflictCount: 0 };
@@ -4414,7 +4416,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             forceFullPull: shouldForceFull,
             marketingVersion: Number(snapshotMetaRef.current.publishedMarketing?.version || 0) || undefined,
             hasBaselineSnapshot: hasBaseline,
-            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps),
+            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps || options?.pullOnly),
+            pullOnly: Boolean(options?.pullOnly),
             syncChannel: options?.syncChannel || 'technical_delta',
           });
 
@@ -4526,8 +4529,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [triggerTechnicalOutboxSync]);
 
-  // Connectivity is observed for status display only. No background polling, push, or pull is allowed.
-  // Every server send/receive is initiated by an explicit user action in the Send & Receive workspace.
+  // Connectivity is observed for status display. Windows receives server data only in the background;
+  // all business writes, representative dispatches, approvals, collections and custody remain manual.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
@@ -4541,6 +4544,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     return () => unsubscribeNet();
   }, [isAuthenticated, currentUser?.id, isInitialLoaded]);
+
+  // Windows desktop: pull server-side changes only. The sync engine is explicitly
+  // placed in pullOnly mode, so no local outbox item can be sent by this timer.
+  useEffect(() => {
+    if (!isWindowsDesktopApp() || !isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
+    let disposed = false;
+    const pullServerUpdates = () => {
+      if (disposed || document.visibilityState === 'hidden' || navigator.onLine === false) return;
+      void triggerTechnicalOutboxSync({
+        pullDelta: true,
+        pullOnly: true,
+        skipFinancialAndManualOps: true,
+        silent: true,
+      });
+    };
+    pullServerUpdates();
+    const timer = window.setInterval(pullServerUpdates, AUTO_SYNC_INTERVAL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') pullServerUpdates();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
 
   const triggerMandatorySendNow = useCallback(async () => {
     return {
