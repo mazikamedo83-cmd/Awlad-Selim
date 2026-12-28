@@ -35,6 +35,15 @@ await test('Settlement goods snapshot retains zero-balance products with opening
   assert.equal(source.split(expected).length - 1, 2, 'Both PostgreSQL and JSON goods snapshots must retain all movement-history categories');
 });
 
+await test('Settlement batch list and detail endpoints require explicit staff view permission', async () => {
+  const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
+  const source = fs.readFileSync(storePath, 'utf8');
+  assert.ok(source.includes('function canViewRepSettlementBatches(user)'), 'A dedicated settlement-view authorization policy must exist');
+  assert.ok(source.includes("'canManageReps',\n    'canApproveRepCustody',\n    'canManageCashboxes',\n    'canManageTransfers',"), 'Staff access must require a relevant granular permission');
+  assert.ok(source.includes('if (!canViewRepSettlementBatches(actor))'), 'Both list and detail reads must enforce the policy');
+  assert.ok(source.includes('hasGranularPerm(user, permission)'), 'Permission checks must use the shared granular RBAC resolver');
+});
+
 await test('Settlement batch idempotency is scoped to the sending user in PostgreSQL and JSON', async () => {
   const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
   const source = fs.readFileSync(storePath, 'utf8');
