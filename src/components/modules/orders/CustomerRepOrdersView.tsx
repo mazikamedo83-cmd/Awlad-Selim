@@ -704,11 +704,11 @@ export const CustomerRepOrdersView: React.FC = () => {
                 )}
 
                 {canManageSales &&
-                  ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(
+                  ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'delivery_failed'].includes(
                     ord.status
                   ) && (
                     <>
-                      {['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
+                      {['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivery_failed'].includes(ord.status) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -760,7 +760,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                           </button>
                         </>
                       )}
-                      {!ord.invoiceId && ['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery'].includes(ord.status) && (
+                      {!ord.invoiceId && ['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivery_failed'].includes(ord.status) && (
                         <button
                           type="button"
                           disabled={busy}
