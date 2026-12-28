@@ -89,6 +89,7 @@ function extractCookieHeader(setCookies) {
 await test('0. Customer price-history authorization failures never fall back to local cached invoices', async () => {
   const dataContextSource = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
   assert.ok(dataContextSource.includes("import {\n  apiRequest,\n  ApiError,"));
+  assert.ok(dataContextSource.includes("currentUser?.permissions?.canViewCustomerPriceHistory === false"));
   assert.ok(dataContextSource.includes('error instanceof ApiError'));
   assert.ok(dataContextSource.includes('[401, 403, 404, 429].includes(error.status)'));
   assert.ok(dataContextSource.includes("error.code === 'FORBIDDEN_PRICE_HISTORY'"));
