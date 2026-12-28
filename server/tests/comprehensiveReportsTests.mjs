@@ -27,6 +27,16 @@ async function test(name, fn) {
   }
 }
 
+await test('Customer and supplier opening balances display a positive magnitude with explicit direction labels', async () => {
+  const financeView = fs.readFileSync(path.resolve(process.cwd(), 'src/components/modules/finance/FinanceView.tsx'), 'utf8');
+  assert.ok(financeView.includes("مديونية سابقة على العميل"));
+  assert.ok(financeView.includes("رصيد دائن سابق للعميل"));
+  assert.ok(financeView.includes("مستحق سابق للمورد"));
+  assert.ok(financeView.includes("دفعة مقدمة سابقة لنا عند المورد"));
+  assert.match(financeView, /formatLocaleNumber\(Math\.abs\(Number\(custStatementData\.summary\.openingBalance/);
+  assert.match(financeView, /formatLocaleNumber\(Math\.abs\(Number\(suppStatementData\.summary\.openingBalance/);
+});
+
 async function req(baseUrl, method, urlPath, { token, body } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
