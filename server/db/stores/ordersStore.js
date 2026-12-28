@@ -2709,6 +2709,9 @@ export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
   }
   const now = nowIso();
   const collectedAmount = round2(Math.max(0, Number(payload.collectedAmount || 0)));
+  if (collectedAmount > 0 && String(payload.paymentMethod || 'cash') !== 'cash') {
+    throw new AppError(400, 'تحصيل طلبات التوصيل يكون نقدياً عند الاستلام فقط', 'DELIVERY_CASH_ONLY');
+  }
   const rawProof = payload.deliveryProof ? String(payload.deliveryProof).trim() : '';
   let deliveryProof = undefined;
   let deliveryNotes = String(payload.deliveryNotes || '').trim();
@@ -2764,7 +2767,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
             {
               amount: collectedAmount,
               cashboxId: payload.cashboxId,
-              paymentMethod: payload.paymentMethod || 'cash',
+              paymentMethod: 'cash',
               date: payload.date || todayIso(),
               notes: deliveryNotes || `تحصيل مندوب عند تسليم الطلب رقم ${row.request_number}`,
             },
