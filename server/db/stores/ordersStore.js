@@ -2753,7 +2753,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
       if (isRep) {
-        const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
+        const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
       }
 
@@ -2906,7 +2906,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
     }
     if (isRep) {
-      const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
+      const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id;
       if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
     }
 
