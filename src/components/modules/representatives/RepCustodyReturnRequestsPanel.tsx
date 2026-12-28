@@ -54,13 +54,14 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
       return {
         productId: item.productId,
         unit: item.unit,
+        requestedQty: item.requestedQty,
         actualReceivedQty: value?.actual.trim() === '' ? Number.NaN : Number(value?.actual),
         approvedQty: value?.approved.trim() === '' ? Number.NaN : Number(value?.approved),
         rejectionReason: value?.reason || undefined,
       };
     });
-    if (inputs.some((x) => !Number.isFinite(x.actualReceivedQty) || x.actualReceivedQty < 0 || !Number.isFinite(x.approvedQty) || x.approvedQty < 0 || x.approvedQty > x.actualReceivedQty)) {
-      setMessage(t('أدخل الكمية المستلمة فعليًا والكمية المعتمدة لكل صنف. الكمية المعتمدة لا تتجاوز المستلم.', 'Enter actual received and approved quantities for every item. Approved quantity cannot exceed actual received.'));
+    if (inputs.some((x) => !Number.isFinite(x.actualReceivedQty) || x.actualReceivedQty < 0 || !Number.isFinite(x.approvedQty) || x.approvedQty < 0 || x.approvedQty > x.actualReceivedQty || x.actualReceivedQty > x.requestedQty)) {
+      setMessage(t('أدخل الكمية المستلمة فعليًا والكمية المعتمدة لكل صنف. الكمية المستلمة لا تتجاوز المطلوب، والمعتمدة لا تتجاوز المستلم.', 'Enter actual received and approved quantities for every item. Actual received cannot exceed requested, and approved cannot exceed actual received.'));
       return;
     }
     setBusyId(requestId);
