@@ -522,7 +522,6 @@ export const LoginView: React.FC = () => {
           message:
             res.message ||
             t('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
-          routeMessage: res.routeInfo?.message || undefined,
           phone: res.customerService?.phone,
           whatsapp: res.customerService?.whatsapp,
         });
@@ -1098,7 +1097,7 @@ export const LoginView: React.FC = () => {
                               {resolvedRouteInfo.loading
                                 ? t('جاري تحديد خط السير المناسب لمنطقتك...', 'Detecting sales route...')
                                 : resolvedRouteInfo.assigned
-                                ? t(`خط السير: ${resolvedRouteInfo.routeName}`, `Sales Route: ${resolvedRouteInfo.routeName}`)
+                                ? t('تم تحديد التغطية الجغرافية بنجاح', 'Your delivery area has been identified')
                                 : resolvedRouteInfo.message || t('لم يتم تحديد خط سير لهذه المنطقة حاليًا', 'No sales route assigned to this area yet')}
                             </span>
                             {resolvedRouteInfo.assigned && !resolvedRouteInfo.loading && (
