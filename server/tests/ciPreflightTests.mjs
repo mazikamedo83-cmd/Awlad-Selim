@@ -150,7 +150,7 @@ function createValidFixture() {
 
   writeFile(
     dir,
-    '.github/workflows/ci.yml',
+    '.github/workflows/tejarty-test.yml',
     [
       'name: CI',
       'on:',
@@ -167,7 +167,9 @@ function createValidFixture() {
       '      - run: |',
       '          DUMP_DIR=$(mktemp -d)',
       '          trap cleanup EXIT',
-      '          $files = @("build/installer.nsh", "build/icon.ico", "build/icon.png", "scripts/generate-win-icon.mjs")',
+      '          pg_dump -Fc -d fixture_db -f "$DUMP_DIR/fixture.dump"
+          pg_restore --list "$DUMP_DIR/fixture.dump" >/dev/null
+          $files = @("build/installer.nsh", "build/icon.ico", "build/icon.png", "scripts/generate-win-icon.mjs")',
       '          node scripts/run-all-server-tests.mjs',
     ].join('\n')
   );
@@ -237,7 +239,7 @@ test('3. Empty (0-byte) build/installer.nsh causes hard FAIL', () => {
 test('4. Arbitrary-length PowerShell @(...) array catches missing 4th item', () => {
   const fx = createValidFixture();
   try {
-    const wfPath = path.join(fx, '.github/workflows/ci.yml');
+    const wfPath = path.join(fx, '.github/workflows/tejarty-test.yml');
     const wf = fs.readFileSync(wfPath, 'utf8').replace(
       'scripts/generate-win-icon.mjs',
       'scripts/missing-fourth-item.mjs'
