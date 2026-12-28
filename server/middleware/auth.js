@@ -119,7 +119,7 @@ export function checkLoginRateLimit(req, res, next) {
   hydrateRateLimitsFromDisk();
   const ip = getClientIp(req);
   const username = String(req.body?.username || '').trim().toLowerCase();
-  const key = \`\${ip}::\${username}\`;
+  const key = `${ip}::${username}`;
   const now = Date.now();
   let entry = failedLoginMap.get(key);
 
@@ -133,7 +133,7 @@ export function checkLoginRateLimit(req, res, next) {
     return res.status(429).json({
       ok: false,
       code: 'RATE_LIMITED',
-      error: \`تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول الفاشلة. يرجى المحاولة بعد \${waitMin} دقيقة.\`,
+      error: `تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول الفاشلة. يرجى المحاولة بعد ${waitMin} دقيقة.`,
     });
   }
   if (!entry) {
@@ -146,7 +146,7 @@ export function checkLoginRateLimit(req, res, next) {
 
 export async function recordLoginFailure(req, username) {
   hydrateRateLimitsFromDisk();
-  const key = req._rateLimitKey || \`\${getClientIp(req)}::\${String(username || '').toLowerCase()}\`;
+  const key = req._rateLimitKey || `${getClientIp(req)}::${String(username || '').toLowerCase()}`;
   const now = Date.now();
   let entry = failedLoginMap.get(key);
   if (!entry || now - entry.firstAttemptAt >= RATE_WINDOW_MS) {
