@@ -66,6 +66,11 @@ await test('Representative order access denies customers assigned to orphaned ro
   assert.ok(createOrderSource.includes('existingOrder.user_id !== actor.id'));
   assert.ok(createOrderSource.includes('existing.userId !== actor.id'));
   assert.ok(
+    ordersStoreSource.includes('assertRepCustomerRouteAccessPgTx') &&
+      ordersStoreSource.includes('assertRepCustomerRouteAccessJsonTx'),
+    'Representative edits and cancellations must enforce route scope in both storage modes'
+  );
+  assert.ok(
     ordersStoreSource.includes("customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL OR BTRIM(sales_route_id) = '')"),
     'PostgreSQL representative order lists must exclude customers assigned to orphaned routes'
   );
