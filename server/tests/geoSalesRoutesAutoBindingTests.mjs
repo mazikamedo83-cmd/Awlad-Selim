@@ -381,8 +381,10 @@ async function runSuite(modeName, setupFn) {
       });
       assert.equal(ordRes.status, 201, JSON.stringify(ordRes.json));
       order1 = ordRes.json.order;
-      assert.equal(order1.salesRouteId, routeA.id);
-      assert.equal(order1.salesRouteName, 'خط قطاع الشمال التجاري');
+      assert.equal(order1.salesRouteId, undefined, 'Customer-facing order response must not expose internal route assignment');
+      const adminOrderRes = await req(baseUrl, 'GET', `/api/orders/${order1.id}`, { token: adminToken });
+      assert.equal(adminOrderRes.status, 200);
+      assert.equal(adminOrderRes.json.order.salesRouteId, routeA.id, 'Internal route snapshot must remain persisted for staff workflows');
 
       const invRes = await req(baseUrl, 'POST', '/api/invoices/sales', {
         token: adminToken,
