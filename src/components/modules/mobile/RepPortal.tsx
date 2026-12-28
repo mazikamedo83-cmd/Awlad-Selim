@@ -4396,7 +4396,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     const ordSnapshot = deliveringOrder;
     const collectedNum = Number(deliveryCollectedAmount || 0);
     const methodSnapshot = deliveryMethod;
-    const notesSnapshot = deliveryNotes.trim();
+    const recipientName = window.prompt(t('اسم مستلم الطلب (اختياري):', 'Recipient name (optional):'))?.trim() || '';
+    const notesSnapshot = [recipientName ? `${t('استلمه:', 'Received by:')} ${recipientName}` : '', deliveryNotes.trim()].filter(Boolean).join(' | ');
     const todayStr = new Date().toISOString().split('T')[0];
     const resolvedDeliveryCashboxId = resolveValidCashboxId(deliveryCashboxId);
     if (!isRepRoleAccount && canCashOps && collectedNum > 0 && !resolvedDeliveryCashboxId) {
