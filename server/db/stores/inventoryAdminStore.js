@@ -5087,6 +5087,7 @@ export async function createAdminUser(payload, actor) {
         entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
         phone: payload.phone || '',
         linkedUserId: id,
+        linkedEmployeeId: requestedLinkedEmployeeId,
       });
     }
 
