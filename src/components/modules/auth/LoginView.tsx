@@ -485,6 +485,14 @@ export const LoginView: React.FC = () => {
         setError(t('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
         return;
       }
+      if (latitude === undefined || longitude === undefined || !locationCapturedAt) {
+        setError(t('تحديد موقع المحل مطلوب قبل إكمال التسجيل. اضغط «تحديد موقعي تلقائيًا» واسمح للتطبيق باستخدام الموقع.', 'Shop location is required before registration. Tap “Detect My Location” and allow location access.'));
+        return;
+      }
+      if (!governorateId || !cityId || !neighborhoodId) {
+        setError(t('يرجى تحديد المحافظة والمدينة والحي قبل إكمال التسجيل.', 'Please select the governorate, city, and neighborhood before registration.'));
+        return;
+      }
       if (
         latitude !== undefined &&
         longitude !== undefined &&
