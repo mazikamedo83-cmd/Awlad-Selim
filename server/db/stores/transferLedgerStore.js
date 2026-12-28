@@ -597,7 +597,7 @@ export async function getTransferOrderLedger(transferId, actor) {
           relatedDocType: r.related_doc_type || '',
           relatedDocId: r.related_doc_id || '',
           relatedDocNumber: r.related_doc_number || '',
-          requestedByName: r.requested_by_name || ''
+          requestedByName: r.requested_by_name || '',
           reviewedByName: r.reviewed_by_name || '',
           linkedRepTransferId: r.linked_rep_transfer_id || tid,
           linkedRepTransferNumber: r.linked_rep_transfer_number || tnum,
