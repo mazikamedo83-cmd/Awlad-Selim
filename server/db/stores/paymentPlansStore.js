@@ -667,7 +667,7 @@ export async function recordScheduledPayment(
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
           category, related_doc_type, related_doc_id, related_doc_number, related_entity_id, related_entity_name, description, notes,
           created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at
-        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول','installment_schedule',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        ) VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط مجدول','installment_schedule',$8,$9,$10,$11,$12,$13,$14,$15,CAST($16 AS VARCHAR(64)),CAST($17 AS VARCHAR(64)),$18,$19)`,
         [
           txId,
           txNumber,
