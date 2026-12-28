@@ -263,15 +263,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const cartStorageKey = (customerId: string) => 'tejarty_customer_cart_v1:' + customerId;
 
   useEffect(() => {
-    if (!currentCustomerId) {
-      setCartHydratedForCustomerId(null);
-      setCartItems([]);
-      setOrderNotes('');
-      return;
-    }
+    setCartHydratedForCustomerId(null);
+    setCartItems([]);
+    setOrderNotes('');
+    if (!currentCustomerId) return;
     if (!Array.isArray(data.products) || data.products.length === 0) return;
 
-    setCartHydratedForCustomerId(null);
     let restoredItems: CustomerCartItem[] = [];
     let restoredNotes = '';
     try {
