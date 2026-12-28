@@ -2021,6 +2021,7 @@ async function executeTechnicalOutboxSync(params: {
   marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
   skipFinancialAndManualOps?: boolean;
+  pullOnly?: boolean;
   syncChannel?: 'technical_delta' | 'retry_technical';
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
@@ -2033,6 +2034,7 @@ async function executeTechnicalOutboxSync(params: {
     marketingVersion,
     hasBaselineSnapshot = true,
     skipFinancialAndManualOps = false,
+    pullOnly = false,
     syncChannel = 'technical_delta',
     onProgress,
   } = params;
@@ -2067,7 +2069,7 @@ async function executeTechnicalOutboxSync(params: {
   const nowMs = Date.now();
   const initialQueue = await localDb.listSyncQueue(userId);
   let blockedSkippedCount = 0;
-  const technicalDueOps = initialQueue
+  const technicalDueOps = pullOnly ? [] : initialQueue
     .filter((item) => {
       // Strictly never touch held manual commercial Send/Receive batches or dispatch handoff ops
       if (isManualDispatchOperation(item, userRole)) {
@@ -2349,6 +2351,7 @@ export function runTechnicalOutboxSync(params: {
   marketingVersion?: number;
   hasBaselineSnapshot?: boolean;
   skipFinancialAndManualOps?: boolean;
+  pullOnly?: boolean;
   syncChannel?: 'technical_delta' | 'retry_technical';
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
