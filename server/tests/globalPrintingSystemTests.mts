@@ -453,6 +453,14 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
 });
 
 // 6. A4 mode uses @page margins once and sets body padding: 0 in @media print
+test('PDF and dual invoice content always wraps to paper width instead of clipping long text', () => {
+  const pdfSrc = fs.readFileSync(path.join(ROOT, 'src/components/common/PdfExporter.ts'), 'utf8');
+  const dualSrc = fs.readFileSync(path.join(ROOT, 'src/utils/dualInvoicePrint.ts'), 'utf8');
+  assert.ok(pdfSrc.includes("const wrapCss = 'overflow-wrap: anywhere; word-break: break-word; white-space: normal;'"));
+  assert.ok(!pdfSrc.includes("'white-space: nowrap; overflow: hidden;'"));
+  assert.ok(dualSrc.includes("const wrapRule = 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;'"));
+});
+
 test('A4 mode applies configured margins once via @page without duplicate body padding in @media print', () => {
   const a4Settings = makeSettings({
     defaultPrintMode: 'a4',
