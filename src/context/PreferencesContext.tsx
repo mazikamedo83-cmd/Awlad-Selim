@@ -224,15 +224,17 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [savedTheme, savedLang, savedFontScale] = await Promise.all([
+      const [savedTheme, savedLang, savedFontScale, savedSeasonalTheme] = await Promise.all([
         getPref(THEME_PREF_KEY),
         getPref(LANGUAGE_PREF_KEY),
         getPref(FONT_SCALE_PREF_KEY),
+        getPref(SEASONAL_THEME_PREF_KEY),
       ]);
       if (!mounted) return;
       if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
         setThemePrefState(savedTheme);
       }
+      if (savedSeasonalTheme === 'auto' || savedSeasonalTheme === 'classic' || savedSeasonalTheme === 'ramadan' || savedSeasonalTheme === 'eid' || savedSeasonalTheme === 'summer' || savedSeasonalTheme === 'winter' || savedSeasonalTheme === 'national') setSeasonalThemeState(savedSeasonalTheme);
       if (savedLang === 'ar' || savedLang === 'en') {
         setActiveLanguageRuntime(savedLang);
         setLanguageState(savedLang);
