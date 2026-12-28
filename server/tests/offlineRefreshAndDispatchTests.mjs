@@ -217,6 +217,24 @@ await test('Scenario 20: Representative settlement sends are serialized across P
   assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(\)/);
 });
 
+await test('Scenario 21: Dispatch UUID collisions are rejected before applying operations and locked across workers', async () => {
+  const dispatchStore = fs.readFileSync(
+    path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'),
+    'utf8'
+  );
+  const lockStart = dispatchStore.indexOf('async function withDispatchKeyLock');
+  const lockEnd = dispatchStore.indexOf('export function classifyAndLogSyncError', lockStart);
+  const lockBody = dispatchStore.slice(lockStart, lockEnd);
+  assert.ok(lockBody.includes('pg_advisory_lock(hashtext($1), hashtext($2))'));
+  assert.ok(lockBody.includes('pg_advisory_unlock_all()'));
+  assert.ok(dispatchStore.includes("['tejarty-dispatch-key', key]"));
+  const sendStart = dispatchStore.indexOf('export async function createAndSendDispatchBatch');
+  const preflightAt = dispatchStore.indexOf('await assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, user)', sendStart);
+  const operationAt = dispatchStore.indexOf('deps.applySingleOperation(op, authContext)', sendStart);
+  assert.ok(preflightAt > sendStart && operationAt > preflightAt, 'Cross-sender key collisions must be rejected before business operations execute');
+  assert.ok(dispatchStore.includes("'CLIENT_UUID_CONFLICT'"));
+});
+
 await test('Scenario 19: Dispatch idempotency lookup is scoped to the original sender', async () => {
   const dispatchStore = fs.readFileSync(
     path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'),
