@@ -211,6 +211,8 @@ await test('Scenario 20: Representative settlement sends are serialized across P
   const unlockAt = settlementStore.indexOf("pg_advisory_unlock(hashtext($1), hashtext($2))");
   assert.ok(lockAt >= 0 && snapshotAt > lockAt, 'Acquire the representative lock before reading pending operations');
   assert.ok(unlockAt > snapshotAt, 'Release the representative lock after the send flow');
+  const retryCheckAt = settlementStore.indexOf('duplicateAfterLock', lockAt);
+  assert.ok(retryCheckAt > lockAt && retryCheckAt < snapshotAt, 'Recheck same-key retries after waiting for the representative lock');
   assert.match(settlementStore, /\['tejarty-rep-send-all', String\(actor\.id\)\]/);
   assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(\)/);
 });
