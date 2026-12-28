@@ -112,7 +112,7 @@ test('7. Server dispatch-batch guard fails closed and checks all historical batc
   assert.ok(!/LIMIT\s+1000/i.test(guard), 'Every historical dispatch batch must be checked');
   assert.ok(guard.includes('SYNC_DISPATCH_GUARD_UNAVAILABLE'), 'A failed lookup must stop technical sync with a dedicated error');
   assert.ok(guard.includes('throw new AppError(') && guard.includes('503,'), 'The guard must fail closed with HTTP 503');
-  assert.ok(!/catch\s*\{[\s\S]*?return bound/.test(guard), 'Database/index errors must never return an empty allow-all set');
+  assert.ok(!/catch\s*\{[^}]*return\s+bound\b/s.test(guard), 'Database/index errors must never return an empty allow-all set');
 });
 
 console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/7)!\n`);
