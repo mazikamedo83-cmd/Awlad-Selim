@@ -407,9 +407,8 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
   const cellPadV = Math.max(2, Math.round((globalCfg.rowHeightPx - baseFontPx * globalCfg.lineHeight) / 2));
   const textAlignCss = globalCfg.textAlign || (isEn ? 'left' : 'right');
   const numAlignCss = globalCfg.numberAlign || 'center';
-  const wrapCss = globalCfg.wrapText
-    ? 'overflow-wrap: anywhere; word-break: break-word; white-space: normal;'
-    : 'white-space: nowrap; overflow: hidden;';
+  // Printable content must wrap instead of being clipped when a user chooses narrow paper or large fonts.
+  const wrapCss = 'overflow-wrap: anywhere; word-break: break-word; white-space: normal;';
   const pageSizeCss = isThermal ? `${globalCfg.paperWidthMm}mm auto` : 'A4';
   const pageMarginCss = isThermal
     ? `0mm ${globalCfg.sideMarginMm}mm`
