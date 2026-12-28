@@ -270,6 +270,13 @@ function canViewRepSettlementBatches(user) {
   ].some((permission) => hasGranularPerm(user, permission));
 }
 
+function canViewRepPendingOperations(user) {
+  if (!user || user.role === 'customer') return false;
+  if (user.role === 'admin' || user.role === 'manager' || user.role === 'representative') return true;
+  return hasGranularPerm(user, 'canViewRepCustody') ||
+    hasGranularPerm(user, 'canViewRepStatement');
+}
+
 function canAdminSettle(user) {
   if (!user || user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin' || user.role === 'manager') return true;
@@ -626,8 +633,8 @@ export function settleAttachedCashOnTransferReceiveJsonTx(db, transferReq, actor
  * (`sent` | `received` | `settled`) settlement batch.
  */
 export async function getPendingRepOperationsSummary({ representativeId, transferOrderId } = {}, actor) {
-  if (!actor || actor.role === 'customer') {
-    throw new AppError(403, 'غير مصرح للعملاء بعرض ملخص عمليات المندوب', 'FORBIDDEN');
+  if (!canViewRepPendingOperations(actor)) {
+    throw new AppError(403, 'ليس لديك صلاحية عرض ملخص عمليات المندوب', 'FORBIDDEN_REP_OPERATIONS_VIEW');
   }
   const isRep = actor.role === 'representative';
   const hideCosts = isRep && !actor.permissions?.canViewReports && !actor.permissions?.canManagePurchases;
@@ -1392,8 +1399,8 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
  * (`repCopyRetained = true`) until final admin receipt & settlement.
  */
 export async function sendAllPendingRepOperations(payload = {}, actor, idempotencyKey = '') {
-  if (!actor || actor.role === 'customer') {
-    throw new AppError(403, 'غير مصرح للعملاء بإرسال عمليات المندوبين', 'FORBIDDEN');
+  if (!actor || actor.role !== 'representative' || !hasGranularPerm(actor, 'canSend')) {
+    throw new AppError(403, 'إرسال العمليات المعلقة متاح للمندوب المخول فقط', 'FORBIDDEN_REP_OPERATIONS_SEND');
   }
   const cleanIdem = cleanStr(idempotencyKey || payload?.idempotencyKey, 128) || generateServerId('SNDALL');
   const endpoint = 'POST /api/inventory/rep-settlements/send-all';
