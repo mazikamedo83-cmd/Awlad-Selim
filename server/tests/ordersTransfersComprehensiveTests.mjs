@@ -366,15 +366,16 @@ async function runSuite(label, isPg) {
         token: adminToken, body: { status: 'preparing' },
       });
       assert.equal(prepDelivery.status, 200);
-      const readyDelivery = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
-        token: adminToken, body: { status: 'ready_for_delivery' },
-      });
-      assert.equal(readyDelivery.status, 200);
-
-      // Out for delivery by rep1
-      const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+      // Admin dispatches directly from preparing; the representative cannot start/dispatch delivery.
+      const repDispatchBlocked = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
         token: rep1Token,
-        body: { status: 'out_for_delivery', sourcePlatform: 'android', deliveryNotes: 'في الطريق للعميل' },
+        body: { status: 'out_for_delivery', sourcePlatform: 'android' },
+      });
+      assert.equal(repDispatchBlocked.status, 403);
+      assert.equal(repDispatchBlocked.json.code, 'FORBIDDEN_STAGE_BY_REP');
+      const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+        token: adminToken,
+        body: { status: 'out_for_delivery', deliveryNotes: 'تم خروج الطلب للتوصيل' },
       });
       assert.equal(outRes.status, 200);
       assert.equal(outRes.json.order.status, 'out_for_delivery');
