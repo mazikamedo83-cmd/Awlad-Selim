@@ -796,12 +796,12 @@ await (async () => {
           return { nextCalled, statusCode, responseBody };
         };
         for (let i = 0; i < maxTrackedKeys; i++) {
-          const ip = \`198.18.\${Math.floor(i / 254)}.\${(i % 254) + 1}\`;
-          assert.equal(invoke(ip).nextCalled, true, \`\${name}: request \${i + 1} should fit within the bounded map\`);
+          const ip = `198.18.${Math.floor(i / 254)}.${(i % 254) + 1}`;
+          assert.equal(invoke(ip).nextCalled, true, `${name}: request ${i + 1} should fit within the bounded map`);
         }
         const overflow = invoke('198.19.0.1');
-        assert.equal(overflow.nextCalled, false, \`\${name}: overflow must not reach the route\`);
-        assert.equal(overflow.statusCode, 503, \`\${name}: overflow must fail closed\`);
+        assert.equal(overflow.nextCalled, false, `${name}: overflow must not reach the route`);
+        assert.equal(overflow.statusCode, 503, `${name}: overflow must fail closed`);
         assert.equal(overflow.responseBody?.code, 'RATE_LIMIT_CAPACITY');
       }
       resetAllRateLimitsForTests();
