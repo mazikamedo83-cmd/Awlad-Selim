@@ -171,5 +171,7 @@ export function formatLocaleNumber(
 ): string {
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return '0';
-  return num.toLocaleString(getActiveLocale(), options);
+  // Financial and quantitative values are displayed as positive magnitudes.
+  // Direction/meaning must be communicated by the adjacent transaction or balance label.
+  return Math.abs(num).toLocaleString(getActiveLocale(), options);
 }
