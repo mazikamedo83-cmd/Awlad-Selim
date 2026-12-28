@@ -522,7 +522,7 @@ export interface DataContextType extends DatabaseState {
   advanceOrderStage: (
     orderId: string,
     payload: {
-      status: 'preparing' | 'ready_for_delivery' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
+      status: 'preparing' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
       deliveryRepId?: string;
       collectedAmount?: number;
       cashboxId?: string;
@@ -8164,7 +8164,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const advanceOrderStage = async (
     orderId: string,
     payload: {
-      status: 'preparing' | 'ready_for_delivery' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
+      status: 'preparing' | 'rep_assigned' | 'out_for_delivery' | 'delivered' | 'collected' | 'closed' | 'cancelled';
       deliveryRepId?: string;
       collectedAmount?: number;
       cashboxId?: string;
