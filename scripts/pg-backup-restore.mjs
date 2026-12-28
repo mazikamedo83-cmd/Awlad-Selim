@@ -112,6 +112,9 @@ async function main() {
         backupPath: path.resolve(args.file),
         mode: args.mode,
         strict: args.strict,
+        allowCleanRestore: args.allowCleanRestore,
+        confirmDatabase: args.confirmDatabase,
+        targetDatabaseName: pgConfig?.database || '',
       });
       console.log(JSON.stringify(res, null, 2));
       return;
