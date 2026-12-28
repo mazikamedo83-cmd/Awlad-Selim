@@ -2579,6 +2579,7 @@ export type CustomerItemOrderStatus =
   | 'approved'
   | 'rejected'
   | 'preparing'
+  | 'ready_for_delivery'
   | 'rep_assigned'
   | 'out_for_delivery'
   | 'delivered'
