@@ -1833,8 +1833,8 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
         const isAdv = nextCustBalance < 0;
         const desc = `تحصيل (${methodLabel}) من العميل: ${cust.name}${isAdv ? ' (رصيد دائن / مقدم)' : ''}`;
         await client.query(
-          `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, $8, 'customer', $9, $10, 'manual', $11, $12, $13, $14, $15, $16, $17, $18)`,
+          `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, $8, 'customer', $9, $10, 'customer_receipt', $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
           [
             curTxId,
             curTxNum,
@@ -1846,6 +1846,8 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
             `تحصيل من عميل (${methodLabel})`,
             cust.id,
             cust.name,
+            curTxId,
+            curTxNum,
             desc,
             notes || '',
             actor.id,
@@ -2101,7 +2103,9 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
         amount: amountToRecord,
         paymentMethod: cleanMethod,
         category: `تحصيل من عميل (${methodLabel})`,
-        relatedDocType: 'manual',
+        relatedDocType: 'customer_receipt',
+        relatedDocId: curTxId,
+        relatedDocNumber: curTxNum,
         relatedEntityId: cust.id,
         partyId: cust.id,
         partyName: cust.name,
