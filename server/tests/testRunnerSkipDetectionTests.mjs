@@ -16,3 +16,19 @@ for (const testCase of cases) {
 }
 
 console.log(`\nTest runner skip detection: ${cases.length}/${cases.length} checks passed.`);
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const runnerPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/run-all-server-tests.mjs');
+const runnerSource = fs.readFileSync(runnerPath, 'utf8');
+assert.ok(
+  runnerSource.includes("if (requireRealPg && !testFiles.includes('postgresRealIntegrationTests.mjs'))"),
+  'strict PostgreSQL mode must reject slices that exclude the real PostgreSQL suite'
+);
+assert.ok(
+  runnerSource.includes('--require-real-pg cannot be combined with a slice'),
+  'strict PostgreSQL slice rejection must explain the configuration error'
+);
+console.log('[PASS] strict PostgreSQL mode cannot silently omit the real PostgreSQL suite through slicing');
