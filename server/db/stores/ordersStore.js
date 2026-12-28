@@ -2689,8 +2689,15 @@ export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
   return withOrderLock(orderId, async () => {
   const actor = authContext.user;
   const targetStatus = String(payload.status || '').trim();
-  if (!['out_for_delivery', 'delivered'].includes(targetStatus)) {
-    throw new AppError(400, 'حالة التوصيل غير صالحة (يجب أن تكون جاري التوصيل أو تم التسليم)', 'INVALID_DELIVERY_STATUS');
+  if (!['out_for_delivery', 'delivered', 'delivery_failed'].includes(targetStatus)) {
+    throw new AppError(400, 'حالة التوصيل غير صالحة', 'INVALID_DELIVERY_STATUS');
+  }
+  const deliveryFailureReason = String(payload.deliveryFailureReason || '').trim();
+  if (targetStatus === 'delivery_failed' && deliveryFailureReason.length < 3) {
+    throw new AppError(400, 'يجب تسجيل سبب تعذر التسليم قبل حفظ الحالة', 'DELIVERY_FAILURE_REASON_REQUIRED');
+  }
+  if (targetStatus === 'delivery_failed' && Number(payload.collectedAmount || 0) > 0) {
+    throw new AppError(400, 'لا يمكن تسجيل تحصيل عند تعذر التسليم', 'DELIVERY_FAILURE_CANNOT_COLLECT');
   }
   const isRep = actor.role === 'representative';
   const rep = isRep ? authContext.representativeProfile || (await getRepresentativeByUserId(actor.id)) : null;
@@ -2734,6 +2741,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         'out_for_delivery',
         'invoiced',
         'delivered',
+        'delivery_failed',
       ]);
       if (!DELIVERY_ALLOWED_SOURCE_STATUSES.has(row.status)) {
         throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
@@ -2794,7 +2802,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const nextDeliveryRepId = freshOrd.delivery_rep_id || rep?.id || null;
       const nextDeliveryRepName = String(freshOrd.delivery_rep_name || '').trim() || rep?.name || '';
       const nextDeliveredAt = targetStatus === 'delivered' ? (freshOrd.delivered_at || now) : (freshOrd.delivered_at || null);
-      const nextDeliveryNotes = deliveryNotes || freshOrd.delivery_notes || '';
+      const nextDeliveryNotes = deliveryFailureReason ? `تعذر التسليم: ${deliveryFailureReason}` : (deliveryNotes || freshOrd.delivery_notes || '');
       const nextDeliveryProof = deliveryProof || freshOrd.delivery_proof || null;
 
       await client.query(
@@ -2828,7 +2836,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         deliveryNotes ||
         (targetStatus === 'delivered'
           ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}`
-          : 'بدء توصيل الطلب للعميل');
+          : targetStatus === 'delivery_failed' ? `تعذر التسليم: ${deliveryFailureReason}` : 'بدء توصيل الطلب للعميل');
 
       await client.query(
         `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
@@ -2886,6 +2894,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       'out_for_delivery',
       'invoiced',
       'delivered',
+      'delivery_failed',
     ]);
     if (!DELIVERY_ALLOWED_SOURCE_STATUSES_JSON.has(ord.status)) {
       throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
@@ -2939,7 +2948,8 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
     if (targetStatus === 'delivered' && !ord.deliveredAt) {
       ord.deliveredAt = now;
     }
-    if (deliveryNotes) ord.deliveryNotes = deliveryNotes;
+    if (deliveryFailureReason) ord.deliveryNotes = `تعذر التسليم: ${deliveryFailureReason}`;
+    else if (deliveryNotes) ord.deliveryNotes = deliveryNotes;
     if (deliveryProof) ord.deliveryProof = deliveryProof;
     if (invoiceResult) {
       ord.collectedAmount = round2(invoiceResult.invoice.paidAmount);
@@ -2958,7 +2968,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       fromStatus: prevStatus,
       toStatus: targetStatus,
       changedByName: actor.fullName,
-      reason: deliveryNotes || (targetStatus === 'delivered' ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}` : 'بدء توصيل الطلب للعميل'),
+      reason: deliveryNotes || (targetStatus === 'delivered' ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}` : targetStatus === 'delivery_failed' ? `تعذر التسليم: ${deliveryFailureReason}` : 'بدء توصيل الطلب للعميل'),
       changedAt: now,
     });
 
