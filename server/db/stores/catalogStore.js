@@ -4840,7 +4840,8 @@ function sanitizeCustomerStatementCustomer(customer) {
   const {
     salesRouteId, salesRouteName, sales_route_id, sales_route_name,
     assignedRepId, assignedRep, assignedRepName, assignedRepPhone,
-    proposedRouteId, routeAssignmentStatus,
+    assigned_rep_id, assigned_rep_name, assigned_rep_phone,
+    proposedRouteId, proposed_route_id, routeAssignmentStatus, route_assignment_status,
     ...safe
   } = customer || {};
   return safe;
@@ -4852,16 +4853,19 @@ function sanitizeCustomerStatementOrder(order) {
   for (const key of [
     'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
     'routeId', 'routeName', 'route_id', 'route_name',
-    'routeAssignmentStatus', 'proposedRouteId',
+    'routeAssignmentStatus', 'route_assignment_status', 'proposedRouteId', 'proposed_route_id',
     'representativeId', 'representativeName', 'representativePhone',
+    'representative_id', 'representative_name', 'representative_phone',
     'representative_id', 'representative_name', 'representative_phone', 'representative',
     'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone',
     'delivery_rep_id', 'delivery_rep_name', 'delivery_rep_phone',
     'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
     'driverName', 'driverPhone', 'driver_name', 'driver_phone',
     'linkedRepTransferId', 'linkedRepTransferNumber',
-    'deliveryNotes', 'deliveryNotesInternal', 'deliveryProof', 'deliveryRecipientName',
-    'internalNotes', 'rejectionReason', 'submittedByName', 'reviewedBy', 'reviewedByName',
+    'deliveryNotes', 'delivery_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
+    'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+    'internalNotes', 'internal_notes', 'rejectionReason', 'rejection_reason',
+    'submittedByName', 'submitted_by_name', 'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
   ]) delete safe[key];
   safe.statusHistory = (Array.isArray(order.statusHistory) ? order.statusHistory : []).map((event) => ({
     id: event?.id,
@@ -5268,12 +5272,13 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
   const statementReturns = scopedReturnsRaw.map((r) => {
     const safe = { ...r, grandTotal: allowPriceView ? r.grandTotal : 0 };
     if (isCustomerActor) {
-      delete safe.cashboxId;
-      delete safe.createdBy;
-      delete safe.createdByUserId;
-      delete safe.relatedDocType;
-      delete safe.relatedDocId;
-      delete safe.relatedDocNumber;
+      for (const key of [
+        'cashboxId', 'cashbox_id', 'cashboxName', 'cashbox_name',
+        'createdBy', 'created_by', 'createdByUserId', 'created_by_user_id',
+        'relatedDocType', 'relatedDocId', 'relatedDocNumber',
+        'related_doc_type', 'related_doc_id', 'related_doc_number',
+        'linkedRepTransferId', 'linkedRepTransferNumber',
+      ]) delete safe[key];
     }
     return safe;
   });
@@ -5294,7 +5299,11 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     };
     if (isCustomerActor) {
       delete safe.createdByUserId;
+      delete safe.created_by_user_id;
+      delete safe.cashbox_id;
+      delete safe.cashbox_name;
       safe.createdBy = '';
+      safe.created_by = '';
       safe.notes = 'دفعة مسجلة على الطلب';
     }
     return safe;
@@ -5303,8 +5312,11 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     ? entries.map((entry) => {
         const safe = { ...entry };
         delete safe.docId;
+        delete safe.doc_id;
         delete safe.createdBy;
+        delete safe.created_by;
         delete safe.createdByUserId;
+        delete safe.created_by_user_id;
         return safe;
       })
     : entries;
