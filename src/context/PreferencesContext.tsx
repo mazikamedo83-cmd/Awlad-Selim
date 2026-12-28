@@ -10,6 +10,27 @@ import {
 } from '../i18n/translator';
 
 const THEME_PREF_KEY = 'awlad_selim_theme_pref_v1';
+const SEASONAL_THEME_PREF_KEY = 'tejarty_seasonal_theme_pref_v1';
+export type SeasonalThemePreference = 'auto' | 'classic' | 'ramadan' | 'eid' | 'summer' | 'winter' | 'national';
+export type ActiveSeasonalTheme = Exclude<SeasonalThemePreference, 'auto'>;
+
+export function resolveActiveSeasonalTheme(preference: SeasonalThemePreference, now = new Date()): ActiveSeasonalTheme {
+  if (preference !== 'auto') return preference;
+  try {
+    const hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { month: 'numeric', day: 'numeric', timeZone: 'Africa/Cairo' }).formatToParts(now);
+    const month = Number(hijri.find((part) => part.type === 'month')?.value || 0);
+    const day = Number(hijri.find((part) => part.type === 'day')?.value || 0);
+    if (month === 9) return 'ramadan';
+    if ((month === 10 && day <= 5) || (month === 12 && day >= 8 && day <= 13)) return 'eid';
+  } catch { /* Gregorian fallback below */ }
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+  if ((month === 1 && day <= 7) || (month === 7 && day === 23) || (month === 10 && day === 6) || (month === 6 && day === 30)) return 'national';
+  if ([6, 7, 8, 9].includes(month)) return 'summer';
+  if ([12, 1, 2].includes(month)) return 'winter';
+  return 'classic';
+}
+
 const FONT_SCALE_PREF_KEY = 'awlad_selim_font_scale_v1';
 const DASHBOARD_HIDDEN_BALANCES_KEY = 'awlad_selim_hidden_balances_v1';
 const DASHBOARD_BALANCES_RESET_EVENT = 'awlad_selim:reset_dashboard_balances';
@@ -114,6 +135,9 @@ export function resetDashboardBalancesSessionStorage(): void {
 
 interface PreferencesContextType {
   themePreference: ThemePreference;
+  seasonalThemePreference: SeasonalThemePreference;
+  activeSeasonalTheme: ActiveSeasonalTheme;
+  setSeasonalThemePreference: (pref: SeasonalThemePreference) => void;
   resolvedTheme: 'light' | 'dark';
   setThemePreference: (pref: ThemePreference) => void;
   language: LanguagePreference;
@@ -157,6 +181,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     return 'light';
   });
+
+  const [seasonalThemePreference, setSeasonalThemeState] = useState<SeasonalThemePreference>(() => {
+    try { const saved = localStorage.getItem(SEASONAL_THEME_PREF_KEY); return saved === 'classic' || saved === 'ramadan' || saved === 'eid' || saved === 'summer' || saved === 'winter' || saved === 'national' ? saved : 'auto'; } catch { return 'auto'; }
+  });
+  const [seasonalNow, setSeasonalNow] = useState(() => new Date());
 
   const [language, setLanguageState] = useState<LanguagePreference>(() => {
     try {
@@ -236,6 +265,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => mq.removeEventListener('change', handler);
   }, []);
 
+  const activeSeasonalTheme = resolveActiveSeasonalTheme(seasonalThemePreference, seasonalNow);
   const resolvedTheme: 'light' | 'dark' =
     themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference;
   const dir: 'rtl' | 'ltr' = language === 'ar' ? 'rtl' : 'ltr';
@@ -245,16 +275,28 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setActiveLanguageRuntime(language);
     if (typeof document !== 'undefined') {
       const root = document.documentElement;
+      root.dataset.tejartySeason = activeSeasonalTheme;
       root.classList.toggle('dark', resolvedTheme === 'dark');
       root.style.colorScheme = resolvedTheme;
       syncDocumentLanguageAndDir(language);
     }
     syncNativeStatusBarStyle('dark-header');
-  }, [resolvedTheme, dir, language]);
+  }, [resolvedTheme, dir, language, activeSeasonalTheme]);
 
   useEffect(() => {
     applyFontScaleToDocument(fontScale);
   }, [fontScale]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeasonalNow(new Date()), 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const setSeasonalThemePreference = useCallback((pref: SeasonalThemePreference) => {
+    setSeasonalThemeState(pref);
+    try { localStorage.setItem(SEASONAL_THEME_PREF_KEY, pref); } catch { /* storage may be unavailable */ }
+    setPref(SEASONAL_THEME_PREF_KEY, pref).catch(() => {});
+  }, []);
 
   const setThemePreference = useCallback((pref: ThemePreference) => {
     setThemePrefState(pref);
@@ -358,6 +400,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const value = useMemo<PreferencesContextType>(
     () => ({
       themePreference,
+      seasonalThemePreference,
+      activeSeasonalTheme,
+      setSeasonalThemePreference,
       resolvedTheme,
       setThemePreference,
       language,
@@ -385,6 +430,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }),
     [
       themePreference,
+      seasonalThemePreference,
+      activeSeasonalTheme,
+      setSeasonalThemePreference,
       resolvedTheme,
       setThemePreference,
       language,
@@ -418,6 +466,9 @@ export function usePreferences(): PreferencesContextType {
   if (!ctx) {
     return {
       themePreference: 'light',
+      seasonalThemePreference: 'auto',
+      activeSeasonalTheme: 'classic',
+      setSeasonalThemePreference: () => {},
       resolvedTheme: 'light',
       setThemePreference: () => {},
       language: 'ar',
