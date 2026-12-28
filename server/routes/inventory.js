@@ -666,10 +666,11 @@ router.post(
   '/rep-custody/return-requests/:id/approve',
   asyncHandler(async (req, res) => {
     const u = req.auth.user;
-    if (u.role === 'representative' || u.role === 'customer') {
-      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'اعتماد طلبات إرجاع العهدة متاح للإدارة فقط' });
+    if (u.role === 'customer') {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'اعتماد طلبات إرجاع العهدة غير متاح لحسابات العملاء' });
     }
     if (
+      u.role !== 'representative' &&
       u.role !== 'admin' &&
       !u.permissions?.canApprove &&
       !u.permissions?.canManageReps &&
