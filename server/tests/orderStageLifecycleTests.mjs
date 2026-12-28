@@ -40,11 +40,31 @@ await test('Representative order access denies customers assigned to orphaned ro
     canRepAccessCustomerByRoute({ salesRouteId: null, status: 'active' }, inactiveScope),
     true
   );
+  const activeScope = { active: true, allowedRouteIds: new Set(['route-rep-a']) };
+  assert.equal(
+    canRepAccessCustomerByRoute({ salesRouteId: 'route-rep-a', accountStatus: 'active' }, activeScope),
+    true
+  );
+  assert.equal(
+    canRepAccessCustomerByRoute({ salesRouteId: 'route-rep-b', accountStatus: 'active' }, activeScope),
+    false
+  );
+  assert.equal(
+    canRepAccessCustomerByRoute({ salesRouteId: 'route-rep-a', accountStatus: 'pending_activation' }, activeScope),
+    false
+  );
   const ordersStoreSource = fs.readFileSync(
     path.join(process.cwd(), 'server/db/stores/ordersStore.js'),
     'utf8'
   );
   assert.ok(ordersStoreSource.includes('canRepAccessCustomerByRoute'));
+  const createOrderStart = ordersStoreSource.indexOf('export async function createCustomerOrder');
+  const createOrderEnd = ordersStoreSource.indexOf('export async function updateOwnPendingOrder', createOrderStart);
+  const createOrderSource = ordersStoreSource.slice(createOrderStart, createOrderEnd);
+  assert.ok(createOrderSource.includes('FORBIDDEN_CUSTOMER_ROUTE'), 'Representative order creation must enforce route ownership');
+  assert.ok(createOrderSource.includes('IDEMPOTENCY_KEY_CONFLICT'), 'Idempotency replay must be scoped to the original actor and customer');
+  assert.ok(createOrderSource.includes('existingOrder.user_id !== actor.id'));
+  assert.ok(createOrderSource.includes('existing.userId !== actor.id'));
   assert.ok(
     ordersStoreSource.includes("customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL OR BTRIM(sales_route_id) = '')"),
     'PostgreSQL representative order lists must exclude customers assigned to orphaned routes'
