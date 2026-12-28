@@ -487,7 +487,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     ? t('دائن', 'Credit')
     : Number(n || 0) > 0.005
       ? t('مدين', 'Debit')
-      : t('متوازن', 'Settled');
+      : t('ماعليكش حاجة', 'Nothing Due');
   const thermalFontSizePx = (base: number) => `${Math.round(base * effectiveFontMultiplier * 10) / 10}px`;
   const fin = computeInvoicePrintFinancials({
     subtotal: data.subtotal,
