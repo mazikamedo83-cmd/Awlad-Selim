@@ -19,7 +19,7 @@ import type { Invoice } from '../../types';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
-  buildLastThreeActualSellingPrices,
+  mapCustomerPriceHistoryToRepPrint,
   buildRepPreparationHtml,
   resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
@@ -100,6 +100,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
+  const [customerPriceHistory, setCustomerPriceHistory] = useState<Record<string, import('../../types').CustomerPriceHistoryEntry[]>>({});
   const printClickGuardRef = useRef(false);
 
   // Exclusively read saved settings from «الإعدادات والنسخ الاحتياطي» (never edited inside invoice modal)
@@ -154,6 +155,28 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     [customers, invoice?.customerId]
   );
 
+  // Load the canonical server-backed history (with local pending-operation fallback).
+  useEffect(() => {
+    let active = true;
+    if (!isOpen || !invoice?.customerId) {
+      setCustomerPriceHistory({});
+      return () => { active = false; };
+    }
+    void data.getCustomerPriceHistory(invoice.customerId)
+      .then((result) => {
+        if (active) setCustomerPriceHistory(result || {});
+      })
+      .catch(() => {
+        if (active) setCustomerPriceHistory({});
+      });
+    return () => { active = false; };
+  }, [isOpen, invoice?.customerId, data.getCustomerPriceHistory]);
+
+  const lastThreePricesByProduct = useMemo(
+    () => mapCustomerPriceHistoryToRepPrint(customerPriceHistory, products),
+    [customerPriceHistory, products]
+  );
+
   const supplierRecord = useMemo(
     () => (invoice?.supplierId ? suppliers.find((s) => s.id === invoice.supplierId) : undefined),
     [suppliers, invoice?.supplierId]
@@ -180,11 +203,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     const currentBalance = round(previousBalance + customerBalanceDelta);
     return { previousBalance, currentBalance };
   }, [invoice, customerRecord]);
-
-  const lastThreePricesByProduct = useMemo(
-    () => (invoice ? buildLastThreeActualSellingPrices(invoices, invoice) : undefined),
-    [invoices, invoice]
-  );
 
   const bundle = useMemo(() => {
     if (!invoice) return null;
