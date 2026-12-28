@@ -403,6 +403,12 @@ async function runSuite(modeName, setupFn) {
       custToken = loginRes.json.accessToken;
       assert.equal(loginRes.json.customerProfile?.salesRouteName, undefined, 'Customer login profile must not expose internal sales-route assignments');
 
+      const authMeRes = await req(baseUrl, 'GET', '/api/auth/me', { token: custToken });
+      assert.equal(authMeRes.status, 200);
+      assert.equal(authMeRes.json.customerProfile?.salesRouteId, undefined, 'Customer /auth/me must not expose the assigned route ID');
+      assert.equal(authMeRes.json.customerProfile?.salesRouteName, undefined, 'Customer /auth/me must not expose the assigned route name');
+      assert.equal(authMeRes.json.representativeProfile, null, 'Customer /auth/me must not expose representative profile data');
+
       const ordRes = await req(baseUrl, 'POST', '/api/orders', {
         token: custToken,
         body: {
