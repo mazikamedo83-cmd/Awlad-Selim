@@ -4030,6 +4030,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         if (isRep) {
           const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
           if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+          await assertRepCustomerRouteAccessPgTx(client, row.customer_id, rep);
         }
         // Authorization must win over lifecycle conflicts: reps never dispatch, and
         // staff without representative-management permission cannot reassign delivery.
@@ -4441,6 +4442,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       if (isRep) {
         const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+        assertRepCustomerRouteAccessJsonTx(db, (db.customers || []).find((customer) => customer.id === ord.customerId), rep);
       }
       // Keep authorization deterministic in the JSON ledger path as well.
       if (isRep && targetStage === 'out_for_delivery') {
