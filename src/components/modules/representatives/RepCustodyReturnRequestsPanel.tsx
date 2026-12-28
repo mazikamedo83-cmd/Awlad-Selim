@@ -28,7 +28,7 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
   useEffect(() => { if (isRep && myRep?.id) setRepId(myRep.id); }, [isRep, myRep?.id]);
 
   const scopedRequests = useMemo(() => [...repCustodyReturnRequests].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))), [repCustodyReturnRequests]);
-  const activeWarehouses = warehouses.filter((w) => !w.isArchived && (!w.status || w.status === 'active'));
+  const activeWarehouses = warehouses.filter((w) => !w.status || w.status === 'active');
   const selectableReps = isRep ? representatives.filter((r) => r.id === myRep?.id) : representatives;
 
   const submitRequest = async () => {
@@ -103,7 +103,7 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
             <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_130px_auto]">
               <select aria-label={t('الصنف', 'Product')} value={item.productId} onChange={(e) => setDraftItems((prev) => prev.map((x, i) => i === index ? { ...x, productId: e.target.value, unit: products.find((p) => p.id === e.target.value)?.baseUnit || '' } : x))} className="min-h-10 rounded-lg border border-slate-300 bg-transparent px-3 text-sm dark:border-[#2A436E]">
                 <option value="">{t('اختر الصنف', 'Select product')}</option>
-                {products.filter((p) => p.status !== 'inactive').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {products.filter((p) => p.status === 'active').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <input type="number" min="0.001" step="0.001" value={item.requestedQty} onChange={(e) => setDraftItems((prev) => prev.map((x, i) => i === index ? { ...x, requestedQty: e.target.value } : x))} placeholder={t('الكمية', 'Quantity')} className="min-h-10 rounded-lg border border-slate-300 bg-transparent px-3 text-sm dark:border-[#2A436E]" />
               <button type="button" onClick={() => setDraftItems((prev) => prev.length > 1 ? prev.filter((_, i) => i !== index) : [{ productId: '', requestedQty: '', unit: '' }])} className="rounded-lg border border-slate-300 px-3 text-xs font-bold dark:border-[#2A436E]">{t('حذف السطر', 'Remove')}</button>
