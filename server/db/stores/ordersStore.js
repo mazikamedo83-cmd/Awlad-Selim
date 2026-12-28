@@ -528,7 +528,7 @@ export async function listOrders(authContext, filters = {}) {
         if (!ownedByRepUser) return false;
         const cust = (db.customers || []).find((c) => c.id === o.customerId);
         if (!canRepAccessCustomerByRoute(
-          { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.status || cust?.accountStatus },
+          { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.accountStatus || cust?.account_status || cust?.status },
           repRouteScope
         )) {
           return false;
@@ -3027,7 +3027,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const routeScope = await getRepRouteScope(rep);
       const customer = (db.customers || []).find((item) => item.id === ord.customerId);
       if (!canRepAccessCustomerByRoute(
-        { salesRouteId: customer?.salesRouteId || customer?.sales_route_id || null, accountStatus: customer?.status || customer?.accountStatus },
+        { salesRouteId: customer?.salesRouteId || customer?.sales_route_id || null, accountStatus: customer?.accountStatus || customer?.account_status || customer?.status },
         routeScope
       )) {
         throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
