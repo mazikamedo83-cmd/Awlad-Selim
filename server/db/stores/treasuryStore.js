@@ -475,6 +475,18 @@ function appendTrail(trail, actor, action, note = '') {
   return arr;
 }
 
+function assertCanViewTreasuryTransfers(actor) {
+  if (
+    !actor ||
+    (actor.role !== 'admin' &&
+      actor.role !== 'representative' &&
+      !hasGranularPermission(actor, 'canViewCashboxes') &&
+      !hasGranularPermission(actor, 'canViewTreasuryReports'))
+  ) {
+    throw new AppError(403, 'ليس لديك صلاحية عرض تحويلات الخزائن', 'FORBIDDEN_TREASURY_TRANSFERS_VIEW');
+  }
+}
+
 function canViewRepCustodyRecords(actor) {
   if (!actor || actor.role === 'customer') return false;
   if (actor.role === 'admin' || actor.role === 'representative') return true;
@@ -1874,6 +1886,7 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
 }
 
 export async function listTreasuryTransfers(actor, filters = {}) {
+  assertCanViewTreasuryTransfers(actor);
   const { status, transferType, dateFrom, dateTo, cashboxId, representativeId, search } = filters;
   if (await isPgMode()) {
     const pool = getPool();
