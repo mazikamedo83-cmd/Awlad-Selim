@@ -143,10 +143,15 @@ async function runComprehensiveScenario(modeLabel) {
 
     const cbRes = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
       token: adminToken,
-      body: { name: 'خزينة السلام', type: 'cashbox', openingBalance: 10000, isDefault: true },
+      body: { name: 'خزينة السلام', type: 'cashbox', openingBalance: 0, isDefault: true },
     });
     assert.equal(cbRes.status, 201);
     const cbId = cbRes.json.cashbox.id;
+    const seedDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: cbId, amount: 10000, date: '2026-11-19', category: 'إيداع فعلي لتمويل بيانات التقرير' },
+    });
+    assert.equal(seedDeposit.status, 201, JSON.stringify(seedDeposit.json));
 
     // Create 2 products (one with units & size/color classification 1)
     const p1Res = await req(baseUrl, 'POST', '/api/products', {
@@ -293,7 +298,7 @@ async function runComprehensiveScenario(modeLabel) {
     // Rep cash handover (توريد تحصيلات مندوب) + Cash withdrawal + Customer payment
     const cashRepRes = await req(baseUrl, 'POST', '/api/admin/representatives', {
       token: adminToken,
-      body: { name: 'مندوب التحصيل اليومي', phone: '01088776655' },
+      body: { name: 'مندوب التحصيل اليومي', phone: '01088776656' },
     });
     assert.equal(cashRepRes.status, 201);
     const cashRepId = cashRepRes.json.representative.id;
