@@ -66,9 +66,11 @@ import {
   type InvoiceCopyPrintSettings,
 } from '../../../utils/dualInvoicePrint';
 import { dispatchStandaloneHtmlPrint } from '../../../utils/wysiwygPrint';
+import { ThemeAppearancePanel } from './ThemeAppearancePanel';
 
 export type SettingsTabKey =
   | 'account'
+  | 'appearance'
   | 'general'
   | 'server'
   | 'abu-selim'
@@ -146,6 +148,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   const resolvedInitialTab: SettingsTabKey =
     initialTab === 'account'
       ? 'account'
+      : initialTab === 'appearance' && canManageSettings
+      ? 'appearance'
       : initialTab === 'shortcuts'
       ? isMobilePlatform
         ? 'account'
@@ -1368,6 +1372,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-[#132544] dark:border dark:border-[#21375C] rounded-lg overflow-x-auto text-xs font-bold no-print">
         {[
           { key: 'account', label: t('حسابي وكلمة المرور والصلاحيات', 'My Account, Password & Permissions'), icon: User, color: 'text-[#011E58]', allowAllStaff: true },
+          { key: 'appearance', label: t('المظهر والمواسم', 'Appearance & Seasons'), icon: Sun, color: 'text-amber-600', perm: 'canManageSettings' },
           { key: 'general', label: t('المنشأة والطباعة', 'Company & Printing'), icon: Building2, color: 'text-[#003589]', perm: 'canManageSettings' },
           { key: 'branches', label: t('الفروع', 'Branches'), icon: GitBranch, color: 'text-[#003589]', perm: 'canManageSettings' },
           { key: 'barcode', label: t('إعدادات الباركود', 'Barcode Settings'), icon: Barcode, color: 'text-slate-700', perm: 'canManageSettings' },
@@ -1622,6 +1627,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           </form>
         </div>
       )}
+
+      {activeTab === 'appearance' && <ThemeAppearancePanel />}
 
       {/* TAB 1: General Company & Print Settings */}
       {activeTab === 'general' && (
