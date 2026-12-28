@@ -364,19 +364,19 @@ export function requireAuthWithQueryToken(req, res, next) {
 
 function sanitizeCustomerProfileForSession(profile) {
   if (!profile || typeof profile !== 'object') return profile || null;
-  const {
-    salesRouteId, salesRouteName, sales_route_id, sales_route_name,
-    routeId, routeName, route_id, route_name,
-    assignedRepId, assignedRepName, assignedRepPhone, assignedRep,
-    assigned_rep_id, assigned_rep_name, assigned_rep_phone,
-    proposedRouteId, proposed_route_id, routeAssignmentStatus, route_assignment_status,
-    representativeId, representativeName, representativePhone,
-    representative_id, representative_name, representative_phone,
-    deliveryRepId, deliveryRepName, deliveryRepPhone,
-    delivery_rep_id, delivery_rep_name, delivery_rep_phone,
-    driverName, driverPhone, driver_name, driver_phone,
-    ...safeProfile
-  } = profile;
+  const safeProfile = { ...profile };
+  for (const key of [
+    'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+    'routeId', 'routeName', 'route_id', 'route_name',
+    'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
+    'assigned_rep_id', 'assigned_rep_name', 'assigned_rep_phone',
+    'proposedRouteId', 'proposed_route_id', 'routeAssignmentStatus', 'route_assignment_status',
+    'representativeId', 'representativeName', 'representativePhone',
+    'representative_id', 'representative_name', 'representative_phone',
+    'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone',
+    'delivery_rep_id', 'delivery_rep_name', 'delivery_rep_phone',
+    'driverName', 'driverPhone', 'driver_name', 'driver_phone',
+  ]) delete safeProfile[key];
   return safeProfile;
 }
 
