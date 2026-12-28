@@ -712,9 +712,17 @@ export async function createCustomerOrder(payload, authContext) {
       if (idempotencyKey) {
         const dup = await client.query(`SELECT * FROM customer_item_orders WHERE idempotency_key = $1 LIMIT 1`, [idempotencyKey]);
         if (dup.rows[0]) {
-          const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [dup.rows[0].id]);
-          const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [dup.rows[0].id]);
-          return { order: mapPgOrderRow(dup.rows[0], itemsRes.rows, histRes.rows), deduplicated: true };
+          const existingOrder = dup.rows[0];
+          if (
+            existingOrder.user_id !== actor.id ||
+            existingOrder.customer_id !== targetCustomerId ||
+            existingOrder.requester_type !== requesterType
+          ) {
+            throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
+          }
+          const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [existingOrder.id]);
+          const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [existingOrder.id]);
+          return { order: mapPgOrderRow(existingOrder, itemsRes.rows, histRes.rows), deduplicated: true };
         }
       }
 
@@ -974,6 +982,13 @@ export async function createCustomerOrder(payload, authContext) {
     if (idempotencyKey) {
       const existing = db.customerItemOrders.find((o) => o.idempotencyKey === idempotencyKey);
       if (existing) {
+        if (
+          existing.userId !== actor.id ||
+          existing.customerId !== targetCustomerId ||
+          existing.requesterType !== requesterType
+        ) {
+          throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
+        }
         return { order: existing, deduplicated: true };
       }
     }
