@@ -162,6 +162,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       setCustomerPriceHistory({});
       return () => { active = false; };
     }
+    setCustomerPriceHistory({});
     void data.getCustomerPriceHistory(invoice.customerId)
       .then((result) => {
         if (active) setCustomerPriceHistory(result || {});
@@ -173,8 +174,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   }, [isOpen, invoice?.customerId, data.getCustomerPriceHistory]);
 
   const lastThreePricesByProduct = useMemo(
-    () => mapCustomerPriceHistoryToRepPrint(customerPriceHistory, products),
-    [customerPriceHistory, products]
+    () => mapCustomerPriceHistoryToRepPrint(customerPriceHistory, products, invoice?.id),
+    [customerPriceHistory, products, invoice?.id]
   );
 
   const supplierRecord = useMemo(
