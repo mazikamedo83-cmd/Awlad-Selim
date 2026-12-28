@@ -296,12 +296,13 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
 await test('5. Rep preparation copy prints canonical customer price history in ascending price order; customer copy never exposes it', () => {
   const priceHistory = mapCustomerPriceHistoryToRepPrint({
     'p-1': [
+      { date: '2026-12-21', price: 99, quantity: 1, unit: 'قطعة', invoiceId: 'inv-current', invoiceNumber: 'INV-CURRENT' },
       { date: '2026-12-20', price: 30, quantity: 4, unit: 'قطعة', invoiceNumber: 'INV-30' },
       { date: '2026-12-18', price: 20, quantity: 2, unit: 'قطعة', invoiceNumber: 'INV-20' },
       { date: '2026-12-19', price: 25, quantity: 3, unit: 'قطعة', invoiceNumber: 'INV-25' },
       { date: '2026-12-17', price: 10, quantity: 1, unit: 'قطعة', invoiceNumber: 'INV-OLD' },
     ],
-  }, products);
+  }, products, 'inv-current');
   assert.deepEqual(priceHistory?.['لمبة ليد 12 وات سيكريت ألفا']?.map((entry) => entry.invoiceNumber), ['INV-30', 'INV-20', 'INV-25']);
 
   const inv = makeInvoice({
@@ -319,6 +320,7 @@ await test('5. Rep preparation copy prints canonical customer price history in a
   assert.ok(repHtml.indexOf('INV-20') < repHtml.indexOf('INV-25'));
   assert.ok(repHtml.indexOf('INV-25') < repHtml.indexOf('INV-30'));
   assert.ok(!repHtml.includes('INV-OLD'));
+  assert.ok(!repHtml.includes('INV-CURRENT'));
   assert.ok(!customerHtml.includes('آخر 3 أسعار'));
   assert.ok(!customerHtml.includes('INV-20'));
 });
