@@ -398,7 +398,7 @@ export async function listOrders(authContext, filters = {}) {
           return `${params.length}`;
         });
         clauses.push(
-          `customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}) AND status = 'active')`
+          `customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}) AND account_status = 'active')`
         );
       } else {
         // With no configured routes, reps may only see customers not assigned to an orphaned/legacy route.
@@ -573,12 +573,12 @@ export async function getOrderById(orderId, authContext) {
       }
       const scope = await getRepRouteScope(rep);
       const custRes = await pool.query(
-        'SELECT sales_route_id, status FROM customers WHERE id = $1 LIMIT 1',
+        'SELECT sales_route_id, account_status FROM customers WHERE id = $1 LIMIT 1',
         [row.customer_id]
       );
       const customerRow = custRes.rows[0];
       if (!canRepAccessCustomerByRoute(
-        { salesRouteId: customerRow?.sales_route_id || null, accountStatus: customerRow?.status },
+        { salesRouteId: customerRow?.sales_route_id || null, accountStatus: customerRow?.account_status },
         scope
       )) {
         throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
