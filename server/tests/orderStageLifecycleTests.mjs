@@ -49,6 +49,10 @@ await test('Representative order access denies customers assigned to orphaned ro
     ordersStoreSource.includes('customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL)'),
     'PostgreSQL representative order lists must exclude customers assigned to orphaned routes'
   );
+  assert.ok(
+    ordersStoreSource.includes("account_status = 'active'") && ordersStoreSource.includes('SELECT sales_route_id, account_status FROM customers'),
+    'PostgreSQL route checks must use the customer activation status field'
+  );
   assert.doesNotMatch(
     ordersStoreSource,
     /if\s*\(\s*(?:scope|routeScope)\.active\s*\)/,
