@@ -741,6 +741,13 @@ export async function createCustomerOrder(payload, authContext) {
         if (!repProfile) {
           throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
         }
+        const routeScope = await getRepRouteScope(repProfile);
+        if (!canRepAccessCustomerByRoute(
+          { salesRouteId: cust.sales_route_id || null, accountStatus: cust.account_status || 'active' },
+          routeScope
+        )) {
+          throw new AppError(403, 'لا يمكنك إنشاء طلب لعميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
+        }
       }
 
       const customerPriceCtx = {
@@ -992,6 +999,23 @@ export async function createCustomerOrder(payload, authContext) {
       repProfile = authContext.representativeProfile || (db.representatives || []).find((r) => r.userId === actor.id);
       if (!repProfile) {
         throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+      }
+      const allRoutes = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
+      const routeScope = allRoutes.length === 0
+        ? { active: false, allowedRouteIds: new Set() }
+        : {
+            active: true,
+            allowedRouteIds: new Set(
+              allRoutes
+                .filter((route) => route.status === 'active' && route.representativeId === repProfile.id)
+                .map((route) => route.id)
+            ),
+          };
+      if (!canRepAccessCustomerByRoute(
+        { salesRouteId: cust.salesRouteId || cust.sales_route_id || null, accountStatus: cust.accountStatus || cust.account_status || cust.status || 'active' },
+        routeScope
+      )) {
+        throw new AppError(403, 'لا يمكنك إنشاء طلب لعميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
       }
     }
 
