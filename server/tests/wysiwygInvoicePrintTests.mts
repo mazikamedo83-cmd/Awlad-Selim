@@ -359,8 +359,15 @@ await test('7. DualInvoicePrintModal wires exact preview HTML and format key cle
   assert.ok(!modalSrc.includes('dual-group-by-company'), 'Company-grouping toggle must be removed');
   assert.ok(modalSrc.includes('tejarty:print-active-document'));
 
+  const printDocumentSrc = fs.readFileSync(path.join(root, 'src/components/common/PrintDocument.tsx'), 'utf8');
+  assert.ok(printDocumentSrc.includes('Math.abs(Number(n || 0)).toFixed(2)'), 'PrintDocument money amounts must render as positive magnitudes');
+  assert.ok(printDocumentSrc.includes('رصيد دائن للعميل'), 'PrintDocument must label customer credit');
+  assert.ok(printDocumentSrc.includes('مديونية على العميل'), 'PrintDocument must label customer debt');
+  assert.ok(!printDocumentSrc.includes('-{fmtMoney(fin.discountTotal)}'), 'PrintDocument discounts must not render a minus sign');
+
   const pdfExpSrc = fs.readFileSync(path.join(root, 'src/components/common/PdfExporter.ts'), 'utf8');
   assert.ok(pdfExpSrc.includes('dispatchStandaloneHtmlPrint'));
+  assert.ok(pdfExpSrc.includes('Math.abs(num).toLocaleString(locale)'), 'PDF numeric custom fields must render positive magnitudes');
   assert.ok(!pdfExpSrc.includes("width = '0'"));
 });
 
