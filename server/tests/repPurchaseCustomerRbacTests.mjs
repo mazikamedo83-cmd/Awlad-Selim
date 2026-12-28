@@ -324,7 +324,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
           notes: 'إيداع نقدي فعلي قبل اختبار سداد فاتورة الشراء',
         },
       });
-      assert.equal(purchaseFunding.status, 200, JSON.stringify(purchaseFunding.json));
+      assert.equal(purchaseFunding.status, 201, JSON.stringify(purchaseFunding.json));
 
       suppId = (
         await req(baseUrl, 'POST', '/api/admin/suppliers', {

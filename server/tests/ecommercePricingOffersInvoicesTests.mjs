@@ -492,7 +492,8 @@ async function runModeSuite(modeLabel, pgPool = null) {
         },
       });
       assert.equal(cappedSets.status, 200);
-      assert.equal(cappedSets.json.preview.grandTotal, 652, 'Available stock quantities must not exceed the configured two-set cap');
+      // Two 150 EGP bundle sets plus four leftover p1 units at the applicable 75 EGP tier and two p2 units at 20 EGP each = 640.
+      assert.equal(cappedSets.json.preview.grandTotal, 640, 'Two bundle sets plus all remaining quantities must use their applicable tier prices');
 
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${bundleId}`, { token: adminToken });
     });
