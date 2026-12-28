@@ -2520,6 +2520,12 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(invOrd9.status, 201);
       assert.equal(invOrd9.json.order.status, 'invoiced');
 
+      const preparingAfterInvoice = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, {
+        token: adminToken,
+        body: { stage: 'preparing' },
+      });
+      assert.equal(preparingAfterInvoice.status, 200);
+
       const readyOrd9 = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, {
         token: adminToken,
         body: { stage: 'ready_for_delivery' },
