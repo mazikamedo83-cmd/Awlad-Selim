@@ -50,6 +50,20 @@ import {
 } from '../db/stores/minOrderStore.js';
 import { getMyPaymentPlans } from '../db/stores/paymentPlansStore.js';
 
+function sanitizeCustomerSelfProfile(customer) {
+  if (!customer || typeof customer !== 'object') return customer || null;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    assignedRepId: _assignedRepId,
+    assignedRep: _assignedRep,
+    proposedRouteId: _proposedRouteId,
+    routeAssignmentStatus: _routeAssignmentStatus,
+    ...safeCustomer
+  } = customer;
+  return safeCustomer;
+}
+
 const router = Router();
 
 router.use(requireAuth);
@@ -63,10 +77,11 @@ router.get(
       return res.json({ ok: true, customer: null, linkWarning: null, mobileConfig: settings.mobileConfig });
     }
     const cust = req.auth.customerProfile || null;
-    const sanitizedCust = cust
+    const safeCust = sanitizeCustomerSelfProfile(cust);
+    const sanitizedCust = safeCust
       ? {
-          ...cust,
-          priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? cust.priceHistory : {},
+          ...safeCust,
+          priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? safeCust.priceHistory : {},
         }
       : null;
     res.json({
@@ -93,7 +108,7 @@ router.put(
     res.json({
       ok: true,
       customer: {
-        ...updated,
+        ...sanitizeCustomerSelfProfile(updated),
         priceHistory: settings.mobileConfig?.allowCustomerPriceView !== false ? updated.priceHistory : {},
       },
     });
