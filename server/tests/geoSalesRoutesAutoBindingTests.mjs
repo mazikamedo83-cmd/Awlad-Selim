@@ -316,7 +316,7 @@ async function runSuite(modeName, setupFn) {
       });
       assert.equal(regUnm.status, 201, JSON.stringify(regUnm.json));
       assert.equal(regUnm.json.routeInfo?.assigned, false);
-      assert.equal(regUnm.json.routeInfo?.message, 'لم يتم تحديد خط سير لهذه المنطقة حاليًا');
+      assert.equal(regUnm.json.routeInfo?.message, 'سيتم مراجعة التغطية الجغرافية من الإدارة');
       assert.equal(regUnm.json.customerProfile?.salesRouteId || null, null);
       assert.equal(regUnm.json.customerProfile?.routeAssignmentStatus, 'unassigned');
       custUnmapped = regUnm.json.customerProfile;
