@@ -23,9 +23,9 @@ function stableGeoId(prefix, ...parts) {
 }
 
 /**
- * Curated real neighborhoods for selected cities. Other cities intentionally start
- * without invented placeholder zones; administrators can add verified neighborhoods
- * through the geographic settings before customers select them.
+ * Curated legacy neighborhood names retained for compatibility with existing IDs.
+ * The full attributed shiyakha catalog is appended from the source dataset below;
+ * administrators can still add locally verified custom neighborhoods.
  */
 const CITY_NEIGHBORHOODS_SEED = {
   'الشرقية::الزقازيق': [
