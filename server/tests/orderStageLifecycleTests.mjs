@@ -447,7 +447,7 @@ async function runOrderStageSuite(label) {
       assert.equal(reloaded.status, 200);
       assert.equal(reloaded.json.order.status, 'closed');
       assert.equal(Number(reloaded.json.order.collectedAmount), 150);
-      assert.equal(reloaded.json.order.statusHistory.length, 7);
+      assert.equal(reloaded.json.order.statusHistory.length, 6, 'The new lifecycle skips the legacy ready_for_delivery stage');
 
       // Verify accounting/inventory isolation & zero unintended mutations
       const bootAfter = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
