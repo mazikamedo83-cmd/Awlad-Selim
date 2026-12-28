@@ -1,4 +1,4 @@
-name: TEJARTY STORE - Unified Test & Verification
+name: TEJARTY STORE - Unified Test, Security & PostgreSQL Verification
 
 on:
   push:
@@ -21,6 +21,217 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  full-verification:
-    name: Full CI + PostgreSQL 16/18 Verification
-    uses: ./.github/workflows/ci.yml
+  verify-all:
+    name: Build, Lint & Full Test Matrix (JSON + Real PostgreSQL ${{ matrix.pg_version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg_version: ['16-alpine', '18-alpine']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg_version }}
+        env:
+          POSTGRES_DB: tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Setup Bun 1.4.5
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Run unified CI preflight validation
+        run: node scripts/ci-preflight.mjs --target=all
+
+      - name: Verify bun.lock exists & install dependencies with frozen lockfile
+        run: |
+          test -f bun.lock
+          bun install --frozen-lockfile --linker=hoisted
+
+      - name: TypeScript & type check
+        run: bun run lint
+
+      - name: Build production web bundle & verify asset hygiene
+        run: |
+          bun run build
+          test -s dist/index.html
+          test -f dist/tejarty-store-logo.png
+          test ! -e dist/product-images
+          test ! -e dist/assets/aistudio
+
+      - name: Generate Windows icons for packaging verification tests
+        run: node scripts/generate-win-icon.mjs
+
+      - name: Run full backend, reports, audit, pairing & client verification suites
+        run: node scripts/run-all-server-tests.mjs
+
+      - name: Verify Windows installer, launcher & backend startup diagnostics
+        run: |
+          node --check electron/serviceHost.cjs
+          node --check electron/smartSetup/networkService.cjs
+          node --check electron/smartSetup/logger.cjs
+          node --check electron/smartSetup/dpapiVault.cjs
+          node --check electron/smartSetup/setupPreload.cjs
+          node --check electron/smartSetup/setupWindow.cjs
+
+      - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
+        env:
+          DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
+          TEJARTY_REQUIRE_POSTGRES: 'true'
+          AWLAD_REQUIRE_POSTGRES: 'true'
+          EXPECTED_PG_MAJOR: ${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
+          JWT_SECRET: ci_test_jwt_secret_key_for_postgres_verification_2026
+          BOOTSTRAP_ADMIN_SECRET: ci_bootstrap_secret_2026
+        run: node server/tests/postgresRealIntegrationTests.mjs
+
+      - name: Verify pg_dump, pg_restore, BTRIM/DO $$ & disposable upgrade rollback (awlad_selim_ci_sample -> tejarty_store_ci_upgrade)
+        env:
+          PG_IMAGE: postgres:${{ matrix.pg_version }}
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci_postgres_password
+        run: |
+          set -euo pipefail
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          WORK_TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tejarty-pg-ci.XXXXXX")"
+          DUMP_FILE="${WORK_TMP}/awlad_selim_ci_sample.dump"
+          NOTICE_LOG="${WORK_TMP}/schema-notices.log"
+
+          PG_CLI() {
+            docker run --rm --network host \
+              --user "${HOST_UID}:${HOST_GID}" \
+              -e HOME=/tmp \
+              -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
+              -v "$PWD:/workspace:ro" \
+              -v "${WORK_TMP}:/pgwork" \
+              "$PG_IMAGE" "$@"
+          }
+
+          cleanup() {
+            local exit_code=$?
+            set +e
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;" >/dev/null
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;" >/dev/null
+            PG_CLI psql -X -d postgres -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;" >/dev/null
+            rm -f "$DUMP_FILE" "$NOTICE_LOG"
+            rmdir "$WORK_TMP"
+            local rm_rc=$?
+            if [ "$exit_code" -eq 0 ] && [ "$rm_rc" -ne 0 ]; then
+              echo "ERROR: Failed to remove isolated temp directory: $WORK_TMP" >&2
+              exit "$rm_rc"
+            fi
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE awlad_selim_ci_sample;"
+
+          # First init (fresh DB) — verify zero duplicate-column NOTICEs on taxonomy tables
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
+            echo "ERROR: Unexpected duplicate-column NOTICE on fresh schema.sql init" >&2
+            exit 1
+          fi
+
+          # Seed sample rows, then re-run schema.sql to verify idempotency and data preservation
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "SELECT BTRIM('  tejarty  ');"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO system_settings (id, company_name) VALUES ('1', 'TEJARTY CI SAMPLE') ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_groups (id, name, normalized_name, sort_order) VALUES ('grp_ci_1', 'مشروبات', 'مشروبات', 3) ON CONFLICT (id) DO NOTHING;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_categories (id, name, normalized_name, group_id, group_name, sort_order) VALUES ('cat_ci_1', 'عصائر', 'عصائر', 'grp_ci_1', 'مشروبات', 2) ON CONFLICT (id) DO NOTHING;"
+          PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
+            echo "ERROR: Unexpected duplicate-column NOTICE on repeated schema.sql init" >&2
+            exit 1
+          fi
+
+          BEFORE_TABLES=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          BEFORE_ROWS=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          BEFORE_TAXONOMY=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT (SELECT COUNT(*) FROM product_groups WHERE id='grp_ci_1' AND sort_order=3) + (SELECT COUNT(*) FROM product_categories WHERE id='cat_ci_1' AND sort_order=2);")
+          test "$BEFORE_TAXONOMY" -eq 2
+
+          PG_CLI pg_dump -Fc -d awlad_selim_ci_sample -f /pgwork/awlad_selim_ci_sample.dump
+          test -s "$DUMP_FILE"
+          PG_CLI pg_restore --list /pgwork/awlad_selim_ci_sample.dump >/dev/null
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_upgrade;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_upgrade /pgwork/awlad_selim_ci_sample.dump
+          AFTER_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          AFTER_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          echo "Table count before=$BEFORE_TABLES after_restore=$AFTER_TABLES | Sample row before=$BEFORE_ROWS after=$AFTER_ROWS"
+          test "$BEFORE_TABLES" -eq "$AFTER_TABLES"
+          test "$BEFORE_ROWS" -eq 1
+          test "$AFTER_ROWS" -eq 1
+
+          PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_rollback;"
+          PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_rollback /pgwork/awlad_selim_ci_sample.dump
+          ROLLBACK_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
+          ROLLBACK_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
+          test "$BEFORE_TABLES" -eq "$ROLLBACK_TABLES"
+          test "$ROLLBACK_ROWS" -eq 1
+
+          # Cleanup runs automatically via EXIT trap (verifies exact ownership & zero leftover files)
+
+  codeql:
+    name: CodeQL Security Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v4
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
+
+  gitleaks:
+    name: Scan repository and complete Git history for exposed secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout complete Git history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan with Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'true'
