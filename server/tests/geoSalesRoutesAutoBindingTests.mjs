@@ -318,7 +318,7 @@ async function runSuite(modeName, setupFn) {
       assert.equal(regUnm.json.routeInfo?.assigned, false);
       assert.equal(regUnm.json.routeInfo?.message, 'سيتم مراجعة التغطية الجغرافية من الإدارة');
       assert.equal(regUnm.json.customerProfile?.salesRouteId || null, null);
-      assert.equal(regUnm.json.customerProfile?.routeAssignmentStatus, 'unassigned');
+      assert.equal('routeAssignmentStatus' in (regUnm.json.customerProfile || {}), false, 'Customer registration must not disclose internal route assignment state');
       custUnmapped = regUnm.json.customerProfile;
 
       const unmappedRes = await req(baseUrl, 'GET', '/api/sales-routes/unmapped-areas', { token: adminToken });
