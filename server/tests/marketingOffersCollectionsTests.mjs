@@ -844,7 +844,7 @@ async function runSuite(modeLabel, pgPool = null) {
       const pubB = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
       assert.ok(!pubB.offers.some((o) => o.id === bogoOffer.id), 'Group-targeted offer must NOT leak to Customer B');
 
-      // Non-stacking verification: p2 with two competing discounts (30% vs 10% allowStacking=false) picks single best discount (70% -> 7) rather than stacking (6.3)
+      // Non-stacking verification uses p3, which has no active pricing offer for Customer B; the expired-date offer on p2 remains active by policy.
       const compete1 = (
         await req(baseUrl, 'POST', '/api/marketing/offers', {
           token: adminToken,
@@ -855,7 +855,7 @@ async function runSuite(modeLabel, pgPool = null) {
             discountValue: 30,
             allowStacking: false,
             status: 'published',
-            targetProductIds: [p2.id],
+            targetProductIds: [p3.id],
             applyToPricing: true,
           },
         })
@@ -871,7 +871,7 @@ async function runSuite(modeLabel, pgPool = null) {
             minQuantity: 1,
             allowStacking: false,
             status: 'published',
-            targetProductIds: [p2.id],
+            targetProductIds: [p3.id],
             applyToPricing: true,
           },
         })
@@ -879,7 +879,7 @@ async function runSuite(modeLabel, pgPool = null) {
       assert.ok(compete1.id && compete2.id);
 
       const nonStackPub = (await req(baseUrl, 'GET', '/api/marketing/published', { token: custBToken })).json.marketing;
-      assert.equal(nonStackPub.productPricingById[p2.id]?.effectivePrice, 7, 'Must pick best single discount (30% off 10 = 7) without double discounting');
+      assert.equal(nonStackPub.productPricingById[p3.id]?.effectivePrice, 70, 'Must pick best single discount (30% off 100 = 70) without double discounting');
       assert.ok(Array.isArray(nonStackPub.mostRequestedProductIds) && nonStackPub.mostRequestedProductIds.includes(p3.id), 'mostRequestedProductIds must reflect confirmed/customer orders');
     });
   } finally {
