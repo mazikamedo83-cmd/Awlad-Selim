@@ -186,6 +186,17 @@
 - Tests have not been run; visual print verification remains pending.
 
 
+## 2026-12-28 — Custom print, PDF, and CSV positive-only display follow-up
+
+- Audited custom renderers that bypass the shared locale formatter: `PrintDocument.tsx`, `PdfExporter.ts`, `ExcelExporter.ts`, and the customer invoice HTML branch in `dualInvoicePrint.ts`.
+- `PrintDocument` now renders money as a positive magnitude, removes the leading minus from manual discounts, labels customer balances as debt or credit, and labels statement running balances as debit/credit/settled.
+- PDF custom numeric print fields and numeric CSV cells now export positive magnitudes.
+- Customer consolidated invoice printing now labels previous/current balances as customer credit or customer debt rather than showing an unlabeled signed balance.
+- Item lifecycle loss export values are now positive magnitudes under the explicit loss column.
+- Added source-level regression guards for the custom print/PDF/CSV paths and updated thermal invoice expectations for explicit credit/debt labels.
+- Commits: `2b83d104be35c5345e989e399f45f3f16934b721`, `69a976beb289245472964dffeefb4d6fc6786f11`, `347fc94b8ff988ad6f19bd4cb17d69b1cafbdc90`, `8f38d958b07b04622de6365943c816f402a36726`, `5aba25129685f615deb0775827ac118179fdba53`, `af48d93091e6c6f1d39d504cbac07e61fb3e523a`, `0912c640d118513a5b3041bec64f4f6901596d78`, `840d662c1232e45d8ae88a26906890860b214045`.
+- Tests/build/print hardware were not run. Numeric CSV/PDF custom values are exported as positive numbers; adjacent headers/labels must convey the semantic type. This follow-up does not yet certify every custom export implementation or externally generated report.
+
 ## 2026-12-28 — Project-wide positive-only numeric display
 
 - Centralized the display rule in `formatLocaleNumber`: finite values are rendered as non-negative magnitudes. This affects financial amounts across finance, customer/supplier statements, cashboxes, representative custody and transfers, reports, purchase/sales screens, owner accounts, and customer payment plans wherever the shared formatter is used.
