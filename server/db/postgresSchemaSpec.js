@@ -130,6 +130,16 @@ export const CORE_REQUIRED_COLUMNS = {
     'show_in_retail',
   ],
   product_units: ['id', 'product_id', 'name', 'wholesale_selling_price', 'retail_selling_price'],
+  financial_transactions: [
+    'id',
+    'transaction_number',
+    'type',
+    'cashbox_id',
+    'related_doc_type',
+    'related_doc_id',
+    'linked_rep_transfer_id',
+    'linked_rep_transfer_number',
+  ],
   invoices: [
     'id',
     'invoice_number',
