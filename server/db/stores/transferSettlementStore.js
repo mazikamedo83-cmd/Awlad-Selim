@@ -1862,13 +1862,14 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             );
             financialSourceDocId = custodySource.rows[0]?.related_invoice_id || '';
           }
-          if (financialSourceDocId) {
+          const financialSourceDocIds = [...new Set([docId, financialSourceDocId].filter(Boolean).map(String))];
+          if (financialSourceDocIds.length > 0) {
             await client.query(
               `UPDATE financial_transactions
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
                WHERE related_doc_id = ANY($3::varchar[])
                  AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-              [transferRow.id, transferRow.request_number, [...new Set([docId, financialSourceDocId].filter(Boolean))]]
+              [transferRow.id, transferRow.request_number, financialSourceDocIds]
             );
           }
         }
