@@ -1,89 +1,78 @@
-name: TEJARTY STORE - Unified Test, Security & PostgreSQL Verification
-
+name: TEJARTY STORE - One Unified Workflow (Tests, Security, Builds & Releases)
 on:
   push:
-    branches:
-      - '**'
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.aistudio/**'
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**', '.aistudio/**']
   pull_request:
-    branches:
-      - '**'
+    branches: ['**']
   workflow_dispatch:
+    inputs:
+      task:
+        description: "FULL runs all checks and test builds; release/key tasks require confirmation."
+        required: true
+        type: choice
+        options: [FULL, PUBLISH_WINDOWS_ANDROID, PUBLISH_IOS, CREATE_ANDROID_KEY]
+        default: FULL
+      confirm_release:
+        description: "Confirm Windows + Android production publication."
+        required: true
+        type: choice
+        options: [CANCEL, PUBLISH]
+        default: CANCEL
+      confirm_ios:
+        description: "Confirm signed iOS production build."
+        required: true
+        type: choice
+        options: [CANCEL, PUBLISH]
+        default: CANCEL
+      confirm_android_key:
+        description: "Confirm one-time Android signing key generation."
+        required: true
+        type: choice
+        options: [CANCEL, CREATE]
+        default: CANCEL
 
 permissions:
   contents: read
 
 concurrency:
-  group: tejarty-unified-test-${{ github.ref }}
+  group: tejarty-one-workflow-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify-all:
-    name: Build, Lint & Full Test Matrix (JSON + Real PostgreSQL ${{ matrix.pg_version }})
+  verify_all:
+    name: Lint, Web Build & All Non-PostgreSQL Suites
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        pg_version: ['16-alpine', '18-alpine']
-
-    services:
-      postgres:
-        image: postgres:${{ matrix.pg_version }}
-        env:
-          POSTGRES_DB: tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_postgres_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
+    timeout-minutes: 45
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
-
-      - name: Setup Bun 1.4.5
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-
-      - name: Run unified CI preflight validation
+      - name: Unified CI preflight
         run: node scripts/ci-preflight.mjs --target=all
-
-      - name: Verify bun.lock exists & install dependencies with frozen lockfile
+      - name: Frozen dependency install
         run: |
           test -f bun.lock
           bun install --frozen-lockfile --linker=hoisted
-
-      - name: TypeScript & type check
+      - name: TypeScript & lint
         run: bun run lint
-
-      - name: Build production web bundle & verify asset hygiene
+      - name: Production web build & asset hygiene
         run: |
           bun run build
           test -s dist/index.html
           test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
-
-      - name: Generate Windows icons for packaging verification tests
+      - name: Generate Windows icons for packaging tests
         run: node scripts/generate-win-icon.mjs
-
-      - name: Run full backend, reports, audit, pairing & client verification suites
+      - name: Run every non-real-PostgreSQL server, report, audit, pairing & client suite
         run: node scripts/run-all-server-tests.mjs
-
-      - name: Verify Windows installer, launcher & backend startup diagnostics
+      - name: Verify Electron bootstrap and Smart Setup source syntax
         run: |
           node --check electron/serviceHost.cjs
           node --check electron/smartSetup/networkService.cjs
@@ -92,7 +81,576 @@ jobs:
           node --check electron/smartSetup/setupPreload.cjs
           node --check electron/smartSetup/setupWindow.cjs
 
-      - name: Verify full schema, transactions, dispatches & strict disconnect against real PostgreSQL ${{ matrix.pg_version }}
+  codeql:
+    name: CodeQL Security Analysis
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/autobuild@v4
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
+
+  gitleaks:
+    name: Scan repository and complete Git history for exposed secrets
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'true'
+
+  windows_build:
+    name: Windows Installer, Portable EXE & Customer ZIP
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Read app release version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $version = $pkg.version
+          if ([string]::IsNullOrWhiteSpace($version)) { Write-Error "Missing package version"; exit 1 }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Preflight and install dependencies
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "bun.lock")) { Write-Error "Missing bun.lock"; exit 1 }
+          node scripts/ci-preflight.mjs --target=windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun install --frozen-lockfile --linker=hoisted
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Generate Windows icons
+        shell: pwsh
+        run: node scripts/generate-win-icon.mjs
+      - name: Verify Windows icon and NSIS assets
+        shell: pwsh
+        run: |
+          foreach ($req in @("build/icon.ico", "build/icon.png", "build/installer.nsh")) {
+            if (-not (Test-Path $req) -or (Get-Item $req).Length -le 0) { Write-Error "Missing or empty Windows asset: $req"; exit 1 }
+          }
+          $nshContent = Get-Content "build/installer.nsh" -Raw
+          foreach ($marker in @("!macro preInit", "!macro customInstall", "!macro customUnInstall", "--smart-setup")) {
+            if (-not $nshContent.Contains($marker)) { Write-Error "Missing NSIS marker: $marker"; exit 1 }
+          }
+      - name: Build Windows Release EXEs
+        shell: pwsh
+        run: |
+          bun run electron:dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify packaged Electron bootstrap and Smart Setup
+        shell: pwsh
+        run: |
+          node server/tests/verifyElectronBootstrap.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node server/tests/windowsSmartSetupTests.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package and verify customer ZIP
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          bun run windows:customer-zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
+          if (-not (Test-Path $customerZip) -or (Get-Item $customerZip).Length -le 0) { Write-Error "Missing customer ZIP"; exit 1 }
+          node scripts/package-windows-customer-zip.mjs --verify-only --dist-dir=dist-electron --version=$version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $customerZip))
+          try {
+            $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
+            if ($entryNames -notcontains "TEJARTY-STORE-Windows-Customer-$version/01-Installer/TEJARTY-STORE-Setup-$version.exe") { Write-Error "Customer ZIP is missing installer"; exit 1 }
+            if ($entryNames | Where-Object { $_ -match 'Portable|\.env|\.jwt_secret|database\.json|sessions\.json|AWLAD_SELIM_BACKUP|server/tests|node_modules' }) { Write-Error "Customer ZIP contains forbidden files"; exit 1 }
+          } finally { $archive.Dispose() }
+      - name: Verify Windows EXEs, packaged geography data, hygiene and hashes
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $expectedInstaller = "dist-electron/TEJARTY-STORE-Setup-$version.exe"
+          $expectedPortable = "dist-electron/TEJARTY-STORE-Portable-$version.exe"
+          foreach ($targetExe in @($expectedInstaller, $expectedPortable)) {
+            if (-not (Test-Path $targetExe) -or (Get-Item $targetExe).Length -le 0) { Write-Error "Missing or empty EXE: $targetExe"; exit 1 }
+            $file = Get-Item $targetExe
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $sizeMb = [Math]::Round($file.Length / 1MB, 2)
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash |"
+          }
+          $unpackedApp = "dist-electron/win-unpacked/resources/app"
+          foreach ($required in @("$unpackedApp/dist/index.html", "$unpackedApp/dist/tejarty-store-logo.png", "$unpackedApp/server/utils/egyptAdministrativeDivisions.json")) {
+            if (-not (Test-Path $required)) { Write-Error "Missing packaged runtime asset: $required"; exit 1 }
+          }
+          foreach ($forbidden in @("$unpackedApp/AWLAD_SELIM_BACKUP", "$unpackedApp/dist/product-images", "$unpackedApp/dist/assets/aistudio", "$unpackedApp/server/data", "$unpackedApp/server/tests", "$unpackedApp/.env")) {
+            if (Test-Path $forbidden) { Write-Error "Forbidden file leaked into package: $forbidden"; exit 1 }
+          }
+          $jsFiles = Get-ChildItem -Path "$unpackedApp/dist/assets" -Filter "index-*.js"
+          if (-not $jsFiles -or $jsFiles.Count -eq 0) { Write-Error "Missing compiled JS bundle"; exit 1 }
+          if (-not (Get-Content $jsFiles[0].FullName -Raw).Contains("v$version")) { Write-Error "Bundle version marker mismatch"; exit 1 }
+          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
+          $zipHash = (Get-FileHash -Path $customerZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $customerZip | $zipHash |"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}
+          path: |
+            dist-electron/TEJARTY-STORE-Setup-${{ steps.meta.outputs.version }}.exe
+            dist-electron/TEJARTY-STORE-Portable-${{ steps.meta.outputs.version }}.exe
+            dist-electron/TEJARTY-STORE-Windows-Customer-${{ steps.meta.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  android_test_build:
+    name: Android Debug APK & Application ID Verification
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Android preflight and frozen install
+        run: |
+          node scripts/ci-preflight.mjs --target=android
+          bun install --frozen-lockfile --linker=hoisted
+      - name: Build web app and sync Capacitor
+        env:
+          CAPACITOR_PLATFORM: android
+        run: |
+          bun run build
+          npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Verify package ID and prepare APK
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          AAPT2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          "$AAPT2" dump badging "$APK" | grep -q "package: name='com.awladselim.erp'"
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p dist-android-test
+          cp "$APK" "dist-android-test/TEJARTY-STORE-$VERSION-Test.apk"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TEJARTY-STORE-Android-Test-${{ github.run_number }}
+          path: dist-android-test/TEJARTY-STORE-*-Test.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release_guard:
+    name: Validate Android Signing and Production Release Tag
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Validate versions, secrets and release tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          ANDROID_VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' android/app/build.gradle | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' android/app/build.gradle | head -n1)"
+          test -n "$VERSION"
+          test "$VERSION" = "$ANDROID_VERSION" || { echo "::error::package.json and Android versionName differ"; exit 1; }
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid Android versionCode"; exit 1; }
+          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing Android signing secret: $name"; exit 1; fi
+          done
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; increase both app versions and Android versionCode."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  android_production_release:
+    name: Signed Android Production APK & AAB
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
+    needs: [release_guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
+      - uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Read version, preflight and install dependencies
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          test -f bun.lock
+          node scripts/ci-preflight.mjs --target=android
+          bun install --frozen-lockfile --linker=hoisted
+      - name: Build production web bundle and sync Android
+        env:
+          CAPACITOR_PLATFORM: android
+        run: |
+          bun run build
+          test -f dist/tejarty-store-logo.png
+          test ! -e dist/product-images
+          test ! -e dist/assets/aistudio
+          npx cap sync android
+          node -e "const c=require('./android/app/src/main/assets/capacitor.config.json'); if(c.appId!=='com.awladselim.erp'){console.error('Unexpected Android appId:',c.appId); process.exit(1);}"
+      - name: Validate signing secrets and decode keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then echo "ERROR: Missing Android signing secrets"; exit 1; fi
+          if [ "${KEY_ALIAS,,}" = "androiddebugkey" ]; then echo "ERROR: Refusing Android debug signing key"; exit 1; fi
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          chmod 600 "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          test -s "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+          keytool -list -v -keystore "${{ runner.temp }}/TEJARTY-STORE-Release.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+      - name: Build signed Release APK and AAB
+        working-directory: android
+        env:
+          TEJARTY_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/TEJARTY-STORE-Release.jks
+          TEJARTY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TEJARTY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TEJARTY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TEJARTY_APP_LINK_HOST: ${{ vars.TEJARTY_APP_LINK_HOST || vars.AWLAD_APP_LINK_HOST || '' }}
+        run: bash ../scripts/gradle-with-retry.sh assembleRelease bundleRelease
+      - name: Verify signed APK/AAB, application ID, hygiene and hashes
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK_PATH"
+          test -s "$AAB_PATH"
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          AAPT2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          CERT_INFO=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")
+          echo "$CERT_INFO"
+          if echo "$CERT_INFO" | grep -qi "Android Debug"; then echo "ERROR: APK signed with debug certificate"; exit 1; fi
+          "$AAPT2" dump badging "$APK_PATH" | grep -q "package: name='com.awladselim.erp'"
+          jarsigner -verify -verbose -certs "$APK_PATH"
+          jarsigner -verify -verbose -certs "$AAB_PATH"
+          if unzip -l "$APK_PATH" | grep -iE "\.jks$|\.keystore$|keystore\.properties$|\.env$|\.jwt_secret$|database\.json$|product-images/|assets/aistudio/"; then exit 1; fi
+          if unzip -l "$AAB_PATH" | grep -iE "\.jks$|\.keystore$|keystore\.properties$|\.env$|\.jwt_secret$|database\.json$|product-images/|assets/aistudio/"; then exit 1; fi
+          mkdir -p dist-android
+          cp "$APK_PATH" "dist-android/TEJARTY-STORE-$VERSION-Release.apk"
+          cp "$AAB_PATH" "dist-android/TEJARTY-STORE-$VERSION-Release.aab"
+          sha256sum dist-android/* >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TEJARTY-STORE-Android-${{ steps.meta.outputs.version }}
+          path: |
+            dist-android/TEJARTY-STORE-*-Release.apk
+            dist-android/TEJARTY-STORE-*-Release.aab
+          if-no-files-found: error
+          retention-days: 90
+
+  ios_production_release:
+    name: Signed iOS Production IPA
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Read version, preflight and install
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          test -f bun.lock
+          node scripts/ci-preflight.mjs --target=ios
+          bun install --frozen-lockfile --linker=hoisted
+      - name: Build web and sync Capacitor iOS
+        env:
+          CAPACITOR_PLATFORM: ios
+        run: |
+          bun run build
+          test -f dist/tejarty-store-logo.png
+          test ! -e dist/product-images
+          test ! -e dist/assets/aistudio
+          npx cap sync ios
+          node -e "const c=require('./ios/App/App/capacitor.config.json'); if(c.appId!=='com.tejartystore.app'){console.error('Unexpected iOS appId:',c.appId); process.exit(1);}"
+      - name: Validate Apple signing secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DIST_CERT_BASE64: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$IOS_DIST_CERT_BASE64" ] || [ -z "$IOS_DIST_CERT_PASSWORD" ] || [ -z "$IOS_PROVISIONING_PROFILE_BASE64" ]; then echo "ERROR: Missing iOS signing secrets"; exit 1; fi
+      - name: Install certificate and provisioning profile in temporary keychain
+        id: ios_sign
+        env:
+          IOS_DIST_CERT_BASE64: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="${{ runner.temp }}/tejarty-store-signing.keychain-db"
+          KEYCHAIN_PASS="tejarty_ephemeral_${GITHUB_RUN_ID}_${RANDOM}"
+          CERT_P12="${{ runner.temp }}/dist_cert.p12"
+          PROFILE_FILE="${{ runner.temp }}/profile.mobileprovision"
+          printf '%s' "$IOS_DIST_CERT_BASE64" | tr -d '[:space:]' | base64 -d > "$CERT_P12"
+          printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | tr -d '[:space:]' | base64 -d > "$PROFILE_FILE"
+          test -s "$CERT_P12" && test -s "$PROFILE_FILE"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_P12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          PROFILE_PLIST="${{ runner.temp }}/profile.plist"
+          security cms -D -i "$PROFILE_FILE" > "$PROFILE_PLIST"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" "$PROFILE_PLIST")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" "$PROFILE_PLIST")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_FILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          {
+            echo "keychain_path=$KEYCHAIN_PATH"
+            echo "profile_uuid=$PROFILE_UUID"
+            echo "profile_name=$PROFILE_NAME"
+          } >> "$GITHUB_OUTPUT"
+          rm -f "$CERT_P12" "$PROFILE_FILE" "$PROFILE_PLIST"
+      - name: Archive and export signed IPA
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD || 'app-store-connect' }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          ARCHIVE_PATH="${{ runner.temp }}/TEJARTY-STORE.xcarchive"
+          EXPORT_DIR="dist-ios"
+          EXPORT_PLIST="${{ runner.temp }}/ExportOptions.plist"
+          mkdir -p "$EXPORT_DIR"
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>${EXPORT_METHOD}</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.tejartystore.app</key>
+              <string>${{ steps.ios_sign.outputs.profile_name }}</string>
+            </dict>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -archivePath "$ARCHIVE_PATH" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.ios_sign.outputs.profile_uuid }}" \
+            OTHER_CODE_SIGN_FLAGS="--keychain ${{ steps.ios_sign.outputs.keychain_path }}" archive
+          codesign --verify --deep --strict --verbose=2 "$ARCHIVE_PATH/Products/Applications/App.app"
+          xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportPath "$EXPORT_DIR" -exportOptionsPlist "$EXPORT_PLIST"
+          IPA_SRC=$(find "$EXPORT_DIR" -maxdepth 1 -name "*.ipa" | head -n 1)
+          test -s "$IPA_SRC"
+          OUT_IPA="$EXPORT_DIR/TEJARTY-STORE-$VERSION-Release.ipa"
+          if [ "$IPA_SRC" != "$OUT_IPA" ]; then mv "$IPA_SRC" "$OUT_IPA"; fi
+          if unzip -l "$OUT_IPA" | grep -iE "\.env$|\.jwt_secret$|database\.json$|product-images/|assets/aistudio/"; then exit 1; fi
+          shasum -a 256 "$OUT_IPA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Cleanup temporary keychain and profile
+        if: always()
+        run: |
+          if [ -n "${{ steps.ios_sign.outputs.keychain_path }}" ]; then security delete-keychain "${{ steps.ios_sign.outputs.keychain_path }}" || true; fi
+          if [ -n "${{ steps.ios_sign.outputs.profile_uuid }}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${{ steps.ios_sign.outputs.profile_uuid }}.mobileprovision"; fi
+          rm -f "${{ runner.temp }}/dist_cert.p12" "${{ runner.temp }}/profile.mobileprovision" "${{ runner.temp }}/profile.plist" "${{ runner.temp }}/ExportOptions.plist"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TEJARTY-STORE-iOS-${{ steps.meta.outputs.version }}
+          path: dist-ios/TEJARTY-STORE-*-Release.ipa
+          if-no-files-found: error
+          retention-days: 90
+
+  create_android_key:
+    name: One-Time Android Production Signing Key Creation
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'CREATE_ANDROID_KEY' && inputs.confirm_android_key == 'CREATE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate dedicated production keystore
+        run: |
+          set -euo pipefail
+          STORE_PASS="$(openssl rand -hex 32)"
+          KEY_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -noprompt -keystore tejarty-release.jks -storetype JKS \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias tejarty -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=TEJARTY STORE, OU=Release, O=TEJARTY STORE, L=Egypt, ST=Egypt, C=EG"
+          keytool -list -keystore tejarty-release.jks -storepass "$STORE_PASS" -alias tejarty >/dev/null
+          base64 -w 0 tejarty-release.jks > ANDROID_KEYSTORE_BASE64.txt
+          {
+            printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$STORE_PASS"
+            printf 'ANDROID_KEY_ALIAS=tejarty\n'
+            printf 'ANDROID_KEY_PASSWORD=%s\n' "$KEY_PASS"
+          } > ANDROID_SIGNING_CREDENTIALS.txt
+          chmod 600 tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+          keytool -list -v -keystore tejarty-release.jks -storepass "$STORE_PASS" -alias tejarty 2>/dev/null | grep 'SHA256:'
+      - run: zip -j -9 TEJARTY-ANDROID-SIGNING-KEY.zip tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TEJARTY-ANDROID-SIGNING-KEY-ONE-TIME
+          path: TEJARTY-ANDROID-SIGNING-KEY.zip
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt TEJARTY-ANDROID-SIGNING-KEY.zip
+
+  postgres_final:
+    name: PostgreSQL ${{ matrix.pg_version }} - Final Compatibility, Backup & Restore
+    if: >
+      always() &&
+      (github.event_name != 'workflow_dispatch' ||
+       inputs.task == 'FULL' ||
+       (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') ||
+       (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH')) &&
+      needs.verify_all.result == 'success' &&
+      needs.codeql.result == 'success' &&
+      needs.gitleaks.result == 'success' &&
+      (needs.windows_build.result == 'success' || needs.windows_build.result == 'skipped') &&
+      (needs.android_test_build.result == 'success' || needs.android_test_build.result == 'skipped') &&
+      (needs.release_guard.result == 'success' || needs.release_guard.result == 'skipped') &&
+      (needs.android_production_release.result == 'success' || needs.android_production_release.result == 'skipped') &&
+      (needs.ios_production_release.result == 'success' || needs.ios_production_release.result == 'skipped')
+    needs:
+      - verify_all
+      - codeql
+      - gitleaks
+      - windows_build
+      - android_test_build
+      - release_guard
+      - android_production_release
+      - ios_production_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        pg_version: ['16-alpine', '18-alpine']
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg_version }}
+        env:
+          POSTGRES_DB: tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Frozen dependency install
+        run: |
+          test -f bun.lock
+          bun install --frozen-lockfile --linker=hoisted
+      - name: Strict real PostgreSQL integration
         env:
           DATABASE_URL: postgres://postgres:ci_postgres_password@localhost:5432/tejarty_store_ci_${{ matrix.pg_version == '16-alpine' && '16' || '18' }}
           TEJARTY_REQUIRE_POSTGRES: 'true'
@@ -101,8 +659,7 @@ jobs:
           JWT_SECRET: ci_test_jwt_secret_key_for_postgres_verification_2026
           BOOTSTRAP_ADMIN_SECRET: ci_bootstrap_secret_2026
         run: node server/tests/postgresRealIntegrationTests.mjs
-
-      - name: Verify pg_dump, pg_restore, BTRIM/DO $$ & disposable upgrade rollback (awlad_selim_ci_sample -> tejarty_store_ci_upgrade)
+      - name: pg_dump, pg_restore, schema idempotency, preservation and rollback
         env:
           PG_IMAGE: postgres:${{ matrix.pg_version }}
           PGHOST: 127.0.0.1
@@ -116,17 +673,11 @@ jobs:
           WORK_TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tejarty-pg-ci.XXXXXX")"
           DUMP_FILE="${WORK_TMP}/awlad_selim_ci_sample.dump"
           NOTICE_LOG="${WORK_TMP}/schema-notices.log"
-
           PG_CLI() {
-            docker run --rm --network host \
-              --user "${HOST_UID}:${HOST_GID}" \
-              -e HOME=/tmp \
-              -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
-              -v "$PWD:/workspace:ro" \
-              -v "${WORK_TMP}:/pgwork" \
-              "$PG_IMAGE" "$@"
+            docker run --rm --network host --user "${HOST_UID}:${HOST_GID}" \
+              -e HOME=/tmp -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
+              -v "$PWD:/workspace:ro" -v "${WORK_TMP}:/pgwork" "$PG_IMAGE" "$@"
           }
-
           cleanup() {
             local exit_code=$?
             set +e
@@ -136,42 +687,26 @@ jobs:
             rm -f "$DUMP_FILE" "$NOTICE_LOG"
             rmdir "$WORK_TMP"
             local rm_rc=$?
-            if [ "$exit_code" -eq 0 ] && [ "$rm_rc" -ne 0 ]; then
-              echo "ERROR: Failed to remove isolated temp directory: $WORK_TMP" >&2
-              exit "$rm_rc"
-            fi
+            if [ "$exit_code" -eq 0 ] && [ "$rm_rc" -ne 0 ]; then echo "ERROR: Failed to remove temp directory $WORK_TMP" >&2; exit "$rm_rc"; fi
             exit "$exit_code"
           }
           trap cleanup EXIT
-
           PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS awlad_selim_ci_sample;"
           PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_upgrade;"
           PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tejarty_store_ci_rollback;"
           PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE awlad_selim_ci_sample;"
-
-          # First init (fresh DB) — verify zero duplicate-column NOTICEs on taxonomy tables
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
-          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
-            echo "ERROR: Unexpected duplicate-column NOTICE on fresh schema.sql init" >&2
-            exit 1
-          fi
-
-          # Seed sample rows, then re-run schema.sql to verify idempotency and data preservation
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then echo "ERROR: Unexpected duplicate-column NOTICE on fresh schema"; exit 1; fi
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "SELECT BTRIM('  tejarty  ');"
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO system_settings (id, company_name) VALUES ('1', 'TEJARTY CI SAMPLE') ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name;"
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_groups (id, name, normalized_name, sort_order) VALUES ('grp_ci_1', 'مشروبات', 'مشروبات', 3) ON CONFLICT (id) DO NOTHING;"
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -c "INSERT INTO product_categories (id, name, normalized_name, group_id, group_name, sort_order) VALUES ('cat_ci_1', 'عصائر', 'عصائر', 'grp_ci_1', 'مشروبات', 2) ON CONFLICT (id) DO NOTHING;"
           PG_CLI psql -X -d awlad_selim_ci_sample -v ON_ERROR_STOP=1 -f /workspace/server/db/schema.sql 2>&1 | tee "$NOTICE_LOG"
-          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then
-            echo "ERROR: Unexpected duplicate-column NOTICE on repeated schema.sql init" >&2
-            exit 1
-          fi
-
+          if grep -Eq 'column "(image|sort_order|updated_at)" of relation "(product_groups|product_categories)" already exists' "$NOTICE_LOG"; then echo "ERROR: Unexpected duplicate-column NOTICE on repeated schema"; exit 1; fi
           BEFORE_TABLES=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
           BEFORE_ROWS=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
           BEFORE_TAXONOMY=$(PG_CLI psql -X -d awlad_selim_ci_sample -Atqc "SELECT (SELECT COUNT(*) FROM product_groups WHERE id='grp_ci_1' AND sort_order=3) + (SELECT COUNT(*) FROM product_categories WHERE id='cat_ci_1' AND sort_order=2);")
           test "$BEFORE_TAXONOMY" -eq 2
-
           PG_CLI pg_dump -Fc -d awlad_selim_ci_sample -f /pgwork/awlad_selim_ci_sample.dump
           test -s "$DUMP_FILE"
           PG_CLI pg_restore --list /pgwork/awlad_selim_ci_sample.dump >/dev/null
@@ -179,59 +714,60 @@ jobs:
           PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_upgrade /pgwork/awlad_selim_ci_sample.dump
           AFTER_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
           AFTER_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_upgrade -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
-          echo "Table count before=$BEFORE_TABLES after_restore=$AFTER_TABLES | Sample row before=$BEFORE_ROWS after=$AFTER_ROWS"
           test "$BEFORE_TABLES" -eq "$AFTER_TABLES"
           test "$BEFORE_ROWS" -eq 1
           test "$AFTER_ROWS" -eq 1
-
           PG_CLI psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE tejarty_store_ci_rollback;"
           PG_CLI pg_restore --no-owner --no-acl -d tejarty_store_ci_rollback /pgwork/awlad_selim_ci_sample.dump
           ROLLBACK_TABLES=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM pg_tables WHERE schemaname='public';")
           ROLLBACK_ROWS=$(PG_CLI psql -X -d tejarty_store_ci_rollback -Atqc "SELECT COUNT(*) FROM system_settings WHERE id = '1' AND company_name = 'TEJARTY CI SAMPLE';")
           test "$BEFORE_TABLES" -eq "$ROLLBACK_TABLES"
           test "$ROLLBACK_ROWS" -eq 1
+          # Cleanup trap removes only disposable CI databases and exact temp files.
 
-          # Cleanup runs automatically via EXIT trap (verifies exact ownership & zero leftover files)
-
-  codeql:
-    name: CodeQL Security Analysis
+  publish_release:
+    name: Publish Windows + Android GitHub Release after final PostgreSQL stage
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
+    needs: [release_guard, windows_build, android_production_release, postgres_final]
     runs-on: ubuntu-latest
     permissions:
-      actions: read
-      contents: read
-      security-events: write
+      contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+      - uses: actions/download-artifact@v4
         with:
-          languages: javascript-typescript
-          queries: security-extended
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
-        with:
-          category: "/language:javascript-typescript"
-
-  gitleaks:
-    name: Scan repository and complete Git history for exposed secrets
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Checkout complete Git history
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Scan with Gitleaks
-        uses: gitleaks/gitleaks-action@v3
+          pattern: TEJARTY-STORE-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify release deliverables and checksums
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: 'false'
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
-          GITLEAKS_ENABLE_SUMMARY: 'true'
+          VERSION: ${{ needs.release_guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          expected=(
+            "TEJARTY-STORE-Setup-$VERSION.exe"
+            "TEJARTY-STORE-Portable-$VERSION.exe"
+            "TEJARTY-STORE-Windows-Customer-$VERSION.zip"
+            "TEJARTY-STORE-$VERSION-Release.apk"
+            "TEJARTY-STORE-$VERSION-Release.aab"
+          )
+          for file in "${expected[@]}"; do
+            test -s "release-assets/$file" || { echo "::error::Missing release file: $file"; find release-assets -maxdepth 3 -type f; exit 1; }
+          done
+          (cd release-assets && sha256sum "${expected[@]}" > SHA256SUMS.txt)
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release_guard.outputs.version }}
+          TAG: ${{ needs.release_guard.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "release-assets/TEJARTY-STORE-Setup-$VERSION.exe" \
+            "release-assets/TEJARTY-STORE-Portable-$VERSION.exe" \
+            "release-assets/TEJARTY-STORE-Windows-Customer-$VERSION.zip" \
+            "release-assets/TEJARTY-STORE-$VERSION-Release.apk" \
+            "release-assets/TEJARTY-STORE-$VERSION-Release.aab" \
+            "release-assets/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TEJARTY STORE v$VERSION" \
+            --notes "Production Windows and Android release. Back up PostgreSQL before installation or update."
