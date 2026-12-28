@@ -733,6 +733,7 @@ CREATE TABLE IF NOT EXISTS customer_item_orders (
   status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled')),
   delivery_rep_id VARCHAR(64),
   delivery_rep_name TEXT DEFAULT '',
+  delivery_recipient_name TEXT DEFAULT '',
   delivered_at TIMESTAMPTZ,
   delivery_notes TEXT DEFAULT '',
   delivery_proof TEXT,
