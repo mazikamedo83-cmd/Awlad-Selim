@@ -508,7 +508,10 @@ export async function captureElementAsStandaloneHtml(
 
   // Strip any scripts, active embeds, inline event handlers, unsafe URLs, and non-print controls
   clone.querySelectorAll('script, iframe, object, embed, applet, .no-print').forEach((n) => n.remove());
-  for (const el of Array.from(clone.querySelectorAll('*'))) {
+  // Include the captured root itself: querySelectorAll('*') only returns descendants,
+  // so event handlers or unsafe URLs on the root previously survived serialization.
+  const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))];
+  for (const el of cloneElements) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       const val = String(attr.value || '').trim();
