@@ -2162,3 +2162,22 @@ export async function resolveIdentityConflictManual(conflictId, { status = 'reso
       return mapPgConflictRow(r.rows[0]);
     });
     return { ok: true, conflict: updated };
+  }
+
+  const updated = await withJsonTransaction((db) => {
+    const cf = (db.identityConflicts || []).find((c) => c.id === conflictId);
+    if (!cf) throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
+    cf.status = status;
+    cf.resolutionNotes = resolutionNotes || '';
+    if (status === 'pending_review') {
+      cf.resolvedBy = undefined;
+      cf.resolvedAt = undefined;
+    } else {
+      cf.resolvedBy = actor?.fullName || actor?.id || 'admin';
+      cf.resolvedAt = now;
+    }
+    return cf;
+  });
+
+  return { ok: true, conflict: updated };
+}
