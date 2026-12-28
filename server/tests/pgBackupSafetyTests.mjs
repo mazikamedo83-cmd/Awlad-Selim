@@ -166,6 +166,10 @@ try {
     assert.notEqual(badFlag.status, 0);
     assert.ok(badFlag.stderr.includes('Unknown flag'));
 
+    const unsafeRestore = spawnSync(process.execPath, [cliPath, 'restore', '--file', file], { encoding: 'utf8' });
+    assert.notEqual(unsafeRestore.status, 0);
+    assert.ok(unsafeRestore.stderr.includes('تم رفض الاستعادة المدمرة افتراضيًا'));
+
     const goodVerify = spawnSync(process.execPath, [cliPath, 'verify', '--file', file], { encoding: 'utf8' });
     assert.equal(goodVerify.status, 0);
     const parsed = JSON.parse(goodVerify.stdout);
