@@ -803,6 +803,7 @@ async function runOrderStageSuite(label) {
       assert.equal(overOrdRes.status, 201);
       const overOrdId = overOrdRes.json.order.id;
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'preparing' } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'ready_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'out_for_delivery', deliveryRepId: rep1Id } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: rep1Token, body: { stage: 'delivered' } })).status, 200);
