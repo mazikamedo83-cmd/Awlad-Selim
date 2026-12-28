@@ -943,8 +943,13 @@ async function runSuite(label, isPg) {
           })
         ).json.order;
         await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/approve`, { token: adminToken, body: {} });
-        await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, { token: adminToken, body: { status: 'out_for_delivery', deliveryRepId: rep1Id } });
-        await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, { token: adminToken, body: { status: 'delivered' } });
+        for (const status of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+          const stageRes = await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, {
+            token: adminToken,
+            body: { status, ...(status === 'preparing' ? { deliveryRepId: rep1Id } : {}) },
+          });
+          assert.equal(stageRes.status, 200, `Expected rollback fixture stage ${status}: ${JSON.stringify(stageRes.json)}`);
+        }
 
         const cbBeforeRb = (await getBootstrap(baseUrl, adminToken)).cashboxes.find((c) => c.id === cbMainId).currentBalance;
 
