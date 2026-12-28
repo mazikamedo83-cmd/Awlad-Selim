@@ -534,6 +534,31 @@ if (runTarget('postgres')) {
     } else {
       fail(cat, 'postgresSchemaSpec.js missing tables', missing.join(', '));
     }
+
+    const requiredFinancialLinkColumns = ['linked_rep_transfer_id', 'linked_rep_transfer_number'];
+    const financialSpec = spec.match(/financial_transactions:\s*\\[([\\s\\S]*?)\\n\s*\\],/);
+    const missingFinancialSpec = requiredFinancialLinkColumns.filter((column) => !financialSpec?.[1]?.includes(column));
+    if (missingFinancialSpec.length === 0) {
+      pass(cat, 'financial_transactions transfer-link columns are part of CORE_REQUIRED_COLUMNS');
+    } else {
+      fail(cat, 'financial_transactions transfer-link columns missing from schema contract', missingFinancialSpec.join(', '));
+    }
+
+    const schemaSql = existsNonEmpty('server/db/schema.sql').ok ? readText('server/db/schema.sql') : '';
+    const missingFinancialSql = requiredFinancialLinkColumns.filter((column) => !schemaSql.includes(column));
+    if (missingFinancialSql.length === 0) {
+      pass(cat, 'schema.sql defines both financial transaction transfer-link columns');
+    } else {
+      fail(cat, 'schema.sql missing financial transaction transfer-link columns', missingFinancialSql.join(', '));
+    }
+
+    const pgSource = existsNonEmpty('server/db/postgres.js').ok ? readText('server/db/postgres.js') : '';
+    if (pgSource.includes('09s_v42_financial_transaction_transfer_linkage') &&
+        requiredFinancialLinkColumns.every((column) => pgSource.includes(column))) {
+      pass(cat, 'tracked v42 additive migration provisions financial transaction transfer links');
+    } else {
+      fail(cat, 'tracked v42 financial transaction transfer-link migration missing or incomplete');
+    }
   }
 }
 
