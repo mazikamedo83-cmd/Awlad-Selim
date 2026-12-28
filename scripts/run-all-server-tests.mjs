@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isSuiteSkipped } from './test-runner-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
@@ -94,11 +95,7 @@ for (const fileName of testFiles) {
 
   const combinedOutput = `${proc.stdout || ''}\n${proc.stderr || ''}`;
   const isRealPg = fileName === 'postgresRealIntegrationTests.mjs';
-  // A suite is skipped only when its first non-empty output line is the
-  // explicit suite-level marker. A later [SKIP] diagnostic may describe one
-  // optional sub-check and must not downgrade a suite that otherwise passed.
-  const firstOutputLine = combinedOutput.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() || '';
-  const wasSkipped = /^\[SKIP\](?:\s|$)/.test(firstOutputLine);
+  const wasSkipped = isSuiteSkipped(combinedOutput);
 
   if (proc.error || proc.status !== 0 || (requireRealPg && isRealPg && wasSkipped)) {
     failedCount += 1;
