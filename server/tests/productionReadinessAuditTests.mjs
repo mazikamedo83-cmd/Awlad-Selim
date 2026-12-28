@@ -514,10 +514,8 @@ async function runDualModeSuite(modeName) {
         token: adminToken, body: { stage: 'preparing' },
       });
       assert.equal(prepForDelivery.status, 200);
-      const dispatched = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
-        token: adminToken, body: { stage: 'out_for_delivery' },
-      });
-      assert.equal(dispatched.status, 200);
+      // salesNoPriv tries overriding deliveryRepId while the order is still preparing.
+      // This isolates authorization from duplicate/invalid lifecycle transitions.
       // salesNoPriv tries overriding deliveryRepId via stage advance -> 403 FORBIDDEN_ORDER_REP_OVERRIDE
       const stageRepBlocked = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
         token: salesNoPrivToken,
@@ -533,6 +531,10 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(stageFakeRep.status, 404);
       assert.equal(stageFakeRep.json?.code, 'REPRESENTATIVE_NOT_FOUND');
+      const dispatched = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, body: { stage: 'out_for_delivery' },
+      });
+      assert.equal(dispatched.status, 200);
 
       // salesNoPriv tries convert-to-invoice with cash payment -> 403 FORBIDDEN_TREASURY_PERMISSION
       const ordCashBlocked = await req(baseUrl, 'POST', `/api/orders/${orderId}/convert-to-invoice`, {
