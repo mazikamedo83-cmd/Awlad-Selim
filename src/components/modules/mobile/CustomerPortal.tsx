@@ -259,19 +259,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   // Customer cart edits stay on this device until the customer explicitly submits an order.
   const currentCustomerId = customer?.id || '';
-  const hydratedCartCustomerIdRef = useRef<string | null>(null);
+  const [cartHydratedForCustomerId, setCartHydratedForCustomerId] = useState<string | null>(null);
   const cartStorageKey = (customerId: string) => 'tejarty_customer_cart_v1:' + customerId;
 
   useEffect(() => {
     if (!currentCustomerId) {
-      hydratedCartCustomerIdRef.current = null;
+      setCartHydratedForCustomerId(null);
       setCartItems([]);
       setOrderNotes('');
       return;
     }
     if (!Array.isArray(data.products) || data.products.length === 0) return;
 
-    hydratedCartCustomerIdRef.current = null;
+    setCartHydratedForCustomerId(null);
     let restoredItems: CustomerCartItem[] = [];
     let restoredNotes = '';
     try {
@@ -301,11 +301,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     setCartItems(restoredItems);
     setOrderNotes(restoredNotes);
-    hydratedCartCustomerIdRef.current = currentCustomerId;
+    setCartHydratedForCustomerId(currentCustomerId);
   }, [currentCustomerId, data.products]);
 
   useEffect(() => {
-    if (!currentCustomerId || hydratedCartCustomerIdRef.current !== currentCustomerId) return;
+    if (!currentCustomerId || cartHydratedForCustomerId !== currentCustomerId) return;
     try {
       if (cartItems.length === 0 && !orderNotes.trim()) {
         window.localStorage.removeItem(cartStorageKey(currentCustomerId));
@@ -325,7 +325,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     } catch {
       setFeedback({ type: 'warning', text: t('تعذر حفظ نسخة محلية من السلة على هذا الجهاز. أرسل الطلب قبل إغلاق التطبيق.', 'Could not save a local cart copy on this device. Submit the order before closing the app.') });
     }
-  }, [currentCustomerId, cartItems, orderNotes]);
+  }, [currentCustomerId, cartHydratedForCustomerId, cartItems, orderNotes]);
 
   const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
     const items: TaxonomyMediaItem[] = [];
@@ -867,7 +867,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
     }
     rotateIdempotencyKey();
-    if (currentCustomerId) cartDirtyRef.current = true;
     setCartItems((prev) =>
       prev
         .map((it, i) => (i === idx ? { ...it, quantity: clamped } : it))
@@ -886,7 +885,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const updateCartUnit = (idx: number, unitName: string) => {
     rotateIdempotencyKey();
-    if (currentCustomerId) cartDirtyRef.current = true;
     setCartItems((prev) =>
       prev.map((it, i) => {
         if (i !== idx) return it;
