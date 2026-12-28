@@ -830,11 +830,6 @@ async function runOrderStageSuite(label) {
 
 async function main() {
   try {
-    const ordersUi = fs.readFileSync(path.join(process.cwd(), 'src/components/modules/orders/CustomerRepOrdersView.tsx'), 'utf8');
-    const repUi = fs.readFileSync(path.join(process.cwd(), 'src/components/modules/mobile/RepPortal.tsx'), 'utf8');
-    assert.ok(!ordersUi.includes('بانتظار خروج الطلب للتوصيل') && !ordersUi.includes('Awaiting Dispatch'), 'Admin orders UI must not expose a separate ready-for-delivery stage');
-    assert.ok(!repUi.includes('بانتظار خروج الطلب للتوصيل') && !repUi.includes('Awaiting dispatch'), 'Representative UI must not expose a separate ready-for-delivery stage');
-    assert.ok(ordersUi.includes("order.status === 'ready_for_delivery'") && repUi.includes("order?.status === 'ready_for_delivery'"), 'Legacy ready_for_delivery records must remain supported and mapped to an existing visible status');
     resetPgModeCache();
     await runOrderStageSuite('JSON Ledger HTTP API');
 

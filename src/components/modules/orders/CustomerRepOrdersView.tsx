@@ -31,6 +31,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
   approved: { labelAr: 'معتمد', labelEn: 'Approved', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   invoiced: { labelAr: 'تمت الفوترة', labelEn: 'Invoiced', cls: 'bg-[#DCE6F5] text-[#011E58] border-[#B8CAE8]' },
   preparing: { labelAr: 'قيد التجهيز', labelEn: 'Preparing', cls: 'bg-[#EEF3FA] text-[#003589] border-[#B8CAE8]' },
+  ready_for_delivery: { labelAr: 'بانتظار خروج الطلب للتوصيل', labelEn: 'Awaiting Dispatch', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   delivery_failed: { labelAr: 'تعذر التسليم', labelEn: 'Delivery Failed', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
   rep_assigned: { labelAr: 'مُسند لمندوب', labelEn: 'Assigned to Rep', cls: 'bg-[#DCE6F5] text-[#002160] border-[#B8CAE8]' },
   out_for_delivery: { labelAr: 'خرج للتوصيل', labelEn: 'Out for Delivery', cls: 'bg-[#003589]/10 text-[#003589] border-[#003589]/30' },
@@ -97,12 +98,6 @@ export const CustomerRepOrdersView: React.FC = () => {
   const getStatusCls = (status: string) => {
     return STATUS_META[status]?.cls || 'bg-slate-100 text-slate-700 border-slate-200';
   };
-
-  // Legacy-only backend status: never expose a separate ready-for-delivery stage in the UI.
-  const getDisplayOrderStatus = (order: CustomerItemOrderRequest) =>
-    order.status === 'ready_for_delivery'
-      ? (order.deliveryRepId || order.representativeId ? 'rep_assigned' : 'preparing')
-      : order.status;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -625,11 +620,11 @@ export const CustomerRepOrdersView: React.FC = () => {
             key: 'status',
             header: t('الحالة', 'Status'),
             align: 'center',
-            sortValue: (o) => getStatusLabel(getDisplayOrderStatus(o)),
-            exportValue: (o) => getStatusLabel(getDisplayOrderStatus(o)),
+            sortValue: (o) => getStatusLabel(o.status),
+            exportValue: (o) => getStatusLabel(o.status),
             render: (ord) => (
-              <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${getStatusCls(getDisplayOrderStatus(ord))}`}>
-                {getStatusLabel(getDisplayOrderStatus(ord))}
+              <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${getStatusCls(ord.status)}`}>
+                {getStatusLabel(ord.status)}
               </span>
             ),
           },
@@ -791,7 +786,7 @@ export const CustomerRepOrdersView: React.FC = () => {
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrderId(null)}
         title={selectedOrder ? t(`تفاصيل الطلب ${selectedOrder.requestNumber}`, `Order Details ${selectedOrder.requestNumber}`) : ''}
-        subtitle={selectedOrder ? `${selectedOrder.customerName} · ${getStatusLabel(getDisplayOrderStatus(selectedOrder))}` : ''}
+        subtitle={selectedOrder ? `${selectedOrder.customerName} · ${getStatusLabel(selectedOrder.status)}` : ''}
         maxWidth="4xl"
         footer={
           selectedOrder ? (
