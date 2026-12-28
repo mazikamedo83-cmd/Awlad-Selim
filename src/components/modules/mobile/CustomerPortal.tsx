@@ -3437,7 +3437,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               const cls =
                                 simplified.code === 'invoice_approved'
                                   ? 'text-emerald-700 dark:text-emerald-400'
-                                  : simplified.code === 'rejected' || simplified.code === 'cancelled' || simplified.code === 'delivery_failed'
+                                  : simplified.code === 'rejected' || simplified.code === 'cancelled'
                                   ? 'text-red-700 dark:text-red-400'
                                   : simplified.code === 'reviewed'
                                   ? 'text-blue-700 dark:text-blue-400'
