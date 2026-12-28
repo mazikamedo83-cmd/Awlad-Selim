@@ -188,7 +188,7 @@ async function runSuite(label) {
         body: { code: 'MOM-DUP-PHONE', name: 'عميل برقم مكرر', phone: '01011110001', address: 'القاهرة' },
       });
       assert.equal(duplicateCustomer.status, 409);
-      assert.equal(duplicateCustomer.json.code, 'DUPLICATE_PHONE');
+      assert.equal(duplicateCustomer.json.code, 'DUPLICATE_CUSTOMER_PHONE');
       const invalidCustomerPhone = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
         body: { code: 'MOM-BAD-PHONE', name: 'عميل برقم غير صالح', phone: '0101111000', address: 'القاهرة' },
