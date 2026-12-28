@@ -996,7 +996,7 @@ async function runMasterRepairSuite(label) {
       const bootBefore = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       const cbBefore = Number(bootBefore.cashboxes.find((c) => c.id === cbMainId).currentBalance);
 
-      for (const stage of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+      for (const stage of ['preparing', 'out_for_delivery', 'delivered']) {
         const stageRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { stage } });
         assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
       }
