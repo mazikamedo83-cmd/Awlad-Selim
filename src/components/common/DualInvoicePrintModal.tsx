@@ -15,7 +15,7 @@ import { Modal } from './Modal';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { isWindowsDesktopApp } from '../../services/native';
-import type { Invoice } from '../../types';
+import type { CustomerPriceHistoryEntry, Invoice } from '../../types';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
@@ -100,7 +100,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
-  const [customerPriceHistory, setCustomerPriceHistory] = useState<Record<string, import('../../types').CustomerPriceHistoryEntry[]>>({});
+  const [customerPriceHistory, setCustomerPriceHistory] = useState<Record<string, CustomerPriceHistoryEntry[]>>({});
   const printClickGuardRef = useRef(false);
 
   // Exclusively read saved settings from «الإعدادات والنسخ الاحتياطي» (never edited inside invoice modal)
