@@ -281,7 +281,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(pRes.status, 201);
       prod1 = pRes.json.product;
 
-      // Create Customer A & Customer B (shared phone intentionally to ensure phone never cross-links!)
+      // Create Customer A & Customer B with distinct valid phones; cross-role phone uniqueness is enforced globally.
       const cARes = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
         body: {
@@ -302,7 +302,7 @@ async function runSuiteA_JsonLedgerHttp() {
           code: 'C-002',
           name: 'سعيد التجاري',
           shopName: 'أسواق السلام',
-          phone: '01234567890',
+          phone: '01234567891',
           address: 'شارع الجيش - المنصورة',
         },
       });
