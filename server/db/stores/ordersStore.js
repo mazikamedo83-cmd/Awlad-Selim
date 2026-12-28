@@ -2801,7 +2801,10 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       if (!DELIVERY_ALLOWED_SOURCE_STATUSES.has(row.status)) {
         throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
-      if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(row.status || ''))) {
+      if (isRep && targetStatus === 'out_for_delivery') {
+        throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+      }
+      if (targetStatus === 'out_for_delivery' && !['preparing', 'ready_for_delivery', 'out_for_delivery'].includes(String(row.status || ''))) {
         throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
       }
       if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(row.status || ''))) {
@@ -2967,7 +2970,10 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
     if (!DELIVERY_ALLOWED_SOURCE_STATUSES_JSON.has(ord.status)) {
       throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
     }
-    if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(ord.status || ''))) {
+    if (isRep && targetStatus === 'out_for_delivery') {
+      throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+    }
+    if (targetStatus === 'out_for_delivery' && !['preparing', 'ready_for_delivery', 'out_for_delivery'].includes(String(ord.status || ''))) {
       throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
     }
     if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(ord.status || ''))) {
@@ -3728,9 +3734,10 @@ const ORDER_STAGE_TRANSITIONS = {
   approved: new Set(['preparing', 'rep_assigned', 'cancelled']),
   rep_assigned: new Set(['preparing', 'cancelled']),
   invoiced: new Set(['preparing', 'rep_assigned', 'collected']),
-  preparing: new Set(['rep_assigned', 'ready_for_delivery', 'cancelled']),
+  preparing: new Set(['rep_assigned', 'out_for_delivery', 'cancelled']),
+  // Legacy ready_for_delivery remains readable for existing records.
   ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
-  delivery_failed: new Set(['ready_for_delivery', 'cancelled']),
+  delivery_failed: new Set(['out_for_delivery', 'cancelled']),
   out_for_delivery: new Set(['delivered', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
@@ -3917,6 +3924,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           );
         }
 
+        if (isRep && targetStage === 'out_for_delivery') {
+          throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+        }
         if (targetStage === 'cancelled' && (row.invoice_id || currentStatus === 'invoiced')) {
           throw new AppError(
             409,
@@ -4314,7 +4324,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         );
       }
 
-      if (targetStage === 'cancelled' && (ord.invoiceId || currentStatus === 'invoiced')) {
+      if (isRep && targetStage === 'out_for_delivery') {
+      throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+    }
+    if (targetStage === 'cancelled' && (ord.invoiceId || currentStatus === 'invoiced')) {
         throw new AppError(
           409,
           'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات',
