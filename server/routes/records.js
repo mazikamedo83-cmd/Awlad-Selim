@@ -78,15 +78,27 @@ function sanitizeCustomerOrderForResponse(row) {
     'assignedRepId', 'assigned_rep_id', 'assignedRepName', 'assigned_rep_name',
     'internalNotes', 'internal_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
     'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+    'submittedByName', 'submitted_by_name', 'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
   ]) delete safe[key];
   if (Array.isArray(safe.statusHistory)) {
     safe.statusHistory = safe.statusHistory.map((entry) => {
       if (!entry || typeof entry !== 'object') return entry;
       const clean = { ...entry };
-      for (const key of ['actorName', 'actor_name', 'userName', 'user_name', 'employeeName', 'employee_name', 'representativeName', 'representative_name', 'notes', 'internalNotes', 'internal_notes']) delete clean[key];
+      for (const key of ['actorName', 'actor_name', 'userName', 'user_name', 'employeeName', 'employee_name', 'representativeName', 'representative_name', 'changedByName', 'changed_by_name', 'reason', 'notes', 'internalNotes', 'internal_notes']) delete clean[key];
       return clean;
     });
   }
+  return safe;
+}
+
+function sanitizeCustomerInvoiceForResponse(row) {
+  if (!row || typeof row !== 'object') return row;
+  const safe = { ...row };
+  for (const key of [
+    'representativeId', 'representative_id', 'representativeName', 'representative_name',
+    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name',
+    'createdByUserId', 'created_by_user_id', 'issuedBy', 'issued_by',
+  ]) delete safe[key];
   return safe;
 }
 
@@ -1964,6 +1976,8 @@ router.get(
         let mapped = def.mapRow(r);
         if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
           mapped = sanitizeCustomerOrderForResponse(mapped);
+        } else if (user.role === 'customer' && entity === 'sales_invoices') {
+          mapped = sanitizeCustomerInvoiceForResponse(mapped);
         }
         return shouldRedact ? redactCostFieldsDeep(mapped) : mapped;
       });
@@ -2172,6 +2186,9 @@ router.get(
       }
       if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
         return sanitizeCustomerOrderForResponse(item);
+      }
+      if (user.role === 'customer' && entity === 'sales_invoices') {
+        return redactCostFieldsDeep(sanitizeCustomerInvoiceForResponse(item));
       }
       const copy = { ...item };
       if (entity === 'users') {
