@@ -38,7 +38,7 @@ function makeSnapshotFile(name, payload, overrides = {}) {
   return filePath;
 }
 
-function makeMockRestorePool({ existingTables = [], failSetval = false } = {}) {
+function makeMockRestorePool({ existingTables = [], failSetval = false, actualDatabase = 'tejarty_test' } = {}) {
   const queries = [];
   const client = {
     async query(sql, params) {
@@ -55,7 +55,9 @@ function makeMockRestorePool({ existingTables = [], failSetval = false } = {}) {
     queries,
     async query(sql) {
       const text = String(sql).trim();
-      if (text.includes('current_database()')) return { rows: [{ database_name: actualDatabase }] };\n      if (text.includes('FROM information_schema.tables')) {
+      queries.push({ text, params: undefined });
+      if (text.includes('current_database()')) return { rows: [{ database_name: actualDatabase }] };
+      if (text.includes('FROM information_schema.tables')) {
         return { rows: existingTables.map((table_name) => ({ table_name })) };
       }
       return { rows: [] };
@@ -145,7 +147,8 @@ try {
       () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true, allowCleanRestore: true, confirmDatabase: 'tejarty_test', targetDatabaseName: 'tejarty_test' }),
       /اتصال PostgreSQL الفعلي لا يطابق/
     );
-    assert.equal(pool.queries.length, 0, 'must refuse before reading schema or deleting rows');
+    assert.equal(pool.queries.filter((q) => q.text.includes('current_database()')).length, 1, 'must verify the actual connected database first');
+    assert.equal(pool.queries.some((q) => q.text.includes('information_schema.tables') || q.text.startsWith('DELETE')), false, 'must refuse before reading schema or deleting rows');
   });
 
   await test('8. strict restore rejects sequence setval failure and triggers ROLLBACK', async () => {
