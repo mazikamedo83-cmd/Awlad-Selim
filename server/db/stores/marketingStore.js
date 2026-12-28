@@ -281,7 +281,6 @@ export function computeOfferFeasibility(offer, products = []) {
   let totalRegularPrice = 0;
   let totalPerItemOfferPrice = 0;
   let hasAnyOfferUnitPrice = false;
-  let allHaveOfferUnitPrice = items.length > 0;
 
   for (const spec of items) {
     const prod = prodMap.get(spec.productId);
@@ -300,8 +299,7 @@ export function computeOfferFeasibility(offer, products = []) {
         : round2(Number(prod.sellingPrice || 0) * factor)
       : 0;
     const hasCustomPrice = spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice));
-    if (!hasCustomPrice) allHaveOfferUnitPrice = false;
-    else hasAnyOfferUnitPrice = true;
+    if (hasCustomPrice) hasAnyOfferUnitPrice = true;
     const unitOffer = hasCustomPrice ? round2(Number(spec.offerUnitPrice)) : unitRegular;
 
     const lineCost = round2(unitCost * qty);
