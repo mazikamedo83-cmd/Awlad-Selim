@@ -7703,6 +7703,8 @@ export async function updateChequeStatus(id, { status, cashboxId }, actor) {
   }
   const now = nowIso();
   const dateStr = todayIso();
+  const chequeTransactionId = generateServerId('FT');
+  const chequeTransactionNumber = `CHQ-${Date.now().toString().slice(-6)}`;
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const chRes = await client.query('SELECT * FROM cheques WHERE id = $1 FOR UPDATE', [id]);
@@ -7717,9 +7719,9 @@ export async function updateChequeStatus(id, { status, cashboxId }, actor) {
           await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextCb, targetCb]);
           const actorCtx = await resolveActorIdentityPgTx(client, actor);
           await client.query(
-            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, description, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'تحصيل/صرف شيك',$9,$10,$11,$12,$13,$14,$15,$16)`,
-            [generateServerId('FT'), `CHQ-${Date.now().toString().slice(-6)}`, dateStr, ch.type === 'incoming' ? 'customer_payment' : 'supplier_payment', amt, targetCb, cbRes.rows[0].name, nextCb, ch.party_name, `تحصيل/صرف شيك رقم ${ch.cheque_number}`, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+            `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'تحصيل/صرف شيك',$9,'cheque',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+            [chequeTransactionId, chequeTransactionNumber, dateStr, ch.type === 'incoming' ? 'customer_payment' : 'supplier_payment', amt, targetCb, cbRes.rows[0].name, nextCb, ch.party_name, id, ch.cheque_number, `تحصيل/صرف شيك رقم ${ch.cheque_number}`, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
           );
         }
       }
@@ -7736,8 +7738,8 @@ export async function updateChequeStatus(id, { status, cashboxId }, actor) {
           cb.currentBalance = ch.type === 'incoming' ? round2(cb.currentBalance + ch.amount) : round2(cb.currentBalance - ch.amount);
           const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
           db.financialTransactions.unshift({
-            id: generateServerId('FT'),
-            transactionNumber: `CHQ-${Date.now().toString().slice(-6)}`,
+            id: chequeTransactionId,
+            transactionNumber: chequeTransactionNumber,
             date: dateStr,
             type: ch.type === 'incoming' ? 'customer_payment' : 'supplier_payment',
             cashboxId: cb.id,
@@ -7746,6 +7748,9 @@ export async function updateChequeStatus(id, { status, cashboxId }, actor) {
             amount: ch.amount,
             category: 'تحصيل/صرف شيك',
             partyName: ch.partyName,
+            relatedDocType: 'cheque',
+            relatedDocId: id,
+            relatedDocNumber: ch.chequeNumber,
             description: `تحصيل/صرف شيك رقم ${ch.chequeNumber}`,
             createdByUserId: actor.id,
             createdBy: actor.fullName,
