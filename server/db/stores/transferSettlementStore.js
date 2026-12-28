@@ -1866,9 +1866,9 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             await client.query(
               `UPDATE financial_transactions
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-               WHERE related_doc_id = $3
+               WHERE related_doc_id = ANY($3::varchar[])
                  AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-              [transferRow.id, transferRow.request_number, financialSourceDocId]
+              [transferRow.id, transferRow.request_number, [...new Set([docId, financialSourceDocId].filter(Boolean))]]
             );
           }
         }
