@@ -4983,7 +4983,7 @@ export async function initializeSchema(customPool = null, options = {}) {
           'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'
         ))`;
       try {
-        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() || Boolean(customPool) ? '' : ' NOT VALID'}`);
+        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() ? '' : ' NOT VALID'}`);
       } catch (err) {
         const message = String(err?.message || '');
         const pgMemParserGap = (isUsingInjectedPool() || Boolean(customPool)) &&
