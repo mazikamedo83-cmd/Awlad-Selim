@@ -51,7 +51,13 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
   const approve = async (requestId: string, items: Array<{ productId: string; unit: string; requestedQty: number }>) => {
     const inputs = items.map((item) => {
       const value = reviewInputs[requestId + ':' + item.productId];
-      return { productId: item.productId, unit: item.unit, actualReceivedQty: Number(value?.actual), approvedQty: Number(value?.approved), rejectionReason: value?.reason || undefined };
+      return {
+        productId: item.productId,
+        unit: item.unit,
+        actualReceivedQty: value?.actual.trim() === '' ? Number.NaN : Number(value?.actual),
+        approvedQty: value?.approved.trim() === '' ? Number.NaN : Number(value?.approved),
+        rejectionReason: value?.reason || undefined,
+      };
     });
     if (inputs.some((x) => !Number.isFinite(x.actualReceivedQty) || x.actualReceivedQty < 0 || !Number.isFinite(x.approvedQty) || x.approvedQty < 0 || x.approvedQty > x.actualReceivedQty)) {
       setMessage(t('أدخل الكمية المستلمة فعليًا والكمية المعتمدة لكل صنف. الكمية المعتمدة لا تتجاوز المستلم.', 'Enter actual received and approved quantities for every item. Approved quantity cannot exceed actual received.'));
