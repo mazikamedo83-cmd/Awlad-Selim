@@ -1546,9 +1546,8 @@ function basePrintCss(
   const lineHeight = ps ? ps.lineHeight : 1.4;
   const textAlign = ps ? ps.textAlign : dir === 'ltr' ? 'left' : 'right';
   const numberAlign = ps ? ps.numberAlign : 'center';
-  const wrapRule = ps && !ps.wrapText
-    ? 'white-space: nowrap; overflow: visible;'
-    : 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
+  // Never allow a no-wrap preference to push invoice text outside the physical paper.
+  const wrapRule = 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;';
 
   const resolvedFontFamily = ps?.fontFamily
     ? sanitizeDesignerFontFamily(ps.fontFamily)
