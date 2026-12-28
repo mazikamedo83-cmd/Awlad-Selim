@@ -96,7 +96,9 @@ async function run() {
   // 2. Dual invoice build carries totalPieces & itemsCount on both copies
   const bundle = buildDualInvoiceDocuments(uniformInvoice, {
     products: baseProducts as any,
-    customerAddress: uniformInvoice.customerAddress,
+    customerPhone: '01012345678',
+    customerAddress: 'شارع النيل - الزقازيق',
+    customerRecord: { id: 'c1', name: 'عميل التجزئة الممتاز', phone: '01012345678', address: 'شارع النيل - الزقازيق' },
     previousBalance: 200,
     currentBalance: 330,
     lastThreePricesByProduct: {
