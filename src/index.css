@@ -317,3 +317,108 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 .print-only {
   display: none;
 }
+
+
+/* TEJARTY STORE seasonal brand palettes — presentation only, business/print data unaffected. */
+:root,
+html[data-tejarty-season="classic"] {
+  --tejarty-theme-accent: #B7791F;
+  --tejarty-theme-accent-soft: rgba(255, 184, 0, .10);
+  --tejarty-theme-border: rgba(183, 121, 31, .28);
+}
+html[data-tejarty-season="ramadan"] {
+  --tejarty-theme-accent: #D5AE55;
+  --tejarty-theme-accent-soft: rgba(213, 174, 85, .13);
+  --tejarty-theme-border: rgba(213, 174, 85, .35);
+  --tejarty-brand-primary: #17264D;
+  --tejarty-brand-primary-dark: #101C3C;
+  --tejarty-brand-accent: #C79A43;
+}
+html[data-tejarty-season="eid"] {
+  --tejarty-theme-accent: #0B8068;
+  --tejarty-theme-accent-soft: rgba(11, 128, 104, .11);
+  --tejarty-theme-border: rgba(11, 128, 104, .30);
+  --tejarty-brand-primary: #075B4B;
+  --tejarty-brand-primary-dark: #064638;
+  --tejarty-brand-accent: #C5A24C;
+}
+html[data-tejarty-season="summer"] {
+  --tejarty-theme-accent: #087E8B;
+  --tejarty-theme-accent-soft: rgba(8, 126, 139, .10);
+  --tejarty-theme-border: rgba(8, 126, 139, .28);
+  --tejarty-brand-primary: #087E8B;
+  --tejarty-brand-primary-dark: #075C70;
+  --tejarty-brand-accent: #E2A84A;
+}
+html[data-tejarty-season="winter"] {
+  --tejarty-theme-accent: #668EAF;
+  --tejarty-theme-accent-soft: rgba(102, 142, 175, .13);
+  --tejarty-theme-border: rgba(102, 142, 175, .32);
+  --tejarty-brand-primary: #18365E;
+  --tejarty-brand-primary-dark: #102747;
+  --tejarty-brand-accent: #A9C4D8;
+}
+html[data-tejarty-season="national"] {
+  --tejarty-theme-accent: #B51F2B;
+  --tejarty-theme-accent-soft: rgba(181, 31, 43, .09);
+  --tejarty-theme-border: rgba(181, 31, 43, .25);
+  --tejarty-brand-primary: #17324D;
+  --tejarty-brand-primary-dark: #10263A;
+  --tejarty-brand-accent: #B51F2B;
+}
+.tejarty-launch-screen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(255, 190, 75, .18), transparent 42%),
+    linear-gradient(145deg, #061438 0%, #10295D 52%, #06102D 100%);
+}
+html[data-tejarty-season="ramadan"] .tejarty-launch-screen {
+  background: radial-gradient(ellipse at 50% 34%, rgba(213, 174, 85, .22), transparent 44%), linear-gradient(145deg, #07132D, #182A52 58%, #090F24);
+}
+html[data-tejarty-season="eid"] .tejarty-launch-screen {
+  background: radial-gradient(ellipse at 50% 34%, rgba(220, 190, 105, .2), transparent 44%), linear-gradient(145deg, #043B34, #08715C 58%, #062B2B);
+}
+html[data-tejarty-season="summer"] .tejarty-launch-screen {
+  background: radial-gradient(ellipse at 50% 34%, rgba(122, 224, 226, .2), transparent 44%), linear-gradient(145deg, #064B63, #087E8B 58%, #063047);
+}
+html[data-tejarty-season="winter"] .tejarty-launch-screen {
+  background: radial-gradient(ellipse at 50% 34%, rgba(182, 215, 239, .2), transparent 44%), linear-gradient(145deg, #0B1C3B, #274A70 58%, #08152E);
+}
+html[data-tejarty-season="national"] .tejarty-launch-screen {
+  background: radial-gradient(ellipse at 50% 34%, rgba(255, 255, 255, .14), transparent 44%), linear-gradient(145deg, #182D43, #33465A 58%, #7D1B2A);
+}
+.tejarty-launch-orbit {
+  position: absolute;
+  width: min(78vw, 420px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 204, 111, .17);
+  border-radius: 999px;
+  animation: tejarty-orbit 18s linear infinite;
+  pointer-events: none;
+}
+.tejarty-launch-orbit::before,
+.tejarty-launch-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 13%;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: inherit;
+}
+.tejarty-launch-orbit::after { inset: 27%; }
+.tejarty-launch-logo {
+  animation: tejarty-logo-in .55s cubic-bezier(.2,.8,.2,1) both, tejarty-logo-glow 2.8s ease-in-out .6s infinite;
+}
+.tejarty-launch-dot {
+  animation: tejarty-dot-pulse 1.2s ease-in-out infinite;
+}
+.tejarty-launch-dot:nth-child(2) { animation-delay: .16s; }
+.tejarty-launch-dot:nth-child(3) { animation-delay: .32s; }
+@keyframes tejarty-orbit { to { transform: rotate(360deg); } }
+@keyframes tejarty-logo-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes tejarty-logo-glow { 0%,100% { box-shadow: 0 12px 40px rgba(0,0,0,.22), 0 0 0 rgba(255,190,75,0); } 50% { box-shadow: 0 12px 40px rgba(0,0,0,.22), 0 0 28px rgba(255,190,75,.16); } }
+@keyframes tejarty-dot-pulse { 0%,80%,100% { opacity: .35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .tejarty-launch-orbit, .tejarty-launch-logo, .tejarty-launch-dot { animation: none !important; }
+}
