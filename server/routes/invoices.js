@@ -178,9 +178,20 @@ router.post(
 router.get(
   '/sales-return-requests',
   requireStaff,
-  requireAnyPermission('canManageSales', 'canApprove', 'canManageCashboxes', 'canManageAccounts'),
   asyncHandler(async (req, res) => {
-    const requests = await listSalesReturnRequests(req.auth.user);
+    // The store scopes representative results to that representative's own requests.
+    const u = req.auth.user;
+    if (
+      u.role !== 'representative' &&
+      u.role !== 'admin' &&
+      !hasGranularPerm(u, 'canManageSales') &&
+      !hasGranularPerm(u, 'canApprove') &&
+      !hasGranularPerm(u, 'canManageCashboxes') &&
+      !hasGranularPerm(u, 'canManageAccounts')
+    ) {
+      return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية عرض طلبات مرتجعات المبيعات' });
+    }
+    const requests = await listSalesReturnRequests(u);
     res.json({ ok: true, requests });
   })
 );
@@ -204,14 +215,8 @@ router.post(
   requireStaff,
   asyncHandler(async (req, res) => {
     const u = req.auth.user;
-    if (u.role === 'representative') {
-      return res.status(403).json({
-        ok: false,
-        code: 'FORBIDDEN_APPROVE_RETURN_REQUEST',
-        error: 'اعتماد طلبات مرتجع المبيعات مخصص للإدارة ومسؤولي المبيعات والخزينة فقط',
-      });
-    }
-    if (!hasGranularPerm(u, 'canApproveReturnRequests')) {
+    // Representative ownership and balance-only refund are enforced transactionally in the store.
+    if (u.role !== 'representative' && !hasGranularPerm(u, 'canApproveReturnRequests')) {
       return res.status(403).json({ ok: false, code: 'FORBIDDEN_PERMISSION', error: 'ليس لديك صلاحية اعتماد طلبات المرتجع' });
     }
     const idempotencyKey = req.get('idempotency-key') || req.body?.idempotencyKey || '';
