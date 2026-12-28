@@ -617,7 +617,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   const [depCustomerId, setDepCustomerId] = useState('');
   const [depInvoiceId, setDepInvoiceId] = useState('');
   const [depCashboxId, setDepCashboxId] = useState(defaultCashboxId);
-  const [depMethod, setDepMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
+  const [depMethod, setDepMethod] = useState<'cash'>('cash');
   const [depDate, setDepDate] = useState(new Date().toISOString().split('T')[0]);
   const [depAmount, setDepAmount] = useState<number | ''>('');
   const [depNotes, setDepNotes] = useState('');
@@ -9165,9 +9165,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onChange={(e) => setDepMethod(e.target.value as any)}
                     className="w-full h-8 rounded-md border border-slate-300 px-2 font-bold bg-white"
                   >
-                    <option value="cash">{t('نقدي', 'Cash')}</option>
-                    <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                    <option value="cheque">{t('شيك', 'Cheque')}</option>
+                    <option value="cash">{t('نقدي عند الاستلام', 'Cash on Delivery')}</option>
                   </select>
                 </div>
                 {!isRepRoleAccount && canCashOps && (
