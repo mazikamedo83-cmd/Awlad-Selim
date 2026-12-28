@@ -838,7 +838,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                         disabled={busy}
                         onClick={() =>
                           runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'ready_for_delivery', notes: t('اعتماد إعادة محاولة التوصيل بعد مراجعة الإدارة') }),
+                            () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery', notes: t('إعادة إخراج الطلب للتوصيل بعد مراجعة الإدارة') }),
                             t('تمت إعادة اعتماد الطلب للتوصيل', 'Order approved for another delivery attempt')
                           )
                         }
@@ -853,28 +853,16 @@ export const CustomerRepOrdersView: React.FC = () => {
                         disabled={busy}
                         onClick={() =>
                           runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'ready_for_delivery' }),
-                            t('تم تأكيد اكتمال تجهيز الطلب', 'Order preparation confirmed')
-                          )
-                        }
-                        className="h-8 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {t('تأكيد اكتمال التجهيز', 'Confirm Preparation Complete')}
-                      </button>
-                    )}
-                    {selectedOrder.status === 'ready_for_delivery' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            () => advanceOrderStage(selectedOrder.id, { status: 'out_for_delivery' }),
-                            t('تم تحديث الحالة إلى خرج للتوصيل', 'Status updated to out for delivery')
+                            () => advanceOrderStage(selectedOrder.id, {
+                              status: 'out_for_delivery',
+                              notes: t('اكتمل التجهيز وتم إخراج الطلب للتوصيل')
+                            }),
+                            t('تم إخراج الطلب للتوصيل', 'Order dispatched for delivery')
                           )
                         }
                         className="h-8 px-2.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer disabled:opacity-50"
                       >
-                        {t('خروج للتوصيل', 'Out for Delivery')}
+                        {t('تأكيد التجهيز وخروج للتوصيل', 'Confirm Preparation & Dispatch')}
                       </button>
                     )}
                     {['out_for_delivery', 'rep_assigned'].includes(selectedOrder.status) && (
