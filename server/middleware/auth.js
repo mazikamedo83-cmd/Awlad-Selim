@@ -17,11 +17,38 @@ import { GRANULAR_LEGACY_FALLBACKS, hasGranularPermission } from '../utils/permi
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 10;
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
+const RATE_MAP_PRUNE_INTERVAL_MS = 60 * 1000;
+const rateMapLastPruneAt = new WeakMap();
 const failedLoginMap = new Map();
 const PAIRING_RATE_WINDOW_MS = 5 * 60 * 1000;
 const MAX_PAIRING_REQUESTS = 90;
 const pairingRateMap = new Map();
 let rateLimitsHydrated = false;
+
+function pruneExpiredRateEntries(map, windowMs, now) {
+  const lastPrunedAt = rateMapLastPruneAt.get(map) || 0;
+  if (now - lastPrunedAt < RATE_MAP_PRUNE_INTERVAL_MS) return;
+  rateMapLastPruneAt.set(map, now);
+  for (const [key, entry] of map.entries()) {
+    const windowStart = Number(entry?.windowStart ?? entry?.firstAttemptAt);
+    if (!Number.isFinite(windowStart) || now - windowStart >= windowMs) map.delete(key);
+  }
+}
+
+function canTrackRateLimitKey(map, windowMs, now, key) {
+  if (map.has(key)) return true;
+  pruneExpiredRateEntries(map, windowMs, now);
+  return map.size < MAX_RATE_LIMIT_ENTRIES;
+}
+
+function rateLimitCapacityResponse(res) {
+  return res.status(503).json({
+    ok: false,
+    code: 'RATE_LIMIT_CAPACITY',
+    error: 'تعذر استقبال طلب جديد مؤقتًا بسبب بلوغ سعة الحماية؛ حاول مرة أخرى بعد انتهاء نافذة المحاولات.',
+  });
+}
 
 function getRateLimitFilePath() {
   try {
@@ -44,11 +71,20 @@ function hydrateRateLimitsFromDisk() {
     const now = Date.now();
     if (parsed && typeof parsed === 'object') {
       for (const [k, v] of Object.entries(parsed)) {
-        if (v && typeof v.count === 'number' && typeof v.firstAttemptAt === 'number' && now - v.firstAttemptAt < RATE_WINDOW_MS) {
+        if (failedLoginMap.size >= MAX_RATE_LIMIT_ENTRIES) break;
+        if (
+          v &&
+          Number.isFinite(v.count) &&
+          v.count >= 0 &&
+          Number.isFinite(v.firstAttemptAt) &&
+          now - v.firstAttemptAt >= 0 &&
+          now - v.firstAttemptAt < RATE_WINDOW_MS
+        ) {
           failedLoginMap.set(k, { count: v.count, firstAttemptAt: v.firstAttemptAt });
         }
       }
     }
+    rateMapLastPruneAt.set(failedLoginMap, now);
   } catch {
     // Ignore corrupt or unavailable rate limit cache
   }
@@ -83,39 +119,47 @@ export function checkLoginRateLimit(req, res, next) {
   hydrateRateLimitsFromDisk();
   const ip = getClientIp(req);
   const username = String(req.body?.username || '').trim().toLowerCase();
-  const key = `${ip}::${username}`;
+  const key = \`\${ip}::\${username}\`;
   const now = Date.now();
-  const entry = failedLoginMap.get(key);
+  let entry = failedLoginMap.get(key);
 
-  if (entry && now - entry.firstAttemptAt < RATE_WINDOW_MS && entry.count >= MAX_FAILED_ATTEMPTS) {
+  if (entry && now - entry.firstAttemptAt >= RATE_WINDOW_MS) {
+    failedLoginMap.delete(key);
+    entry = null;
+    persistRateLimitsToDisk();
+  }
+  if (entry && entry.count >= MAX_FAILED_ATTEMPTS) {
     const waitMin = Math.ceil((RATE_WINDOW_MS - (now - entry.firstAttemptAt)) / 60000);
     return res.status(429).json({
       ok: false,
       code: 'RATE_LIMITED',
-      error: `تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول الفاشلة. يرجى المحاولة بعد ${waitMin} دقيقة.`,
+      error: \`تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول الفاشلة. يرجى المحاولة بعد \${waitMin} دقيقة.\`,
     });
   }
-  if (entry && now - entry.firstAttemptAt >= RATE_WINDOW_MS) {
-    failedLoginMap.delete(key);
-    persistRateLimitsToDisk();
+  if (!entry) {
+    if (!canTrackRateLimitKey(failedLoginMap, RATE_WINDOW_MS, now, key)) return rateLimitCapacityResponse(res);
+    failedLoginMap.set(key, { count: 0, firstAttemptAt: now });
   }
   req._rateLimitKey = key;
-  next();
+  return next();
 }
 
 export async function recordLoginFailure(req, username) {
   hydrateRateLimitsFromDisk();
-  const key = req._rateLimitKey || `${getClientIp(req)}::${String(username || '').toLowerCase()}`;
+  const key = req._rateLimitKey || \`\${getClientIp(req)}::\${String(username || '').toLowerCase()}\`;
   const now = Date.now();
-  const entry = failedLoginMap.get(key);
+  let entry = failedLoginMap.get(key);
   if (!entry || now - entry.firstAttemptAt >= RATE_WINDOW_MS) {
-    failedLoginMap.set(key, { count: 1, firstAttemptAt: now });
+    if (!canTrackRateLimitKey(failedLoginMap, RATE_WINDOW_MS, now, key)) {
+      throw new AppError(503, 'تعذر تسجيل محاولة الدخول ضمن سعة الحماية الحالية.', 'RATE_LIMIT_CAPACITY');
+    }
+    entry = { count: 1, firstAttemptAt: now };
   } else {
     entry.count += 1;
-    failedLoginMap.set(key, entry);
   }
+  failedLoginMap.set(key, entry);
   persistRateLimitsToDisk();
-  if (failedLoginMap.get(key).count >= MAX_FAILED_ATTEMPTS) {
+  if (entry.count >= MAX_FAILED_ATTEMPTS) {
     await recordAuditLog({
       userName: String(username || 'مجهول'),
       action: 'حظر مؤقت لمحاولات دخول متكررة فاشلة',
@@ -147,19 +191,16 @@ function checkWindowedIpLimit(map, windowMs, maxReq, code, errorMsg) {
   return (req, res, next) => {
     const ip = getClientIp(req);
     const now = Date.now();
-    const entry = map.get(ip);
+    let entry = map.get(ip);
     if (!entry || now - entry.windowStart >= windowMs) {
+      if (!canTrackRateLimitKey(map, windowMs, now, ip)) return rateLimitCapacityResponse(res);
       map.set(ip, { count: 1, windowStart: now });
       return next();
     }
     entry.count += 1;
     map.set(ip, entry);
     if (entry.count > maxReq) {
-      return res.status(429).json({
-        ok: false,
-        code,
-        error: errorMsg,
-      });
+      return res.status(429).json({ ok: false, code, error: errorMsg });
     }
     return next();
   };
@@ -195,6 +236,9 @@ export function resetAllRateLimitsForTests() {
   registerRateMap.clear();
   bootstrapRateMap.clear();
   refreshRateMap.clear();
+  for (const map of [failedLoginMap, pairingRateMap, registerRateMap, bootstrapRateMap, refreshRateMap]) {
+    rateMapLastPruneAt.set(map, 0);
+  }
   rateLimitsHydrated = true;
   const filePath = getRateLimitFilePath();
   if (filePath) {
@@ -209,8 +253,9 @@ export function resetAllRateLimitsForTests() {
 export function checkPairingRateLimit(req, res, next) {
   const ip = getClientIp(req);
   const now = Date.now();
-  const entry = pairingRateMap.get(ip);
+  let entry = pairingRateMap.get(ip);
   if (!entry || now - entry.windowStart >= PAIRING_RATE_WINDOW_MS) {
+    if (!canTrackRateLimitKey(pairingRateMap, PAIRING_RATE_WINDOW_MS, now, ip)) return rateLimitCapacityResponse(res);
     pairingRateMap.set(ip, { count: 1, windowStart: now });
     return next();
   }
