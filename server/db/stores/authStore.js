@@ -1898,7 +1898,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
               linkedRoles: idCtx.linkedRoles,
-              customerProfile,
+              customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
               routeInfo: autoRouteInfo,
               representativeProfile: null,
               linkWarning: null,
@@ -1912,7 +1912,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
               linkedRoles: idCtx.linkedRoles,
-              customerProfile,
+              customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
               representativeProfile,
               linkWarning: null,
             };
@@ -2117,15 +2117,11 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           effectiveRouteStatusJson = resolved.assigned ? 'auto_assigned' : 'unassigned';
           effectiveProposedRouteIdJson = undefined;
           autoRouteInfoJson = {
-            assigned: resolved.assigned,
-            route: resolved.route
-              ? {
-                  id: resolved.route.id,
-                  name: resolved.route.name,
-                  representativeName: resolved.route.representativeName || '',
-                }
-              : null,
-            message: resolved.message,
+            assigned: Boolean(resolved.assigned),
+            route: null,
+            message: resolved.assigned
+              ? 'تم تحديد التغطية الجغرافية بنجاح'
+              : 'سيتم مراجعة التغطية الجغرافية من الإدارة',
           };
         } else if (proposedRouteId) {
           const routeList = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
@@ -2451,7 +2447,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
           linkedRoles: idCtxJson.linkedRoles,
-          customerProfile,
+          customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
           routeInfo: autoRouteInfoJson,
           representativeProfile: null,
           linkWarning: null,
@@ -2465,7 +2461,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
           linkedRoles: idCtxJson.linkedRoles,
-          customerProfile,
+          customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
           representativeProfile,
           linkWarning: null,
         };
