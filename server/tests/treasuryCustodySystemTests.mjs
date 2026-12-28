@@ -41,6 +41,10 @@ const {
   getTreasuryReports,
   syncTreasuryBatchOperations,
 } = await import('../db/stores/treasuryStore.js');
+const {
+  resolveMainDrawerCashboxPg,
+  resolveMainDrawerCashboxJson,
+} = await import('../db/stores/transferSettlementStore.js');
 
 const ADMIN = {
   id: 'u-admin',
@@ -218,6 +222,28 @@ async function runSuiteForMode(mode) {
   assert.ok(bank1.accountCode.startsWith('BNK-'));
   assert.equal(cbB.currentBalance, 0, 'New cashboxes must start at zero regardless of supplied opening balance');
   assert.equal(bank1.currentBalance, 0, 'New bank accounts must start at zero');
+
+  // Explicitly selected settlement drawers must obey the same active/non-archived
+  // rules as automatically selected drawers in both persistence modes.
+  if (mode === 'json') {
+    const state = readJsonDatabase();
+    const selected = state.cashboxes.find((cashbox) => cashbox.id === cbB.id);
+    selected.status = 'suspended';
+    await writeJsonDatabase(state);
+    assert.throws(
+      () => resolveMainDrawerCashboxJson(readJsonDatabase(), cbB.id),
+      (error) => error.code === 'INVALID_MAIN_CASHBOX'
+    );
+    selected.status = 'active';
+    await writeJsonDatabase(state);
+  } else {
+    await getPool().query(`UPDATE cashboxes SET status = 'suspended' WHERE id = $1`, [cbB.id]);
+    await assert.rejects(
+      () => resolveMainDrawerCashboxPg(getPool(), cbB.id),
+      (error) => error.code === 'INVALID_MAIN_CASHBOX'
+    );
+    await getPool().query(`UPDATE cashboxes SET status = 'active' WHERE id = $1`, [cbB.id]);
+  }
 
   const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
   assert.equal(initialTotal, 50000, 'Only the preserved historical cashbox balance contributes; new accounts start at zero');
