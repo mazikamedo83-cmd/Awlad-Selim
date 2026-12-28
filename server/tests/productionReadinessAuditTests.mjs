@@ -886,6 +886,12 @@ async function runDualModeSuite(modeName) {
       assert.equal(Number(convRes.json.invoice.appliedAdvanceAmount), 20);
       assert.equal(Number(convRes.json.invoice.remainingAmount), 70);
 
+      const readyForDelivery = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: managerToken,
+        body: { stage: 'ready_for_delivery' },
+      });
+      assert.equal(readyForDelivery.status, 200);
+
       // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
       const stOut = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: repAToken,
