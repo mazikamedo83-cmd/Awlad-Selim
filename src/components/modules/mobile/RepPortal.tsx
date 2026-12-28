@@ -13530,9 +13530,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     onChange={(e) => setDeliveryMethod(e.target.value as any)}
                     className="h-8 rounded-md border border-slate-300 px-2 bg-white font-bold"
                   >
-                    <option value="cash">{t('نقدي', 'Cash')}</option>
-                    <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                    <option value="cheque">{t('شيك', 'Cheque')}</option>
+                    <option value="cash">{t('نقدي عند الاستلام', 'Cash on Delivery')}</option>
                   </select>
                 </div>
               )}
