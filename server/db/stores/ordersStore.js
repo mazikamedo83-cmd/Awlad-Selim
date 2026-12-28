@@ -192,7 +192,18 @@ function sanitizeCustomerVisibleOrder(order) {
     ...safeOrder,
     requesterType: 'customer',
     submittedByName: '',
-    statusHistory: [],
+    statusHistory: (order.statusHistory || []).map((event) => ({
+      id: event.id,
+      fromStatus: event.fromStatus || null,
+      toStatus: event.toStatus,
+      changedByName: '',
+      reason: event.toStatus === 'rejected'
+        ? 'تم رفض الطلب من الإدارة'
+        : event.toStatus === 'cancelled'
+          ? 'تم إلغاء الطلب'
+          : undefined,
+      changedAt: event.changedAt,
+    })),
     paymentsHistory: (order.paymentsHistory || []).map((payment) => ({
       ...payment,
       cashboxName: '',
