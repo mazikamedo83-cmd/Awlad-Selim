@@ -2529,6 +2529,8 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
       const r = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [trf.sourceCashboxId]);
       const sourceCb = r.rows[0] ? mapPgCashbox(r.rows[0]) : null;
       if (!sourceCb || sourceCb.status !== 'active') throw new AppError(400, 'الخزينة المصدر موقوفة', 'ACCOUNT_SUSPENDED');
+      const repProfile = await resolveRepProfilePg(client, actor);
+      assertAccountAccessible(sourceCb, actor, repProfile?.id || null);
       const totalRequired = round2(trf.amount + trf.feeAmount);
       if (sourceCb.currentBalance < totalRequired) {
         throw new AppError(400, `الرصيد غير كافٍ في "${sourceCb.name}". المتاح: ${sourceCb.currentBalance}، المطلوب: ${totalRequired}`, 'INSUFFICIENT_FUNDS');
@@ -2550,6 +2552,8 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
       throw new AppError(400, `لا يمكن إرسال تحويل في حالة (${trf.status})`, 'INVALID_STATE');
     }
     const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
+    const repProfileId = resolveRepIdForActor(actor, db.representatives);
+    if (sourceCb) assertAccountAccessible(sourceCb, actor, repProfileId);
     const totalRequired = round2(trf.amount + trf.feeAmount);
     if (!sourceCb || round2(sourceCb.currentBalance) < totalRequired) {
       throw new AppError(400, `الرصيد غير كافٍ في "${sourceCb?.name || ''}"`, 'INSUFFICIENT_FUNDS');
@@ -2631,6 +2635,8 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       const sourceCb = map.get(trf.sourceCashboxId);
       const targetCb = map.get(trf.targetCashboxId);
       if (!targetCb || !sourceCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
+      const repProfile = await resolveRepProfilePg(client, actor);
+      assertAccountAccessible(targetCb, actor, repProfile?.id || null);
 
       if (isLegacyInTransit) {
         // Settle pre-retirement historical transfer cleanly out of cb-in-transit
@@ -2768,6 +2774,8 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
     const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
     const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
     if (!sourceCb || !targetCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
+    const repProfileId = resolveRepIdForActor(actor, db.representatives);
+    assertAccountAccessible(targetCb, actor, repProfileId);
 
     const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
     if (isLegacyInTransit) {
