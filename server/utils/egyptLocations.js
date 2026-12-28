@@ -237,7 +237,7 @@ const LEGACY_EGYPT_GOVERNORATES = [
 const LEGACY_GOV_ID_BY_SOURCE_ID = {
   EG01: 'cairo', EG02: 'alexandria', EG03: 'port_said', EG04: 'suez',
   EG11: 'damietta', EG12: 'dakahlia', EG13: 'sharqia', EG14: 'qalyubia',
-  EG15: 'kafr_elsheikh', EG16: 'gharbia', EG17: 'monufia', EG18: 'beheira',
+  EG15: 'kafr_el_sheikh', EG16: 'gharbia', EG17: 'monufia', EG18: 'beheira',
   EG19: 'ismailia', EG21: 'giza', EG22: 'beni_suef', EG23: 'fayoum',
   EG24: 'minya', EG25: 'asyut', EG26: 'sohag', EG27: 'qena',
   EG28: 'aswan', EG29: 'luxor', EG31: 'red_sea', EG32: 'new_valley',
