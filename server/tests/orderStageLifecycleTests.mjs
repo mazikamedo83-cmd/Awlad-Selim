@@ -373,6 +373,11 @@ async function runOrderStageSuite(label) {
       });
       assert.equal(stPrep.status, 200);
       assert.equal(stPrep.json.order.status, 'preparing');
+      const stReady = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
+        token: adminToken, body: { stage: 'ready_for_delivery', notes: 'اكتمل التجهيز' },
+      });
+      assert.equal(stReady.status, 200);
+      assert.equal(stReady.json.order.status, 'ready_for_delivery');
 
       // Verify unrelated rep2 cannot advance rep1's order -> 403
       const rep2Forbidden = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {

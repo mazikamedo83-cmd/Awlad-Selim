@@ -3895,6 +3895,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         const row = ordRes.rows[0];
         if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
+        if (isRep) {
+          const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
+          if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+        }
         const currentStatus = normalizeStageSourceStatus(row.status);
         if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
           throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
@@ -3924,15 +3928,6 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
         }
 
-        if (isRep) {
-          const allowed =
-            row.delivery_rep_id === rep.id ||
-            row.representative_id === rep.id ||
-            row.user_id === actor.id;
-          if (!allowed) {
-            throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
-          }
-        }
 
         let explicitDeliveryRepRequested = false;
         let resolvedDeliveryRepId = rep?.id || null;
@@ -4297,6 +4292,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       const ord = ordersList.find((o) => o && o.id === cleanOrderId);
       if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
+      if (isRep) {
+        const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
+        if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+      }
       const currentStatus = normalizeStageSourceStatus(ord.status);
       if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
         throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
@@ -4326,15 +4325,6 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
       }
 
-      if (isRep) {
-        const allowed =
-          ord.deliveryRepId === rep.id ||
-          ord.representativeId === rep.id ||
-          ord.userId === actor.id;
-        if (!allowed) {
-          throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
-        }
-      }
 
       let explicitDeliveryRepRequested = false;
       let resolvedDeliveryRepId = rep?.id || null;

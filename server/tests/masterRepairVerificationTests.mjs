@@ -996,14 +996,18 @@ async function runMasterRepairSuite(label) {
       const bootBefore = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       const cbBefore = Number(bootBefore.cashboxes.find((c) => c.id === cbMainId).currentBalance);
 
+      for (const stage of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+        const stageRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { stage } });
+        assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
+      }
       // Attempt collection with nonexistent cashbox -> must fail atomically without updating order stage or invoice
       const failBadCb = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
-        body: { stage: 'delivered', collectedAmount: 10, cashboxId: 'CB-NONEXISTENT-999' },
+        body: { stage: 'collected', collectedAmount: 10, cashboxId: 'CB-NONEXISTENT-999' },
       });
       assert.ok(failBadCb.status >= 400);
       const orderAfterFail = (await req(baseUrl, 'GET', `/api/orders/${ordId}`, { token: adminToken })).json.order;
-      assert.equal(orderAfterFail.status, 'invoiced', 'Failed payment inside tx must roll back order stage too');
+      assert.equal(orderAfterFail.status, 'delivered', 'Failed payment inside tx must roll back order stage too');
 
       // Replay-safe idempotent collection of half amount
       const halfAmount = Number((invoiceTotal / 2).toFixed(2));
@@ -1011,7 +1015,7 @@ async function runMasterRepairSuite(label) {
       const col1 = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
         headers: { 'Idempotency-Key': collectKey },
-        body: { stage: 'delivered', collectedAmount: halfAmount, cashboxId: cbMainId },
+        body: { stage: 'collected', collectedAmount: halfAmount, cashboxId: cbMainId },
       });
       assert.equal(col1.status, 200);
       const colReplay = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {

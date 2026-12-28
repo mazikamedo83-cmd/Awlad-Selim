@@ -559,20 +559,21 @@ await (async () => {
       assert.equal(convertRes.status, 201);
       const linkedInvId = convertRes.json.invoice.id;
 
+      for (const stage of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+        const stageRes = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, { token: adminToken, body: { stage } });
+        assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
+      }
       const delivKey = 'ORD-DELIV-IDEM-99';
-      const deliv1 = await req(baseUrl, 'POST', `/api/orders/${orderId}/delivery-status`, {
-        token: adminToken,
-        headers: { 'Idempotency-Key': delivKey },
-        body: { status: 'delivered', collectedAmount: 150, cashboxId },
+      const deliv1 = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, headers: { 'Idempotency-Key': delivKey },
+        body: { status: 'collected', collectedAmount: 150, cashboxId },
       });
       assert.equal(deliv1.status, 200);
-      assert.equal(deliv1.json.order.status, 'delivered');
-
-      // Replay exact same delivery collection key -> must NOT double-pay invoice
-      const delivReplay = await req(baseUrl, 'POST', `/api/orders/${orderId}/delivery-status`, {
-        token: adminToken,
-        headers: { 'Idempotency-Key': delivKey },
-        body: { status: 'delivered', collectedAmount: 150, cashboxId },
+      assert.equal(deliv1.json.order.status, 'collected');
+      // Replay exact same collection key -> must NOT double-pay invoice
+      const delivReplay = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, headers: { 'Idempotency-Key': delivKey },
+        body: { status: 'collected', collectedAmount: 150, cashboxId },
       });
       assert.equal(delivReplay.status, 200);
 

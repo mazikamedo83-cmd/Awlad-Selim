@@ -144,7 +144,7 @@ console.log('=== Comprehensive Gap Closure Targeted Tests ===');
   const lossOffer = {
     discountType: 'fixed_price',
     offerPrice: 150,
-    bundleItems: offer.bundleItems,
+    bundleItems: offer.bundleItems.map(({ offerUnitPrice: _offerUnitPrice, ...item }) => item),
   };
   const lossRes = computeOfferFeasibility(lossOffer, catalog);
   assert.equal(lossRes.expectedProfit, -40);

@@ -4975,14 +4975,23 @@ export async function initializeSchema(customPool = null, options = {}) {
 
     await runTrackedMigrationStep('09q_v40_customer_order_delivery_states', 'v40_customer_order_delivery_states', async () => {
       await currentPool.query(`ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS customer_item_orders_status_check`);
-      const legacySafeValidation = isUsingInjectedPool() ? '' : ' NOT VALID';
-      await currentPool.query(`ALTER TABLE customer_item_orders
+      const statusConstraintSql = `ALTER TABLE customer_item_orders
         ADD CONSTRAINT customer_item_orders_status_check
         CHECK (status IN (
           'pending', 'under_review', 'approved', 'rejected', 'preparing',
           'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered',
           'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'
-        ))${legacySafeValidation}`);
+        ))`;
+      try {
+        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() ? '' : ' NOT VALID'}`);
+      } catch (err) {
+        const message = String(err?.message || '');
+        const pgMemParserGap = isUsingInjectedPool() &&
+          (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message)) &&
+          /ADD CONSTRAINT customer_item_orders_status_check/i.test(message);
+        if (!pgMemParserGap) throw attachPgErrorDiagnostics(err, statusConstraintSql, '09q_v40_customer_order_delivery_states');
+        console.warn('[postgres] pg-mem does not implement ADD CONSTRAINT; real PostgreSQL enforces this migration.');
+      }
     });
 
     await runTrackedMigrationStep('09r_v41_order_delivery_recipient_name', 'v41_order_delivery_recipient_name', async () => {
