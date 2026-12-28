@@ -435,7 +435,7 @@ await test('11. Returned items badge on Rep invoice and draft/cancelled banners 
   assert.ok(buildCustomerConsolidatedHtml(draftBundle.customerInvoice, settings, { format: 'a4', lang: 'ar' }).includes('مسودة'));
 });
 
-await test('12. Large multi-page invoice (55 items) uses break-inside avoid and repeating table headers', () => {
+await test('13. Large multi-page invoice (55 items) uses break-inside avoid and repeating table headers', () => {
   const items = Array.from({ length: 55 }, (_, i) =>
     makeItem({
       productId: `p-big-${i}`,
@@ -460,7 +460,7 @@ await test('12. Large multi-page invoice (55 items) uses break-inside avoid and 
   assert.ok(repHtml.includes('display: table-header-group'));
 });
 
-await test('12. Sequential print: Doc 1 fails yet Doc 2 still dispatches independently', async () => {
+await test('14. Sequential print: Doc 1 fails yet Doc 2 still dispatches independently', async () => {
   const inv = makeInvoice({
     id: 'inv-fail-1',
     items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
@@ -487,7 +487,7 @@ await test('12. Sequential print: Doc 1 fails yet Doc 2 still dispatches indepen
   assert.equal(res.allSent, false);
 });
 
-await test('13. Doc 1 succeeds, Doc 2 fails, then targeted reprint sends ONLY Doc 2', async () => {
+await test('15. Doc 1 succeeds, Doc 2 fails, then targeted reprint sends ONLY Doc 2', async () => {
   const inv = makeInvoice({
     id: 'inv-fail-2',
     items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
@@ -520,7 +520,7 @@ await test('13. Doc 1 succeeds, Doc 2 fails, then targeted reprint sends ONLY Do
   assert.equal(reprintRes.status, 'sent');
 });
 
-await test('14. Rapid concurrent double-click is blocked by re-entrancy lock', async () => {
+await test('16. Rapid concurrent double-click is blocked by re-entrancy lock', async () => {
   const inv = makeInvoice({
     id: 'inv-lock',
     items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
@@ -552,7 +552,7 @@ await test('14. Rapid concurrent double-click is blocked by re-entrancy lock', a
   assert.equal(isInvoiceDualPrintLocked('inv-lock'), false);
 });
 
-await test('15. Zero mutation to invoice, items, or totals during build and print', async () => {
+await test('17. Zero mutation to invoice, items, or totals during build and print', async () => {
   const inv = makeInvoice({
     id: 'inv-immut',
     items: [
@@ -589,7 +589,7 @@ await test('15. Zero mutation to invoice, items, or totals during build and prin
   assert.equal(JSON.stringify(inv), snapshotBefore);
 });
 
-await test('16. XSS payload escaping in product, customer, and department names', () => {
+await test('18. XSS payload escaping in product, customer, and department names', () => {
   const xssInv = makeInvoice({
     id: 'inv-xss',
     customerName: '<script>alert("xss")</script> عميل',
@@ -609,7 +609,7 @@ await test('16. XSS payload escaping in product, customer, and department names'
   assert.ok(custHtml.includes('&lt;b&gt;قسم&lt;/b&gt;'));
 });
 
-await test('17. Structural verification of Windows Electron IPC, Android NativePrintPlugin, and Sales UI wiring', () => {
+await test('19. Structural verification of Windows Electron IPC, Android NativePrintPlugin, and Sales UI wiring', () => {
   const root = process.cwd();
   const mainCjs = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(mainCjs.includes("'awlad:get-printers'"));
