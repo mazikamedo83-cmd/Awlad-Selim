@@ -2623,8 +2623,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t(
-              `تم حفظ فاتورة الشراء كمسودة (${savedInv?.invoiceNumber || ''}) محلياً للمزامنة عبر REFRESH.`,
-              `Purchase invoice saved as draft (${savedInv?.invoiceNumber || ''}) locally to sync via REFRESH.`
+              `تم حفظ فاتورة الشراء كمسودة (${savedInv?.invoiceNumber || ''}) في قائمة الإرسال اليدوي.`,
+              `Purchase invoice saved as draft (${savedInv?.invoiceNumber || ''}) in the manual send queue.`
             )
           : sendNow
           ? t(
@@ -2710,7 +2710,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedSRetSnap({
           meta: {
             docNumber,
-            statusLabel: reqRes.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('طلب قيد المراجعة', 'Pending Review'),
+            statusLabel: reqRes.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('طلب قيد المراجعة', 'Pending Review'),
             isDraft: true,
           },
           runPrint: () => {
@@ -2791,7 +2791,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedSRetSnap({
         meta: {
           docNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('مرتجع معتمد', 'Confirmed Return'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('مرتجع معتمد', 'Confirmed Return'),
           isDraft: Boolean(res.queuedOffline),
         },
         runPrint: () => {
@@ -2951,7 +2951,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedPRetSnap({
           meta: {
             docNumber,
-            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('طلب قيد المراجعة', 'Pending Review'),
+            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('طلب قيد المراجعة', 'Pending Review'),
             isDraft: true,
           },
           runPrint: () => {
@@ -3041,7 +3041,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedPRetSnap({
         meta: {
           docNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('مرتجع معتمد', 'Confirmed Return'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('مرتجع معتمد', 'Confirmed Return'),
           isDraft: Boolean(res.queuedOffline),
         },
         runPrint: () => {
@@ -3075,7 +3075,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t('تم حفظ مرتجع الشراء محلياً في طابور المزامنة.', 'Purchase return saved locally in sync queue.')
+          ? t('تم حفظ مرتجع الشراء في قائمة الإرسال اليدوي.', 'Purchase return saved in the manual send queue.')
           : t(`تم تسجيل مرتجع المشتريات (${docNumber}) وتحديث المخزون وحساب المورد.`, `Purchase return (${docNumber}) recorded and inventory and supplier balance updated.`),
       });
     } else {
@@ -3153,7 +3153,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           setSavedDepSnap({
             meta: {
               docNumber,
-              statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('تم التحصيل', 'Collected'),
+              statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('تم التحصيل', 'Collected'),
               isDraft: Boolean(res.queuedOffline),
             },
             runPrint: () => {
@@ -3198,7 +3198,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           setFeedback({
             type: res.queuedOffline ? 'warning' : 'success',
             text: res.queuedOffline
-              ? t('تم حفظ التحصيل محلياً بانتظار المزامنة.', 'Collection saved locally pending sync.')
+              ? t('تم حفظ التحصيل في قائمة الإرسال اليدوي.', 'Collection saved in the manual send queue.')
               : t(`تم تسجيل التحصيل من العميل (${docNumber}) وتحديث الرصيد.`, `Customer collection (${docNumber}) recorded and balance updated.`),
           });
         } else {
@@ -3228,7 +3228,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           setSavedDepSnap({
             meta: {
               docNumber,
-              statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('إيداع مسجل', 'Deposited'),
+              statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('إيداع مسجل', 'Deposited'),
               isDraft: Boolean(res.queuedOffline),
             },
             runPrint: () => {
@@ -3261,7 +3261,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           setFeedback({
             type: res.queuedOffline ? 'warning' : 'success',
             text: res.queuedOffline
-              ? t('تم حفظ الإيداع النقدي محلياً في طابور المزامنة بانتظار الإرسال.', 'Cash deposit saved locally in sync queue pending send.')
+              ? t('تم حفظ الإيداع النقدي في قائمة الإرسال اليدوي.', 'Cash deposit saved in the manual send queue.')
               : t(`تم تسجيل الإيداع النقدي بالخزينة (${docNumber}) بنجاح.`, `Cashbox deposit (${docNumber}) recorded successfully.`),
           });
         } else {
@@ -3328,7 +3328,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedWdSnap({
           meta: {
             docNumber,
-            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('صرف معتمد', 'Confirmed'),
+            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('صرف معتمد', 'Confirmed'),
             isDraft: Boolean(res.queuedOffline),
           },
           runPrint: () => {
@@ -3362,7 +3362,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t('تم حفظ السحب / المصروف محلياً في طابور المزامنة بانتظار الإرسال.', 'Withdrawal / expense saved locally in sync queue pending send.')
+            ? t('تم حفظ السحب / المصروف في قائمة الإرسال اليدوي.', 'Withdrawal / expense saved in the manual send queue.')
             : t(`تم تسجيل السحب / المصروف النقدي (${docNumber}) بنجاح.`, `Cash withdrawal / expense (${docNumber}) recorded successfully.`),
         });
       } else {
@@ -3441,7 +3441,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedPurPaySnap({
           meta: {
             docNumber: payDocNumber,
-            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('سداد مسجل', 'Payment Recorded'),
+            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('سداد مسجل', 'Payment Recorded'),
             isDraft: Boolean(res.queuedOffline),
           },
           runPrint: () => {
@@ -3478,7 +3478,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم حفظ دفعة السداد للفاتورة ${paidNum} محلياً بانتظار المزامنة.`, `Payment for invoice ${paidNum} saved locally pending sync.`)
+            ? t(`تم حفظ دفعة السداد للفاتورة ${paidNum} في قائمة الإرسال اليدوي.`, `Payment for invoice ${paidNum} saved in the manual send queue.`)
             : t(`تم تسجيل دفعة السداد (${payDocNumber}) وتحديث رصيد المورد بنجاح.`, `Payment (${payDocNumber}) recorded and supplier balance updated.`),
         });
       } else {
@@ -3820,8 +3820,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         type: (res as any)?.queuedOffline ? 'warning' : 'success',
         text: (res as any)?.queuedOffline
           ? t(
-              `تم حفظ تعديل بيانات (${nextDetail.shopName || nextDetail.name}) محلياً بانتظار المزامنة.`,
-              `Changes for (${nextDetail.shopName || nextDetail.name}) saved locally pending sync.`
+              `تم حفظ تعديل بيانات (${nextDetail.shopName || nextDetail.name}) في قائمة الإرسال اليدوي.`,
+              `Changes for (${nextDetail.shopName || nextDetail.name}) saved in the manual send queue.`
             )
           : t(
               `تم تحديث بيانات (${nextDetail.shopName || nextDetail.name}) بنجاح.`,
@@ -3979,7 +3979,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedQuoteSnap({
           meta: {
             docNumber: savedQuote.invoiceNumber,
-            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('عرض سعر محفوظ', 'Saved Quote'),
+            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('عرض سعر محفوظ', 'Saved Quote'),
             isDraft: Boolean(res.queuedOffline),
           },
           runPrint: () => exportInvoiceDocument(savedQuote),
@@ -3989,8 +3989,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
           ? t(
-              `تم حفظ عرض السعر (${savedQuote?.invoiceNumber || ''}) محلياً بانتظار المزامنة.`,
-              `Price quote (${savedQuote?.invoiceNumber || ''}) saved locally pending sync.`
+              `تم حفظ عرض السعر (${savedQuote?.invoiceNumber || ''}) في قائمة الإرسال اليدوي.`,
+              `Price quote (${savedQuote?.invoiceNumber || ''}) saved in the manual send queue.`
             )
           : t(
               `تم إنشاء عرض السعر (${savedQuote?.invoiceNumber || ''}) دون أي تأثير على المخزون أو الحسابات.`,
@@ -4281,7 +4281,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedRepOrderSnap({
         meta: {
           docNumber: requestNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('تم إرسال الطلب', 'Order Submitted'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('تم إرسال الطلب', 'Order Submitted'),
           isDraft: Boolean(res.queuedOffline),
         },
         runPrint: () =>
@@ -4298,7 +4298,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t(`تم حفظ الطلب محلياً (${requestNumber}) بانتظار المزامنة.`, `Order saved locally (${requestNumber}) pending sync.`)
+          ? t(`تم حفظ الطلب في قائمة الإرسال اليدوي (${requestNumber}).`, `Order saved locally (${requestNumber}) pending sync.`)
           : t(`تم إرسال الطلب رقم ${requestNumber} للإدارة.`, `Order #${requestNumber} sent to management.`),
       });
     } else {
@@ -4331,7 +4331,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم تسجيل بدء التوصيل للطلب ${ord.requestNumber} محلياً.`, `Delivery start for order ${ord.requestNumber} saved locally.`)
+            ? t(`تم تسجيل بدء التوصيل للطلب ${ord.requestNumber} محلياً.`, `Delivery start for order ${ord.requestNumber} saved in the manual send queue.`)
             : t(`الطلب ${ord.requestNumber} الآن في حالة (جاري التوصيل).`, `Order ${ord.requestNumber} is now Out for Delivery.`),
         });
       } else {
@@ -4426,7 +4426,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setSavedDeliverySnap({
           meta: {
             docNumber: ordSnapshot.requestNumber,
-            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('تم التسليم', 'Delivered'),
+            statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('تم التسليم', 'Delivered'),
             isDraft: Boolean(res.queuedOffline),
           },
           runPrint: () => {
@@ -4470,7 +4470,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} محلياً.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved locally.`)
+            ? t(`تم حفظ تأكيد تسليم الطلب ${ordSnapshot.requestNumber} محلياً.`, `Delivery confirmation for order ${ordSnapshot.requestNumber} saved in the manual send queue.`)
             : t(`تم تسجيل تسليم الطلب ${ordSnapshot.requestNumber} بنجاح.`, `Order ${ordSnapshot.requestNumber} delivery recorded successfully.`),
         });
       } else {
@@ -4678,7 +4678,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
         setFeedback({
           type: res.queuedOffline ? 'warning' : 'success',
           text: res.queuedOffline
-            ? t(`تم تسجيل استلام ${reqNum} محلياً بانتظار المزامنة.`, `Receipt of ${reqNum} saved locally pending sync.`)
+            ? t(`تم تسجيل استلام ${reqNum} في قائمة الإرسال اليدوي.`, `Receipt of ${reqNum} saved in the manual send queue.`)
             : t(`تم تأكيد استلام أصناف التحويل ${reqNum} على سيارتك.`, `Transfer items for ${reqNum} confirmed received in your van.`),
         });
       } else {
@@ -4725,7 +4725,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedCustodyDelivSnap({
         meta: {
           docNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('تسليم مسجل', 'Delivery Recorded'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('تسليم مسجل', 'Delivery Recorded'),
           isDraft: Boolean(res.queuedOffline),
         },
         runPrint: () => {
@@ -4757,7 +4757,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t('تم تسجيل تسليم العهدة محلياً بانتظار المزامنة.', 'Custody delivery saved locally pending sync.')
+          ? t('تم تسجيل تسليم العهدة في قائمة الإرسال اليدوي.', 'Custody delivery saved in the manual send queue.')
           : t(`تم تسجيل تسليم العهدة (${docNumber}) وتحديث المتبقي في سيارة المندوب.`, `Custody delivery (${docNumber}) recorded and van balance updated.`),
       });
       loadCustodyStatement();
@@ -4827,7 +4827,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedCustodyRetSnap({
         meta: {
           docNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('تم الإرجاع للمخزن', 'Returned to Warehouse'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('تم الإرجاع للمخزن', 'Returned to Warehouse'),
           isDraft: Boolean(res.queuedOffline),
         },
         runPrint: () => {
@@ -4859,7 +4859,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setFeedback({
         type: res.queuedOffline ? 'warning' : 'success',
         text: res.queuedOffline
-          ? t('تم حفظ إرجاع العهدة للمخزن محلياً بانتظار المزامنة.', 'Custody return to warehouse saved locally pending sync.')
+          ? t('تم حفظ إرجاع العهدة للمخزن في قائمة الإرسال اليدوي.', 'Custody return to warehouse saved in the manual send queue.')
           : t(`تم تسجيل إرجاع العهدة (${docNumber}) إلى المخزن وتحديث الأرصدة بنجاح.`, `Custody return (${docNumber}) to warehouse recorded and balances updated.`),
       });
       loadCustodyStatement();
@@ -5051,7 +5051,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedReqSnap({
         meta: {
           docNumber: requestNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('طلب تحويل مرسل', 'Transfer Request Sent'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('طلب تحويل مرسل', 'Transfer Request Sent'),
           isDraft: true,
         },
         runPrint: () => {
@@ -5174,7 +5174,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       setSavedCashTransferSnap({
         meta: {
           docNumber: transferNumber,
-          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved Locally') : t('بانتظار تأكيد الخزينة', 'Awaiting Confirmation'),
+          statusLabel: res.queuedOffline ? t('محفوظ في قائمة الإرسال اليدوي', 'Saved for Manual Send') : t('بانتظار تأكيد الخزينة', 'Awaiting Confirmation'),
           isDraft: true,
         },
         runPrint: () =>
@@ -14548,7 +14548,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                     setFeedback({
                       type: res.queuedOffline ? 'warning' : 'success',
                       text: res.queuedOffline
-                        ? t(`تم وضع طلب إرسال الفاتورة (${sendingPurchaseTarget.invoiceNumber}) في طابور المزامنة.`, `Invoice (${sendingPurchaseTarget.invoiceNumber}) dispatch queued for sync.`)
+                        ? t(`تم وضع طلب إرسال الفاتورة (${sendingPurchaseTarget.invoiceNumber}) في قائمة الإرسال اليدوي.`, `Invoice (${sendingPurchaseTarget.invoiceNumber}) dispatch queued for manual send.`)
                         : t(`تم إرسال الفاتورة (${sendingPurchaseTarget.invoiceNumber}) للإدارة بانتظار الاستلام.`, `Invoice (${sendingPurchaseTarget.invoiceNumber}) sent to management awaiting receipt.`),
                     });
                   } else {
