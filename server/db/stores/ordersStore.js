@@ -2387,6 +2387,7 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     if (!isOwner) {
       throw new AppError(403, 'غير مصرح لك بتسجيل دفعة مقدمة على طلب لا يخصك', 'FORBIDDEN_ORDER_ACCESS');
     }
+    await assertRepCustomerRouteAccessPgTx(client, ord.customer_id, repProfile);
   }
 
   const custRes = await client.query(`SELECT * FROM customers WHERE id = $1 FOR UPDATE`, [ord.customer_id]);
@@ -2603,8 +2604,9 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
     throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
   }
+  let repProfile = null;
   if (actor?.role === 'representative') {
-    const repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
+    repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
     if (!repProfile) {
       throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
     }
@@ -2618,6 +2620,7 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   }
   const cust = db.customers.find((c) => c.id === ord.customerId);
   if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+  if (repProfile) assertRepCustomerRouteAccessJsonTx(db, cust, repProfile);
   const hasTreasuryPriv =
     actor?.role === 'admin' ||
     Boolean(actor?.permissions?.canManageCashboxes || actor?.permissions?.canManageAccounts);
