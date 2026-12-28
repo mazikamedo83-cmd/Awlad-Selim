@@ -236,6 +236,13 @@ async function runSuiteForMode(mode) {
     ADMIN
   );
   assert.equal(trf1.status, 'pending_receipt');
+  await assert.rejects(
+    () => createTreasuryTransfer(
+      { transferType: 'cashbox_to_cashbox', sourceCashboxId: cbA.id, targetCashboxId: cbB.id, amount: 100, clientUuid: 'uuid-trf-1' },
+      REP_TRANSFER_LIMITED
+    ),
+    (e) => e.code === 'CLIENT_UUID_CONFLICT'
+  );
   assert.equal(trf1.inTransitAmount, 0, 'Retired cb-in-transit: new transfers must not post to in-transit');
   assert.equal(trf1.affectsPnl, false);
   // Before manual receipt confirmation, source & target remain intact (zero in-transit posting)
