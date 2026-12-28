@@ -307,9 +307,8 @@ export interface InvoicePrintFinancials {
 /**
  * Single shared source of truth for invoice print totals & mandatory visibility rules:
  * - Manual discount: show ONLY if > 0
- * - Previous balance: show ONLY if customer has previous debt > 0 (never 0, never credit/negative)
+ * - Previous/current customer balances: show any non-zero balance, whether debt (positive) or credit (negative); render magnitude as positive and label its accounting meaning.
  * - Remaining amount: netTotal - paidAmount; show ONLY if > 0 (hide if paid in full)
- * - Current balance after invoice: show ONLY if > 0 (never 0, never credit/negative)
  */
 export function computeInvoicePrintFinancials(params: {
   subtotal?: number;
