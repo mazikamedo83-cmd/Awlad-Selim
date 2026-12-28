@@ -361,6 +361,24 @@ export function requireAuthWithQueryToken(req, res, next) {
   return requireAuth(req, res, next);
 }
 
+function sanitizeCustomerProfileForSession(profile) {
+  if (!profile || typeof profile !== 'object') return profile || null;
+  const {
+    salesRouteId, salesRouteName, sales_route_id, sales_route_name,
+    routeId, routeName, route_id, route_name,
+    assignedRepId, assignedRepName, assignedRepPhone, assignedRep,
+    assigned_rep_id, assigned_rep_name, assigned_rep_phone,
+    proposedRouteId, proposed_route_id, routeAssignmentStatus, route_assignment_status,
+    representativeId, representativeName, representativePhone,
+    representative_id, representative_name, representative_phone,
+    deliveryRepId, deliveryRepName, deliveryRepPhone,
+    delivery_rep_id, delivery_rep_name, delivery_rep_phone,
+    driverName, driverPhone, driver_name, driver_phone,
+    ...safeProfile
+  } = profile;
+  return safeProfile;
+}
+
 export async function requireAuth(req, res, next) {
   try {
     const { token, usingCookieAuth } = extractBearerOrCookieToken(req, {
@@ -399,14 +417,17 @@ export async function requireAuth(req, res, next) {
       permissions: sanitizeEffectivePermissionsForRole(sessionCtx.user?.role, sessionCtx.user?.permissions || {}),
     };
 
+    const isCustomerSession = sanitizedSessionUser.role === 'customer';
     req.auth = {
       sessionId: payload.sid,
       tokenExp: Number(payload.exp || 0),
       deviceId: effectiveDeviceId,
       installationId: sessionCtx.installationId,
       user: sanitizedSessionUser,
-      customerProfile: sessionCtx.customerProfile,
-      representativeProfile: sessionCtx.representativeProfile,
+      customerProfile: isCustomerSession
+        ? sanitizeCustomerProfileForSession(sessionCtx.customerProfile)
+        : sessionCtx.customerProfile,
+      representativeProfile: isCustomerSession ? null : sessionCtx.representativeProfile,
       linkWarning: sessionCtx.linkWarning,
       viaCookie: usingCookieAuth,
     };
