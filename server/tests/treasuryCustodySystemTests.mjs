@@ -21,6 +21,7 @@ const {
   createTreasuryAccount,
   setTreasuryAccountStatus,
   createTreasuryTransfer,
+  sendTreasuryTransfer,
   confirmTreasuryTransferReceipt,
   rejectTreasuryTransfer,
   cancelTreasuryTransfer,
@@ -80,6 +81,14 @@ const REP_USER = {
     canSend: true,
     canReceive: true,
   },
+};
+
+const REP_TRANSFER_LIMITED = {
+  id: 'u-rep-1',
+  username: 'rep1',
+  fullName: 'أحمد المندوب',
+  role: 'representative',
+  permissions: { canCreateTreasuryTransfer: true, canReceiveCustody: true },
 };
 
 const VIEWER_DENIED = {
@@ -345,6 +354,30 @@ async function runSuiteForMode(mode) {
     (e) => e.status === 403
   );
   console.log('  [PASS] 11. RBAC matrix enforces rep isolation, explicit false, and canCancelFinancialTx special gate');
+
+  // REGRESSION: a representative cannot send from or receive into another representative's custody cashbox.
+  const rep2Handover = await recordCustodyHandover(
+    { sourceCashboxId: cbA.id, targetRepId: 'rep-2', amount: 100, confirmImmediately: true, clientUuid: 'rep2-own-custody-seed' },
+    ADMIN
+  );
+  assert.equal(rep2Handover.status, 'completed');
+  const rep2Draft = await createTreasuryTransfer(
+    { transferType: 'rep_to_rep', sourceRepId: 'rep-2', targetCashboxId: cbA.id, amount: 50 },
+    ADMIN
+  );
+  await assert.rejects(
+    () => sendTreasuryTransfer(rep2Draft.id, REP_TRANSFER_LIMITED),
+    (e) => e.status === 403 && e.code === 'FORBIDDEN'
+  );
+  const rep2PendingReceipt = await recordCustodyHandover(
+    { sourceCashboxId: cbA.id, targetRepId: 'rep-2', amount: 50, clientUuid: 'rep2-pending-receipt-seed' },
+    ADMIN
+  );
+  await assert.rejects(
+    () => confirmTreasuryTransferReceipt(rep2PendingReceipt.id, REP_TRANSFER_LIMITED),
+    (e) => e.status === 403 && e.code === 'FORBIDDEN'
+  );
+  console.log('  [PASS] Representative transfer send/receipt is isolated to the actor's own custody cashbox');
 
   // TEST 12: Sync batch ordered idempotent replay
   const batchRes = await syncTreasuryBatchOperations(
