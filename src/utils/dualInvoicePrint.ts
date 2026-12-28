@@ -255,7 +255,8 @@ export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
   wrapText: true,
   logoSizePx: 38,
   showTotalPieces: true,
-  showLastThreePrices: false,
+  // Rep preparation copy must show the customer's last three actual selling prices by default.
+  showLastThreePrices: true,
 };
 
 export interface InvoicePrintFinancials {
@@ -443,7 +444,8 @@ export function normalizeCopyPrintSettings(
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
-    showLastThreePrices: raw?.showLastThreePrices === true,
+    // This is a required Rep-copy reference, not a customer-facing field.
+    showLastThreePrices: role === 'rep' ? true : false,
     hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key))))) : [],
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
@@ -696,6 +698,7 @@ function renderLastThreePricesHtml(
     .map(([prodKey, list]) =>
       list
         .slice(0, 3)
+        .sort((a, b) => Number(a.unitPrice || 0) - Number(b.unitPrice || 0))
         .map(
           (e) =>
             `<tr><td>${escapeHtml(prodKey)}</td><td class="num">${escapeHtml(e.date)}</td><td class="num">${Number(e.unitPrice || 0).toFixed(2)} ${escapeHtml(currencyLabel)}</td><td class="num">${escapeHtml(e.quantity)} ${escapeHtml(e.unit || '')}</td><td class="num">${escapeHtml(e.invoiceNumber)}</td></tr>`
@@ -705,7 +708,7 @@ function renderLastThreePricesHtml(
     .join('');
   if (!rows) return '';
   return `<div class="dept-section" style="margin-top:6px;">
-    <div class="dept-title"><span>${lang === 'en' ? 'Last 3 Actual Purchase Prices' : 'آخر 3 أسعار شراء فعلية'}</span></div>
+    <div class="dept-title"><span>${lang === 'en' ? 'Last 3 Actual Selling Prices' : 'آخر 3 أسعار بيع فعلية'}</span></div>
     <table class="invoice-table">
       <thead><tr><th>${lang === 'en' ? 'Item' : 'الصنف'}</th><th class="num">${lang === 'en' ? 'Date' : 'التاريخ'}</th><th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th><th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th><th class="num">${lang === 'en' ? 'Invoice #' : 'الفاتورة'}</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -1705,8 +1708,10 @@ export function buildRepPreparationHtml(
   const elsAfterTable = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'after_table');
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
-  // Actual customer price history is editor-only and must never appear in preview or printed output.
-  const lastThreePricesHtml = '';
+  // Customer price history belongs on the representative preparation copy only.
+  const lastThreePricesHtml = repPs?.showLastThreePrices
+    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
