@@ -313,6 +313,19 @@ async function runSuite(label, isPg = false, pgPool = null) {
         })
       ).json.cashbox.id;
 
+      // Cashboxes must start at zero; fund this purchase explicitly with a recorded deposit.
+      const purchaseFunding = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: {
+          type: 'cash_deposit',
+          cashboxId: cbMainId,
+          amount: 10000,
+          date: '2026-12-22',
+          notes: 'إيداع نقدي فعلي قبل اختبار سداد فاتورة الشراء',
+        },
+      });
+      assert.equal(purchaseFunding.status, 200, JSON.stringify(purchaseFunding.json));
+
       suppId = (
         await req(baseUrl, 'POST', '/api/admin/suppliers', {
           token: repToken, // Scenario 14 check: rep with canCreatePurchase can also create supplier!
@@ -587,7 +600,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(Number(prod.purchasePrice), 70);
       // Initial supplier balance 1000 + remaining 200 = 1200
       assert.equal(Number(supp.currentBalance), 1200);
-      // Initial cashbox 10000 - paid 500 = 9500
+      // Explicitly deposited 10000 - paid 500 = 9500
       assert.equal(Number(cb.currentBalance), 9500);
     });
 

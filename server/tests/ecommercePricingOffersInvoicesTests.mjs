@@ -480,7 +480,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
         },
       });
       assert.equal(twoSets.status, 200);
-      assert.equal(twoSets.json.preview.grandTotal, 300, 'Exactly two full bundle sets must be priced');
+      assert.equal(twoSets.json.preview.grandTotal, 375, 'Two 150 EGP bundle sets plus the one remaining p1 unit at its 75 EGP tier price must be charged');
 
       const cappedSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
         token: tokenWholesale,

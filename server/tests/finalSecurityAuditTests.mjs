@@ -1456,7 +1456,7 @@ async function runFullModeAudit(modeName) {
           fullName: 'مندوب المشتريات المخول',
           username: `dup_rep_pur_${modeName}`,
           password: 'Password123!',
-          phone: '01099887766',
+          phone: '01577778891',
           role: 'representative',
         },
       });
