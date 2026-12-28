@@ -1302,7 +1302,7 @@ async function transferSchemaOwnershipAndPrivileges({
   }
 }
 
-async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminUser = 'postgres', adminPasswords = [] }) {
+async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminUser = 'postgres', adminPasswords = [], database = 'postgres' }) {
   const { Pool } = require('pg');
   const effectiveAdminUser = normalizePgIdentifier(adminUser, 'postgres');
   const tried = [];
@@ -1322,7 +1322,7 @@ async function connectAsPgAdmin({ host = '127.0.0.1', port = 5432, adminUser = '
       port: Number(port),
       user: effectiveAdminUser,
       password,
-      database: 'postgres',
+      database,
       max: 2,
       connectionTimeoutMillis: 4000,
     });
@@ -1485,18 +1485,56 @@ async function provisionDatabaseAndRole({
     // Check for legacy data before changing any database-role credentials.
     if (String(pgDatabase).toLowerCase() === 'tejarty_store') {
       const targetExists = await adminPool.query(
-        'SELECT 1 FROM pg_database WHERE LOWER(datname) = LOWER($1) LIMIT 1',
+        'SELECT datname FROM pg_database WHERE LOWER(datname) = LOWER($1) LIMIT 1',
         [pgDatabase]
       );
-      if (targetExists.rows.length === 0) {
-        const legacyDbRes = await adminPool.query(
-          `SELECT datname FROM pg_database WHERE LOWER(datname) = ANY($1::text[]) ORDER BY datname`,
-          [['awlad_selim', 'awladselim']]
-        );
-        if (legacyDbRes.rows.length > 0) {
-          const legacyNames = legacyDbRes.rows.map((row) => String(row.datname || '')).filter(Boolean);
+      const legacyDbRes = await adminPool.query(
+        `SELECT datname FROM pg_database WHERE LOWER(datname) = ANY($1::text[]) ORDER BY datname`,
+        [['awlad_selim', 'awladselim']]
+      );
+      if (legacyDbRes.rows.length > 0) {
+        const legacyNames = legacyDbRes.rows.map((row) => String(row.datname || '')).filter(Boolean);
+        let targetHasApplicationData = false;
+        if (targetExists.rows.length > 0) {
+          const targetDbName = String(targetExists.rows[0].datname || pgDatabase);
+          let targetPool;
+          try {
+            targetPool = await connectAsPgAdmin({
+              host: pgHost,
+              port: pgPort,
+              adminUser: effectiveAdminUser,
+              adminPasswords: [freshSuperPassword, suppliedAdminPassword],
+              database: targetDbName,
+            });
+            const tableRes = await targetPool.query(
+              `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations' ORDER BY tablename`
+            );
+            for (const row of tableRes.rows) {
+              const tableName = String(row.tablename || '');
+              if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tableName)) continue;
+              const existsRes = await targetPool.query(
+                `SELECT EXISTS (SELECT 1 FROM "public".${quotePgIdent(tableName)} LIMIT 1) AS has_rows`
+              );
+              if (existsRes.rows[0]?.has_rows === true) {
+                targetHasApplicationData = true;
+                break;
+              }
+            }
+          } catch (inspectErr) {
+            const checkError = new Error(
+              `تعذر التأكد من أن قاعدة (${targetDbName}) تحتوي بيانات تطبيق فعلية بينما توجد قاعدة AWLAD قديمة. تم إيقاف الإعداد احترازيًا: ${inspectErr.message}`
+            );
+            checkError.code = 'LEGACY_DATABASE_MIGRATION_CHECK_FAILED';
+            checkError.legacyDatabases = legacyNames;
+            throw checkError;
+          } finally {
+            if (targetPool) await targetPool.end().catch(() => {});
+          }
+        }
+
+        if (!targetHasApplicationData) {
           const migrationError = new Error(
-            `تم العثور على قاعدة البيانات القديمة (${legacyNames.join('، ')}). تم إيقاف إنشاء قاعدة فارغة (${pgDatabase}) لحماية البيانات. يلزم تنفيذ ترحيل PostgreSQL معتمد يحافظ على الجداول والملكية قبل متابعة التثبيت.`
+            `تم العثور على قاعدة البيانات القديمة (${legacyNames.join('، ')}). قاعدة (${pgDatabase}) غير موجودة أو لا تحتوي بيانات تطبيق؛ تم إيقاف إنشاء/تهيئة قاعدة فارغة لحماية البيانات. يلزم تنفيذ ترحيل PostgreSQL معتمد يحافظ على الجداول والملكية قبل متابعة التثبيت.`
           );
           migrationError.code = 'LEGACY_DATABASE_MIGRATION_REQUIRED';
           migrationError.legacyDatabases = legacyNames;
