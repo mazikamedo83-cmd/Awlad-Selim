@@ -168,6 +168,78 @@ export interface LastThreePriceEntry {
 }
 
 /**
+ * Builds customer-specific actual selling-price history from completed sales.
+ * Offer-priced lines, gifts, cancelled/draft invoices, other customers, and the
+ * invoice currently being printed are excluded. The returned list is newest-first;
+ * the printable table sorts those three entries by unit price.
+ */
+export function buildLastThreeActualSellingPrices(
+  allInvoices: Invoice[],
+  currentInvoice: Invoice
+): Record<string, LastThreePriceEntry[]> | undefined {
+  const customerId = String(currentInvoice.customerId || '').trim();
+  if (!customerId || !Array.isArray(allInvoices)) return undefined;
+
+  const currentTime = Date.parse(String(currentInvoice.createdAt || currentInvoice.date || ''));
+  const eligibleInvoices = allInvoices
+    .filter((candidate) => {
+      if (
+        candidate.id === currentInvoice.id ||
+        candidate.type !== 'sales' ||
+        candidate.status !== 'confirmed' ||
+        String(candidate.customerId || '').trim() !== customerId
+      ) return false;
+      if (
+        candidate.cartOfferId ||
+        Number(candidate.cartOfferDiscount || 0) > 0 ||
+        Number(candidate.offerDiscountTotal || 0) > 0 ||
+        (Array.isArray(candidate.appliedOfferIds) && candidate.appliedOfferIds.length > 0) ||
+        (Array.isArray(candidate.appliedOffersSnapshot) && candidate.appliedOffersSnapshot.length > 0)
+      ) return false;
+      const candidateTime = Date.parse(String(candidate.createdAt || candidate.date || ''));
+      return Number.isFinite(candidateTime) && Number.isFinite(currentTime) && candidateTime < currentTime;
+    })
+    .sort((a, b) => {
+      const timeDelta = Date.parse(String(b.createdAt || b.date || '')) - Date.parse(String(a.createdAt || a.date || ''));
+      return timeDelta || String(b.invoiceNumber || '').localeCompare(String(a.invoiceNumber || ''));
+    });
+
+  const byProductId = new Map<string, { name: string; prices: LastThreePriceEntry[] }>();
+  for (const historicalInvoice of eligibleInvoices) {
+    for (const item of historicalInvoice.items || []) {
+      const productId = String(item.productId || '').trim();
+      const productName = String(item.productName || '').trim();
+      const unitPrice = Number(item.unitPrice);
+      const quantity = Number(item.quantity);
+      if (
+        !productId || !productName ||
+        !Number.isFinite(unitPrice) || unitPrice <= 0 ||
+        !Number.isFinite(quantity) || quantity <= 0 ||
+        Number(item.offerDiscount || 0) > 0 ||
+        item.appliedOfferId || item.isFreeGift || item.giftSourceOfferId
+      ) continue;
+
+      const entry = byProductId.get(productId) || { name: productName, prices: [] };
+      if (entry.prices.length >= 3) continue;
+      entry.prices.push({
+        date: String(historicalInvoice.date || ''),
+        unitPrice,
+        quantity,
+        unit: String(item.unit || ''),
+        invoiceNumber: String(historicalInvoice.invoiceNumber || ''),
+      });
+      byProductId.set(productId, entry);
+    }
+  }
+
+  const result: Record<string, LastThreePriceEntry[]> = {};
+  for (const entry of byProductId.values()) {
+    if (entry.prices.length) result[entry.name] = entry.prices;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+/**
  * Computes total actual pieces/quantity across all active (non-cancelled) invoice line items.
  * Example: [8, 1, 7, 5, 2] => 23 (NOT 5 distinct items). Supports decimal quantities safely.
  */
