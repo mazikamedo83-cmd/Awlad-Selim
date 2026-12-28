@@ -177,7 +177,6 @@ const REP_ORDER_STATUS_LABELS: Record<string, string> = {
   approved: 'مقبول',
   invoiced: 'مفوتر',
   preparing: 'قيد التجهيز',
-  ready_for_delivery: 'بانتظار خروج الطلب للتوصيل',
   rep_assigned: 'تم تعيين مندوب',
   out_for_delivery: 'جاري التوصيل',
   delivery_failed: 'تعذر التسليم',
@@ -195,7 +194,6 @@ const REP_ORDER_STATUS_LABELS_EN: Record<string, string> = {
   approved: 'Approved',
   invoiced: 'Invoiced',
   preparing: 'Preparing',
-  ready_for_delivery: 'Awaiting dispatch',
   rep_assigned: 'Rep Assigned',
   out_for_delivery: 'Out for Delivery',
   delivery_failed: 'Delivery Failed',
@@ -206,6 +204,12 @@ const REP_ORDER_STATUS_LABELS_EN: Record<string, string> = {
   rejected: 'Rejected',
   cancelled: 'Cancelled',
 };
+
+// Keep the legacy database status readable without presenting it as a separate workflow stage.
+const getRepOrderDisplayStatus = (order: any): string =>
+  order?.status === 'ready_for_delivery'
+    ? (order.deliveryRepId || order.representativeId ? 'rep_assigned' : 'preparing')
+    : String(order?.status || '');
 
 export type RepTabKey =
   | 'home'
@@ -12026,7 +12030,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   header: t('الحالة', 'Status'),
                   align: 'center',
                   render: (ord) => (
-                    <span className="font-black text-[#011E58]">{t(REP_ORDER_STATUS_LABELS[ord.status] || ord.status, REP_ORDER_STATUS_LABELS_EN[ord.status] || ord.status)}</span>
+                    <span className="font-black text-[#011E58]">{t(REP_ORDER_STATUS_LABELS[getRepOrderDisplayStatus(ord)] || getRepOrderDisplayStatus(ord), REP_ORDER_STATUS_LABELS_EN[getRepOrderDisplayStatus(ord)] || getRepOrderDisplayStatus(ord))}</span>
                   ),
                 },
                 {
@@ -12349,7 +12353,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                   key: 'status',
                   header: t('الحالة', 'Status'),
                   align: 'center',
-                  render: (ord) => <span className="font-bold text-[#003589]">{t(REP_ORDER_STATUS_LABELS[ord.status] || ord.status, REP_ORDER_STATUS_LABELS_EN[ord.status] || ord.status)}</span>,
+                  render: (ord) => <span className="font-bold text-[#003589]">{t(REP_ORDER_STATUS_LABELS[getRepOrderDisplayStatus(ord)] || getRepOrderDisplayStatus(ord), REP_ORDER_STATUS_LABELS_EN[getRepOrderDisplayStatus(ord)] || getRepOrderDisplayStatus(ord))}</span>,
                 },
                 {
                   key: 'print',
