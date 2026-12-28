@@ -453,7 +453,7 @@ try {
         entityType: 'cashbox',
         localId: 'LOC-CB-1',
         summaryAr: 'إنشاء خزينة فرعية',
-        payload: { name: 'خزينة المبيعات اليومية', type: 'cash', openingBalance: 1000 },
+        payload: { name: 'خزينة المبيعات اليومية', type: 'cash', openingBalance: 0 },
       },
       {
         operationId: 'OP-CH-6-PRD',
@@ -651,8 +651,8 @@ try {
     assert.equal(Number(syncedCus.currentBalance), 80);
 
     const syncedCb = postBoot.cashboxes.find((c: any) => c.name === 'خزينة المبيعات اليومية');
-    // 1000 opening - 100 purchase partial - 25 supplier payment = 875
-    assert.equal(Number(syncedCb.currentBalance), 875);
+    // New cashbox starts at zero; explicit purchase/payment outflows cannot be represented as opening funds.
+    assert.equal(Number(syncedCb.currentBalance), -125);
 
     // Replay same financial operationId via /api/sync/push -> must STILL be blocked by server guard
     const pushReplay = await req(baseUrl, 'POST', '/api/sync/push', {
