@@ -212,7 +212,7 @@ jobs:
             if (-not (Test-Path $asarPath)) { throw "Neither unpacked app directory nor app.asar exists in $resources" }
             $unpackedApp = "dist-electron/verification-app-asar"
             if (Test-Path $unpackedApp) { Remove-Item -Recurse -Force $unpackedApp }
-            node -e 'const { extractAll } = require("@electron/asar"); extractAll(process.argv[1], process.argv[2]).catch((error) => { console.error(error); process.exitCode = 1; });' $asarPath $unpackedApp
+            node -e 'const { extractAll } = require("@electron/asar"); try { extractAll(process.argv[1], process.argv[2]); } catch (error) { console.error(error); process.exitCode = 1; }' $asarPath $unpackedApp
             if ($LASTEXITCODE -ne 0) { throw "Failed to extract app.asar for package verification" }
             $extractedApp = $true
           }
