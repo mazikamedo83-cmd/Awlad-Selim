@@ -1806,7 +1806,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <div className="px-2.5 py-2 bg-slate-50 dark:bg-[#132544]">
                   <span className="text-[10px] font-bold text-slate-500 dark:text-[#A9BCD9] block">{t('رصيد أول المدة', 'Opening Balance')}</span>
                   <span className="font-mono font-black text-sm text-slate-900 dark:text-[#F3F7FC]">
-                    {formatLocaleNumber(Number(custStatementData.summary.openingBalance || 0))} {t(settings.currency)}
+                    {formatLocaleNumber(Math.abs(Number(custStatementData.summary.openingBalance || 0)))} {t(settings.currency)} — {Number(custStatementData.summary.openingBalance || 0) > 0.005 ? t('مديونية سابقة على العميل', 'Previous customer debt') : Number(custStatementData.summary.openingBalance || 0) < -0.005 ? t('رصيد دائن سابق للعميل', 'Previous customer credit') : t('متوازن', 'Settled')}
                   </span>
                 </div>
                 <div className="px-2.5 py-2 bg-blue-50 dark:bg-[#16366B]/60">
@@ -2025,7 +2025,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                 <div className="px-2.5 py-2 bg-slate-50 dark:bg-[#132544]">
                   <span className="text-[10px] font-bold text-slate-500 dark:text-[#A9BCD9] block">{t('رصيد أول المدة', 'Opening Balance')}</span>
                   <span className="font-mono font-black text-sm text-slate-900 dark:text-[#F3F7FC]">
-                    {formatLocaleNumber(Number(suppStatementData.summary.openingBalance || 0))} {t(settings.currency)}
+                    {formatLocaleNumber(Math.abs(Number(suppStatementData.summary.openingBalance || 0)))} {t(settings.currency)} — {Number(suppStatementData.summary.openingBalance || 0) > 0.005 ? t('مستحق سابق للمورد', 'Previous payable to supplier') : Number(suppStatementData.summary.openingBalance || 0) < -0.005 ? t('دفعة مقدمة سابقة لنا عند المورد', 'Previous supplier advance') : t('متوازن', 'Settled')}
                   </span>
                 </div>
                 <div className="px-2.5 py-2 bg-[#EEF3FA] dark:bg-[#16366B]/60">
