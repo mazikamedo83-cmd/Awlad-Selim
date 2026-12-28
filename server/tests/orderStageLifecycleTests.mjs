@@ -661,6 +661,13 @@ async function runOrderStageSuite(label) {
       assert.equal(arPrep.status, 200);
       assert.equal(arPrep.json.order.status, 'preparing');
 
+      const arReady = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
+        token: adminToken,
+        body: { stage: 'جاهز للتوصيل' },
+      });
+      assert.equal(arReady.status, 200);
+      assert.equal(arReady.json.order.status, 'ready_for_delivery');
+
       const arOut = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
         token: rep2Token,
         body: { stage: 'خرج مع المندوب' },
@@ -787,6 +794,7 @@ async function runOrderStageSuite(label) {
       assert.equal(overOrdRes.status, 201);
       const overOrdId = overOrdRes.json.order.id;
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'ready_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'out_for_delivery', deliveryRepId: rep1Id } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: rep1Token, body: { stage: 'delivered' } })).status, 200);
       const overCollect = await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, {
