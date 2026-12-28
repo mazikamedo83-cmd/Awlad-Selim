@@ -4975,13 +4975,14 @@ export async function initializeSchema(customPool = null, options = {}) {
 
     await runTrackedMigrationStep('09q_v40_customer_order_delivery_states', 'v40_customer_order_delivery_states', async () => {
       await currentPool.query(`ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS customer_item_orders_status_check`);
+      const legacySafeValidation = isUsingInjectedPool() ? '' : ' NOT VALID';
       await currentPool.query(`ALTER TABLE customer_item_orders
         ADD CONSTRAINT customer_item_orders_status_check
         CHECK (status IN (
           'pending', 'under_review', 'approved', 'rejected', 'preparing',
           'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered',
           'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'
-        )) NOT VALID`);
+        ))${legacySafeValidation}`);
     });
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
