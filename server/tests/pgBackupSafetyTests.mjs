@@ -138,18 +138,18 @@ try {
     );
   });
 
-  await test('6. strict restore rejects sequence setval failure and triggers ROLLBACK', async () => {
+  await test('7. strict restore rejects sequence setval failure and triggers ROLLBACK', async () => {
     const file = makeSnapshotFile('bad-seq.json', basePayload);
     const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'], failSetval: true });
     await assert.rejects(
-      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true }),
+      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true, allowCleanRestore: true, confirmDatabase: 'tejarty_test', targetDatabaseName: 'tejarty_test' }),
       /seq_sales_invoice_no/
     );
     assert.ok(pool.queries.some((q) => q.text === 'ROLLBACK'));
     assert.ok(!pool.queries.some((q) => q.text === 'COMMIT'));
   });
 
-  await test('7. restore rejects invalid mode explicitly', async () => {
+  await test('8. restore rejects invalid mode explicitly', async () => {
     const file = makeSnapshotFile('bad-mode.json', basePayload);
     const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'] });
     await assert.rejects(
@@ -158,7 +158,7 @@ try {
     );
   });
 
-  await test('8. CLI rejects unknown cmd, unknown flag, and typo --mode without DB pool', async () => {
+  await test('9. CLI rejects unknown cmd, unknown flag, and typo --mode without DB pool', async () => {
     const cliPath = path.resolve('scripts/pg-backup-restore.mjs');
     const file = makeSnapshotFile('cli-valid.json', basePayload);
 
