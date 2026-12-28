@@ -412,6 +412,14 @@ export async function restorePostgreSqlBackup({
       throw new Error('تم رفض الاستعادة: يجب أن يطابق تأكيد اسم قاعدة البيانات الهدف حرفيًا.');
     }
   }
+  if (mode === 'clean_restore') {
+    const actualRes = await pool.query('SELECT current_database() AS database_name');
+    const actualDatabase = String(actualRes.rows?.[0]?.database_name || '').trim();
+    const expectedDatabase = String(targetDatabaseName || '').trim();
+    if (!actualDatabase || actualDatabase !== expectedDatabase) {
+      throw new Error('تم رفض الاستعادة: اتصال PostgreSQL الفعلي لا يطابق قاعدة البيانات المؤكدة.');
+    }
+  }
   const verified = verifyPostgreSqlBackupFile(backupPath);
   const { payload } = verified.envelope;
   const targetSchema = payload.schema || schema || 'public';
