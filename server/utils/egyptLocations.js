@@ -1,3 +1,8 @@
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const ADMIN_DIVISIONS = require('../data/egyptAdministrativeDivisions.json');
+
 /**
  * Structured database of all 27 Egyptian governorates, their cities/centers,
  * and neighborhoods with stable deterministic IDs.
@@ -88,7 +93,7 @@ const CITY_NEIGHBORHOODS_SEED = {
 
 const DEFAULT_CITY_NEIGHBORHOODS = []; // Never present generic, potentially false neighborhoods as real locations.
 
-export const EGYPT_GOVERNORATES = [
+const LEGACY_EGYPT_GOVERNORATES = [
   {
     id: 'cairo',
     name: 'القاهرة',
@@ -226,11 +231,66 @@ export const EGYPT_GOVERNORATES = [
   },
 ];
 
+// Open Admin Data / OCHA COD-AB (CAPMAS source), CC-BY-4.0.
+// Existing governorate and district IDs/names are retained; new administrative
+// units use stable source IDs so existing customer records remain compatible.
+const LEGACY_GOV_ID_BY_SOURCE_ID = {
+  EG01: 'cairo', EG02: 'alexandria', EG03: 'port_said', EG04: 'suez',
+  EG11: 'damietta', EG12: 'dakahlia', EG13: 'sharqia', EG14: 'qalyubia',
+  EG15: 'kafr_elsheikh', EG16: 'gharbia', EG17: 'monufia', EG18: 'beheira',
+  EG19: 'ismailia', EG21: 'giza', EG22: 'beni_suef', EG23: 'fayoum',
+  EG24: 'minya', EG25: 'asyut', EG26: 'sohag', EG27: 'qena',
+  EG28: 'aswan', EG29: 'luxor', EG31: 'red_sea', EG32: 'new_valley',
+  EG33: 'matrouh', EG34: 'north_sinai', EG35: 'south_sinai',
+};
+
+function normalizeGeoName(raw) {
+  return String(raw || '')
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+const SOURCE_GOVERNORATES = Array.isArray(ADMIN_DIVISIONS.governorates) ? ADMIN_DIVISIONS.governorates : [];
+const SOURCE_DISTRICTS = Array.isArray(ADMIN_DIVISIONS.districts) ? ADMIN_DIVISIONS.districts : [];
+const SOURCE_SHIYAKHAS = Array.isArray(ADMIN_DIVISIONS.shiyakhas) ? ADMIN_DIVISIONS.shiyakhas : [];
+const SOURCE_GOV_BY_LEGACY_ID = new Map(
+  SOURCE_GOVERNORATES.map((row) => [LEGACY_GOV_ID_BY_SOURCE_ID[row[0]], row]).filter(([legacyId]) => legacyId)
+);
+
+export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
+  const sourceGov = SOURCE_GOV_BY_LEGACY_ID.get(legacyGov.id);
+  const sourceDistrictNames = SOURCE_DISTRICTS
+    .filter((row) => row[3] === sourceGov?.[0])
+    .map((row) => row[1]);
+  const seen = new Set();
+  const districts = [...legacyGov.districts, ...sourceDistrictNames].filter((name) => {
+    const normalized = normalizeGeoName(name);
+    if (!normalized || seen.has(normalized)) return false;
+    seen.add(normalized);
+    return true;
+  });
+  return {
+    ...legacyGov,
+    sourceId: sourceGov?.[0] || null,
+    latitude: sourceGov?.[3] ?? null,
+    longitude: sourceGov?.[4] ?? null,
+    districts,
+  };
+});
+
 // Build normalized 3-level catalog with stable IDs (gov_* -> city_* -> nb_*)
 export const GEO_GOVERNORATES = EGYPT_GOVERNORATES.map((g, idx) => ({
   id: stableGeoId('gov', g.id),
   code: g.id,
+  sourceId: g.sourceId || undefined,
   name: g.name,
+  latitude: g.latitude ?? undefined,
+  longitude: g.longitude ?? undefined,
   sortOrder: idx + 1,
 }));
 
@@ -241,33 +301,90 @@ const govByIdMap = new Map();
 const govByNameMap = new Map();
 const cityByIdMap = new Map();
 const nbByIdMap = new Map();
+const sourceDistrictIdToCityId = new Map();
+const neighborhoodNamesByCity = new Map();
 
 for (const g of EGYPT_GOVERNORATES) {
   const govId = stableGeoId('gov', g.id);
-  const govObj = { id: govId, code: g.id, name: g.name };
+  const govObj = {
+    id: govId,
+    code: g.id,
+    sourceId: g.sourceId || undefined,
+    name: g.name,
+    latitude: g.latitude ?? undefined,
+    longitude: g.longitude ?? undefined,
+  };
   govByIdMap.set(govId, govObj);
   govByIdMap.set(g.id, govObj);
+  if (g.sourceId) govByIdMap.set(g.sourceId, govObj);
   govByNameMap.set(g.name, govObj);
 
   for (const distName of g.districts) {
+    const normalizedDistName = normalizeGeoName(distName);
+    const sourceDistrict = SOURCE_DISTRICTS.find((row) =>
+      row[3] === g.sourceId && normalizeGeoName(row[1]) === normalizedDistName
+    );
     const cityId = stableGeoId('city', g.id, distName);
-    const cityObj = { id: cityId, governorateId: govId, name: distName };
+    const cityObj = {
+      id: cityId,
+      sourceId: sourceDistrict?.[0] || undefined,
+      governorateId: govId,
+      name: distName,
+      latitude: sourceDistrict?.[4] ?? undefined,
+      longitude: sourceDistrict?.[5] ?? undefined,
+    };
     GEO_CITIES.push(cityObj);
     cityByIdMap.set(cityId, cityObj);
+    if (sourceDistrict?.[0]) {
+      cityByIdMap.set(sourceDistrict[0], cityObj);
+      sourceDistrictIdToCityId.set(sourceDistrict[0], cityId);
+    }
 
-    const seedKey = `${g.name}::${distName}`;
+    const seedKey = g.name + '::' + distName;
     const nbNames = CITY_NEIGHBORHOODS_SEED[seedKey] || DEFAULT_CITY_NEIGHBORHOODS;
     const seenNb = new Set();
+    const normalizedNbNames = new Set();
     for (const nbName of nbNames) {
       const cleanNb = String(nbName || '').trim();
-      if (!cleanNb || seenNb.has(cleanNb)) continue;
+      const normalizedNb = normalizeGeoName(cleanNb);
+      if (!normalizedNb || seenNb.has(cleanNb) || normalizedNbNames.has(normalizedNb)) continue;
       seenNb.add(cleanNb);
+      normalizedNbNames.add(normalizedNb);
       const nbId = stableGeoId('nb', g.id, distName, cleanNb);
       const nbObj = { id: nbId, cityId, governorateId: govId, name: cleanNb, isCustom: false };
       GEO_NEIGHBORHOODS.push(nbObj);
       nbByIdMap.set(nbId, nbObj);
     }
+    neighborhoodNamesByCity.set(cityId, normalizedNbNames);
   }
+}
+
+// Add the full source shiyakha catalog while retaining curated legacy neighborhood IDs.
+for (const row of SOURCE_SHIYAKHAS) {
+  const [sourceId, localName, englishName, districtSourceId, latitude, longitude] = row;
+  const cityId = sourceDistrictIdToCityId.get(districtSourceId);
+  if (!cityId) continue;
+  const city = cityByIdMap.get(cityId);
+  const normalizedName = normalizeGeoName(localName);
+  if (!normalizedName) continue;
+  const seen = neighborhoodNamesByCity.get(cityId) || new Set();
+  if (seen.has(normalizedName)) continue;
+  const nbObj = {
+    id: sourceId,
+    sourceId,
+    cityId,
+    governorateId: city.governorateId,
+    name: localName,
+    nameEn: englishName || undefined,
+    latitude: latitude ?? undefined,
+    longitude: longitude ?? undefined,
+    isCustom: false,
+    source: 'open-admin-data',
+  };
+  GEO_NEIGHBORHOODS.push(nbObj);
+  nbByIdMap.set(sourceId, nbObj);
+  seen.add(normalizedName);
+  neighborhoodNamesByCity.set(cityId, seen);
 }
 
 export function makeCustomNeighborhoodId(cityId, name) {
