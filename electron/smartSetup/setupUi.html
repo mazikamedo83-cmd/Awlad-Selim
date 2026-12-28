@@ -742,6 +742,19 @@
         appendTextWithLtrTokens(reasonSpan, state.errorMessage || 'حدث خطأ أثناء التثبيت.');
         errorMsg.appendChild(reasonSpan);
 
+        if (state.errorCode === 'LEGACY_DATABASE_MIGRATION_REQUIRED') {
+          const migrationGuide = document.createElement('div');
+          migrationGuide.style.marginTop = '10px';
+          migrationGuide.style.padding = '10px 12px';
+          migrationGuide.style.border = '1px solid #f59e0b';
+          migrationGuide.style.borderRadius = '8px';
+          migrationGuide.style.background = '#fffbeb';
+          migrationGuide.style.color = '#78350f';
+          migrationGuide.style.lineHeight = '1.7';
+          migrationGuide.textContent = 'حماية البيانات: لم يتم إنشاء قاعدة بديلة أو نقل الجداول تلقائيًا. أوقف التثبيت هنا، وخذ نسخة pg_dump كاملة من قاعدة المصدر مع التحقق من إمكانية استعادتها على قاعدة تجريبية. لا تغيّر اسم القاعدة القديمة ولا تحذفها ولا تكرر المحاولة على بيانات الإنتاج قبل اعتماد خريطة التوافق وفحص الأرصدة والمخزون.';
+          errorMsg.appendChild(migrationGuide);
+        }
+
         retryBtn.style.display = 'inline-block';
         retryBtn.disabled = false;
         successBox.classList.remove('show');
