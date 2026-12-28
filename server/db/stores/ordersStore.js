@@ -715,8 +715,7 @@ export async function createCustomerOrder(payload, authContext) {
           const existingOrder = dup.rows[0];
           if (
             existingOrder.user_id !== actor.id ||
-            existingOrder.customer_id !== targetCustomerId ||
-            existingOrder.requester_type !== requesterType
+            existingOrder.customer_id !== targetCustomerId
           ) {
             throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
           }
@@ -984,8 +983,7 @@ export async function createCustomerOrder(payload, authContext) {
       if (existing) {
         if (
           existing.userId !== actor.id ||
-          existing.customerId !== targetCustomerId ||
-          existing.requesterType !== requesterType
+          existing.customerId !== targetCustomerId
         ) {
           throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
         }
