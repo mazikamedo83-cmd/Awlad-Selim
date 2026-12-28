@@ -3808,11 +3808,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           )}
                           <td className="px-2 py-1 text-center whitespace-nowrap">
                             {(() => {
-                              const simplified = getCustomerSimplifiedOrderStatus(ord.invoiceId ? 'invoiced' : ord.status);
+                              const simplified = getCustomerSimplifiedOrderStatus(ord.status);
                               const cls =
                                 simplified.code === 'invoice_approved'
                                   ? 'text-emerald-700 dark:text-emerald-400'
-                                  : simplified.code === 'rejected' || simplified.code === 'cancelled'
+                                  : simplified.code === 'rejected' || simplified.code === 'cancelled' || simplified.code === 'delivery_failed'
                                   ? 'text-red-700 dark:text-red-400'
                                   : simplified.code === 'reviewed'
                                   ? 'text-blue-700 dark:text-blue-400'
