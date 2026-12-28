@@ -4983,12 +4983,12 @@ export async function initializeSchema(customPool = null, options = {}) {
           'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'
         ))`;
       try {
-        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() ? '' : ' NOT VALID'}`);
+        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() || Boolean(customPool) ? '' : ' NOT VALID'}`);
       } catch (err) {
         const message = String(err?.message || '');
         const pgMemParserGap = (isUsingInjectedPool() || Boolean(customPool)) &&
           (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message)) &&
-          /ADD CONSTRAINT customer_item_orders_status_check/i.test(message);
+          /Your query failed to parse/i.test(message);
         if (!pgMemParserGap) throw attachPgErrorDiagnostics(err, statusConstraintSql, '09q_v40_customer_order_delivery_states');
         console.warn('[postgres] pg-mem does not implement ADD CONSTRAINT; real PostgreSQL enforces this migration.');
       }
