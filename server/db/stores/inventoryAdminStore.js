@@ -6447,9 +6447,9 @@ export async function recordSupplierPayment({ supplierId, amount, cashboxId, not
       await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextCb, cashboxId]);
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,'supplier_payment',$4,$5,$6,$7,'سداد لمورد',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [txId, txNo, txDate, payAmount, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, supplierId, sRes.rows[0].name, desc, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,'supplier_payment',$4,$5,$6,$7,'سداد لمورد',$8,$9,'supplier_payment',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [txId, txNo, txDate, payAmount, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, supplierId, sRes.rows[0].name, txId, txNo, desc, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
       const payloadOut = {
         ok: true,
@@ -6503,6 +6503,9 @@ export async function recordSupplierPayment({ supplierId, amount, cashboxId, not
       amount: payAmount,
       category: 'سداد لمورد',
       relatedEntityId: supp.id,
+      relatedDocType: 'supplier_payment',
+      relatedDocId: txId,
+      relatedDocNumber: txNo,
       partyId: supp.id,
       partyName: supp.name,
       description: desc,
@@ -7358,8 +7361,8 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
       const txNumber = `TRN-${Date.now().toString().slice(-6)}`;
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,'transfer',$4,$5,$6,$7,'تحويل داخلي',$8,$9,$10,$11,$12,$13,$14,$15)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,'transfer',$4,$5,$6,$7,'تحويل داخلي','cashbox_transfer',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
           txId,
           txNumber,
@@ -7368,6 +7371,8 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
           fromId,
           srcRow.name,
           nextF,
+          txId,
+          txNumber,
           `تحويل من ${srcRow.name} إلى ${dstRow.name}`,
           notes,
           actor.id,
@@ -7437,6 +7442,9 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
         targetCashboxName: t.name,
         amount: amt,
         category: 'تحويل داخلي',
+        relatedDocType: 'cashbox_transfer',
+        relatedDocId: txId,
+        relatedDocNumber: txNumber,
         description: `تحويل من ${f.name} إلى ${t.name}`,
         notes,
         createdByUserId: actor.id,
@@ -7784,6 +7792,8 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
   if (amt <= 0) throw new AppError(400, 'المبلغ يجب أن يكون أكبر من صفر', 'INVALID_AMOUNT');
   const now = nowIso();
   const dateStr = todayIso();
+  const paymentTxId = generateServerId('FT');
+  const paymentTxNo = `TRX-${Date.now().toString().slice(-6)}`;
 
   if (await isPgMode()) {
     await withTransaction(async (client) => {
@@ -7815,9 +7825,9 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
       await client.query('UPDATE customers SET current_balance = current_balance - $1 WHERE id = $2', [amt, sched.customer_id]);
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [generateServerId('FT'), `TRX-${Date.now().toString().slice(-6)}`, dateStr, amt, cashboxId, cbRes.rows[0].name, nextCb, sched.customer_id, sched.customer_name, `سداد قسط ${sched.schedule_number}`, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [paymentTxId, paymentTxNo, dateStr, amt, cashboxId, cbRes.rows[0].name, nextCb, sched.customer_id, sched.customer_name, sched.invoice_id ? 'sales' : 'installment_schedule', sched.invoice_id || sched.id, sched.invoice_number || sched.schedule_number, `سداد قسط ${sched.schedule_number}`, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
     });
   } else {
@@ -7840,8 +7850,8 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
       if (cust) cust.currentBalance = round2(cust.currentBalance - amt);
       const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
       db.financialTransactions.unshift({
-        id: generateServerId('FT'),
-        transactionNumber: `TRX-${Date.now().toString().slice(-6)}`,
+        id: paymentTxId,
+        transactionNumber: paymentTxNo,
         date: dateStr,
         type: 'customer_payment',
         cashboxId: cb.id,
@@ -7849,6 +7859,9 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
         balanceAfter: cb.currentBalance,
         amount: amt,
         category: 'سداد قسط',
+        relatedDocType: sched.invoiceId ? 'sales' : 'installment_schedule',
+        relatedDocId: sched.invoiceId || sched.id,
+        relatedDocNumber: sched.invoiceNumber || sched.scheduleNumber,
         partyId: sched.customerId,
         partyName: sched.customerName,
         description: `سداد قسط ${sched.scheduleNumber}`,
