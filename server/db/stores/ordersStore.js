@@ -3110,7 +3110,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
   });
 }
 
-const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered']);
+const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered']);
 
 export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor, idempotencyKey = '') {
   if (!actor || actor.role === 'customer') {
