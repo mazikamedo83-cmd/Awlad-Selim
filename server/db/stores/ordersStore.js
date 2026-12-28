@@ -719,6 +719,11 @@ export async function createCustomerOrder(payload, authContext) {
           ) {
             throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
           }
+          if (isRep) {
+            const repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+            if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+            await assertRepCustomerRouteAccessPgTx(client, existingOrder.customer_id, repProfile);
+          }
           const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [existingOrder.id]);
           const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [existingOrder.id]);
           return { order: mapPgOrderRow(existingOrder, itemsRes.rows, histRes.rows), deduplicated: true };
@@ -981,6 +986,15 @@ export async function createCustomerOrder(payload, authContext) {
           existing.customerId !== targetCustomerId
         ) {
           throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لطلب آخر', 'IDEMPOTENCY_KEY_CONFLICT');
+        }
+        if (isRep) {
+          const repProfile = authContext.representativeProfile || (db.representatives || []).find((r) => r.userId === actor.id);
+          if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+          assertRepCustomerRouteAccessJsonTx(
+            db,
+            (db.customers || []).find((customer) => customer.id === existing.customerId),
+            repProfile
+          );
         }
         return { order: existing, deduplicated: true };
       }
