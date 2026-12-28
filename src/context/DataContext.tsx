@@ -4969,6 +4969,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getCustomerPriceHistory = useCallback(
     async (customerId: string, productId?: string): Promise<Record<string, CustomerPriceHistoryEntry[]>> => {
       if (!customerId) return {};
+      if (currentUser?.role !== 'admin' && currentUser?.permissions?.canViewCustomerPriceHistory === false) return {};
       const cust = data.customers.find((c) => c.id === customerId) || null;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         return deriveCustomerPriceHistoryFromLocalData({
@@ -5010,7 +5011,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
     },
-    [data.customers, data.invoices, data.invoiceReturns]
+    [currentUser?.role, currentUser?.permissions?.canViewCustomerPriceHistory, data.customers, data.invoices, data.invoiceReturns]
   );
 
   const getSupplierPriceHistory = useCallback(
