@@ -299,7 +299,7 @@ async function runSuite(modeName, setupFn) {
       );
       assert.equal(resUnm.status, 200);
       assert.equal(resUnm.json.assigned, false);
-      assert.equal(resUnm.json.message, 'لم يتم تحديد خط سير لهذه المنطقة حاليًا');
+      assert.equal(resUnm.json.message, 'سيتم مراجعة التغطية الجغرافية من الإدارة');
 
       const regUnm = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
