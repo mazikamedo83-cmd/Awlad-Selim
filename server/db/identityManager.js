@@ -155,7 +155,7 @@ export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone
     let where = 'normalized_phone = $1';
     if (otherType === 'user' && linkedUserId) {
       params.push(String(linkedUserId));
-      where += ` AND id <> ${params.length}`;
+      where += ` AND id::text <> ${params.length}`;
     }
     if (otherType === 'employee' && linkedEmployeeId) {
       params.push(String(linkedEmployeeId));
