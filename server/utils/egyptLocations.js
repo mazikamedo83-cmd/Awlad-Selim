@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const ADMIN_DIVISIONS = require('../data/egyptAdministrativeDivisions.json');
+const ADMIN_DIVISIONS = require('./egyptAdministrativeDivisions.json');
 
 /**
  * Structured database of all 27 Egyptian governorates, their cities/centers,
