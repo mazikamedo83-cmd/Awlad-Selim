@@ -1655,7 +1655,13 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
           ['tejarty-rep-send-all', String(actor.id)]
         );
       } finally {
-        pgSendLockClient.release();
+        try {
+          // This connection is dedicated to the send lock; clear any session lock
+          // left behind if the targeted unlock itself failed.
+          await pgSendLockClient.query('SELECT pg_advisory_unlock_all()');
+        } finally {
+          pgSendLockClient.release();
+        }
       }
     }
   }
