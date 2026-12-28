@@ -2111,7 +2111,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </div>
 
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
-              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('رصيد التقرير', 'Report Balance')}</span>
+              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{(summary?.reportBalance ?? 0) < -0.005 ? t('عجز التقرير', 'Report Deficit') : t('رصيد التقرير', 'Report Balance')}</span>
               <strong className={`text-xs sm:text-sm font-black font-mono tabular-nums ${(summary?.reportBalance ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                 {fmtMoney(summary?.reportBalance)}
               </strong>
