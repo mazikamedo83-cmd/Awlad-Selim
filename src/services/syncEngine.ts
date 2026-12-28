@@ -2015,6 +2015,7 @@ function extractCreatedServerId(result: any): string | null {
 async function executeTechnicalOutboxSync(params: {
   userId: string;
   userRole?: string;
+  readOnly?: boolean;
   forceRetryFailed?: boolean;
   pullDelta?: boolean;
   forceFullPull?: boolean;
@@ -2027,6 +2028,7 @@ async function executeTechnicalOutboxSync(params: {
   const {
     userId,
     userRole,
+    readOnly = false,
     forceRetryFailed = false,
     pullDelta = true,
     forceFullPull = false,
@@ -2069,6 +2071,12 @@ async function executeTechnicalOutboxSync(params: {
   let blockedSkippedCount = 0;
   const technicalDueOps = initialQueue
     .filter((item) => {
+      // Windows background refresh and representative background cycles are pull-only.
+      // All representative writes are submitted exclusively by the explicit Send action.
+      if (readOnly || userRole === 'representative') {
+        if (item.status !== 'synced') blockedSkippedCount += 1;
+        return false;
+      }
       // Strictly never touch held manual commercial Send/Receive batches or dispatch handoff ops
       if (isManualDispatchOperation(item, userRole)) {
         if (item.status !== 'synced') blockedSkippedCount += 1;
@@ -2343,6 +2351,7 @@ async function executeTechnicalOutboxSync(params: {
 export function runTechnicalOutboxSync(params: {
   userId: string;
   userRole?: string;
+  readOnly?: boolean;
   forceRetryFailed?: boolean;
   pullDelta?: boolean;
   forceFullPull?: boolean;
