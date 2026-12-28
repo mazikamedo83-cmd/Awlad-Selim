@@ -424,7 +424,8 @@ async function runSuite(modeName, setupFn) {
       const resolveAfter = await req(
         baseUrl,
         'GET',
-        `/api/sales-routes/resolve?governorateId=${encodeURIComponent(sharqia.id)}&cityId=${encodeURIComponent(zagazig.id)}&neighborhoodId=${encodeURIComponent(qawmiya.id)}`
+        `/api/sales-routes/resolve?governorateId=${encodeURIComponent(sharqia.id)}&cityId=${encodeURIComponent(zagazig.id)}&neighborhoodId=${encodeURIComponent(qawmiya.id)}`,
+        { token: adminToken }
       );
       assert.equal(resolveAfter.json.assigned, true);
       assert.equal(resolveAfter.json.route.id, routeB.id);
