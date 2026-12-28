@@ -39,10 +39,15 @@ async function withDispatchKeyLock(keys, fn) {
   } finally {
     try {
       if (pgLockClient) {
+        let releaseError = null;
         try {
           await pgLockClient.query('SELECT pg_advisory_unlock_all()');
+        } catch (cleanupError) {
+          // Destroy the session rather than returning a possibly locked client
+          // to the shared pool.
+          releaseError = cleanupError;
         } finally {
-          pgLockClient.release();
+          pgLockClient.release(releaseError || undefined);
         }
       }
     } finally {
