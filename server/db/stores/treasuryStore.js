@@ -3347,10 +3347,15 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
       if (clientUuid) {
         const dup = await client.query(
-          `SELECT * FROM rep_custody_ledger WHERE client_uuid = $1 AND representative_id = $2 LIMIT 1`,
-          [clientUuid, representativeId]
+          `SELECT * FROM rep_custody_ledger WHERE client_uuid = $1 LIMIT 1`,
+          [clientUuid]
         );
-        if (dup.rows[0]) return { duplicated: true, entry: mapPgCustodyEntry(dup.rows[0]) };
+        if (dup.rows[0]) {
+          if (String(dup.rows[0].representative_id) !== String(representativeId)) {
+            throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
+          }
+          return { duplicated: true, entry: mapPgCustodyEntry(dup.rows[0]) };
+        }
       }
 
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
@@ -3511,8 +3516,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       : cleanStr(input.representativeId, 64) || repProfileId;
     if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
     if (clientUuid) {
-      const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid && e.representativeId === representativeId);
-      if (dup) return { duplicated: true, entry: dup };
+      const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid);
+      if (dup) {
+        if (String(dup.representativeId) !== String(representativeId)) {
+          throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
+        }
+        return { duplicated: true, entry: dup };
+      }
     }
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
     const customer = db.customers.find((c) => c.id === customerId);
