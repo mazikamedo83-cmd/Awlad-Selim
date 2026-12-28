@@ -364,6 +364,20 @@ export function computeInvoicePrintFinancials(params: {
   };
 }
 
+function formatPositivePrintAmount(value: number): string {
+  return Math.abs(Number.isFinite(Number(value)) ? Number(value) : 0).toFixed(2);
+}
+
+function getCustomerBalanceKindLabel(value: number | undefined, lang: 'ar' | 'en', period: 'previous' | 'current'): string {
+  const periodLabel = lang === 'en'
+    ? (period === 'previous' ? 'Previous balance' : 'Current balance after invoice')
+    : (period === 'previous' ? 'الرصيد السابق' : 'الرصيد الحالي بعد الفاتورة');
+  const kindLabel = value !== undefined && value < 0
+    ? (lang === 'en' ? 'Customer credit' : 'رصيد دائن للعميل')
+    : (lang === 'en' ? 'Customer debt' : 'مديونية على العميل');
+  return `${periodLabel} — ${kindLabel}`;
+}
+
 const PRINT_SETTINGS_STORAGE_KEY_PREFIX = 'tejarty_dual_print_settings_v1_';
 
 export function normalizeCopyPrintSettings(
@@ -1797,14 +1811,14 @@ export function buildRepPreparationHtml(
     ${doc.notes && !repPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
       ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
-      ${!repPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showManualDiscount && !repPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${!repPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>` : ''}
-      ${!repPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showPreviousBalance && !repPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showRemainingAmount && !repPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance && !repPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${formatPositivePrintAmount(fin.subtotal)} ${cur}</strong></div>` : ''}
+      ${fin.showManualDiscount && !repPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${formatPositivePrintAmount(fin.discountTotal)} ${cur}</strong></div>` : ''}
+      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${formatPositivePrintAmount(fin.taxTotal)} ${cur}</strong></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${formatPositivePrintAmount(fin.netTotal)} ${cur}</span></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${formatPositivePrintAmount(fin.paidAmount)} ${cur}</span></div>` : ''}
+      ${fin.showPreviousBalance && !repPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${getCustomerBalanceKindLabel(fin.previousBalance, lang, 'previous')}</span><strong class="num">${formatPositivePrintAmount(fin.previousBalance)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount && !repPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${formatPositivePrintAmount(fin.remainingAmount)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance && !repPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${getCustomerBalanceKindLabel(fin.currentBalance, lang, 'current')}</span><strong class="num">${formatPositivePrintAmount(fin.currentBalance)} ${cur}</strong></div>` : ''}
     </div>
   </div>`;
   })()}
@@ -2015,14 +2029,14 @@ export function buildCustomerConsolidatedHtml(
     ${doc.notes && !custPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
       ${showCustomerTotalPieces && !custPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
-      ${!custPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showManualDiscount && !custPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${!custPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>` : ''}
-      ${!custPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showPreviousBalance && !custPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showRemainingAmount && !custPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance && !custPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${formatPositivePrintAmount(fin.subtotal)} ${cur}</strong></div>` : ''}
+      ${fin.showManualDiscount && !custPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${formatPositivePrintAmount(fin.discountTotal)} ${cur}</strong></div>` : ''}
+      ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${formatPositivePrintAmount(fin.taxTotal)} ${cur}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${formatPositivePrintAmount(fin.netTotal)} ${cur}</span></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${formatPositivePrintAmount(fin.paidAmount)} ${cur}</span></div>` : ''}
+      ${fin.showPreviousBalance && !custPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${formatPositivePrintAmount(fin.previousBalance)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount && !custPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${formatPositivePrintAmount(fin.remainingAmount)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance && !custPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${formatPositivePrintAmount(fin.currentBalance)} ${cur}</strong></div>` : ''}
     </div>
   </div>
 
