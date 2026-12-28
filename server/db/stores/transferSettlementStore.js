@@ -1428,6 +1428,25 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
     }
   }
 
+  // Serialize sends per representative across server processes. Keep the session lock
+  // while reading the pending snapshot and committing the batch so different
+  // idempotency keys cannot claim the same operations concurrently.
+  let pgSendLockClient = null;
+  if (await isPgMode()) {
+    pgSendLockClient = await getPool().connect();
+    try {
+      await pgSendLockClient.query(
+        'SELECT pg_advisory_lock(hashtext($1), hashtext($2))',
+        ['tejarty-rep-send-all', String(actor.id)]
+      );
+    } catch (error) {
+      pgSendLockClient.release();
+      pgSendLockClient = null;
+      throw error;
+    }
+  }
+
+  try {
   const summaryData = await getPendingRepOperationsSummary(
     {
       representativeId: payload?.representativeId,
@@ -1614,8 +1633,19 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
     });
   }
   return out;
+  } finally {
+    if (pgSendLockClient) {
+      try {
+        await pgSendLockClient.query(
+          'SELECT pg_advisory_unlock(hashtext($1), hashtext($2))',
+          ['tejarty-rep-send-all', String(actor.id)]
+        );
+      } finally {
+        pgSendLockClient.release();
+      }
+    }
+  }
 }
-
 export async function listRepSettlementBatches(filters = {}, actor) {
   if (!canViewRepSettlementBatches(actor)) {
     throw new AppError(403, 'ليس لديك صلاحية عرض كشوف تسوية المناديب', 'FORBIDDEN_SETTLEMENT_VIEW');
