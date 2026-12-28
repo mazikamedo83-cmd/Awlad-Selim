@@ -516,7 +516,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       // Still ZERO stock/supplier/cashbox effect
       let boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 100);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0, 'Receiving or rejecting a draft purchase must not fund a zero-balance cashbox');
 
       // Rep edits the rejected draft unitPrice from 80 -> 70 and resends
       const editRes = await req(baseUrl, 'PUT', `/api/invoices/purchase/${repDraftInvId}`, {

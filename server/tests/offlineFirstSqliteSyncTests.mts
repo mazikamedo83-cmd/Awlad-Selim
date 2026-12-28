@@ -727,7 +727,13 @@ try {
 
     const bootT4 = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const fundedCb = bootT4.cashboxes.find((c: any) => Number(c.currentBalance || 0) >= 50) || bootT4.cashboxes[0];
-    const cbBalanceBefore = Number(fundedCb.currentBalance || 0);
+    // The manual expense path must be tested against explicitly funded cash, never an assumed opening balance.
+    const fundManualExpense = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: fundedCb.id, amount: 100, date: '2026-12-01', category: 'تمويل فعلي لاختبار الإرسال اليدوي' },
+    });
+    assert.equal(fundManualExpense.status, 201, JSON.stringify(fundManualExpense.json));
+    const cbBalanceBefore = Number((await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data.cashboxes.find((c: any) => c.id === fundedCb.id).currentBalance || 0);
 
     const financialOp = await enqueueSyncOperation({
       userId: uId,

@@ -102,8 +102,8 @@ async function seedMode(mode) {
     if (existingMainIndex >= 0) Object.assign(db.cashboxes[existingMainIndex], historicalMain);
     else db.cashboxes.push(historicalMain);
     db.representatives.push(
-      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001' },
-      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002' }
+      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001', status: 'active' },
+      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002', status: 'active' }
     );
     db.customers.push({
       id: 'cust-1',

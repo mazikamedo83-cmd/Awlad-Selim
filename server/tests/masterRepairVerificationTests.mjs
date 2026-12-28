@@ -341,7 +341,7 @@ async function runMasterRepairSuite(label) {
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 88);
       assert.equal(Number(boot.customers.find((c) => c.id === custId).currentBalance), 460);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 200);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10200, 'Explicit 10,000 deposit plus 200 sale collection must remain in the cashbox');
 
       // Verify sale_edit movement has balanceBefore=92, balanceAfter=88
       const editMv = (boot.stockMovements || []).find(

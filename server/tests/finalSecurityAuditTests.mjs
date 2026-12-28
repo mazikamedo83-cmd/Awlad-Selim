@@ -591,7 +591,7 @@ async function runFullModeAudit(modeName) {
       const adminRep2 = (bootAdmin.json.data.representatives || []).find((r) => r.id === rep2Id);
       assert.ok(adminRep2);
       assert.equal(Number(adminRep2.commissionRate), 7.5);
-      assert.equal(Number(adminRep2.openingBalance), 1000);
+      assert.equal(Number(adminRep2.openingBalance), 0, 'New representative records must not receive an implicit opening balance');
       assert.equal(adminRep2.phone, '01088887777');
     });
 
