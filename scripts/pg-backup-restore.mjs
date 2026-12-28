@@ -114,6 +114,14 @@ async function main() {
     }
 
     if (args.cmd === 'restore') {
+      if (args.mode === 'clean_restore') {
+        const actualRes = await pool.query('SELECT current_database() AS database_name');
+        const actualDatabase = String(actualRes.rows?.[0]?.database_name || '').trim();
+        const expectedDatabase = String(pgConfig?.database || '').trim();
+        if (!actualDatabase || actualDatabase !== expectedDatabase || actualDatabase !== args.confirmDatabase) {
+          throw new Error('تم رفض الاستعادة: اتصال PostgreSQL الفعلي لا يطابق قاعدة البيانات المؤكدة قبل تهيئة المخطط.');
+        }
+      }
       await initializeSchema(pool);
       const res = await restorePostgreSqlBackup({
         pool,
