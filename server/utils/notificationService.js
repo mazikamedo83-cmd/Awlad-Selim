@@ -430,8 +430,8 @@ export async function emitCentralNotification({
     recipientUserId: recipientUserId || null,
     deviceId: '',
     channel: 'in_app_sse',
-    status: 'sent',
-    errorMessage: '',
+    status: 'skipped_disabled',
+    errorMessage: 'SSE transport is disabled; persistent in-app notifications remain available through API refresh',
     createdAt: nowIso(),
   };
   const pushResult = await sendPushToDevices(createdNotif, targetDevices);
