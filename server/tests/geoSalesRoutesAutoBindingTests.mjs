@@ -240,9 +240,14 @@ async function runSuite(modeName, setupFn) {
       assert.equal(regRes.json.pendingActivation, true);
       assert.equal(regRes.json.routeInfo?.assigned, true);
       assert.equal(regRes.json.routeInfo?.route, null, 'Customer registration must not disclose route identity');
-      assert.equal(regRes.json.customerProfile?.salesRouteId, routeA.id);
-      assert.equal(regRes.json.customerProfile?.routeAssignmentStatus, 'auto_assigned');
+      assert.equal('salesRouteId' in (regRes.json.customerProfile || {}), false, 'Customer registration must not disclose route identity');
+      assert.equal('routeAssignmentStatus' in (regRes.json.customerProfile || {}), false, 'Customer registration must not disclose internal route assignment state');
       custBound = regRes.json.customerProfile;
+      const adminBootstrapAfterRegistration = await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken });
+      assert.equal(adminBootstrapAfterRegistration.status, 200);
+      const internallyAssignedCustomer = adminBootstrapAfterRegistration.json.data.customers.find((customer) => customer.id === custBound.id);
+      assert.equal(internallyAssignedCustomer?.salesRouteId, routeA.id);
+      assert.equal(internallyAssignedCustomer?.routeAssignmentStatus, 'auto_assigned');
 
       // Public neighborhoods still do NOT leak route IDs/names
       const pubAgain = await req(baseUrl, 'GET', `/api/sales-routes/geo/neighborhoods?cityId=${encodeURIComponent(zagazig.id)}`);

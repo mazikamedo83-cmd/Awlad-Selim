@@ -362,6 +362,14 @@ async function runSuite(label, isPg) {
       assert.equal(repAssigned.status, 200);
       assert.equal(repAssigned.json.order.status, 'rep_assigned');
       assert.equal(repAssigned.json.order.deliveryRepId, rep1Id);
+      const prepDelivery = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+        token: adminToken, body: { status: 'preparing' },
+      });
+      assert.equal(prepDelivery.status, 200);
+      const readyDelivery = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+        token: adminToken, body: { status: 'ready_for_delivery' },
+      });
+      assert.equal(readyDelivery.status, 200);
 
       // Out for delivery by rep1
       const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {

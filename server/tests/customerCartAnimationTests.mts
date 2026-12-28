@@ -227,8 +227,9 @@ assert.ok(offerModalSrc.includes('resolveProductOriginFromElement('), 'Marketing
 // Cart page total pieces + manual QuantityInput preserved
 assert.ok(customerPortalSrc.includes('data-testid="cart-total-pieces"'), 'Cart page must display total pieces badge');
 assert.ok(customerPortalSrc.includes('<QuantityInput'), 'Cart page must preserve manual QuantityInput');
-// Cart persistence preserved (sync & localStorage retry queue untouched)
-assert.ok(customerPortalSrc.includes('persistCartOp') || customerPortalSrc.includes('saveCart') || customerPortalSrc.includes('cartDirtyRef'), 'Cart persistence logic preserved');
+// Customer cart is intentionally local per customer, without cloud autosave/hydration.
+assert.ok(customerPortalSrc.includes('tejarty_customer_cart_v1:'), 'Customer-specific local cart key missing');
+assert.ok(customerPortalSrc.includes('localStorage'), 'Customer cart must persist locally between sessions');
 // CSS keyframes & reduced motion
 assert.ok(indexCssSrc.includes('@keyframes tejartyCartBounce'), 'Cart bounce keyframe missing');
 assert.ok(indexCssSrc.includes('@keyframes tejartyBadgePop'), 'Badge pop keyframe missing');

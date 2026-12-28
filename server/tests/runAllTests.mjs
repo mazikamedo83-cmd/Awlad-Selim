@@ -2133,7 +2133,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(custBOrdersAfter.status, 200);
       const rejectedForB = custBOrdersAfter.json.orders.find((o) => o.id === custBOrd.id);
       assert.equal(rejectedForB.status, 'rejected');
-      assert.equal(rejectedForB.rejectionReason, 'الكمية غير متوفرة مؤقتًا');
+      assert.equal(rejectedForB.rejectionReason, undefined, 'Customer API must not disclose internal rejection reason text');
     });
 
     await test('40. Customer user creation auto-links 1:1 profile, prevents duplicate linking & repairs legacy unlinked users', async () => {
