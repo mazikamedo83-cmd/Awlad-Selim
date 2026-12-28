@@ -972,7 +972,7 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
         const sMap = parseJsonObj(p.stock_per_warehouse);
         const qty = round3(Number(sMap[representative.warehouseId] || 0));
         const st = mvStats.get(p.id);
-        if (qty > 0.0001 || (st && (st.receivedQty > 0 || st.purchasedQty > 0 || st.soldQty > 0 || st.inboundReturnQty > 0 || st.outboundReturnQty > 0))) {
+        if (qty > 0.0001 || (st && (st.openingQty > 0 || st.receivedQty > 0 || st.purchasedQty > 0 || st.soldQty > 0 || st.inboundReturnQty > 0 || st.outboundReturnQty > 0 || st.transferOutQty > 0 || Math.abs(st.adjustedQty) > 0))) {
           const refPrice = round2(Number(p.selling_price || p.purchase_price || 0));
           const stats = st || {
             openingQty: 0,
@@ -1272,7 +1272,7 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
       for (const p of db.products || []) {
         const qty = round3(Number(p.stockPerWarehouse?.[representative.warehouseId] || 0));
         const st = mvStatsJson.get(p.id);
-        if (qty > 0.0001 || (st && (st.receivedQty > 0 || st.purchasedQty > 0 || st.soldQty > 0 || st.inboundReturnQty > 0 || st.outboundReturnQty > 0))) {
+        if (qty > 0.0001 || (st && (st.openingQty > 0 || st.receivedQty > 0 || st.purchasedQty > 0 || st.soldQty > 0 || st.inboundReturnQty > 0 || st.outboundReturnQty > 0 || st.transferOutQty > 0 || Math.abs(st.adjustedQty) > 0))) {
           const refPrice = round2(Number(p.sellingPrice || p.purchasePrice || 0));
           const stats = st || {
             openingQty: 0,
