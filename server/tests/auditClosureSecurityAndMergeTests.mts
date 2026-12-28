@@ -245,15 +245,13 @@ async function runGroupC_LocalMergeTests() {
 async function runGroupD_StaticRegressionTests() {
   console.log('\n=== D. Static & Policy Regression Tests ===');
 
-  await test('[D1] Auto-sync timer remains strictly 10 seconds in both policy and DataContext.tsx', () => {
-    assert.equal(AUTO_SYNC_INTERVAL_MS, 10_000);
-    assert.equal(AUTO_SYNC_FOREGROUND_MIN_GAP_MS, 10_000);
+  await test('[D1] Financial and business sync remains manual-only with no automatic polling', () => {
     const ctx = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
-    assert.ok(ctx.includes('window.setInterval(() => {\n      runAutoDeltaTick(false);\n    }, AUTO_SYNC_INTERVAL_MS);') || ctx.includes('runAutoDeltaTick(false);'));
-    assert.ok(ctx.includes('}, AUTO_SYNC_INTERVAL_MS);'));
+    assert.ok(!ctx.includes('window.setInterval('), 'DataContext must not start a periodic sync timer');
+    assert.ok(!ctx.includes('runAutoDeltaTick(false);'), 'No automatic delta sync may run in the background');
     assert.ok(
       ctx.includes('skipFinancialAndManualOps: true,\n      syncChannel: \'retry_technical\','),
-      'retryFailedOutboxOps must set skipFinancialAndManualOps: true and syncChannel: retry_technical'
+      'Technical retries must never send financial or manually queued operations'
     );
   });
 
