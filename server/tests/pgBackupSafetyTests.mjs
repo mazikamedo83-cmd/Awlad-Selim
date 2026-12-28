@@ -55,7 +55,7 @@ function makeMockRestorePool({ existingTables = [], failSetval = false } = {}) {
     queries,
     async query(sql) {
       const text = String(sql).trim();
-      if (text.includes('FROM information_schema.tables')) {
+      if (text.includes('current_database()')) return { rows: [{ database_name: actualDatabase }] };\n      if (text.includes('FROM information_schema.tables')) {
         return { rows: existingTables.map((table_name) => ({ table_name })) };
       }
       return { rows: [] };
@@ -138,7 +138,17 @@ try {
     );
   });
 
-  await test('7. strict restore rejects sequence setval failure and triggers ROLLBACK', async () => {
+  await test('7. clean restore refuses a confirmed name that differs from the actual PostgreSQL connection', async () => {
+    const file = makeSnapshotFile('wrong-actual-db.json', basePayload);
+    const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'], actualDatabase: 'tejarty_production' });
+    await assert.rejects(
+      () => restorePostgreSqlBackup({ pool, backupPath: file, mode: 'clean_restore', strict: true, allowCleanRestore: true, confirmDatabase: 'tejarty_test', targetDatabaseName: 'tejarty_test' }),
+      /اتصال PostgreSQL الفعلي لا يطابق/
+    );
+    assert.equal(pool.queries.length, 0, 'must refuse before reading schema or deleting rows');
+  });
+
+  await test('8. strict restore rejects sequence setval failure and triggers ROLLBACK', async () => {
     const file = makeSnapshotFile('bad-seq.json', basePayload);
     const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'], failSetval: true });
     await assert.rejects(
@@ -149,7 +159,7 @@ try {
     assert.ok(!pool.queries.some((q) => q.text === 'COMMIT'));
   });
 
-  await test('8. restore rejects invalid mode explicitly', async () => {
+  await test('9. restore rejects invalid mode explicitly', async () => {
     const file = makeSnapshotFile('bad-mode.json', basePayload);
     const pool = makeMockRestorePool({ existingTables: ['customers', 'invoices'] });
     await assert.rejects(
@@ -158,7 +168,7 @@ try {
     );
   });
 
-  await test('9. CLI rejects unknown cmd, unknown flag, and typo --mode without DB pool', async () => {
+  await test('10. CLI rejects unknown cmd, unknown flag, and typo --mode without DB pool', async () => {
     const cliPath = path.resolve('scripts/pg-backup-restore.mjs');
     const file = makeSnapshotFile('cli-valid.json', basePayload);
 
