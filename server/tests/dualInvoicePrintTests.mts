@@ -302,6 +302,26 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.equal((configuredHtml.match(/<th(?:\\s|>)/g) || []).length, 4);
 });
 
+await test('4b. Customer invoice prints negative credit balances instead of hiding them', () => {
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
+    subtotal: 30,
+    grandTotal: 30,
+    paidAmount: 30,
+    remainingAmount: 0,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, {
+    ...baseContext,
+    previousBalance: -75,
+    currentBalance: -45,
+  });
+  const html = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(html.includes('الرصيد السابق'));
+  assert.ok(html.includes('-75.00'));
+  assert.ok(html.includes('الرصيد الحالي بعد الفاتورة'));
+  assert.ok(html.includes('-45.00'));
+});
+
 await test('5. Rep preparation copy prints canonical customer price history in ascending price order; customer copy never exposes it', () => {
   const priceHistory = mapCustomerPriceHistoryToRepPrint({
     'p-1': [
