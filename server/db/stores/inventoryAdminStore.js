@@ -7831,7 +7831,7 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
         `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+         VALUES ($1,$2,$3,'customer_payment',$4,$5,$6,$7,'سداد قسط',$8,$9,$10,$11,$12,$13,$14,$15,$16,CAST($17 AS VARCHAR(64)),CAST($18 AS VARCHAR(64)),CAST($19 AS VARCHAR(32)),$20)`,
         [paymentTxId, paymentTxNo, dateStr, amt, cashboxId, cbRes.rows[0].name, nextCb, sched.customer_id, sched.customer_name, sched.invoice_id ? 'sales' : 'installment_schedule', sched.invoice_id || sched.id, sched.invoice_number || sched.schedule_number, `سداد قسط ${sched.schedule_number}`, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
     });
