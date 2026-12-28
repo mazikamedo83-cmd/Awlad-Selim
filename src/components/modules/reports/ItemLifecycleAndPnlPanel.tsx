@@ -588,7 +588,7 @@ export const ItemLifecycleAndPnlPanel: React.FC<ItemLifecycleAndPnlPanelProps> =
                 sortable: true,
                 sortValue: (lt) => lt.lossAmount,
                 exportValue: (lt) => -lt.lossAmount,
-                render: (lt) => <span className="font-mono font-black text-rose-700 tabular-nums">-{fmt(lt.lossAmount)}</span>,
+                render: (lt) => <span className="font-mono font-black text-rose-700 tabular-nums">{fmt(lt.lossAmount)}</span>,
               },
               {
                 key: 'reason',
