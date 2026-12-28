@@ -119,6 +119,9 @@ async function runTests() {
         pool,
         backupPath: snapshotPath,
         mode: 'clean_restore',
+        allowCleanRestore: true,
+        confirmDatabase: 'tejarty_restore_test',
+        targetDatabaseName: 'tejarty_restore_test',
       });
       assert.equal(cleanRes.ok, true);
       assert.equal(cleanRes.restoredRows, 3);
