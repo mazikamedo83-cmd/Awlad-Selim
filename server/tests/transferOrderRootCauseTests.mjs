@@ -28,6 +28,13 @@ async function test(name, fn) {
   }
 }
 
+await test('Settlement goods snapshot retains zero-balance products with opening, transfer-out or adjustment history in PostgreSQL and JSON', async () => {
+  const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
+  const source = fs.readFileSync(storePath, 'utf8');
+  const expected = '(st && (st.openingQty > 0 || st.receivedQty > 0 || st.purchasedQty > 0 || st.soldQty > 0 || st.inboundReturnQty > 0 || st.outboundReturnQty > 0 || st.transferOutQty > 0 || Math.abs(st.adjustedQty) > 0))';
+  assert.equal(source.split(expected).length - 1, 2, 'Both PostgreSQL and JSON goods snapshots must retain all movement-history categories');
+});
+
 async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
