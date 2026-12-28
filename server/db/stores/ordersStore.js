@@ -183,6 +183,7 @@ function sanitizeCustomerVisibleOrder(order) {
     linkedRepTransferNumber: _linkedRepTransferNumber,
     deliveryNotes: _deliveryNotes,
     deliveryProof: _deliveryProof,
+    deliveryRecipientName: _deliveryRecipientName,
     rejectionReason: _rejectionReason,
     statusHistory: _statusHistory,
     submittedByName: _submittedByName,
@@ -2742,6 +2743,7 @@ export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
   if (!['out_for_delivery', 'delivered', 'delivery_failed'].includes(targetStatus)) {
     throw new AppError(400, 'حالة التوصيل غير صالحة', 'INVALID_DELIVERY_STATUS');
   }
+  const deliveryRecipientName = String(payload.deliveryRecipientName || '').trim().slice(0, 120);
   const deliveryFailureReason = String(payload.deliveryFailureReason || '').trim();
   if (targetStatus === 'delivery_failed' && deliveryFailureReason.length < 3) {
     throw new AppError(400, 'يجب تسجيل سبب تعذر التسليم قبل حفظ الحالة', 'DELIVERY_FAILURE_REASON_REQUIRED');
@@ -2867,6 +2869,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const nextDeliveredAt = targetStatus === 'delivered' ? (freshOrd.delivered_at || now) : (freshOrd.delivered_at || null);
       const nextDeliveryNotes = deliveryFailureReason ? `تعذر التسليم: ${deliveryFailureReason}` : (deliveryNotes || freshOrd.delivery_notes || '');
       const nextDeliveryProof = deliveryProof || freshOrd.delivery_proof || null;
+      const nextDeliveryRecipientName = targetStatus === 'delivered' ? deliveryRecipientName : (freshOrd.delivery_recipient_name || '');
 
       await client.query(
         `UPDATE customer_item_orders
@@ -2876,11 +2879,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
              delivered_at = $4,
              delivery_notes = $5,
              delivery_proof = $6,
-             collected_amount = $7,
-             remaining_amount = $8,
+             delivery_recipient_name = $7,
+             collected_amount = $8,
+             remaining_amount = $9,
              version = COALESCE(version, 1) + 1,
-             updated_at = $9
-         WHERE id = $10`,
+             updated_at = $10
+         WHERE id = $11`,
         [
           targetStatus,
           nextDeliveryRepId,
@@ -2888,6 +2892,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
           nextDeliveredAt,
           nextDeliveryNotes,
           nextDeliveryProof,
+          nextDeliveryRecipientName,
           nextCollected,
           nextRemaining,
           now,
@@ -3018,8 +3023,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       ord.deliveryRepId = rep.id;
       ord.deliveryRepName = rep.name;
     }
-    if (targetStatus === 'delivered' && !ord.deliveredAt) {
-      ord.deliveredAt = now;
+    if (targetStatus === 'delivered') {
+      if (!ord.deliveredAt) ord.deliveredAt = now;
+      ord.deliveryRecipientName = deliveryRecipientName || undefined;
     }
     if (deliveryFailureReason) ord.deliveryNotes = `تعذر التسليم: ${deliveryFailureReason}`;
     else if (deliveryNotes) ord.deliveryNotes = deliveryNotes;
