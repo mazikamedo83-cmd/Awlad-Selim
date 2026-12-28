@@ -4313,7 +4313,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       .filter((o) =>
         rep
           ? o.deliveryRepId === rep.id
-          : ['rep_assigned', 'preparing', 'out_for_delivery', 'delivered', 'collected'].includes(o.status)
+          : ['rep_assigned', 'preparing', 'out_for_delivery', 'delivered', 'delivery_failed', 'collected'].includes(o.status)
       )
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [data.customerItemOrders, rep]);
