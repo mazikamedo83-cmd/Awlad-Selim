@@ -195,7 +195,7 @@ async function runSuiteForMode(mode) {
   assert.equal(bank1.currentBalance, 0, 'New bank accounts must start at zero');
 
   const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
-  assert.equal(initialTotal, 55000);
+  assert.equal(initialTotal, 50000, 'Only the preserved historical cashbox balance contributes; new accounts start at zero');
 
   // TEST 1 & 2 (Req 6): Transfer 10,000 EGP between 2 cashboxes — retired cb-in-transit; settles atomically on manual confirm receipt
   const trf1 = await createTreasuryTransfer(
@@ -217,7 +217,7 @@ async function runSuiteForMode(mode) {
   assert.equal(await getAccountBal(mode, cbA.id), 50000);
   assert.equal(await getAccountBal(mode, cbB.id), 0);
   const midReport = await getTreasuryReports(ADMIN);
-  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 55000, 'Pending transfer must preserve total company funds');
+  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 50000, 'Pending transfer must preserve total company funds');
   console.log('  [PASS] 1 & 2. Pending transfer preserves balances without posting to retired cb-in-transit');
 
   // Confirm receipt of trf1 — performs direct atomic double-entry source -> target
