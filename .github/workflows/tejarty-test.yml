@@ -36,8 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tejarty-one-workflow-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('tejarty-one-workflow-{0}-{1}', github.ref, inputs.task) || format('tejarty-one-workflow-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   verify_all:
