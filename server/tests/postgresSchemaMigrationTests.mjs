@@ -58,6 +58,12 @@ console.log('=== Shared PostgreSQL Schema & Migration Verification (Fresh + Idem
     .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS brand_id[^\n]*\n/g, '')
     .replace(/ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_level[^\n]*\n/g, '')
     .replace(/ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS target_brand_ids[^\n]*\n/g, '')
+    // Simulate a database whose base schema predates the transfer-linkage columns.
+    .replace(/,\s*linked_rep_transfer_id VARCHAR\(64\)/g, '')
+    .replace(/,\s*linked_rep_transfer_number VARCHAR\(64\)/g, '')
+    .replace(/ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_id[^\n]*\n/g, '')
+    .replace(/ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_number[^\n]*\n/g, '')
+    .replace(/CREATE INDEX IF NOT EXISTS idx_financial_transactions_linked_rep_transfer[\s\S]*?;\n/g, '')
     .replace(/DO \$\$[\s\S]*?\$\$;/g, '');
 
   const upgMem = newDb({ autoCreateForeignKeyIndices: true });
@@ -69,6 +75,9 @@ console.log('=== Shared PostgreSQL Schema & Migration Verification (Fresh + Idem
   );
   await upgPool.query(`INSERT INTO warehouses (id, code, name) VALUES ('WH-MIG-1', 'WM1', 'مخزن الترقية')`);
   await upgPool.query(`INSERT INTO cashboxes (id, name, current_balance) VALUES ('CB-MIG-1', 'خزينة الترقية', 5000.00)`);
+  await upgPool.query(`INSERT INTO financial_transactions
+    (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, created_by)
+    VALUES ('FT-MIG-1', 'FT-MIG-1', '2026-02-01', 'receipt', 25, 'CB-MIG-1', 'خزينة الترقية', 5025, 'admin')`);
   await upgPool.query(
     `INSERT INTO products (id, code, name, category, base_unit, purchase_price, selling_price, stock_per_warehouse) VALUES ('PRD-MIG-1', 'PM1', 'منتج قبل الترقية', 'مقرمشات', 'كرتونة', 72.00, 90.00, '{"WH-MIG-1": 14.5}'::jsonb)`
   );
@@ -108,6 +117,14 @@ console.log('=== Shared PostgreSQL Schema & Migration Verification (Fresh + Idem
   assert.equal(Number(preservedProd.rows[0]?.stock_per_warehouse?.['WH-MIG-1']), 14.5);
   const preservedInv = await upgPool.query(`SELECT grand_total FROM invoices WHERE id = 'INV-MIG-1'`);
   assert.equal(Number(preservedInv.rows[0]?.grand_total), 900);
+  const preservedFinancial = await upgPool.query(`SELECT amount, linked_rep_transfer_id, linked_rep_transfer_number FROM financial_transactions WHERE id = 'FT-MIG-1'`);
+  assert.equal(Number(preservedFinancial.rows[0]?.amount), 25);
+  assert.equal(preservedFinancial.rows[0]?.linked_rep_transfer_id, null);
+  assert.equal(preservedFinancial.rows[0]?.linked_rep_transfer_number, null);
+  await upgPool.query(`UPDATE financial_transactions SET linked_rep_transfer_id = 'TR-MIG-1', linked_rep_transfer_number = 'TR-001' WHERE id = 'FT-MIG-1'`);
+  const linkedFinancial = await upgPool.query(`SELECT linked_rep_transfer_id, linked_rep_transfer_number FROM financial_transactions WHERE id = 'FT-MIG-1'`);
+  assert.equal(linkedFinancial.rows[0]?.linked_rep_transfer_id, 'TR-MIG-1');
+  assert.equal(linkedFinancial.rows[0]?.linked_rep_transfer_number, 'TR-001');
 
   await upgPool.query(`INSERT INTO suppliers (id, code, name) VALUES ('SUP-M1', 'SM-1', 'شركة التوريد')`);
   await upgPool.query(`INSERT INTO marketing_collections (id, name, slug, is_active) VALUES ('COL-M1', 'قسم الشيبسي', 'chips', TRUE)`);
