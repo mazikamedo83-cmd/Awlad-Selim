@@ -186,6 +186,16 @@
 - Tests have not been run; visual print verification remains pending.
 
 
+## 2026-12-28 — Project-wide positive-only numeric display
+
+- Centralized the display rule in `formatLocaleNumber`: finite values are rendered as non-negative magnitudes. This affects financial amounts across finance, customer/supplier statements, cashboxes, representative custody and transfers, reports, purchase/sales screens, owner accounts, and customer payment plans wherever the shared formatter is used.
+- Kept transaction direction and semantic labels in their surrounding UI (for example collections/payments, deposits/withdrawals, customer debt/customer credit, supplier payable/advance, and incoming/outgoing custody rows); the change does not alter stored values, calculations, sorting, APIs, or accounting signs.
+- Removed an explicit minus prefix from the below-cost/loss amount display; the loss category/column supplies the meaning.
+- Updated legacy dual-invoice print summary fields to use the same positive-magnitude formatter, in addition to the newer customer/representative print totals.
+- Added regression assertions that negative values format identically to their positive magnitudes.
+- Commits: `3b637421689bc32f109ee9ce6f7cd8a5b7deabdf`, `97f4ad66e819102a65109c83901d55aedc311332`, `6d1e333a77aa0aeef2075c580a5658f570fdffdc`, `341c2a80207eeb18318d3a6d81cedbb4d13da3f4`.
+- This is a broad shared-display rule, not yet a claim that every custom renderer/export/PDF or externally generated report has been audited. No test suite, PostgreSQL integration test, build, or print hardware test has been run.
+
 ## 2026-12-28 — Positive-only financial amounts in dual invoice printing
 
 - Updated the shared invoice-print financial formatter so every displayed financial amount in the representative and customer invoice totals is rendered as a non-negative magnitude; accounting values and their stored signs are not modified.
