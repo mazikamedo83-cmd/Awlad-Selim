@@ -118,7 +118,7 @@ export function getClientIp(req) {
 export function checkLoginRateLimit(req, res, next) {
   hydrateRateLimitsFromDisk();
   const ip = getClientIp(req);
-  const username = String(req.body?.username || '').trim().toLowerCase();
+  const username = String(req.body?.username || '').trim().toLowerCase().slice(0, 128);
   const key = `${ip}::${username}`;
   const now = Date.now();
   let entry = failedLoginMap.get(key);
@@ -146,7 +146,7 @@ export function checkLoginRateLimit(req, res, next) {
 
 export async function recordLoginFailure(req, username) {
   hydrateRateLimitsFromDisk();
-  const key = req._rateLimitKey || `${getClientIp(req)}::${String(username || '').toLowerCase()}`;
+  const key = req._rateLimitKey || `${getClientIp(req)}::${String(username || '').trim().toLowerCase().slice(0, 128)}`;
   const now = Date.now();
   let entry = failedLoginMap.get(key);
   if (!entry || now - entry.firstAttemptAt >= RATE_WINDOW_MS) {
