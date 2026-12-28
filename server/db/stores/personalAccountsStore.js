@@ -103,226 +103,7 @@ export async function createPersonalAccount(payload, actor) {
         [id, ownerName, accountName, payload.description || '', openingBalance, payload.status || 'active', payload.notes || '', actor.fullName, now]
       );
       if (openingBalance !== 0) {
-        const seqRes = await client.query(`SELECT nextval('seq_owner_tx_no') AS n`);
-        const txNo = `OTX-${String(seqRes.rows[0].n).padStart(5, '0')}`;
-        await client.query(
-          `INSERT INTO owner_transactions (id, tx_number, account_id, account_name, owner_name, type, amount, date, cashbox_id, cashbox_name, balance_before, balance_after, notes, reason, status, created_by_user_id, created_by, created_at)
-           VALUES ($1,$2,$3,$4,$5,'opening_balance',$6,$7,NULL,'',0,$6,'رصيد افتتاحي للحساب الشخصي','تأسيس الحساب','active',$8,$9,$10)`,
-          [generateServerId('OTX'), txNo, id, accountName, ownerName, openingBalance, dateStr, actor.id, actor.fullName, now]
-        );
-      }
-      const res = await client.query('SELECT * FROM owner_accounts WHERE id = $1', [id]);
-      return mapPgAccount(res.rows[0]);
-    });
-
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `إنشاء حساب شخصي للمالك (${ownerName} - ${accountName})`,
-      module: 'الحسابات الشخصية للملاك',
-      recordId: id,
-      newValues: { ownerName, accountName, openingBalance },
-    });
-    return account;
-  }
-
-  const account = await withJsonTransaction((db) => {
-    const acc = {
-      id,
-      ownerName,
-      accountName,
-      description: payload.description || '',
-      openingBalance,
-      currentBalance: openingBalance,
-      status: payload.status || 'active',
-      notes: payload.notes || '',
-      createdBy: actor.fullName,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.ownerAccounts.unshift(acc);
-    if (openingBalance !== 0) {
-      const seq = nextJsonSequence(db, 'ownerTxNo', db.ownerTransactions, 'txNumber', /^OTX-(\d+)$/i);
-      db.ownerTransactions.unshift({
-        id: generateServerId('OTX'),
-        txNumber: `OTX-${String(seq).padStart(5, '0')}`,
-        accountId: id,
-        accountName,
-        ownerName,
-        type: 'opening_balance',
-        amount: openingBalance,
-        date: dateStr,
-        balanceBefore: 0,
-        balanceAfter: openingBalance,
-        notes: 'رصيد افتتاحي للحساب الشخصي',
-        reason: 'تأسيس الحساب',
-        status: 'active',
-        createdByUserId: actor.id,
-        createdBy: actor.fullName,
-        createdAt: now,
-      });
-    }
-    return acc;
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إنشاء حساب شخصي للمالك (${ownerName} - ${accountName})`,
-    module: 'الحسابات الشخصية للملاك',
-    recordId: id,
-    newValues: { ownerName, accountName, openingBalance },
-  });
-  return account;
-}
-
-export async function updatePersonalAccount(id, updates, actor) {
-  const now = nowIso();
-  if (await isPgMode()) {
-    const account = await withTransaction(async (client) => {
-      const existing = await client.query('SELECT * FROM owner_accounts WHERE id = $1 FOR UPDATE', [id]);
-      if (!existing.rows[0]) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
-      const cur = existing.rows[0];
-      await client.query(
-        `UPDATE owner_accounts SET owner_name=$1, account_name=$2, description=$3, status=$4, notes=$5, updated_at=$6 WHERE id=$7`,
-        [
-          updates.ownerName ?? cur.owner_name,
-          updates.accountName ?? cur.account_name,
-          updates.description ?? cur.description,
-          updates.status ?? cur.status,
-          updates.notes ?? cur.notes,
-          now,
-          id,
-        ]
-      );
-      const next = await client.query('SELECT * FROM owner_accounts WHERE id = $1', [id]);
-      return mapPgAccount(next.rows[0]);
-    });
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تحديث بيانات الحساب الشخصي (${account.accountName})`,
-      module: 'الحسابات الشخصية للملاك',
-      recordId: id,
-      newValues: updates,
-    });
-    return account;
-  }
-
-  const account = await withJsonTransaction((db) => {
-    const idx = db.ownerAccounts.findIndex((a) => a.id === id);
-    if (idx === -1) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
-    const cur = db.ownerAccounts[idx];
-    db.ownerAccounts[idx] = {
-      ...cur,
-      ownerName: updates.ownerName ?? cur.ownerName,
-      accountName: updates.accountName ?? cur.accountName,
-      description: updates.description ?? cur.description,
-      status: updates.status ?? cur.status,
-      notes: updates.notes ?? cur.notes,
-      id,
-      currentBalance: cur.currentBalance, // balance is only modified via ledger transactions
-      updatedAt: now,
-    };
-    return db.ownerAccounts[idx];
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `تحديث بيانات الحساب الشخصي (${account.accountName})`,
-    module: 'الحسابات الشخصية للملاك',
-    recordId: id,
-    newValues: updates,
-  });
-  return account;
-}
-
-export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
-  const type = String(payload.type || '').trim();
-  const rawAmt = Number(payload.amount || 0);
-  if (!Number.isFinite(rawAmt) || rawAmt === 0) {
-    throw new AppError(400, 'يرجى إدخال مبلغ صحيح للحركة الشخصية', 'INVALID_AMOUNT');
-  }
-  if (type !== 'adjustment' && rawAmt < 0) {
-    throw new AppError(400, 'المبلغ يجب أن يكون موجباً', 'INVALID_AMOUNT');
-  }
-  if (type === 'adjustment') {
-    if (actor.role !== 'admin' && !actor.permissions?.canApprovePersonalAdjustment) {
-      throw new AppError(403, 'تحتاج لصلاحية اعتماد تسوية حساب المالك لتسجيل قيد تسوية', 'FORBIDDEN_ADJUSTMENT');
-    }
-    if (!String(payload.reason || payload.notes || '').trim()) {
-      throw new AppError(400, 'يجب كتابة سبب واضح لعملية التسوية الشخصية', 'REASON_REQUIRED');
-    }
-  }
-
-  const delta = getTxDelta(type, rawAmt);
-  const absAmt = round2(Math.abs(rawAmt));
-  const dateStr = payload.date || todayIso();
-  const notes = String(payload.notes || '').trim();
-  const reason = String(payload.reason || '').trim();
-  const cashboxId = type === 'adjustment' ? null : (payload.cashboxId || null);
-  const cleanIdem = idempotencyKey ? String(idempotencyKey).trim() : null;
-  const now = nowIso();
-  const txId = generateServerId('OTX');
-
-  if (await isPgMode()) {
-    const result = await withTransaction(async (client) => {
-      if (cleanIdem) {
-        const dup = await client.query('SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1', [cleanIdem]);
-        if (dup.rows[0]) {
-          return { deduplicated: true, transaction: dup.rows[0].response_json.transaction, account: dup.rows[0].response_json.account };
-        }
-      }
-
-      const accRes = await client.query('SELECT * FROM owner_accounts WHERE id = $1 FOR UPDATE', [accountId]);
-      const acc = accRes.rows[0];
-      if (!acc) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
-      if (acc.status !== 'active') throw new AppError(409, 'هذا الحساب الشخصي موقوف ولا يقبل حركات جديدة', 'ACCOUNT_SUSPENDED');
-
-      let cbName = '';
-      if (cashboxId) {
-        const cbRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [cashboxId]);
-        const cb = cbRes.rows[0];
-        if (!cb) throw new AppError(404, 'الخزينة المرتبطة غير موجودة', 'CASHBOX_NOT_FOUND');
-        cbName = cb.name;
-        const cbCur = Number(cb.current_balance || 0);
-        if ((type === 'personal_withdrawal' || type === 'personal_expense') && cbCur < absAmt) {
-          throw new AppError(409, `رصيد الخزينة (${cb.name}) غير كافٍ للسحب الشخصي`, 'INSUFFICIENT_CASHBOX');
-        }
-        const cbNext = round2(cbCur + delta);
-        await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [cbNext, cashboxId]);
-        const actorCtx = await resolveActorIdentityPgTx(client, actor);
-        await client.query(
-          `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'owner_account',$10,$11,'manual',$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-          [
-            generateServerId('FT'),
-            `OWN-${Date.now().toString().slice(-6)}`,
-            dateStr,
-            delta >= 0 ? 'deposit' : 'withdrawal',
-            absAmt,
-            cashboxId,
-            cbName,
-            cbNext,
-            type === 'personal_deposit' ? 'إيداع شخصي للمالك' : type === 'personal_expense' ? 'مصروف شخصي للمالك' : 'مسحوبات شخصية للمالك',
-            accountId,
-            `${acc.owner_name} (${acc.account_name})`,
-            txId,
-            `${type === 'personal_deposit' ? 'إيداع شخصي' : type === 'personal_expense' ? 'مصروف شخصي' : 'سحب شخصي'} - ${acc.account_name}`,
-            notes,
-            actor.id,
-            actor.fullName,
-            actorCtx.actorIdentityId || null,
-            actorCtx.actorEmployeeId || null,
-            actorCtx.actingRole || actor.role || null,
-            now,
-          ]
-        );
-      }
-
-      const seqRes = await client.query(`SELECT nextval('seq_owner_tx_no') AS n`);
-      const txNumber = `OTX-${String(seqRes.rows[0].n).padStart(5, '0')}`;
-      const balBefore = Number(acc.current_balance || 0);
+        const balBefore = Number(acc.current_balance || 0);
       const balAfter = round2(balBefore + delta);
 
       await client.query('UPDATE owner_accounts SET current_balance = $1, updated_at = $2 WHERE id = $3', [balAfter, now, accountId]);
@@ -377,6 +158,12 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
     if (!acc) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
     if (acc.status !== 'active') throw new AppError(409, 'هذا الحساب الشخصي موقوف ولا يقبل حركات جديدة', 'ACCOUNT_SUSPENDED');
 
+    const seq = nextJsonSequence(db, 'ownerTxNo', db.ownerTransactions, 'txNumber', /^OTX-(\d+)$/i);
+    const txNumber = 'OTX-' + String(seq).padStart(5, '0');
+
+      const seqRes = await client.query(`SELECT nextval('seq_owner_tx_no') AS n`);
+      const txNumber = 'OTX-' + String(seqRes.rows[0].n).padStart(5, '0');
+
     let cbName = '';
     if (cashboxId) {
       const cb = db.cashboxes.find((c) => c.id === cashboxId);
@@ -397,8 +184,9 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
         balanceAfter: cb.currentBalance,
         amount: absAmt,
         category: type === 'personal_deposit' ? 'إيداع شخصي للمالك' : type === 'personal_expense' ? 'مصروف شخصي للمالك' : 'مسحوبات شخصية للمالك',
-        relatedDocType: 'manual',
+        relatedDocType: 'owner_transaction',
         relatedDocId: txId,
+        relatedDocNumber: txNumber,
         partyId: acc.id,
         partyName: `${acc.ownerName} (${acc.accountName})`,
         description: `${type === 'personal_deposit' ? 'إيداع شخصي' : type === 'personal_expense' ? 'مصروف شخصي' : 'سحب شخصي'} - ${acc.accountName}`,
@@ -412,8 +200,6 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
       });
     }
 
-    const seq = nextJsonSequence(db, 'ownerTxNo', db.ownerTransactions, 'txNumber', /^OTX-(\d+)$/i);
-    const txNumber = `OTX-${String(seq).padStart(5, '0')}`;
     const balBefore = Number(acc.currentBalance || 0);
     const balAfter = round2(balBefore + delta);
     acc.currentBalance = balAfter;
