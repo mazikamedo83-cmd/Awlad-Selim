@@ -14,7 +14,7 @@ import { ChangePasswordModal } from './components/modules/auth/ChangePasswordMod
 import { AccountSwitcherModal } from './components/modules/auth/AccountSwitcherModal';
 import { Header } from './components/layout/Header';
 import { Sidebar, NavItemKey } from './components/layout/Sidebar';
-import { ShieldAlert, AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { ShieldAlert, AlertCircle, CheckCircle2, X, Smartphone } from 'lucide-react';
 import { UserPermissions, CashOperationType } from './types';
 
 // Views
@@ -181,6 +181,7 @@ const MainAppContent: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth < 768 || isNativeCapacitor() : false
   );
   const [isSectionsOpen, setIsSectionsOpen] = useState<boolean>(true);
+  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [cashOpModal, setCashOpModal] = useState<{ open: boolean; mode: CashOperationType }>({
     open: false,
@@ -824,6 +825,48 @@ const MainAppContent: React.FC = () => {
 
       {renderMapsQuotaBanner()}
       {renderFloatingPairingBanner()}
+
+      {isWindowsDesktop && isAuthenticated && currentUser && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsMobilePreviewOpen((open) => !open)}
+            className="fixed bottom-5 right-5 z-[90] h-11 px-4 rounded-full bg-[var(--tejarty-royal-700)] text-white shadow-xl flex items-center gap-2 text-xs font-black hover:brightness-110"
+            aria-label={isMobilePreviewOpen ? t('إغلاق معاينة الموبايل') : t('فتح معاينة الموبايل')}
+          >
+            {isMobilePreviewOpen ? <X className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+            {isMobilePreviewOpen ? t('إغلاق المعاينة') : t('معاينة الموبايل')}
+          </button>
+          {isMobilePreviewOpen && (
+            <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
+              <div className="w-full max-w-[430px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
+                <div className="w-full flex items-center justify-between text-white text-xs font-bold px-2">
+                  <span>{t('معاينة تفاعلية —')} {currentUser.name || currentUser.username || currentUser.role}</span>
+                  <button type="button" onClick={() => setIsMobilePreviewOpen(false)} className="p-2 rounded-full bg-white/15 hover:bg-white/25" aria-label={t('إغلاق')}><X className="w-4 h-4" /></button>
+                </div>
+                <div className="relative flex-1 min-h-0 w-full max-w-[390px] bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden">
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 z-[80] w-24 h-4 rounded-b-xl bg-slate-900" />
+                  <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)]">
+                    {currentUser.role === 'customer' || currentUser.role === 'representative' ? (
+                      <MobilePortal />
+                    ) : (
+                      <StaffMobileShell
+                        currentPage={currentPage}
+                        onNavigate={(page) => setCurrentPage(page)}
+                        onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
+                      >
+                        {renderDbOrSyncAlert()}
+                        {renderActivePage()}
+                      </StaffMobileShell>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[10px] text-center text-white/85 max-w-[390px]">{t('المعاينة تستخدم الحساب الحالي وبياناته وصلاحياته؛ التفاعلات المتصلة بالخادم حقيقية وليست وضعًا تجريبيًا معزولًا.')}</p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
       {!isWindowsDesktop && (isMobileApp || isMobileViewport) ? (
         <StaffMobileShell
