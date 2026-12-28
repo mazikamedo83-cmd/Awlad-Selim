@@ -273,12 +273,15 @@ function canViewRepSettlementBatches(user) {
 function canAdminSettle(user) {
   if (!user || user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin' || user.role === 'manager') return true;
-  return [
-    'canApproveCustodySettlement',
-    'canApproveRepCustody',
-    'canManageCashboxes',
-    'canManageTransfers',
-  ].some((permission) => hasGranularPerm(user, permission));
+  const p = user.permissions || {};
+  return Boolean(
+    p.canApprove ||
+    p.canReceive ||
+    p.canManageTransfers ||
+    p.canManageReps ||
+    p.canManageCashboxes ||
+    p.canManageAccounts
+  );
 }
 
 /**
