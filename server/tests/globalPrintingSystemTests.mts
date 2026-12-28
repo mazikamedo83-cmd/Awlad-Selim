@@ -399,6 +399,48 @@ for (const r of renderers) {
   });
 }
 
+// 3b. Every role inherits the same page geometry while retaining role-specific content layout.
+test('Admin, rep, and customer share central print geometry without sharing their column layouts', () => {
+  const settings: any = makeSettings({
+    marginTopMm: 7,
+    marginBottomMm: 12,
+    marginRightMm: 4,
+    marginLeftMm: 5,
+    fontSizePx: 12,
+    headerFontSizePx: 19,
+  });
+  settings.extraSettings.dualInvoicePrintSettings.rep = {
+    ...settings.extraSettings.dualInvoicePrintSettings.rep,
+    marginTopMm: 1,
+    marginBottomMm: 2,
+    fontSizePx: 8,
+    columnWidthsPct: [8, 24, 14, 10, 10, 16, 18],
+  };
+  settings.extraSettings.dualInvoicePrintSettings.admin = {
+    ...settings.extraSettings.dualInvoicePrintSettings.customer,
+    marginTopMm: 3,
+    fontSizePx: 9,
+    columnWidthsPct: [50, 50],
+    customElements: [{ id: 'admin-only', label: 'خاص بالإدارة', enabled: true }],
+  };
+
+  const customer = resolveGlobalPrintConfig(settings, 'customer');
+  const rep = resolveGlobalPrintConfig(settings, 'rep');
+  const admin = resolveGlobalPrintConfig(settings, 'admin');
+
+  for (const roleConfig of [rep, admin]) {
+    assert.equal(roleConfig.marginTopMm, customer.marginTopMm);
+    assert.equal(roleConfig.marginBottomMm, customer.marginBottomMm);
+    assert.equal(roleConfig.marginRightMm, customer.marginRightMm);
+    assert.equal(roleConfig.marginLeftMm, customer.marginLeftMm);
+    assert.equal(roleConfig.fontSizePx, customer.fontSizePx);
+    assert.equal(roleConfig.headerFontSizePx, customer.headerFontSizePx);
+  }
+  assert.deepEqual(rep.layout.columnWidthsPct, [8, 24, 14, 10, 10, 16, 18]);
+  assert.deepEqual(admin.layout.columnWidthsPct, [50, 50]);
+  assert.equal(admin.layout.customElements.some((item: any) => item.id === 'admin-only'), false);
+});
+
 // 4. Customer consolidated invoice still strictly forbids individual item leaks & stays 4 columns
 test('Customer consolidated invoice stays strictly 4 columns with zero item/flavor/price leaks', () => {
   const html = buildCustomerConsolidatedHtml(dualBundle.customerInvoice, settingsA);
