@@ -594,12 +594,22 @@ CREATE TABLE IF NOT EXISTS financial_transactions (
   related_doc_type VARCHAR(32),
   related_doc_id VARCHAR(64),
   related_doc_number VARCHAR(64),
+  linked_rep_transfer_id VARCHAR(64),
+  linked_rep_transfer_number VARCHAR(64),
   description TEXT,
   notes TEXT,
   created_by VARCHAR(64) NOT NULL,
   created_by_user_id VARCHAR(64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Non-destructive upgrade: preserve existing financial rows while adding the
+-- transfer-order reference used by settlement-linked financial movements.
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_financial_transactions_linked_rep_transfer
+  ON financial_transactions(linked_rep_transfer_id)
+  WHERE linked_rep_transfer_id IS NOT NULL;
 
 -- 21. الشيكات (Cheques)
 CREATE TABLE IF NOT EXISTS cheques (
