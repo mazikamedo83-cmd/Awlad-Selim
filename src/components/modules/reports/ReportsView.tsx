@@ -915,7 +915,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       dateRangeText: `${t('من:', 'From:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى:', 'To:')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       summaryPairs: sumToExport && !isRepRole
         ? [
-            { label: t('ربح التقرير', 'Report Profit'), value: `${fmtMoney(sumToExport.reportProfit)} ${currency}`, highlight: true },
+            { label: sumToExport.reportProfit < -0.005 ? t('خسارة التقرير', 'Report Loss') : t('ربح التقرير', 'Report Profit'), value: `${fmtMoney(sumToExport.reportProfit)} ${currency}`, highlight: true },
             { label: t('مرحّل من الأمس', 'Carried Forward'), value: `${fmtMoney(sumToExport.carriedFromYesterday)} ${currency}` },
             { label: t('رصيد التقرير', 'Report Balance'), value: `${fmtMoney(sumToExport.reportBalance)} ${currency}` },
             { label: t('رصيد اليوم', 'Today Balance'), value: `${fmtMoney(sumToExport.drawerBalance)} ${currency}` },
@@ -2076,7 +2076,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">{fmtMoney(m.netCogs)}</strong>
                       </div>
                       <div className="col-span-2 sm:col-span-2">
-                        <span className="text-slate-500 dark:text-slate-400">{t('الربح:', 'Profit:')} </span>
+                        <span className="text-slate-500 dark:text-slate-400">{m.netProfit < -0.005 ? t('الخسارة:', 'Loss:') : t('الربح:', 'Profit:')} </span>
                         <strong className={`font-mono tabular-nums ${m.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                           {fmtMoney(m.netProfit)} ({m.profitMarginPct}%)
                         </strong>
@@ -2096,7 +2096,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         {!isRepRole ? (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 min-w-0 sm:min-w-[280px]">
             <div className="bg-white dark:bg-[#0E1C36] border border-slate-300 dark:border-[#21375C] rounded px-2.5 py-1 text-center">
-              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{t('ربح التقرير', 'Report Profit')}</span>
+              <span className="block text-[10px] font-bold text-slate-600 dark:text-[#97AECE]">{(summary?.reportProfit ?? 0) < -0.005 ? t('خسارة التقرير', 'Report Loss') : t('ربح التقرير', 'Report Profit')}</span>
               <strong className={`text-xs sm:text-sm font-black font-mono tabular-nums ${(summary?.reportProfit ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                 {fmtMoney(summary?.reportProfit)}
                 <span className="text-[10px] text-slate-500 dark:text-[#97AECE] ms-1">({summary?.reportProfitPercent ?? 0}%)</span>
