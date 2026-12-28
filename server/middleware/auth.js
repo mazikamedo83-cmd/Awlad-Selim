@@ -66,6 +66,8 @@ function hydrateRateLimitsFromDisk() {
   if (!filePath) return;
   try {
     if (!fs.existsSync(filePath)) return;
+    const fileStat = fs.lstatSync(filePath);
+    if (!fileStat.isFile() || fileStat.isSymbolicLink()) return;
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     const now = Date.now();
@@ -103,8 +105,13 @@ function persistRateLimitsToDisk() {
     }
     const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) return;
-    const tmp = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(obj), 'utf8');
+    const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    try {
+      fs.chmodSync(tmp, 0o600);
+    } catch {
+      // Best-effort permission hardening on filesystems without POSIX modes.
+    }
     fs.renameSync(tmp, filePath);
   } catch {
     // Non-fatal in read-only or ephemeral test environments
