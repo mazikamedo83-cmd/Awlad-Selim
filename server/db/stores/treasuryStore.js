@@ -2017,7 +2017,12 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       }
       if (clientUuid) {
         const dupRow = await client.query(`SELECT * FROM treasury_transfers WHERE client_uuid = $1 LIMIT 1`, [clientUuid]);
-        if (dupRow.rows[0]) return mapPgTransfer(dupRow.rows[0]);
+        if (dupRow.rows[0]) {
+          if (String(dupRow.rows[0].executed_by_user_id || '') !== String(actor?.id || '')) {
+            throw new AppError(409, 'معرّف التحويل مستخدم بالفعل بواسطة مستخدم آخر', 'CLIENT_UUID_CONFLICT');
+          }
+          return mapPgTransfer(dupRow.rows[0]);
+        }
       }
 
       const repProfile = await resolveRepProfilePg(client, actor);
@@ -2280,7 +2285,12 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
     }
     if (clientUuid) {
       const dup = db.treasuryTransfers.find((t) => t.clientUuid === clientUuid);
-      if (dup) return dup;
+      if (dup) {
+        if (String(dup.executedByUserId || '') !== String(actor?.id || '')) {
+          throw new AppError(409, 'معرّف التحويل مستخدم بالفعل بواسطة مستخدم آخر', 'CLIENT_UUID_CONFLICT');
+        }
+        return dup;
+      }
     }
 
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
