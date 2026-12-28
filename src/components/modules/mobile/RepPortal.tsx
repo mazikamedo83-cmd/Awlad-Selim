@@ -4341,8 +4341,21 @@ export const RepPortal: React.FC<RepPortalProps> = ({
 
   const handleDeliveryFailure = async (ord: CustomerItemOrderRequest) => {
     if (isUpdatingDelivery) return;
-    const reason = window.prompt(t('اكتب سبب تعذر تسليم الطلب للعميل:', 'Enter why this order could not be delivered:'))?.trim();
-    if (!reason) return;
+    const reasonChoice = window.prompt(t('اختر سبب تعذر التسليم:\\n1- العميل غير موجود\\n2- العميل رفض الطلب\\n3- العميل طلب التأجيل\\n4- العنوان غير صحيح\\n5- سبب آخر', 'Choose delivery failure reason:\\n1- Customer unavailable\\n2- Customer refused\\n3- Customer requested postponement\\n4- Incorrect address\\n5- Other'), '1')?.trim();
+    if (!reasonChoice) return;
+    const reasons: Record<string, string> = {
+      '1': t('العميل غير موجود', 'Customer unavailable'),
+      '2': t('العميل رفض الطلب', 'Customer refused the order'),
+      '3': t('العميل طلب التأجيل', 'Customer requested postponement'),
+      '4': t('العنوان غير صحيح', 'Incorrect address'),
+    };
+    const reason = reasonChoice === '5'
+      ? window.prompt(t('اكتب تفاصيل سبب التعذر:', 'Describe the reason:'))?.trim() || ''
+      : reasons[reasonChoice] || '';
+    if (!reason) {
+      setFeedback({ type: 'error', text: t('اختر سبباً صحيحاً واكتب التفاصيل عند اختيار سبب آخر.', 'Choose a valid reason and provide details for Other.') });
+      return;
+    }
     if (reason.length < 3) {
       setFeedback({ type: 'error', text: t('سبب الرفض يجب أن يكون 3 أحرف على الأقل.', 'Please enter a reason of at least 3 characters.') });
       return;
