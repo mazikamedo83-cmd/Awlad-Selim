@@ -218,6 +218,11 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
   }, [isOpen, transferId, loadLedger]);
 
   const fmtMoney = (v?: number) => `${formatLocaleNumber(Number(v || 0))} ${t(currency)}`;
+  const relatedDocLabel = (row: Record<string, unknown>) => {
+    const number = String(row.relatedDocNumber || row.relatedInvoiceNumber || row.linkedExpenseIncomeId || '').trim();
+    const type = String(row.relatedDocType || '').trim();
+    return number ? t(`مستند مرتبط: ${type ? type + ' ' : ''}${number}`, `Linked document: ${type ? type + ' ' : ''}${number}`) : '';
+  };
 
   const handleExportExcel = () => {
     if (!data) return;
@@ -630,7 +635,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                                   <td className="p-2 font-bold">{t('تحويل خزينة/عهدة', 'Treasury Transfer')}</td>
                                   <td className="p-2 font-mono">{String(row.transferNumber || '')}</td>
                                   <td className="p-2 font-mono">{String(row.transferDate || '')}</td>
-                                  <td className="p-2">{String(row.notes || row.transferType || '')}</td>
+                                  <td className="p-2">{[String(row.notes || row.transferType || ''), relatedDocLabel(row)].filter(Boolean).join(' — ')}</td>
                                   <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
                                   <td className="p-2 text-center">{String(row.status || '')}</td>
                                 </tr>
@@ -641,7 +646,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                                 <td className="p-2 font-bold">{t('دفتر العهدة المالية', 'Custody Ledger')}</td>
                                 <td className="p-2 font-mono">{String(row.entryNumber || '')}</td>
                                 <td className="p-2 font-mono">{String(row.entryDate || '')}</td>
-                                <td className="p-2">{`${String(row.entryType || '')} ${row.notes ? `- ${String(row.notes)}` : ''}`}</td>
+                                <td className="p-2">{[`${String(row.entryType || '')} ${row.notes ? `- ${String(row.notes)}` : ''}`, relatedDocLabel(row)].filter(Boolean).join(' — ')}</td>
                                 <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
                                 <td className="p-2 text-center">{String(row.direction || '')}</td>
                               </tr>
@@ -702,7 +707,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                                 <td className="p-2 font-mono">{String(row.voucherNumber || '')}</td>
                                 <td className="p-2 font-bold">{String(row.category || '')}</td>
                                 <td className="p-2 font-mono">{String(row.date || '')}</td>
-                                <td className="p-2">{String(row.notes || '')}</td>
+                                <td className="p-2">{[String(row.notes || ''), relatedDocLabel(row)].filter(Boolean).join(' — ')}</td>
                                 <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(row.amount || 0))}</td>
                                 <td className="p-2 text-center">{t('مرحل', 'Posted')}</td>
                               </tr>
@@ -711,7 +716,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                                 <td className="p-2 font-mono">{String(row.expenseNumber || '')}</td>
                                 <td className="p-2 font-bold">{String(row.category || '')}</td>
                                 <td className="p-2 font-mono">{String(row.expenseDate || '')}</td>
-                                <td className="p-2">{String(row.description || '')}</td>
+                                <td className="p-2">{[String(row.description || ''), relatedDocLabel(row)].filter(Boolean).join(' — ')}</td>
                                 <td className="p-2 text-left font-bold text-rose-700">{fmtMoney(Number(row.amount || 0))}</td>
                                 <td className="p-2 text-center">{String(row.status || '')}</td>
                               </tr>
@@ -880,7 +885,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                                 <td className="p-2 font-bold">{t('تسوية مالية', 'Financial Settlement')} ({String(row.settlementType || '')})</td>
                                 <td className="p-2 font-mono">{String(row.settlementNumber || '')}</td>
                                 <td className="p-2 font-mono">{String(row.settlementDate || '')}</td>
-                                <td className="p-2">{String(row.reason || row.notes || '')}</td>
+                                <td className="p-2">{[String(row.reason || row.notes || ''), relatedDocLabel(row)].filter(Boolean).join(' — ')}</td>
                                 <td className="p-2 text-left font-bold">{fmtMoney(Number(row.amount || 0))}</td>
                                 <td className="p-2 text-center">{String(row.status || '')}</td>
                               </tr>
@@ -918,7 +923,7 @@ export const TransferOrderLedgerModal: React.FC<TransferOrderLedgerModalProps> =
                           <td className="p-2 font-mono">{String(tx.transactionNumber || '')}</td>
                           <td className="p-2 font-mono">{String(tx.date || '')}</td>
                           <td className="p-2">{String(tx.cashboxName || '')}</td>
-                          <td className="p-2">{String(tx.description || '')}</td>
+                          <td className="p-2">{[String(tx.description || ''), relatedDocLabel(tx)].filter(Boolean).join(' — ')}</td>
                           <td className="p-2 text-left font-bold">{fmtMoney(Number(tx.amount || 0))}</td>
                         </tr>
                       ))}
