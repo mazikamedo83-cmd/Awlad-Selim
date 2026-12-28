@@ -220,8 +220,7 @@ async function runSuite(modeName, setupFn) {
       );
       assert.equal(resolveRes.status, 200);
       assert.equal(resolveRes.json.assigned, true);
-      assert.equal(resolveRes.json.route.id, routeA.id);
-      assert.equal(resolveRes.json.route.name, 'خط قطاع الشمال التجاري');
+      assert.equal('route' in resolveRes.json, false, 'Public resolver must not disclose route identity');
 
       const regRes = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
@@ -240,7 +239,7 @@ async function runSuite(modeName, setupFn) {
       assert.equal(regRes.status, 201, JSON.stringify(regRes.json));
       assert.equal(regRes.json.pendingActivation, true);
       assert.equal(regRes.json.routeInfo?.assigned, true);
-      assert.equal(regRes.json.routeInfo?.route?.id, routeA.id);
+      assert.equal(regRes.json.routeInfo?.route, null, 'Customer registration must not disclose route identity');
       assert.equal(regRes.json.customerProfile?.salesRouteId, routeA.id);
       assert.equal(regRes.json.customerProfile?.routeAssignmentStatus, 'auto_assigned');
       custBound = regRes.json.customerProfile;
