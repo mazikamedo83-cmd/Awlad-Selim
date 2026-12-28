@@ -247,8 +247,10 @@ async function runGroupD_StaticRegressionTests() {
 
   await test('[D1] Financial and business sync remains manual-only with no automatic polling', () => {
     const ctx = fs.readFileSync(path.resolve('src/context/DataContext.tsx'), 'utf8');
-    assert.ok(!ctx.includes('window.setInterval('), 'DataContext must not start a periodic sync timer');
-    assert.ok(!ctx.includes('runAutoDeltaTick(false);'), 'No automatic delta sync may run in the background');
+    assert.ok(ctx.includes('if (!isWindowsDesktopApp() || !isAuthenticated'), 'Only authenticated Windows desktop sessions may start the server refresh timer');
+    assert.ok(ctx.includes('pullOnly: true,'), 'Windows refresh must be pull-only');
+    assert.ok(ctx.includes('skipFinancialAndManualOps: true,'), 'Windows refresh must exclude financial and manually queued operations');
+    assert.ok(!ctx.includes('runAutoDeltaTick(false);'), 'No automatic push/reconnect delta runner may run in the background');
     assert.ok(
       ctx.includes('skipFinancialAndManualOps: true,\n      syncChannel: \'retry_technical\','),
       'Technical retries must never send financial or manually queued operations'
