@@ -446,7 +446,7 @@ async function runSuiteForMode(mode) {
     () => rejectTreasuryTransfer(rep2PendingReceipt.id, REP_TRANSFER_LIMITED, 'رفض غير مصرح'),
     (e) => e.status === 403 && e.code === 'FORBIDDEN'
   );
-  console.log('  [PASS] Representative transfer send/receipt/rejection is isolated to the actor's own custody cashbox');
+  console.log("  [PASS] Representative transfer send/receipt/rejection is isolated to the actor's own custody cashbox");
 
   // TEST 12: Sync batch ordered idempotent replay
   const batchRes = await syncTreasuryBatchOperations(
