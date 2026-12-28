@@ -749,7 +749,7 @@ export async function createCustomerOrder(payload, authContext) {
 
       let repProfile = null;
       if (isRep) {
-        repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+        repProfile = authContext.representativeProfile || (await client.query('SELECT id, name FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
         if (!repProfile) {
           throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
         }
@@ -1274,7 +1274,7 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
       if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
       assertPendingOrderOwnership(mapPgOrderRow(row, [], []), authContext);
       if (actor.role === 'representative') {
-        const repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+        const repProfile = authContext.representativeProfile || (await client.query('SELECT id, name FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
         if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
         await assertRepCustomerRouteAccessPgTx(client, row.customer_id, repProfile);
       }
@@ -1594,7 +1594,7 @@ export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authC
       if (actor.role === 'customer' || actor.role === 'representative') {
         assertPendingOrderOwnership(ordMapped, authContext);
         if (actor.role === 'representative') {
-          const repProfile = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+          const repProfile = authContext.representativeProfile || (await client.query('SELECT id, name FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
           if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
           await assertRepCustomerRouteAccessPgTx(client, row.customer_id, repProfile);
         }
