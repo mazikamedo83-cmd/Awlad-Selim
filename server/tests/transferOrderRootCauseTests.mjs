@@ -35,6 +35,15 @@ await test('Settlement goods snapshot retains zero-balance products with opening
   assert.equal(source.split(expected).length - 1, 2, 'Both PostgreSQL and JSON goods snapshots must retain all movement-history categories');
 });
 
+await test('Settlement batch idempotency is scoped to the sending user in PostgreSQL and JSON', async () => {
+  const storePath = path.join(process.cwd(), 'server/db/stores/transferSettlementStore.js');
+  const source = fs.readFileSync(storePath, 'utf8');
+  assert.ok(source.includes('idempotency_key IN ($1, $2) AND sender_user_id = $3'), 'PostgreSQL replay lookup must bind the idempotency key to its sender');
+  assert.ok(source.includes('[scopedIdem, cleanIdem, actor.id]'), 'PostgreSQL must support scoped new keys and sender-bound legacy keys');
+  assert.ok(source.includes('(b.idempotencyKey === scopedIdem || b.idempotencyKey === cleanIdem) && (b.senderUserId || b.sentByUserId) === actor.id'), 'JSON replay lookup must bind both new and legacy keys to their sender');
+  assert.ok(source.includes('idempotencyKey: scopedIdem'), 'new JSON batches must persist a sender-scoped key');
+});
+
 async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
