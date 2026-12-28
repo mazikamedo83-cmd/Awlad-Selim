@@ -1844,6 +1844,33 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             );
             if (upd.rowCount > 0) linkedDocsCount++;
           }
+
+          // Financial ledger rows are separate from their source documents. Link them
+          // in the same transaction so invoice cash, invoice payments, returns and
+          // standalone expenses remain traceable from the transfer order.
+          let financialSourceDocId = docId;
+          if (op.kind === 'collection' && String(op.key || '').startsWith('invoice_payment:')) {
+            const paymentSource = await client.query(
+              `SELECT invoice_id FROM invoice_payments WHERE id = $1 LIMIT 1`,
+              [docId]
+            );
+            financialSourceDocId = paymentSource.rows[0]?.invoice_id || '';
+          } else if (op.kind === 'collection' && String(op.key || '').startsWith('custody_collection:')) {
+            const custodySource = await client.query(
+              `SELECT related_invoice_id FROM rep_custody_ledger WHERE id = $1 LIMIT 1`,
+              [docId]
+            );
+            financialSourceDocId = custodySource.rows[0]?.related_invoice_id || '';
+          }
+          if (financialSourceDocId) {
+            await client.query(
+              `UPDATE financial_transactions
+               SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+               WHERE related_doc_id = $3
+                 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+              [transferRow.id, transferRow.request_number, financialSourceDocId]
+            );
+          }
         }
       }
 
@@ -2058,6 +2085,29 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           rec.linkedRepTransferId = transferObj.id;
           rec.linkedRepTransferNumber = transferObj.requestNumber;
           linkedDocsCount++;
+        }
+
+        // Keep financial transaction rows linked to the same source document.
+        // Invoice payment rows point back to their invoice; custody collections
+        // may carry an explicit relatedInvoiceId.
+        let financialSourceDocId = docId;
+        if (op.kind === 'collection' && String(op.key || '').startsWith('invoice_payment:')) {
+          const paymentSource = (db.invoicePayments || []).find((x) => x.id === docId);
+          financialSourceDocId = paymentSource?.invoiceId || '';
+        } else if (op.kind === 'collection' && String(op.key || '').startsWith('custody_collection:')) {
+          const custodySource = (db.repCustodyLedger || []).find((x) => x.id === docId);
+          financialSourceDocId = custodySource?.relatedInvoiceId || '';
+        }
+        if (financialSourceDocId) {
+          for (const transaction of db.financialTransactions || []) {
+            if (
+              transaction.relatedDocId === financialSourceDocId &&
+              !transaction.linkedRepTransferId
+            ) {
+              transaction.linkedRepTransferId = transferObj.id;
+              transaction.linkedRepTransferNumber = transferObj.requestNumber;
+            }
+          }
         }
       }
     }
