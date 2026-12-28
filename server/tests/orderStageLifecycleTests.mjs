@@ -70,6 +70,19 @@ await test('Representative order access denies customers assigned to orphaned ro
       ordersStoreSource.includes('assertRepCustomerRouteAccessJsonTx'),
     'Representative edits and cancellations must enforce route scope in both storage modes'
   );
+  const advancePaymentStart = ordersStoreSource.indexOf('export async function recordOrderAdvancePaymentPgTx');
+  const advancePaymentEnd = ordersStoreSource.indexOf('export function recordOrderAdvancePaymentJsonTx', advancePaymentStart);
+  assert.ok(
+    ordersStoreSource.slice(advancePaymentStart, advancePaymentEnd).includes('assertRepCustomerRouteAccessPgTx'),
+    'Representative advance payments must enforce route scope in PostgreSQL'
+  );
+  const advanceStageStart = ordersStoreSource.indexOf('export async function advanceOrderStage');
+  const advanceStageSource = ordersStoreSource.slice(advanceStageStart);
+  assert.ok(
+    advanceStageSource.includes('assertRepCustomerRouteAccessPgTx') &&
+      advanceStageSource.includes('assertRepCustomerRouteAccessJsonTx'),
+    'Representative stage changes and collections must enforce route scope in both storage modes'
+  );
   assert.ok(
     ordersStoreSource.includes("customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL OR BTRIM(sales_route_id) = '')"),
     'PostgreSQL representative order lists must exclude customers assigned to orphaned routes'
