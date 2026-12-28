@@ -386,6 +386,13 @@ async function runSuiteForMode(mode) {
     ADMIN
   );
   assert.equal(rep2Handover.status, 'completed');
+  await assert.rejects(
+    () => recordCustodyCustomerCollection(
+      { representativeId: 'rep-2', customerId: 'cust-2', amount: 10, clientUuid: 'uuid-col-1' },
+      ADMIN
+    ),
+    (e) => e.code === 'CLIENT_UUID_CONFLICT'
+  );
   const rep2Draft = await createTreasuryTransfer(
     { transferType: 'rep_to_rep', sourceRepId: 'rep-2', targetCashboxId: cbA.id, amount: 50 },
     ADMIN
