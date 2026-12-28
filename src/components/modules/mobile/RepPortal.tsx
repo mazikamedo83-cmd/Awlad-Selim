@@ -4339,6 +4339,30 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     }
   };
 
+  const handleDeliveryFailure = async (ord: CustomerItemOrderRequest) => {
+    if (isUpdatingDelivery) return;
+    const reason = window.prompt(t('اكتب سبب تعذر تسليم الطلب للعميل:', 'Enter why this order could not be delivered:'))?.trim();
+    if (!reason) return;
+    if (reason.length < 3) {
+      setFeedback({ type: 'error', text: t('سبب الرفض يجب أن يكون 3 أحرف على الأقل.', 'Please enter a reason of at least 3 characters.') });
+      return;
+    }
+    setIsUpdatingDelivery(true);
+    setFeedback(null);
+    try {
+      const res = await data.updateOrderDeliveryStatus(ord.id, {
+        status: 'delivery_failed',
+        deliveryFailureReason: reason,
+        collectedAmount: 0,
+      });
+      setFeedback(res.success
+        ? { type: 'success', text: t(`تم تسجيل تعذر تسليم الطلب ${ord.requestNumber} وإبلاغ الإدارة.`, `Delivery failure for order ${ord.requestNumber} was recorded.`) }
+        : { type: 'error', text: res.error || t('تعذر تسجيل حالة التسليم.', 'Could not record delivery failure.') });
+    } finally {
+      setIsUpdatingDelivery(false);
+    }
+  };
+
   const handleOpenDeliverModal = (ord: CustomerItemOrderRequest) => {
     setSavedDeliverySnap(null);
     const remainingAfterAdv = Math.max(0, Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0));
@@ -12056,6 +12080,16 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           className="px-2 py-0.5 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
                         >
                           {t('تم التسليم', 'Delivered')}
+                        </button>
+                      )}
+                      {(ord.status === 'rep_assigned' || ord.status === 'preparing' || ord.status === 'out_for_delivery') && (
+                        <button
+                          type="button"
+                          disabled={isUpdatingDelivery}
+                          onClick={() => handleDeliveryFailure(ord)}
+                          className="px-2 py-0.5 rounded-md bg-red-700 hover:bg-red-800 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                        >
+                          {t('تعذر التسليم / رفض الاستلام', 'Failed / Refused Delivery')}
                         </button>
                       )}
                     </div>
