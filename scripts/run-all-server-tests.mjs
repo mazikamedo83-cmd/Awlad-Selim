@@ -57,6 +57,11 @@ if (sliceArg) {
   sliceLabel = ` | slice=${start}:${end} of ${baseTestFiles.length}`;
 }
 
+if (requireRealPg && !testFiles.includes('postgresRealIntegrationTests.mjs')) {
+  console.error('ERROR: --require-real-pg cannot be combined with a slice that excludes postgresRealIntegrationTests.mjs.');
+  process.exit(1);
+}
+
 if (testFiles.length === 0) {
   console.error('ERROR: No test files found in server/tests/');
   process.exit(1);
