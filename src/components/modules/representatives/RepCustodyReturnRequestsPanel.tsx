@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useData } from '../../../context/DataContext';
 import { useAuth } from '../../../context/AuthContext';
 import { usePreferences } from '../../../context/PreferencesContext';
@@ -24,6 +24,8 @@ export const RepCustodyReturnRequestsPanel: React.FC = () => {
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
   const [message, setMessage] = useState('');
+
+  useEffect(() => { if (isRep && myRep?.id) setRepId(myRep.id); }, [isRep, myRep?.id]);
 
   const scopedRequests = useMemo(() => [...repCustodyReturnRequests].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))), [repCustodyReturnRequests]);
   const activeWarehouses = warehouses.filter((w) => !w.isArchived && (!w.status || w.status === 'active'));
