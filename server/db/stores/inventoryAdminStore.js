@@ -7473,7 +7473,7 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
     module: 'المالية',
     recordId: summary?.txId || fromId,
   });
-  return { ok: true };
+  return { ok: true, ...summary };
 }
 
 export async function addExpenseOrIncome(payload, actor) {

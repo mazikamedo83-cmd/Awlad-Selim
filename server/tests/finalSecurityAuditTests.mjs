@@ -290,6 +290,11 @@ async function runFullModeAudit(modeName) {
       });
       assert.equal(cb1Res.status, 201);
       cashboxId = cb1Res.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId, amount: 50000, date: '2026-11-20', category: 'إيداع فعلي لتمويل اختبار التدقيق' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       const cb2Res = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
         token: adminToken,

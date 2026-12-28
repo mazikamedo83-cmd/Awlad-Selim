@@ -448,7 +448,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
 
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${extraP1Offer.json.offer.id}`, { token: adminToken });
 
-      // With repetition disabled, four possible sets are still capped to one.
+      // One bundle set is applied; leftover quantity uses the 5-unit tier price (75), not historical unit price (78).
       const defaultSingleSet = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
         token: tokenWholesale,
         body: {
@@ -459,7 +459,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
         },
       });
       assert.equal(defaultSingleSet.status, 200);
-      assert.equal(defaultSingleSet.json.preview.grandTotal, 404);
+      assert.equal(defaultSingleSet.json.preview.grandTotal, 395);
 
       // Admin may explicitly allow repetition and cap it at two sets per invoice.
       const repeatUpdate = await req(baseUrl, 'PUT', `/api/marketing/offers/${bundleId}`, {

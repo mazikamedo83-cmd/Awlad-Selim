@@ -459,10 +459,10 @@ async function runSuite(label, isPg = false, pgPool = null) {
       });
       assert.equal(dupSendRes.status, 409, 'Duplicate send on already-sent purchase invoice must be blocked');
 
-      // Stock & balances remain completely unchanged
+      // Draft purchase dispatch must not change stock or the zero-balance new cashbox.
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 100);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0);
     });
 
     // ------------------------------------------------------------------

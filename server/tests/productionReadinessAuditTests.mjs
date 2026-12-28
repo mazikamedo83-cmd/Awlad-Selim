@@ -237,6 +237,11 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(cb1Res.status, 201);
       cb1Id = cb1Res.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: cb1Id, amount: 10000, category: 'إيداع فعلي لتمويل اختبار العمليات' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       const cb2Res = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
         token: adminToken,

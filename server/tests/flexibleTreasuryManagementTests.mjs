@@ -681,7 +681,7 @@ async function runLegacyInTransitUnlockTest() {
     await pool.query(`DELETE FROM schema_migrations WHERE version = '09n_v35_flexible_primary_cashboxes'`);
     await initializeSchema();
 
-    const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
+    const row = (await pool.query(`SELECT id, name, subtype, is_system, is_primary, is_default, status, current_balance FROM cashboxes WHERE id = 'cb-in-transit'`)).rows[0];
     assert.ok(row, 'Legacy row must be preserved');
     assert.equal(Number(row.current_balance), 750.25, 'Legacy balance must remain untouched');
     assert.equal(row.is_system, true, 'Legacy cb-in-transit must remain system-protected');

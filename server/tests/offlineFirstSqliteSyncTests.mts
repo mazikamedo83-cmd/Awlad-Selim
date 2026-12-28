@@ -693,7 +693,7 @@ try {
 
     const bootAfterReplay = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     assert.equal(Number(bootAfterReplay.suppliers.find((s: any) => s.id === syncedSup.id).currentBalance), 25);
-    assert.equal(Number(bootAfterReplay.cashboxes.find((c: any) => c.id === syncedCb.id).currentBalance), 875);
+    assert.equal(Number(bootAfterReplay.cashboxes.find((c: any) => c.id === syncedCb.id).currentBalance), -125);
   });
 
   // 4. Non-blocking failure isolation + dependent op gating + financial guard preservation

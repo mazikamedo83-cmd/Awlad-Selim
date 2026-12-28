@@ -302,6 +302,11 @@ async function runComprehensiveScenario(modeLabel) {
     });
     assert.equal(cashRepRes.status, 201);
     const cashRepId = cashRepRes.json.representative.id;
+    const repCustodyFunding = await req(baseUrl, 'POST', '/api/treasury/custody/handovers', {
+      token: adminToken,
+      body: { sourceCashboxId: cbId, targetRepId: cashRepId, amount: 300, notes: 'تمويل عهدة فعلي لاختبار التوريد' },
+    });
+    assert.equal(repCustodyFunding.status, 201, JSON.stringify(repCustodyFunding.json));
 
     const trCreateRes = await req(baseUrl, 'POST', '/api/inventory/rep-transfers', {
       token: adminToken,
