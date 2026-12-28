@@ -14,7 +14,7 @@ const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { bootstrapAdmin, registerMobileAccount } = await import('../db/stores/authStore.js');
-const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
+const { resetAllRateLimitsForTests, checkLoginRateLimit, checkRegisterRateLimit, checkBootstrapRateLimit, checkRefreshRateLimit, checkPairingRateLimit } = await import('../middleware/auth.js');
 
 let passed = 0;
 
@@ -726,6 +726,41 @@ await (async () => {
       }
       assert.equal(got429Refresh, true, 'Must rate limit /refresh by actual socket IP');
     });
+    await test('11. Every IP/login rate-limit map is bounded and fails closed at capacity', async () => {
+      const maxTrackedKeys = 10_000;
+      const limiters = [
+        ['login', checkLoginRateLimit],
+        ['register', checkRegisterRateLimit],
+        ['bootstrap', checkBootstrapRateLimit],
+        ['refresh', checkRefreshRateLimit],
+        ['pairing', checkPairingRateLimit],
+      ];
+      for (const [name, middleware] of limiters) {
+        resetAllRateLimitsForTests();
+        const invoke = (ip) => {
+          let nextCalled = false;
+          let statusCode = 0;
+          let responseBody = null;
+          const req = { ip, socket: { remoteAddress: ip }, body: { username: 'capacity-test' } };
+          const res = {
+            status(code) { statusCode = code; return this; },
+            json(body) { responseBody = body; return this; },
+          };
+          middleware(req, res, () => { nextCalled = true; });
+          return { nextCalled, statusCode, responseBody };
+        };
+        for (let i = 0; i < maxTrackedKeys; i++) {
+          const ip = \`198.18.\${Math.floor(i / 254)}.\${(i % 254) + 1}\`;
+          assert.equal(invoke(ip).nextCalled, true, \`\${name}: request \${i + 1} should fit within the bounded map\`);
+        }
+        const overflow = invoke('198.19.0.1');
+        assert.equal(overflow.nextCalled, false, \`\${name}: overflow must not reach the route\`);
+        assert.equal(overflow.statusCode, 503, \`\${name}: overflow must fail closed\`);
+        assert.equal(overflow.responseBody?.code, 'RATE_LIMIT_CAPACITY');
+      }
+      resetAllRateLimitsForTests();
+    });
+
   } finally {
     await new Promise((resolve) => server.close(resolve));
     resetAllRateLimitsForTests();
