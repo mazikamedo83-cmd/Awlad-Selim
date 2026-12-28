@@ -112,7 +112,8 @@ function persistRateLimitsToDisk() {
 }
 
 export function getClientIp(req) {
-  return req.ip || req.socket?.remoteAddress || 'unknown';
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim();
+  return (ip || 'unknown').slice(0, 64);
 }
 
 export function checkLoginRateLimit(req, res, next) {
