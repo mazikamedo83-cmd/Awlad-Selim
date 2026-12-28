@@ -1563,15 +1563,12 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             effectiveRouteStatus = resolved.assigned ? 'auto_assigned' : 'unassigned';
             effectiveProposedRouteId = null;
             autoRouteInfo = {
-              assigned: resolved.assigned,
-              route: resolved.route
-                ? {
-                    id: resolved.route.id,
-                    name: resolved.route.name,
-                    representativeName: resolved.route.representativeName || '',
-                  }
-                : null,
-              message: resolved.message,
+              assigned: Boolean(resolved.assigned),
+              // Internal route IDs/names and representative identity stay server-side.
+              route: null,
+              message: resolved.assigned
+                ? 'تم تحديد التغطية الجغرافية بنجاح'
+                : 'سيتم مراجعة التغطية الجغرافية من الإدارة',
             };
           } else if (proposedRouteId) {
             const rCheck = await client.query(
