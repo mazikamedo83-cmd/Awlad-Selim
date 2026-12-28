@@ -1283,6 +1283,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingCollections',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE` : '',
   },
 
   marketing_brands: {
@@ -1300,6 +1301,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingBrands',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE` : '',
   },
 
   marketing_banners: {
@@ -1316,6 +1318,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingBanners',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())` : '',
   },
 
   import_batches: {
@@ -2065,7 +2068,12 @@ router.get(
       } else if (entity === 'products') {
         list = list.filter((r) => r.status !== 'inactive');
       } else if (entity === 'marketing_offers') {
-        list = list.filter((r) => r.status === 'published');
+        list = list.filter((r) => r.status === 'published' && r.isActive !== false);
+      } else if (entity === 'marketing_collections' || entity === 'marketing_brands' || entity === 'marketing_section_brands') {
+        list = list.filter((r) => r.isActive !== false);
+      } else if (entity === 'marketing_banners') {
+        const now = Date.now();
+        list = list.filter((r) => r.isActive !== false && (!r.startsAt || new Date(r.startsAt).getTime() <= now) && (!r.endsAt || new Date(r.endsAt).getTime() >= now));
       } else if (entity === 'notifications') {
         list = list.filter(
           (r) =>
