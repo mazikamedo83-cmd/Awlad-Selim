@@ -1392,15 +1392,15 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
   if (await isPgMode()) {
     const pool = getPool();
     const existingByIdem = await pool.query(
-      `SELECT * FROM rep_settlement_batches WHERE idempotency_key = $1 LIMIT 1`,
-      [cleanIdem]
+      `SELECT * FROM rep_settlement_batches WHERE idempotency_key IN ($1, $2) AND sender_user_id = $3 LIMIT 1`,
+      [scopedIdem, cleanIdem, actor.id]
     );
     if (existingByIdem.rows[0]) {
       return { deduplicated: true, batch: mapPgSettlementBatch(existingByIdem.rows[0]) };
     }
   } else {
     const db = readJsonDatabase();
-    const existing = (db.repSettlementBatches || []).find((b) => b.idempotencyKey === cleanIdem);
+    const existing = (db.repSettlementBatches || []).find((b) => (b.idempotencyKey === scopedIdem || b.idempotencyKey === cleanIdem) && (b.senderUserId || b.sentByUserId) === actor.id);
     if (existing) {
       return { deduplicated: true, batch: existing };
     }
@@ -1438,8 +1438,8 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
       if (dup) return { deduplicated: true, batch: dup.batch || dup };
 
       const existingRace = await client.query(
-        `SELECT * FROM rep_settlement_batches WHERE idempotency_key = $1 LIMIT 1`,
-        [cleanIdem]
+        `SELECT * FROM rep_settlement_batches WHERE idempotency_key IN ($1, $2) AND sender_user_id = $3 LIMIT 1`,
+        [scopedIdem, cleanIdem, actor.id]
       );
       if (existingRace.rows[0]) {
         return { deduplicated: true, batch: mapPgSettlementBatch(existingRace.rows[0]) };
@@ -1466,7 +1466,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
         [
           batchId,
           batchNumber,
-          cleanIdem,
+          scopedIdem,
           summaryData.representative.id,
           summaryData.representative.name,
           summaryData.transferOrder?.id || null,
@@ -1524,7 +1524,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
     const dup = findJsonIdempotency(scopedIdem);
     if (dup) return { deduplicated: true, batch: dup.batch || dup };
     if (!Array.isArray(db.repSettlementBatches)) db.repSettlementBatches = [];
-    const existingRace = db.repSettlementBatches.find((b) => b.idempotencyKey === cleanIdem);
+    const existingRace = db.repSettlementBatches.find((b) => (b.idempotencyKey === scopedIdem || b.idempotencyKey === cleanIdem) && (b.senderUserId || b.sentByUserId) === actor.id);
     if (existingRace) return { deduplicated: true, batch: existingRace };
 
     const seq = nextJsonSequence(db, 'repSettlementBatchNo', db.repSettlementBatches, 'batchNumber', /(\d+)$/);
@@ -1533,7 +1533,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
     const batch = {
       id: batchId,
       batchNumber,
-      idempotencyKey: cleanIdem,
+      idempotencyKey: scopedIdem,
       representativeId: summaryData.representative.id,
       representativeName: summaryData.representative.name,
       transferOrderId: summaryData.transferOrder?.id || undefined,
