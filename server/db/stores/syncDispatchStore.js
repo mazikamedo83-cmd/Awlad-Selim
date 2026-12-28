@@ -20,13 +20,37 @@ async function withDispatchKeyLock(keys, fn) {
   const chained = Promise.all(prevPromises).then(() => gate);
   for (const k of uniqueKeys) dispatchKeyLocks.set(k, chained);
   await Promise.all(prevPromises);
+
+  let pgLockClient = null;
   try {
+    // The in-process mutex is not enough when Windows/server workers run in
+    // separate processes. Hold deterministic PostgreSQL session locks for the
+    // exact raw key values until the complete dispatch batch is persisted.
+    if (await isPgMode()) {
+      pgLockClient = await getPool().connect();
+      for (const key of uniqueKeys) {
+        await pgLockClient.query(
+          'SELECT pg_advisory_lock(hashtext($1), hashtext($2))',
+          ['tejarty-dispatch-key', key]
+        );
+      }
+    }
     return await fn();
   } finally {
-    release();
-    for (const k of uniqueKeys) {
-      if (dispatchKeyLocks.get(k) === chained) {
-        dispatchKeyLocks.delete(k);
+    try {
+      if (pgLockClient) {
+        try {
+          await pgLockClient.query('SELECT pg_advisory_unlock_all()');
+        } finally {
+          pgLockClient.release();
+        }
+      }
+    } finally {
+      release();
+      for (const k of uniqueKeys) {
+        if (dispatchKeyLocks.get(k) === chained) {
+          dispatchKeyLocks.delete(k);
+        }
       }
     }
   }
@@ -670,7 +694,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   }
 
   return withDispatchKeyLock(
-    [`cbu:${clientBatchUuid}`, `idem:${idempotencyKey}`],
+    [`dispatch:${clientBatchUuid}`, `dispatch:${idempotencyKey}`],
     async () => {
       const existing = await findBatchByIdempotency(clientBatchUuid, idempotencyKey, user);
       if (existing) {
