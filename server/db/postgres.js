@@ -4997,6 +4997,17 @@ export async function initializeSchema(customPool = null, options = {}) {
       await currentPool.query(`ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS delivery_recipient_name TEXT DEFAULT ''`);
     });
 
+    await runTrackedMigrationStep('09s_v42_financial_transaction_transfer_linkage', 'v42_financial_transaction_transfer_linkage', async () => {
+      // Existing installations have already completed the base schema step; keep
+      // this additive migration separately versioned so every deployed database
+      // receives the transfer linkage columns without rewriting financial rows.
+      await currentPool.query(`ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64)`);
+      await currentPool.query(`ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64)`);
+      await currentPool.query(`CREATE INDEX IF NOT EXISTS idx_financial_transactions_linked_rep_transfer
+        ON financial_transactions(linked_rep_transfer_id)
+        WHERE linked_rep_transfer_id IS NOT NULL`);
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
