@@ -51,6 +51,21 @@ export interface PairingBannerMessage {
   message: string;
 }
 
+function sanitizeCustomerProfileForClient(profile: Customer | null): Customer | null {
+  if (!profile) return null;
+  const raw = profile as Customer & Record<string, unknown>;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    assignedRepId: _assignedRepId,
+    assignedRep: _assignedRep,
+    proposedRouteId: _proposedRouteId,
+    routeAssignmentStatus: _routeAssignmentStatus,
+    ...safeProfile
+  } = raw;
+  return safeProfile as Customer;
+}
+
 export const DEFAULT_MOBILE_CONFIG: MobileConfig = {
   enableCustomerApp: true,
   enableRepApp: true,
@@ -595,7 +610,12 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { resetDashboardBalancesVisibility } = usePreferences();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [customerProfile, setCustomerProfile] = useState<Customer | null>(null);
+  const [customerProfile, setCustomerProfileState] = useState<Customer | null>(null);
+  const setCustomerProfile = useCallback<React.Dispatch<React.SetStateAction<Customer | null>>>((next) => {
+    setCustomerProfileState((prev) =>
+      sanitizeCustomerProfileForClient(typeof next === 'function' ? next(prev) : next)
+    );
+  }, []);
   const [representativeProfile, setRepresentativeProfile] = useState<Representative | null>(null);
   const [mobileConfig, setMobileConfig] = useState<MobileConfig>(DEFAULT_MOBILE_CONFIG);
   const [linkWarning, setLinkWarning] = useState<string | null>(null);
