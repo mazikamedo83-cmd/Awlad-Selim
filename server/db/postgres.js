@@ -331,7 +331,20 @@ export function getPostgresConfig() {
   }
 
   const allowPasswordless = String(process.env.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
-  const ssl = process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false;
+  const sslEnabled = String(process.env.PG_SSL || '').trim().toLowerCase() === 'true';
+  const sslCaSetting = String(process.env.PG_SSL_CA_FILE || process.env.PG_SSL_CA || '').trim();
+  let sslCa;
+  if (sslCaSetting) {
+    sslCa = sslCaSetting.includes('-----BEGIN CERTIFICATE-----')
+      ? sslCaSetting
+      : fs.readFileSync(path.resolve(sslCaSetting), 'utf8');
+  }
+  const ssl = sslEnabled
+    ? {
+        rejectUnauthorized: String(process.env.PG_SSL_REJECT_UNAUTHORIZED || 'true').trim().toLowerCase() !== 'false',
+        ...(sslCa ? { ca: sslCa } : {}),
+      }
+    : false;
   const rawConnStr = process.env.DATABASE_URL ?? process.env.PG_CONNECTION_STRING;
 
   if (rawConnStr !== undefined && rawConnStr !== null && String(rawConnStr).trim() !== '') {
