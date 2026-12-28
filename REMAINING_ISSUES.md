@@ -240,3 +240,9 @@
 - Strengthened transfer settlement E2E assertions to verify that the authorized transfer ledger exposes its financial transaction collection and that every returned financial row belongs to the requested transfer.
 - Commits: `36b96f35b57ec59f23e413e5157fa9498acc453a`, `877559bb6494e00bf995be1ed979bd8c1a051799`, `49ccbbe7272e69105d71138295362a9201cca662`.
 - Tests have not been run. The new E2E assertion remains pending execution against the real server/database test harness.
+
+## 2026-12-28 — Bind PostgreSQL workflow preflight to actual dump/restore usage
+
+- Updated `scripts/ci-preflight.mjs` so isolated temporary-directory and EXIT cleanup checks apply to any workflow containing `pg_dump` or `pg_restore`, rather than only a historical `ci.yml` filename.
+- Updated `server/tests/ciPreflightTests.mjs` to use the unified `tejarty-test.yml` fixture and include real dump/restore command tokens, preserving regression coverage for the active workflow shape.
+- Source and fixture were verified through GitHub after commit; tests and workflow were not executed in this change window.
