@@ -100,12 +100,22 @@ function sanitizeCustomerOrderForResponse(row) {
     });
   }
   if (Array.isArray(safe.paymentsHistory)) {
-    safe.paymentsHistory = safe.paymentsHistory.map((payment) => ({
-      ...payment,
-      cashboxName: '',
-      createdBy: '',
-      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
-    }));
+    safe.paymentsHistory = safe.paymentsHistory.map((payment) => {
+      const safePayment = { ...(payment || {}) };
+      for (const key of [
+        'cashboxId', 'cashbox_id', 'cashboxName', 'cashbox_name',
+        'createdByUserId', 'created_by_user_id', 'createdBy', 'created_by',
+        'linkedRepTransferId', 'linkedRepTransferNumber',
+        'relatedDocType', 'relatedDocId', 'relatedDocNumber',
+        'related_doc_type', 'related_doc_id', 'related_doc_number',
+      ]) delete safePayment[key];
+      return {
+        ...safePayment,
+        cashboxName: '',
+        createdBy: '',
+        notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+      };
+    });
   }
   return safe;
 }
