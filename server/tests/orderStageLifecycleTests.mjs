@@ -524,15 +524,24 @@ async function runOrderStageSuite(label) {
       assert.equal(invToClosed.status, 409);
       assert.equal(invToClosed.json?.code, 'INVALID_ORDER_TRANSITION');
 
+      // Follow the enforced preparation and delivery lifecycle before the concurrent collection attempt.
+      for (const stage of ['preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
+        const stageRes = await req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
+          token: adminToken,
+          body: { stage },
+        });
+        assert.equal(stageRes.status, 200, `Expected ${stage} transition to succeed: ${JSON.stringify(stageRes.json)}`);
+      }
+
       // Concurrent collection race for full invoice total -> 1 succeeds, 1 rejects cleanly (no 500)
       const [r1, r2] = await Promise.all([
         req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
           token: adminToken,
-          body: { stage: 'delivered', collectedAmount: invTotal, cashboxId: cbMainId },
+          body: { stage: 'collected', collectedAmount: invTotal, cashboxId: cbMainId },
         }),
         req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
           token: adminToken,
-          body: { stage: 'delivered', collectedAmount: invTotal, cashboxId: cbMainId },
+          body: { stage: 'collected', collectedAmount: invTotal, cashboxId: cbMainId },
         }),
       ]);
       const okCount = [r1.status, r2.status].filter((s) => s === 200).length;
