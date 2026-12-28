@@ -373,12 +373,6 @@ async function runOrderStageSuite(label) {
       });
       assert.equal(stPrep.status, 200);
       assert.equal(stPrep.json.order.status, 'preparing');
-      const stReady = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
-        token: adminToken, body: { stage: 'ready_for_delivery', notes: 'اكتمل التجهيز' },
-      });
-      assert.equal(stReady.status, 200);
-      assert.equal(stReady.json.order.status, 'ready_for_delivery');
-
       // Verify unrelated rep2 cannot advance rep1's order -> 403
       const rep2Forbidden = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
         token: rep2Token,
@@ -387,9 +381,9 @@ async function runOrderStageSuite(label) {
       assert.equal(rep2Forbidden.status, 403);
       assert.equal(rep2Forbidden.json?.code, 'FORBIDDEN_ORDER_ACCESS');
 
-      // 2) preparing -> out_for_delivery (by assigned rep1)
+      // 2) Admin confirms preparation and dispatches directly to out_for_delivery.
       const stOut = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
-        token: rep1Token,
+        token: adminToken,
         body: { stage: 'out_for_delivery' },
       });
       assert.equal(stOut.status, 200);
@@ -670,15 +664,8 @@ async function runOrderStageSuite(label) {
       assert.equal(arPrep.status, 200);
       assert.equal(arPrep.json.order.status, 'preparing');
 
-      const arReady = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
-        token: adminToken,
-        body: { stage: 'جاهز للتوصيل' },
-      });
-      assert.equal(arReady.status, 200);
-      assert.equal(arReady.json.order.status, 'ready_for_delivery');
-
       const arOut = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
-        token: rep2Token,
+        token: adminToken,
         body: { stage: 'خرج مع المندوب' },
       });
       assert.equal(arOut.status, 200);
