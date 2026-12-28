@@ -402,7 +402,7 @@ export async function listOrders(authContext, filters = {}) {
         );
       } else {
         // With no configured routes, reps may only see customers not assigned to an orphaned/legacy route.
-        clauses.push('customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL)');
+        clauses.push('customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL OR BTRIM(sales_route_id) = '')');
       }
     }
     if (cleanStatus) {
