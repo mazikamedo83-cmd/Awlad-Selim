@@ -176,8 +176,10 @@ const REP_ORDER_STATUS_LABELS: Record<string, string> = {
   approved: 'مقبول',
   invoiced: 'مفوتر',
   preparing: 'قيد التجهيز',
+  ready_for_delivery: 'جاهز للتوصيل',
   rep_assigned: 'تم تعيين مندوب',
   out_for_delivery: 'جاري التوصيل',
+  delivery_failed: 'تعذر التسليم',
   delivered: 'تم التسليم',
   collected: 'تم التحصيل',
   closed: 'مغلق',
@@ -192,8 +194,10 @@ const REP_ORDER_STATUS_LABELS_EN: Record<string, string> = {
   approved: 'Approved',
   invoiced: 'Invoiced',
   preparing: 'Preparing',
+  ready_for_delivery: 'Ready for Delivery',
   rep_assigned: 'Rep Assigned',
   out_for_delivery: 'Out for Delivery',
+  delivery_failed: 'Delivery Failed',
   delivered: 'Delivered',
   collected: 'Collected',
   closed: 'Closed',
@@ -4313,7 +4317,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
       .filter((o) =>
         rep
           ? o.deliveryRepId === rep.id
-          : ['rep_assigned', 'preparing', 'out_for_delivery', 'delivered', 'delivery_failed', 'collected'].includes(o.status)
+          : ['rep_assigned', 'preparing', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'delivery_failed', 'collected'].includes(o.status)
       )
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [data.customerItemOrders, rep]);
@@ -5543,7 +5547,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   );
 
   const activeAssignedOrders = useMemo(
-    () => assignedDeliveryOrders.filter((o) => ['rep_assigned', 'preparing', 'out_for_delivery', 'invoiced'].includes(o.status)),
+    () => assignedDeliveryOrders.filter((o) => ['rep_assigned', 'preparing', 'ready_for_delivery', 'out_for_delivery', 'invoiced'].includes(o.status)),
     [assignedDeliveryOrders]
   );
 
@@ -12074,7 +12078,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           <span>{t('الموقع', 'Location')}</span>
                         </button>
                       )}
-                      {(ord.status === 'rep_assigned' || ord.status === 'preparing' || ord.status === 'invoiced') && (
+                      {(ord.status === 'ready_for_delivery') && (
                         <button
                           type="button"
                           disabled={isUpdatingDelivery}
@@ -12084,7 +12088,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           {t('بدء التوصيل', 'Start Delivery')}
                         </button>
                       )}
-                      {(ord.status === 'rep_assigned' || ord.status === 'out_for_delivery' || ord.status === 'preparing') && (
+                      {(ord.status === 'out_for_delivery') && (
                         <button
                           type="button"
                           disabled={isUpdatingDelivery}
@@ -12094,7 +12098,7 @@ export const RepPortal: React.FC<RepPortalProps> = ({
                           {t('تم التسليم', 'Delivered')}
                         </button>
                       )}
-                      {(ord.status === 'rep_assigned' || ord.status === 'preparing' || ord.status === 'out_for_delivery') && (
+                      {(ord.status === 'out_for_delivery') && (
                         <button
                           type="button"
                           disabled={isUpdatingDelivery}
