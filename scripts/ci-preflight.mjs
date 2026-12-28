@@ -477,7 +477,7 @@ if (runTarget('ios')) {
 
   if (existsNonEmpty('ios/App/App.xcodeproj/project.pbxproj').ok) {
     const project = readText('ios/App/App.xcodeproj/project.pbxproj');
-    if (/PRODUCT_BUNDLE_IDENTIFIER\\s*=\\s*com\\.tejartystore\\.app\\s*;/.test(project)) {
+    if (/PRODUCT_BUNDLE_IDENTIFIER\s*=\s*com\.tejartystore\.app\s*;/.test(project)) {
       pass(cat, 'iOS Xcode bundle identifier preserved as com.tejartystore.app');
     } else {
       fail(cat, 'iOS Xcode bundle identifier mismatch', 'Expected PRODUCT_BUNDLE_IDENTIFIER = com.tejartystore.app');
