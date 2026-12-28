@@ -1977,15 +1977,18 @@ try {
   });
 
   await test('18. Real PostgreSQL minimum order policy, targeted offer privacy & marketing offers report', async () => {
+    // Global minimum-order thresholds are intentionally disabled: policy is per-customer only.
     const minRes = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
       token: adminToken,
       body: { isEnabled: true, scopeMode: 'all', defaultMinOrderAmount: 250 },
     });
-    assert.equal(minRes.status, 200, JSON.stringify(minRes.json));
+    assert.equal(minRes.status, 400, JSON.stringify(minRes.json));
+    assert.equal(minRes.json.code, 'GLOBAL_MIN_ORDER_DISABLED');
 
     const minRead = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
     assert.equal(minRead.status, 200, JSON.stringify(minRead.json));
-    assert.equal(Number(minRead.json.settings?.defaultMinOrderAmount ?? minRead.json.defaultMinOrderAmount), 250);
+    assert.equal(Number(minRead.json.settings?.defaultMinOrderAmount ?? minRead.json.defaultMinOrderAmount), 0);
+    assert.equal(minRead.json.scopeMode, 'selected_only');
 
     // Create a targeted offer strictly for customerId
     const offRes = await req(baseUrl, 'POST', '/api/marketing/offers', {
