@@ -14,6 +14,7 @@ const { setInjectedPool, initializeSchema, getPool } = await import('../db/postg
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
 const { withJsonTransaction, readJsonDatabase } = await import('../db/jsonLedger.js');
 const { errorMiddleware } = await import('../middleware/auth.js');
+const { canRepAccessCustomerByRoute } = await import('../db/stores/routesStore.js');
 
 let passed = 0;
 
@@ -28,6 +29,28 @@ async function test(name, fn) {
     throw err;
   }
 }
+
+await test('Representative order access denies customers assigned to orphaned routes when no routes exist', () => {
+  const inactiveScope = { active: false, allowedRouteIds: new Set() };
+  assert.equal(
+    canRepAccessCustomerByRoute({ salesRouteId: 'legacy-orphan-route', status: 'active' }, inactiveScope),
+    false
+  );
+  assert.equal(
+    canRepAccessCustomerByRoute({ salesRouteId: null, status: 'active' }, inactiveScope),
+    true
+  );
+  const ordersStoreSource = fs.readFileSync(
+    path.join(process.cwd(), 'server/db/stores/ordersStore.js'),
+    'utf8'
+  );
+  assert.ok(ordersStoreSource.includes('canRepAccessCustomerByRoute'));
+  assert.doesNotMatch(
+    ordersStoreSource,
+    /if\s*\(\s*(?:scope|routeScope)\.active\s*\)/,
+    'Order details and delivery updates must not bypass the inactive-scope rule'
+  );
+});
 
 async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
