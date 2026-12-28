@@ -211,16 +211,22 @@ function sanitizeCustomerVisibleOrder(order) {
           : undefined,
       changedAt: event?.changedAt,
     })),
-    paymentsHistory: paymentsHistory.map((payment) => ({
-      ...payment,
-      cashboxId: undefined,
-      cashbox_id: undefined,
-      cashboxName: '',
-      cashbox_name: '',
-      createdBy: '',
-      created_by: '',
-      notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
-    })),
+    paymentsHistory: paymentsHistory.map((payment) => {
+      const safePayment = { ...(payment || {}) };
+      for (const key of [
+        'cashboxId', 'cashbox_id', 'cashboxName', 'cashbox_name',
+        'createdByUserId', 'created_by_user_id', 'createdBy', 'created_by',
+        'linkedRepTransferId', 'linkedRepTransferNumber',
+        'relatedDocType', 'relatedDocId', 'relatedDocNumber',
+        'related_doc_type', 'related_doc_id', 'related_doc_number',
+      ]) delete safePayment[key];
+      return {
+        ...safePayment,
+        cashboxName: '',
+        createdBy: '',
+        notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+      };
+    }),
   };
 }
 
