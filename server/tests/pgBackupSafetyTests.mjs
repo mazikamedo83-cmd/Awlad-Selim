@@ -179,6 +179,7 @@ try {
     const unsafeRestore = spawnSync(process.execPath, [cliPath, 'restore', '--file', file], { encoding: 'utf8' });
     assert.notEqual(unsafeRestore.status, 0);
     assert.ok(unsafeRestore.stderr.includes('تم رفض الاستعادة المدمرة افتراضيًا'));
+    assert.ok(!unsafeRestore.stderr.includes('connection pool'), 'must reject before attempting to initialize a database connection');
 
     const goodVerify = spawnSync(process.execPath, [cliPath, 'verify', '--file', file], { encoding: 'utf8' });
     assert.equal(goodVerify.status, 0);
