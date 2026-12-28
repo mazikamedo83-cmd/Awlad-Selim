@@ -305,8 +305,6 @@ export function redactInvoiceForCustomer(invoice, { allowPriceView = true } = {}
     date: invoice.date,
     customerId: invoice.customerId,
     customerName: invoice.customerName,
-    representativeId: invoice.representativeId,
-    representativeName: invoice.representativeName,
     paymentType: invoice.paymentType,
     status: invoice.status,
     customerCopyMode: 'consolidated_groups',
