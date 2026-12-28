@@ -4985,6 +4985,10 @@ export async function initializeSchema(customPool = null, options = {}) {
         ))${legacySafeValidation}`);
     });
 
+    await runTrackedMigrationStep('09r_v41_order_delivery_recipient_name', 'v41_order_delivery_recipient_name', async () => {
+      await currentPool.query(`ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS delivery_recipient_name TEXT DEFAULT ''`);
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
