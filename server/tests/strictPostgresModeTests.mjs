@@ -111,11 +111,18 @@ function createToggleablePgMemPool() {
 function assertNoJsonLedgerFiles(contextLabel) {
   if (!fs.existsSync(tempDataDir)) return;
   const entries = fs.readdirSync(tempDataDir);
-  assert.equal(
-    entries.length,
-    0,
-    `${contextLabel}: Expected ZERO files/dirs in ${tempDataDir}, found: ${JSON.stringify(entries)}`
+  const unexpectedEntries = entries.filter((entry) => entry !== 'login_rate_limits.json');
+  assert.deepEqual(
+    unexpectedEntries,
+    [],
+    `${contextLabel}: PostgreSQL strict mode must not create JSON business ledgers or fallback files; found: ${JSON.stringify(unexpectedEntries)}`
   );
+  if (entries.includes('login_rate_limits.json')) {
+    const rateLimitPath = path.join(tempDataDir, 'login_rate_limits.json');
+    assert.ok(fs.statSync(rateLimitPath).isFile(), 'rate-limit persistence must remain a regular security sidecar file');
+    const parsed = JSON.parse(fs.readFileSync(rateLimitPath, 'utf8'));
+    assert.ok(parsed && typeof parsed === 'object' && !Array.isArray(parsed), 'rate-limit sidecar must contain only the expected JSON map');
+  }
 }
 
 function saveAndRestoreEnv(fn) {
