@@ -3906,6 +3906,17 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
           if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
         }
+        // Authorization must win over lifecycle conflicts: reps never dispatch, and
+        // staff without representative-management permission cannot reassign delivery.
+        if (isRep && targetStage === 'out_for_delivery') {
+          throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+        }
+        if (!isRep && deliveryRepIdInput) {
+          const currentOrderRepId = String(row.delivery_rep_id || row.representative_id || '').trim();
+          if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+            throw new AppError(403, 'لا يمكن تغيير أو تعيين مندوب التوصيل بدون صلاحية الإدارة أو مسؤول المناديب', 'FORBIDDEN_ORDER_REP_OVERRIDE');
+          }
+        }
         const currentStatus = normalizeStageSourceStatus(row.status);
         if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
           throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
@@ -4305,6 +4316,16 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       if (isRep) {
         const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+      }
+      // Keep authorization deterministic in the JSON ledger path as well.
+      if (isRep && targetStage === 'out_for_delivery') {
+        throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+      }
+      if (!isRep && deliveryRepIdInput) {
+        const currentOrderRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
+        if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+          throw new AppError(403, 'لا يمكن تغيير أو تعيين مندوب التوصيل بدون صلاحية الإدارة أو مسؤول المناديب', 'FORBIDDEN_ORDER_REP_OVERRIDE');
+        }
       }
       const currentStatus = normalizeStageSourceStatus(ord.status);
       if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
