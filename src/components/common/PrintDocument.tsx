@@ -473,7 +473,21 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
   if (!isOpen || !data) return null;
 
-  const fmtMoney = (n: number) => Number(n || 0).toFixed(2);
+  const fmtMoney = (n: number) => Math.abs(Number(n || 0)).toFixed(2);
+  const balanceLabel = (n: number | undefined, period: 'previous' | 'current') => {
+    const periodLabel = period === 'previous'
+      ? t('الرصيد السابق', 'Previous Balance')
+      : t('الرصيد الحالي بعد الفاتورة', 'Current Balance After Invoice');
+    const kindLabel = Number(n || 0) < -0.005
+      ? t('رصيد دائن للعميل', 'Customer Credit')
+      : t('مديونية على العميل', 'Customer Debt');
+    return `${periodLabel} — ${kindLabel}`;
+  };
+  const statementBalanceLabel = (n: number) => Number(n || 0) < -0.005
+    ? t('دائن', 'Credit')
+    : Number(n || 0) > 0.005
+      ? t('مدين', 'Debit')
+      : t('متوازن', 'Settled');
   const thermalFontSizePx = (base: number) => `${Math.round(base * effectiveFontMultiplier * 10) / 10}px`;
   const fin = computeInvoicePrintFinancials({
     subtotal: data.subtotal,
@@ -749,12 +763,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       <>
                         {showPreviousBalance && data.previousBalance !== undefined && (
                           <div className="flex justify-between text-slate-600">
-                            <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                            <span>{balanceLabel(data.previousBalance ?? fin.previousBalance, 'previous')}</span>
                             <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
                           </div>
                         )}
                         <div className="flex justify-between text-sm font-black text-blue-950 pt-2 border-t border-slate-300">
-                          <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
+                          <span>{balanceLabel(data.currentBalance ?? fin.currentBalance, 'current')}</span>
                           <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                         </div>
                       </>
@@ -767,7 +781,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                         {fin.showManualDiscount && (
                           <div className="flex justify-between gap-2 text-red-600">
                             <span>{t('الخصم اليدوي:', 'Manual Discount:')}</span>
-                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">-{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
+                            <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
                           </div>
                         )}
                         {fin.showTax && (
@@ -788,7 +802,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                         )}
                         {showPreviousBalance && fin.showPreviousBalance && (
                           <div className="flex justify-between gap-2 text-slate-700 font-semibold pt-1">
-                            <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                            <span>{balanceLabel(data.previousBalance ?? fin.previousBalance, 'previous')}</span>
                             <span className="font-semibold font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.previousBalance!)} {displayCurrency}</span>
                           </div>
                         )}
@@ -800,7 +814,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                         )}
                         {fin.showCurrentBalance && (
                           <div className="flex justify-between gap-2 text-slate-900 font-black pt-1 border-t border-dashed border-slate-300">
-                            <span>{t('الرصيد الحالي بعد الفاتورة:', 'Current Balance After Invoice:')}</span>
+                            <span>{balanceLabel(fin.currentBalance, 'current')}</span>
                             <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.currentBalance!)} {displayCurrency}</span>
                           </div>
                         )}
@@ -971,7 +985,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 {/* Previous Balance before statement rows (invoices display it inside ordered totals block below) */}
                 {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-2 py-1 border-b border-dashed border-black font-bold" style={{ fontSize: thermalFontSizePx(10.5) }}>
-                    <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                    <span>{balanceLabel(data.previousBalance ?? fin.previousBalance, 'previous')}</span>
                     <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.previousBalance)} {displayCurrency}</span>
                   </div>
                 )}
@@ -1001,7 +1015,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                             {row.credit > 0 ? `${t('دائن:', 'CR:')} ${fmtMoney(row.credit)}` : ''}
                             {row.debit === 0 && row.credit === 0 ? '—' : ''}
                           </span>
-                          <span className="font-mono font-black shrink-0" dir="ltr">{fmtMoney(row.balanceAfter)}</span>
+                          <span className="font-mono font-black shrink-0" dir="ltr">{fmtMoney(row.balanceAfter)} <small>{statementBalanceLabel(row.balanceAfter)}</small></span>
                         </div>
                       </div>
                     ))}
@@ -1039,7 +1053,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
                   {isStatementDoc ? (
                     <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(12.5) }}>
-                      <span>{t('الرصيد الحالي:', 'Current Balance:')}</span>
+                      <span>{balanceLabel(data.currentBalance ?? fin.currentBalance, 'current')}</span>
                       <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                     </div>
                   ) : (
@@ -1051,7 +1065,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       {fin.showManualDiscount && (
                         <div className="flex justify-between gap-2 font-bold">
                           <span>{t('الخصم اليدوي:', 'Manual Discount:')}</span>
-                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">-{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
+                          <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.discountTotal)} {displayCurrency}</span>
                         </div>
                       )}
                       {fin.showTax && (
@@ -1072,7 +1086,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       )}
                       {showPreviousBalance && fin.showPreviousBalance && (
                         <div className="flex justify-between gap-2 font-bold">
-                          <span>{t('الرصيد السابق:', 'Previous Balance:')}</span>
+                          <span>{balanceLabel(data.previousBalance ?? fin.previousBalance, 'previous')}</span>
                           <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(fin.previousBalance!)} {displayCurrency}</span>
                         </div>
                       )}
@@ -1217,7 +1231,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                         <div className="font-bold break-words">{row.type} ({row.docNumber})</div>
                         <div className="flex justify-between">
                           <span className="font-mono" dir="ltr">{row.date}</span>
-                          <span className="font-mono font-black" dir="ltr">{fmtMoney(row.balanceAfter)}</span>
+                          <span className="font-mono font-black" dir="ltr">{fmtMoney(row.balanceAfter)} <small>{statementBalanceLabel(row.balanceAfter)}</small></span>
                         </div>
                       </div>
                     ))}
@@ -1242,7 +1256,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
                   {isStatementDoc ? (
                     <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
-                      <span>{t('الحالي:', 'Bal:')}</span>
+                      <span>{balanceLabel(fin.currentBalance, 'current')}</span>
                       <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
                     </div>
                   ) : (
@@ -1254,7 +1268,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       {fin.showManualDiscount && (
                         <div className="flex justify-between gap-1">
                           <span>{t('الخصم:', 'Disc:')}</span>
-                          <span className="font-mono whitespace-nowrap" dir="ltr">-{fmtMoney(fin.discountTotal)}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.discountTotal)}</span>
                         </div>
                       )}
                       {fin.showTax && (
@@ -1287,7 +1301,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       )}
                       {fin.showCurrentBalance && (
                         <div className="flex justify-between gap-1 font-black border-t border-dashed border-black pt-0.5">
-                          <span>{t('الحالي:', 'Bal:')}</span>
+                          <span>{balanceLabel(fin.currentBalance, 'current')}</span>
                           <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(fin.currentBalance!)}</span>
                         </div>
                       )}
