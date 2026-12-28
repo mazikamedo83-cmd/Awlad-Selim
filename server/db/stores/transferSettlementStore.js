@@ -1447,6 +1447,20 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
   }
 
   try {
+    // A same-key retry may have waited behind the lock while the first request
+    // committed. Recheck idempotency before building a new pending snapshot.
+    if (pgSendLockClient) {
+      const duplicateAfterLock = await pgSendLockClient.query(
+        `SELECT * FROM rep_settlement_batches
+         WHERE idempotency_key IN ($1, $2) AND sender_user_id = $3
+         LIMIT 1`,
+        [scopedIdem, cleanIdem, actor.id]
+      );
+      if (duplicateAfterLock.rows[0]) {
+        return { deduplicated: true, batch: mapPgSettlementBatch(duplicateAfterLock.rows[0]) };
+      }
+    }
+
   const summaryData = await getPendingRepOperationsSummary(
     {
       representativeId: payload?.representativeId,
