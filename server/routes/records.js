@@ -79,14 +79,32 @@ function sanitizeCustomerOrderForResponse(row) {
     'internalNotes', 'internal_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
     'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
     'submittedByName', 'submitted_by_name', 'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
+    'linkedRepTransferId', 'linked_rep_transfer_id', 'linkedRepTransferNumber', 'linked_rep_transfer_number',
+    'rejectionReason', 'rejection_reason',
   ]) delete safe[key];
+  safe.submittedByName = '';
+  safe.reviewedBy = '';
   if (Array.isArray(safe.statusHistory)) {
     safe.statusHistory = safe.statusHistory.map((entry) => {
       if (!entry || typeof entry !== 'object') return entry;
-      const clean = { ...entry };
-      for (const key of ['actorName', 'actor_name', 'userName', 'user_name', 'employeeName', 'employee_name', 'representativeName', 'representative_name', 'changedByName', 'changed_by_name', 'reason', 'notes', 'internalNotes', 'internal_notes']) delete clean[key];
-      return clean;
+      const toStatus = entry.toStatus || entry.to_status;
+      return {
+        id: entry.id,
+        fromStatus: entry.fromStatus || entry.from_status || null,
+        toStatus,
+        changedByName: '',
+        reason: toStatus === 'rejected' ? 'تم رفض الطلب من الإدارة' : toStatus === 'cancelled' ? 'تم إلغاء الطلب' : undefined,
+        changedAt: entry.changedAt || entry.changed_at,
+      };
     });
+  }
+  if (Array.isArray(safe.paymentsHistory)) {
+    safe.paymentsHistory = safe.paymentsHistory.map((payment) => ({
+      ...payment,
+      cashboxName: '',
+      createdBy: '',
+      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+    }));
   }
   return safe;
 }
