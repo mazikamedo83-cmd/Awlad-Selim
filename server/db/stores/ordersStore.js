@@ -1952,7 +1952,7 @@ export async function assignOrderDeliveryRep(
       }
 
       const prevStatus = row.status;
-      const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+      const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
       const needsLinkUpdate = Boolean(
         targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linked_customer_order_id !== orderId)
       );
@@ -2103,7 +2103,7 @@ export async function assignOrderDeliveryRep(
     }
 
     const prevStatus = ord.status;
-    const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+    const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
     const needsLinkUpdate = Boolean(
       targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linkedCustomerOrderId !== orderId)
     );
@@ -2752,6 +2752,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       if (!DELIVERY_ALLOWED_SOURCE_STATUSES.has(row.status)) {
         throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
+      if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
+      }
       if (isRep) {
         const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
@@ -2897,6 +2900,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       'approved',
       'rep_assigned',
       'preparing',
+      'ready_for_delivery',
       'out_for_delivery',
       'invoiced',
       'delivered',
@@ -2904,6 +2908,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
     ]);
     if (!DELIVERY_ALLOWED_SOURCE_STATUSES_JSON.has(ord.status)) {
       throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
+    }
+    if (targetStatus === 'out_for_delivery' && !['ready_for_delivery', 'out_for_delivery'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
     }
     if (isRep) {
       const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id;
@@ -3513,6 +3520,9 @@ const ORDER_SOURCE_STATUS_ALIASES = {
   'تمت الفوترة': 'invoiced',
   'تم ربطه بفاتورة': 'invoiced',
   preparing: 'preparing',
+  ready_for_delivery: 'ready_for_delivery',
+  'جاهز للتوصيل': 'ready_for_delivery',
+  'تم تجهيز الطلب': 'ready_for_delivery',
   'جاري التجهيز': 'preparing',
   'قيد التجهيز': 'preparing',
   rep_assigned: 'rep_assigned',
@@ -3554,6 +3564,9 @@ const TARGET_STAGE_ALIASES = {
   'معتمد': { targetStage: 'approved', isUncollectedMarker: false },
   'مقبول': { targetStage: 'approved', isUncollectedMarker: false },
   preparing: { targetStage: 'preparing', isUncollectedMarker: false },
+  ready_for_delivery: { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'جاهز للتوصيل': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'تم تجهيز الطلب': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
   'جاري التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'قيد التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'بدء التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
@@ -3614,7 +3627,8 @@ const ORDER_STAGE_TRANSITIONS = {
   approved: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'cancelled']),
   rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered', 'cancelled']),
   invoiced: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected']),
-  preparing: new Set(['rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'cancelled']),
+  preparing: new Set(['rep_assigned', 'ready_for_delivery', 'cancelled']),
+  ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
   out_for_delivery: new Set(['delivered', 'collected', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
@@ -3750,6 +3764,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       under_review: 'بدء مراجعة الطلب',
       approved: 'اعتماد الطلب',
       preparing: 'بدء تجهيز الطلب',
+      ready_for_delivery: 'تأكيد اكتمال تجهيز الطلب وجاهزيته للتوصيل',
       rep_assigned: 'إسناد الطلب للمندوب',
       out_for_delivery: 'الطلب خرج للتوصيل',
       delivered: isUncollectedMarker ? 'تم التسليم — لم يتم التحصيل' : 'تم تسليم الطلب للعميل',
