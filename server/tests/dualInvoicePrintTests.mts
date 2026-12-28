@@ -292,7 +292,34 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(!customerHtml.includes('secret-cable-img.png'));
 });
 
-await test('5. Mixed units in the same department are NEVER summed into one misleading number', () => {
+await test('5. Rep preparation copy prints the last three actual customer selling prices in ascending price order; customer copy never exposes them', () => {
+  const priceHistory = {
+    'لمبة ليد 12 وات سيكريت ألفا': [
+      { date: '2026-12-20', unitPrice: 30, quantity: 4, unit: 'قطعة', invoiceNumber: 'INV-30' },
+      { date: '2026-12-18', unitPrice: 20, quantity: 2, unit: 'قطعة', invoiceNumber: 'INV-20' },
+      { date: '2026-12-19', unitPrice: 25, quantity: 3, unit: 'قطعة', invoiceNumber: 'INV-25' },
+    ],
+  };
+  const context = { ...baseContext, lastThreePricesByProduct: priceHistory };
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 1, unitPrice: 30, total: 30 })],
+    subtotal: 30,
+    grandTotal: 30,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, context);
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(repHtml.includes('آخر 3 أسعار بيع فعلية'));
+  assert.ok(repHtml.includes('INV-20'));
+  assert.ok(repHtml.includes('INV-25'));
+  assert.ok(repHtml.includes('INV-30'));
+  assert.ok(repHtml.indexOf('INV-20') < repHtml.indexOf('INV-25'));
+  assert.ok(repHtml.indexOf('INV-25') < repHtml.indexOf('INV-30'));
+  assert.ok(!customerHtml.includes('آخر 3 أسعار'));
+  assert.ok(!customerHtml.includes('INV-20'));
+});
+
+await test('6. Mixed units in the same department are NEVER summed into one misleading number', () => {
   const inv = makeInvoice({
     items: [
       makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 3, unitPrice: 30, total: 90 }),
@@ -313,7 +340,7 @@ await test('5. Mixed units in the same department are NEVER summed into one misl
   assert.ok(!customerHtml.includes(' 53 '));
 });
 
-await test('6 & 7. Wholesale and Retail sale channels display accurately', () => {
+await test('7 & 8. Wholesale and Retail sale channels display accurately', () => {
   const ws = buildDualInvoiceDocuments(
     makeInvoice({
       saleChannel: 'wholesale',
@@ -341,7 +368,7 @@ await test('6 & 7. Wholesale and Retail sale channels display accurately', () =>
   assert.ok(rt.customerInvoice.saleChannelLabel.includes('قطاعي'));
 });
 
-await test('8 & 9. Proportional largest-remainder allocation reconciles discounts, tax, and odd rounding to exact 0.00 delta', () => {
+await test('9 & 10. Proportional largest-remainder allocation reconciles discounts, tax, and odd rounding to exact 0.00 delta', () => {
   const inv = makeInvoice({
     items: [
       makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 1, unitPrice: 100, total: 100 }),
@@ -363,7 +390,7 @@ await test('8 & 9. Proportional largest-remainder allocation reconciles discount
   assert.equal(sumCents, Math.round(inv.grandTotal * 100));
 });
 
-await test('10. Returned items badge on Rep invoice and draft/cancelled banners on both copies', () => {
+await test('11. Returned items badge on Rep invoice and draft/cancelled banners on both copies', () => {
   const invoiceReturns: InvoiceReturn[] = [
     {
       id: 'ret-1',
@@ -396,7 +423,7 @@ await test('10. Returned items badge on Rep invoice and draft/cancelled banners 
   assert.ok(buildCustomerConsolidatedHtml(draftBundle.customerInvoice, settings, { format: 'a4', lang: 'ar' }).includes('مسودة'));
 });
 
-await test('11. Large multi-page invoice (55 items) uses break-inside avoid and repeating table headers', () => {
+await test('12. Large multi-page invoice (55 items) uses break-inside avoid and repeating table headers', () => {
   const items = Array.from({ length: 55 }, (_, i) =>
     makeItem({
       productId: `p-big-${i}`,
