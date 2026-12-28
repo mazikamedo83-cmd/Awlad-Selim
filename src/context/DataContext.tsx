@@ -7996,7 +7996,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queuedOffline: true,
       };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateOrder();
     }
     try {
