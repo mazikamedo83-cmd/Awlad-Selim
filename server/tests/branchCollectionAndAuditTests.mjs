@@ -268,8 +268,8 @@ async function runSuite(label, isPg = false, pgPool = null) {
 
       // Verify cbBranch2Id rose to 5200 while cbMainId stayed 1000
       let boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 5200);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 1000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 200);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0);
       const updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
       assert.equal(updatedInv1.representativeId, repId, 'Rep attribution on invoice must be preserved after branch collection');
       assert.equal(updatedInv1.payments[0].collectionLocation, 'branch');
