@@ -425,6 +425,33 @@ test('Thermal layout clamps oversized inner side margins so content never clips 
   assert.match(html, /@page\s*\{\s*size:\s*80mm auto;\s*margin:\s*0mm 4mm;/);
 });
 
+// Shared page-fit controls apply to customer, representative and admin output.
+test('all print roles inherit one shared page-fit layout while keeping role-specific columns', () => {
+  const settings = makeSettings({ marginTopMm: 7, marginBottomMm: 9, marginRightMm: 4, marginLeftMm: 5, fontSizePx: 12 });
+  const extra = settings.extraSettings as any;
+  extra.dualInvoicePrintSettings.rep = {
+    ...extra.dualInvoicePrintSettings.rep,
+    marginTopMm: 1,
+    marginBottomMm: 2,
+    marginRightMm: 1,
+    marginLeftMm: 1,
+    fontSizePx: 8,
+    columnWidthsPct: [6, 26, 15, 11, 11, 15, 16],
+  };
+  const customer = resolveGlobalPrintConfig(settings, 'customer');
+  const rep = resolveGlobalPrintConfig(settings, 'rep');
+  const admin = resolveGlobalPrintConfig(settings, 'admin');
+  for (const cfg of [rep, admin]) {
+    assert.equal(cfg.marginTopMm, customer.marginTopMm);
+    assert.equal(cfg.marginBottomMm, customer.marginBottomMm);
+    assert.equal(cfg.marginRightMm, customer.marginRightMm);
+    assert.equal(cfg.marginLeftMm, customer.marginLeftMm);
+    assert.equal(cfg.layout.fontSizePx, customer.layout.fontSizePx);
+    assert.equal(cfg.layout.lineHeight, customer.layout.lineHeight);
+  }
+  assert.notDeepEqual(rep.layout.columnWidthsPct, customer.layout.columnWidthsPct, 'role-specific table columns remain intact');
+});
+
 // 6. A4 mode uses @page margins once and sets body padding: 0 in @media print
 test('A4 mode applies configured margins once via @page without duplicate body padding in @media print', () => {
   const a4Settings = makeSettings({
