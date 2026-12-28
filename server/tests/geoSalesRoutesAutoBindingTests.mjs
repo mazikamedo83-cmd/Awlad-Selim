@@ -435,6 +435,22 @@ async function runSuite(modeName, setupFn) {
       invoice1 = invRes.json.invoice || invRes.json;
       assert.equal(invoice1.salesRouteId, routeA.id);
       assert.equal(invoice1.salesRouteName, 'خط قطاع الشمال التجاري');
+
+      const customerStatementRes = await req(baseUrl, 'GET', '/api/customers/me/statement', { token: custToken });
+      assert.equal(customerStatementRes.status, 200);
+      assert.equal(customerStatementRes.json.customer?.salesRouteId, undefined, 'Customer statement must hide assigned route ID');
+      assert.equal(customerStatementRes.json.customer?.assignedRep, undefined, 'Customer statement must hide assigned representative');
+      const statementOrder = customerStatementRes.json.orders.find((order) => order.id === order1.id);
+      assert.ok(statementOrder, 'Customer statement must include the customer order');
+      assert.equal(statementOrder.salesRouteId, undefined, 'Customer statement order must hide route ID');
+      assert.equal(statementOrder.representativeName, undefined, 'Customer statement order must hide representative identity');
+
+      const customerInvoicesRes = await req(baseUrl, 'GET', '/api/invoices/my', { token: custToken });
+      assert.equal(customerInvoicesRes.status, 200);
+      const customerInvoice = customerInvoicesRes.json.invoices.find((invoice) => invoice.id === invoice1.id);
+      assert.ok(customerInvoice, 'Customer invoice list must include the invoice');
+      assert.equal(customerInvoice.salesRouteId, undefined, 'Customer invoice response must hide route ID');
+      assert.equal(customerInvoice.representativeName, undefined, 'Customer invoice response must hide representative identity');
     });
 
     await test(`[${modeName}] 8&10b. Move neighborhood from Route A to Route B -> customer moves, history logged, old order/invoice untouched`, async () => {
