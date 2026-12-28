@@ -280,6 +280,7 @@ export function computeOfferFeasibility(offer, products = []) {
   let totalCost = 0;
   let totalRegularPrice = 0;
   let totalPerItemOfferPrice = 0;
+  let hasAnyOfferUnitPrice = false;
   let allHaveOfferUnitPrice = items.length > 0;
 
   for (const spec of items) {
@@ -300,6 +301,7 @@ export function computeOfferFeasibility(offer, products = []) {
       : 0;
     const hasCustomPrice = spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice));
     if (!hasCustomPrice) allHaveOfferUnitPrice = false;
+    else hasAnyOfferUnitPrice = true;
     const unitOffer = hasCustomPrice ? round2(Number(spec.offerUnitPrice)) : unitRegular;
 
     const lineCost = round2(unitCost * qty);
@@ -325,13 +327,13 @@ export function computeOfferFeasibility(offer, products = []) {
   }
 
   let totalOfferPrice = totalPerItemOfferPrice;
-  if (allHaveOfferUnitPrice) {
+  if (hasAnyOfferUnitPrice) {
     totalOfferPrice = totalPerItemOfferPrice;
   } else if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
     totalOfferPrice = round2(Number(offer.offerPrice));
   } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0) {
     totalOfferPrice = round2(totalRegularPrice * (1 - Number(offer.discountValue) / 100));
-  } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+  } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0) {
     totalOfferPrice = round2(Math.max(0, totalRegularPrice - Number(offer.discountValue)));
   }
 
