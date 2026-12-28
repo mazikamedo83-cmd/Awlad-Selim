@@ -469,17 +469,23 @@ async function getRawDispatchBatchById(batchId, actor = null) {
 async function findBatchByIdempotency(clientBatchUuid, idempotencyKey, actor = null) {
   if (await isPgMode()) {
     const pool = getPool();
+    if (!actor?.id) return null;
     const res = await pool.query(
-      `SELECT * FROM sync_dispatch_batches WHERE client_batch_uuid = $1 OR idempotency_key = $2 LIMIT 1`,
-      [clientBatchUuid || '__none__', idempotencyKey || '__none__']
+      `SELECT * FROM sync_dispatch_batches
+       WHERE sender_user_id = $3
+         AND (client_batch_uuid = $1 OR idempotency_key = $2)
+       LIMIT 1`,
+      [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
     );
     return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
   }
   const db = readJsonDatabase();
+  if (!actor?.id) return null;
   const found = (db.syncDispatchBatches || []).find(
     (b) =>
-      (clientBatchUuid && b.clientBatchUuid === clientBatchUuid) ||
-      (idempotencyKey && b.idempotencyKey === idempotencyKey)
+      b.senderUserId === actor.id &&
+      ((clientBatchUuid && b.clientBatchUuid === clientBatchUuid) ||
+        (idempotencyKey && b.idempotencyKey === idempotencyKey))
   );
   return found ? sanitizeJsonBatchForViewer(found, actor) : null;
 }
