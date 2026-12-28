@@ -382,6 +382,14 @@ try {
 
   // 7. Scenario 5 & Packaging Config / NSIS Installer Safety Checks
   const pkgJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+  const windowsGuide = fs.readFileSync(path.join(process.cwd(), 'WINDOWS_SETUP_GUIDE.md'), 'utf8');
+  const envExample = fs.readFileSync(path.join(process.cwd(), '.env.example'), 'utf8');
+  assert.ok(envExample.includes('PGDATABASE=tejarty_store'), '.env.example must document the current TEJARTY database default');
+  assert.ok(envExample.includes('PGUSER=tejarty_store_app'), '.env.example must document the least-privilege TEJARTY application role');
+  assert.ok(windowsGuide.includes('`tejarty_store`') && windowsGuide.includes('`tejarty_store_app`'), 'Windows setup guide must describe current TEJARTY PostgreSQL defaults');
+  assert.ok(windowsGuide.includes('`awlad_selim`') && windowsGuide.includes('ترحيل'), 'Windows setup guide must explain legacy AWLAD database migration safety');
+  assert.ok(windowsGuide.includes('`%ProgramData%\\TEJARTY STORE\\`') && windowsGuide.includes('`%APPDATA%\\TEJARTY STORE\\`'), 'Windows setup guide must document current default data roots');
+  assert.ok(windowsGuide.includes('AWLAD SELIM') && windowsGuide.includes('للحفاظ على البيانات'), 'Windows setup guide must preserve and explain legacy data-directory compatibility');
   assert.equal(pkgJson.build.nsis.perMachine, true);
   assert.equal(pkgJson.build.nsis.allowElevation, true);
   assert.equal(pkgJson.build.nsis.deleteAppDataOnUninstall, false);
