@@ -44,11 +44,15 @@ export function isDisallowedMainCashbox(cb) {
   if (!cb) return true;
   const id = String(cb.id || '');
   const sub = String(cb.subtype || '').toLowerCase();
+  const status = String(cb.status || 'active').toLowerCase();
+  const archived = Boolean(cb.is_archived ?? cb.isArchived);
   return (
     id === IN_TRANSIT_ACCOUNT_ID ||
     sub === 'in_transit' ||
     sub === 'rep_cashbox' ||
-    sub === 'employee_cashbox'
+    sub === 'employee_cashbox' ||
+    archived ||
+    status !== 'active'
   );
 }
 
