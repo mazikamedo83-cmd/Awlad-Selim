@@ -536,7 +536,7 @@ if (runTarget('postgres')) {
     }
 
     const requiredFinancialLinkColumns = ['linked_rep_transfer_id', 'linked_rep_transfer_number'];
-    const financialSpec = spec.match(/financial_transactions:\s*\\[([\\s\\S]*?)\\n\s*\\],/);
+    const financialSpec = spec.match(/financial_transactions:\s*\[([\s\S]*?)\n\s*\],/);
     const missingFinancialSpec = requiredFinancialLinkColumns.filter((column) => !financialSpec?.[1]?.includes(column));
     if (missingFinancialSpec.length === 0) {
       pass(cat, 'financial_transactions transfer-link columns are part of CORE_REQUIRED_COLUMNS');
