@@ -197,7 +197,7 @@ function sanitizeCustomerVisibleOrder(order) {
       ...payment,
       cashboxName: '',
       createdBy: '',
-      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+      notes: payment.source === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
     })),
   };
 }
