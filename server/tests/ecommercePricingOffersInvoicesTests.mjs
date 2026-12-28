@@ -777,7 +777,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
           discountType: 'percent',
           discountValue: 20,
           saleChannel: 'retail',
-          conflictPolicy: 'highest_discount',
+          conflictPolicy: 'highest_priority',
           priority: 1,
           targetProductIds: [p1.id],
           isActive: true,
