@@ -1,6 +1,6 @@
 import { getPool, withTransaction } from '../postgres.js';
 import { readJsonDatabase, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
-import { isPgMode, isoTimestamp, isoDateOnly } from './mode.js';
+import { isPgMode, isoTimestamp, isoDateOnly, hasGranularPerm } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2, round3 } from '../../utils/errors.js';
 import {
@@ -259,18 +259,26 @@ function mapPgSettlementBatch(row) {
   };
 }
 
+function canViewRepSettlementBatches(user) {
+  if (!user || user.role === 'customer') return false;
+  if (user.role === 'admin' || user.role === 'manager' || user.role === 'representative') return true;
+  return [
+    'canManageReps',
+    'canApproveRepCustody',
+    'canManageCashboxes',
+    'canManageTransfers',
+  ].some((permission) => hasGranularPerm(user, permission));
+}
+
 function canAdminSettle(user) {
   if (!user || user.role === 'customer' || user.role === 'representative') return false;
   if (user.role === 'admin' || user.role === 'manager') return true;
-  const p = user.permissions || {};
-  return Boolean(
-    p.canApprove ||
-    p.canReceive ||
-    p.canManageTransfers ||
-    p.canManageReps ||
-    p.canManageCashboxes ||
-    p.canManageAccounts
-  );
+  return [
+    'canApproveCustodySettlement',
+    'canApproveRepCustody',
+    'canManageCashboxes',
+    'canManageTransfers',
+  ].some((permission) => hasGranularPerm(user, permission));
 }
 
 /**
@@ -1595,8 +1603,8 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
 }
 
 export async function listRepSettlementBatches(filters = {}, actor) {
-  if (!actor || actor.role === 'customer') {
-    throw new AppError(403, 'غير مصرح للعملاء بعرض كشوف تسوية المناديب', 'FORBIDDEN');
+  if (!canViewRepSettlementBatches(actor)) {
+    throw new AppError(403, 'ليس لديك صلاحية عرض كشوف تسوية المناديب', 'FORBIDDEN_SETTLEMENT_VIEW');
   }
   const isRep = actor.role === 'representative';
   const repProfile = isRep ? await getRepresentativeByUserId(actor.id) : null;
@@ -1636,8 +1644,8 @@ export async function listRepSettlementBatches(filters = {}, actor) {
 }
 
 export async function getRepSettlementBatchDetails(batchId, actor) {
-  if (!actor || actor.role === 'customer') {
-    throw new AppError(403, 'غير مصرح للعملاء بعرض تفاصيل التسوية', 'FORBIDDEN');
+  if (!canViewRepSettlementBatches(actor)) {
+    throw new AppError(403, 'ليس لديك صلاحية عرض تفاصيل التسوية', 'FORBIDDEN_SETTLEMENT_VIEW');
   }
   const cleanId = cleanStr(batchId, 64);
   let batch = null;
