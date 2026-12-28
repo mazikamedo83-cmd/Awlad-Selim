@@ -191,7 +191,6 @@ function sanitizeCustomerVisibleOrder(order) {
   } = order;
   return {
     ...safeOrder,
-    requesterType: 'customer',
     submittedByName: '',
     statusHistory: (order.statusHistory || []).map((event) => ({
       id: event.id,
