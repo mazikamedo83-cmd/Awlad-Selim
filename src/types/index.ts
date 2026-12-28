@@ -714,6 +714,9 @@ export interface InvoiceReturn {
   type: 'sales_return' | 'purchase_return';
   originalInvoiceId: string;
   originalInvoiceNumber: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   date: string;
   partyId: string; // customerId or supplierId
   partyName: string;
@@ -1062,6 +1065,9 @@ export interface ExpenseIncomeRecord {
   attachmentName?: string;
   linkedRepTransferId?: string;
   linkedRepTransferNumber?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   syncStatus?: SyncQueueStatus | 'synced';
   createdBy: string;
   createdAt: string;
@@ -1227,11 +1233,14 @@ export interface DualInvoiceDesignerElementConfig {
     | 'customerPhone'
     | 'customerAddress'
     | 'repName'
+    | 'issuedBy'
+    | 'warehouseName'
     | 'invoiceNumber'
     | 'invoiceDate'
     | 'invoiceTime'
     | 'saleChannelLabel'
     | 'paymentTypeLabel'
+    | 'statusLabel'
     | 'itemsCount'
     | 'totalPieces'
     | 'subtotal'
@@ -1280,6 +1289,7 @@ export interface DualInvoiceCopyLayoutConfig {
   tableToTotalsSpacingPx?: number;
   columnWidthsPct: number[];
   columnOrder?: number[];
+  columnLabels?: string[];
   hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -1287,6 +1297,8 @@ export interface DualInvoiceCopyLayoutConfig {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
+  hiddenFields?: Array<Exclude<NonNullable<DualInvoiceDesignerElementConfig['dataSource']>, 'none'>>;
+  sectionOffsets?: Partial<Record<'header' | 'meta' | 'table' | 'totals' | 'footer', { x: number; y: number }>>;
   customElements?: DualInvoiceDesignerElementConfig[];
   sectionOrder?: string[];
   paperLayouts?: Partial<Record<'a4' | 'thermal80' | 'thermal58', Partial<Omit<DualInvoiceCopyLayoutConfig, 'paperLayouts'>>>>;
@@ -1574,6 +1586,8 @@ export interface MarketingOffer {
   conflictPolicy?: MarketingOfferConflictPolicy;
   minCartTotal?: number;
   bundleItems?: MarketingBundleItem[];
+  allowRepeat?: boolean;
+  maxRepeatsPerInvoice?: number;
   maxTotalUses?: number | null;
   maxUsesPerCustomer?: number | null;
   usageCount?: number;
@@ -2565,9 +2579,11 @@ export type CustomerItemOrderStatus =
   | 'approved'
   | 'rejected'
   | 'preparing'
+  | 'ready_for_delivery'
   | 'rep_assigned'
   | 'out_for_delivery'
   | 'delivered'
+  | 'delivery_failed'
   | 'collected'
   | 'closed'
   | 'needs_review'
@@ -2626,6 +2642,7 @@ export interface CustomerItemOrderRequest {
   representativeName?: string;
   deliveryRepId?: string;
   deliveryRepName?: string;
+  deliveryRecipientName?: string;
   deliveredAt?: string;
   deliveryNotes?: string;
   deliveryProof?: string;
@@ -2918,6 +2935,9 @@ export interface CashOperationPayload {
   category?: string;
   recipientOrPayer?: string;
   notes?: string;
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
   idempotencyKey?: string;
 }
 

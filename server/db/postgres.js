@@ -1118,6 +1118,11 @@ export async function initializeSchema(customPool = null, options = {}) {
         if (!trimmedNoComments) {
           continue;
         }
+        // pg-mem does not implement PL/pgSQL functions/triggers; real PostgreSQL still executes these statements.
+        // Keep the injected test adapter focused on schema/data SQL and cover trigger behavior in real-PG integration tests.
+        if (isUsingInjectedPool() && /\bLANGUAGE\s+plpgsql\b/i.test(trimmedNoComments)) {
+          continue;
+        }
         if (/^DO\s+\$[a-zA-Z0-9_]*\$/i.test(trimmedNoComments)) {
           try {
             await currentPool.query(stmt);
@@ -1485,6 +1490,269 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }
+    });
+
+    await runTrackedMigrationStep('04a_v8_user_phone_guard_triggers', 'v8_phone_guard', async () => {
+      // PL/pgSQL triggers are unavailable in the injected pg-mem harness.
+      if (isUsingInjectedPool() || Boolean(customPool)) {
+        console.warn('[postgres] Skipping PL/pgSQL user-phone trigger in injected test pool.');
+        return;
+      }
+      await currentPool.query(`
+        ALTER TABLE employees ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
+        ALTER TABLE employees ADD COLUMN IF NOT EXISTS normalized_phone VARCHAR(32) DEFAULT '';
+      `);
+      const phoneGuardSql = `CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS 'DECLARE
+          normalized text;
+        BEGIN
+          normalized := regexp_replace(
+            translate(COALESCE(NEW.phone, ''''), ''٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'', ''01234567890123456789''),
+            ''[^0-9]'', '''', ''g''
+          );
+          IF normalized = '''' THEN
+            NEW.normalized_phone := '''';
+            RETURN NEW;
+          END IF;
+          IF left(normalized, 4) = ''0020'' AND length(normalized) = 14 THEN
+            normalized := ''0'' || substr(normalized, 5);
+          ELSIF left(normalized, 2) = ''20'' AND length(normalized) = 12 THEN
+            normalized := ''0'' || substr(normalized, 3);
+          END IF;
+          IF length(normalized) <> 11 OR left(normalized, 2) <> ''01'' THEN
+            RAISE EXCEPTION ''رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01''
+              USING ERRCODE = ''23514'', CONSTRAINT = ''users_egyptian_mobile_format'';
+          END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended(''tejarty-global-phone:'' || normalized, 0));
+          IF EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.normalized_phone = normalized
+              AND u.id IS DISTINCT FROM NEW.id
+              AND COALESCE(u.normalized_phone, '''') <> ''''
+          ) THEN
+            RAISE EXCEPTION ''رقم الهاتف مسجل مسبقًا لحساب آخر''
+              USING ERRCODE = ''23505'', CONSTRAINT = ''users_normalized_phone_unique'';
+          END IF;
+          NEW.normalized_phone := normalized;
+          RETURN NEW;
+        END;'`;
+      await currentPool.query(phoneGuardSql);
+      await currentPool.query('DROP TRIGGER IF EXISTS trg_tejarty_guard_user_phone ON users');
+      await currentPool.query(`CREATE TRIGGER trg_tejarty_guard_user_phone
+        BEFORE INSERT OR UPDATE OF phone, normalized_phone ON users
+        FOR EACH ROW EXECUTE FUNCTION tejarty_guard_user_phone()`);
+    });
+
+    await runTrackedMigrationStep('04b_v38_cross_role_phone_guard_triggers', 'v38_phone_guard', async () => {
+      if (isUsingInjectedPool() || Boolean(customPool)) {
+        console.warn('[postgres] Skipping PL/pgSQL cross-role phone triggers in injected test pool.');
+        return;
+      }
+      const phoneGuardSql = `
+        CREATE OR REPLACE FUNCTION tejarty_normalize_egypt_phone(raw_phone TEXT)
+        RETURNS TEXT
+        LANGUAGE plpgsql
+        IMMUTABLE
+        AS $phone$
+        DECLARE normalized TEXT;
+        BEGIN
+          normalized := regexp_replace(
+            translate(COALESCE(raw_phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'),
+            '[^0-9]', '', 'g'
+          );
+          IF left(normalized, 4) = '0020' AND length(normalized) = 14 THEN
+            normalized := '0' || substr(normalized, 5);
+          ELSIF left(normalized, 2) = '20' AND length(normalized) = 12 THEN
+            normalized := '0' || substr(normalized, 3);
+          END IF;
+          RETURN normalized;
+        END;
+        $phone$;
+
+        CREATE OR REPLACE FUNCTION tejarty_guard_user_phone()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $phone$
+        DECLARE normalized TEXT;
+        BEGIN
+          normalized := tejarty_normalize_egypt_phone(COALESCE(NULLIF(NEW.phone, ''), NEW.normalized_phone));
+          IF normalized = '' THEN
+            NEW.normalized_phone := '';
+            RETURN NEW;
+          END IF;
+          IF length(normalized) <> 11 OR left(normalized, 2) <> '01' THEN
+            RAISE EXCEPTION 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01'
+              USING ERRCODE = '23514', CONSTRAINT = 'users_egyptian_mobile_format';
+          END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended('tejarty-global-phone:' || normalized, 0));
+          IF EXISTS (
+            SELECT 1 FROM users u
+            WHERE tejarty_normalize_egypt_phone(u.phone) = normalized AND u.id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لحساب آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'users_normalized_phone_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'customer' AND EXISTS (
+            SELECT 1 FROM customers c WHERE tejarty_normalize_egypt_phone(c.phone) = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لعميل'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'customer' AND EXISTS (
+            SELECT 1 FROM customers c
+            WHERE tejarty_normalize_egypt_phone(c.phone) = normalized AND c.user_id IS NOT NULL AND c.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب عميل آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'representative' AND EXISTS (
+            SELECT 1 FROM representatives r WHERE tejarty_normalize_egypt_phone(r.phone) = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمندوب'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'representative' AND EXISTS (
+            SELECT 1 FROM representatives r
+            WHERE tejarty_normalize_egypt_phone(r.phone) = normalized AND r.user_id IS NOT NULL AND r.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب مندوب آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          END IF;
+
+          IF lower(COALESCE(NEW.role, '')) <> 'employee' AND EXISTS (
+            SELECT 1 FROM employees e WHERE tejarty_normalize_egypt_phone(e.phone) = normalized
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لموظف'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          ELSIF lower(COALESCE(NEW.role, '')) = 'employee' AND EXISTS (
+            SELECT 1 FROM employees e
+            WHERE tejarty_normalize_egypt_phone(e.phone) = normalized AND e.user_id IS NOT NULL AND e.user_id IS DISTINCT FROM NEW.id
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مرتبط بحساب موظف آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          END IF;
+
+          IF EXISTS (SELECT 1 FROM suppliers s WHERE tejarty_normalize_egypt_phone(s.phone) = normalized) THEN
+            RAISE EXCEPTION 'رقم الهاتف مسجل مسبقًا لمورد'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_suppliers_unique';
+          END IF;
+
+          NEW.normalized_phone := normalized;
+          RETURN NEW;
+        END;
+        $phone$;
+
+        CREATE OR REPLACE FUNCTION tejarty_guard_profile_phone()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $phone$
+        DECLARE
+          normalized TEXT;
+          linked_user_id TEXT;
+        BEGIN
+          normalized := tejarty_normalize_egypt_phone(COALESCE(NULLIF(NEW.phone, ''), NEW.normalized_phone));
+          IF normalized = '' THEN
+            NEW.normalized_phone := '';
+            RETURN NEW;
+          END IF;
+          IF length(normalized) <> 11 OR left(normalized, 2) <> '01' THEN
+            RAISE EXCEPTION 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01'
+              USING ERRCODE = '23514', CONSTRAINT = 'profile_egyptian_mobile_format';
+          END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended('tejarty-global-phone:' || normalized, 0));
+          linked_user_id := NULLIF(to_jsonb(NEW)->>'user_id', '');
+
+          IF EXISTS (
+            SELECT 1 FROM users u
+            WHERE tejarty_normalize_egypt_phone(u.phone) = normalized
+              AND (linked_user_id IS NULL OR u.id IS DISTINCT FROM linked_user_id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل لحساب دخول آخر'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_users_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM customers c
+            WHERE tejarty_normalize_egypt_phone(c.phone) = normalized
+              AND (TG_TABLE_NAME <> 'customers' OR c.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل عميل'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_customers_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM representatives r
+            WHERE tejarty_normalize_egypt_phone(r.phone) = normalized
+              AND (TG_TABLE_NAME <> 'representatives' OR r.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مندوب'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_representatives_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM employees e
+            WHERE tejarty_normalize_egypt_phone(e.phone) = normalized
+              AND (TG_TABLE_NAME <> 'employees' OR e.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل موظف'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_employees_unique';
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM suppliers s
+            WHERE tejarty_normalize_egypt_phone(s.phone) = normalized
+              AND (TG_TABLE_NAME <> 'suppliers' OR s.id IS DISTINCT FROM NEW.id)
+          ) THEN
+            RAISE EXCEPTION 'رقم الهاتف مستخدم بالفعل في سجل مورد'
+              USING ERRCODE = '23505', CONSTRAINT = 'global_phone_suppliers_unique';
+          END IF;
+
+          NEW.normalized_phone := normalized;
+          RETURN NEW;
+        END;
+        $phone$;
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_user_phone ON users;
+        CREATE TRIGGER trg_tejarty_guard_user_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON users
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_user_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_customer_phone ON customers;
+        CREATE TRIGGER trg_tejarty_guard_customer_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON customers
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_representative_phone ON representatives;
+        CREATE TRIGGER trg_tejarty_guard_representative_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON representatives
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_employee_phone ON employees;
+        CREATE TRIGGER trg_tejarty_guard_employee_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON employees
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+
+        DROP TRIGGER IF EXISTS trg_tejarty_guard_supplier_phone ON suppliers;
+        CREATE TRIGGER trg_tejarty_guard_supplier_phone
+          BEFORE INSERT OR UPDATE OF phone, normalized_phone ON suppliers
+          FOR EACH ROW EXECUTE FUNCTION tejarty_guard_profile_phone();
+      `;
+      await currentPool.query(phoneGuardSql);
+    });
+
+    await runTrackedMigrationStep('04c_v39_custody_source_doc_refs', 'v39_custody_source_doc_refs', async () => {
+      await currentPool.query(`
+        ALTER TABLE rep_custody_expenses
+          ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(48) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64) DEFAULT '';
+        ALTER TABLE rep_custody_ledger
+          ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(48) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64) DEFAULT '',
+          ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64) DEFAULT '';
+        CREATE INDEX IF NOT EXISTS idx_rep_custody_expenses_related_doc
+          ON rep_custody_expenses(related_doc_type, related_doc_id);
+        CREATE INDEX IF NOT EXISTS idx_rep_custody_ledger_related_doc
+          ON rep_custody_ledger(related_doc_type, related_doc_id);
+      `);
     });
 
     await runTrackedMigrationStep('05_v9_purchase_returns_and_ownership_backfill', 'v9', async () => {
@@ -4583,21 +4851,17 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }
-      // Convert any legacy system-locked cb-in-transit or subtype='in_transit' row into a normal manageable cashbox without deleting data or balances
+      // Retire legacy in-transit cashboxes without deleting or changing historical balances or ledger entries.
+      // Keep them system-protected, non-primary, and suspended so they cannot be used operationally.
       try {
         await currentPool.query(
           `UPDATE cashboxes
-           SET is_system = FALSE,
+           SET is_system = TRUE,
                is_primary = FALSE,
                is_default = FALSE,
-               subtype = CASE WHEN subtype = 'in_transit' THEN 'sub_cashbox' ELSE subtype END
-           WHERE (id = 'cb-in-transit' OR subtype = 'in_transit')
-             AND (
-               COALESCE(is_system, FALSE) = TRUE
-               OR subtype = 'in_transit'
-               OR COALESCE(is_primary, FALSE) = TRUE
-               OR COALESCE(is_default, FALSE) = TRUE
-             )`
+               status = 'suspended',
+               subtype = 'in_transit'
+           WHERE (id = 'cb-in-transit' OR subtype = 'in_transit')`
         );
       } catch {
         // non-fatal on minimal schemas
@@ -4681,6 +4945,56 @@ export async function initializeSchema(customPool = null, options = {}) {
           }
         }
       }
+    });
+
+    await runTrackedMigrationStep('09p_v37_source_document_references', 'v37', async () => {
+      const ddlStatements = [
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_type VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_id VARCHAR(64)`,
+        `ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS related_doc_number VARCHAR(64)`,
+        `CREATE INDEX IF NOT EXISTS idx_expenses_incomes_related_doc ON expenses_incomes(related_doc_type, related_doc_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_invoice_returns_related_doc ON invoice_returns(related_doc_type, related_doc_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_treasury_transfers_related_doc ON treasury_transfers(related_doc_type, related_doc_id)`,
+      ];
+      for (const stmt of ddlStatements) {
+        try {
+          await currentPool.query(stmt);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, stmt)) {
+            throw attachPgErrorDiagnostics(err, stmt, '09p_v37_source_document_references');
+          }
+        }
+      }
+    });
+
+    await runTrackedMigrationStep('09q_v40_customer_order_delivery_states', 'v40_customer_order_delivery_states', async () => {
+      await currentPool.query(`ALTER TABLE customer_item_orders DROP CONSTRAINT IF EXISTS customer_item_orders_status_check`);
+      const statusConstraintSql = `ALTER TABLE customer_item_orders
+        ADD CONSTRAINT customer_item_orders_status_check
+        CHECK (status IN (
+          'pending', 'under_review', 'approved', 'rejected', 'preparing',
+          'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered',
+          'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled'
+        ))`;
+      try {
+        await currentPool.query(`${statusConstraintSql}${isUsingInjectedPool() ? '' : ' NOT VALID'}`);
+      } catch (err) {
+        const message = String(err?.message || '');
+        const pgMemParserGap = (isUsingInjectedPool() || Boolean(customPool)) &&
+          (/pg-mem/i.test(message) || /Your query failed to parse/i.test(message));
+        if (!pgMemParserGap) throw attachPgErrorDiagnostics(err, statusConstraintSql, '09q_v40_customer_order_delivery_states');
+        console.warn('[postgres] pg-mem does not implement ADD CONSTRAINT; real PostgreSQL enforces this migration.');
+      }
+    });
+
+    await runTrackedMigrationStep('09r_v41_order_delivery_recipient_name', 'v41_order_delivery_recipient_name', async () => {
+      await currentPool.query(`ALTER TABLE customer_item_orders ADD COLUMN IF NOT EXISTS delivery_recipient_name TEXT DEFAULT ''`);
     });
 
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {

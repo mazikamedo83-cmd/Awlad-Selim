@@ -220,7 +220,7 @@ async function runModeSuite(modeLabel, usePg) {
     // Create second cashbox for cash sales returns testing
     const cbTightRes = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
       token: adminToken,
-      body: { name: 'خزينة نقدية اختبارية', type: 'cashbox', openingBalance: 100 },
+      body: { name: 'خزينة نقدية اختبارية', type: 'cashbox', openingBalance: 0 },
     });
     assert.equal(cbTightRes.status, 201);
     const tightCashboxId = cbTightRes.json.cashbox.id;
@@ -287,7 +287,7 @@ async function runModeSuite(modeLabel, usePg) {
       assert.equal(inv1Res.status, 201);
       const inv1 = inv1Res.json.invoice; // stock 100 -> 80, total 300
 
-      // Try cash sales return of 150 while tightCashboxId has 100 -> MUST fail 409 INSUFFICIENT_CASHBOX!
+      // Try cash sales return of 150 while tightCashboxId has zero -> MUST fail 409 INSUFFICIENT_CASHBOX!
       const badCashRet = await req(baseUrl, 'POST', '/api/invoices/returns', {
         token: adminToken,
         body: {
@@ -311,7 +311,14 @@ async function runModeSuite(modeLabel, usePg) {
       let snap = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(snap.invoiceReturns.length, 0);
       assert.equal(snap.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId], 80);
-      assert.equal(snap.cashboxes.find((c) => c.id === tightCashboxId).currentBalance, 100);
+      assert.equal(snap.cashboxes.find((c) => c.id === tightCashboxId).currentBalance, 0);
+
+      // Fund the cashbox explicitly only after proving the zero-balance guard.
+      const fundTightCashbox = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: tightCashboxId, amount: 100, category: 'إيداع فعلي لاختبار حد المرتجعات' },
+      });
+      assert.equal(fundTightCashbox.status, 201, JSON.stringify(fundTightCashbox.json));
 
       // Submit a Rep sales return request for 120 cash, then admin attempts approve -> MUST fail 409 INSUFFICIENT_CASHBOX
       const srrRes = await req(baseUrl, 'POST', '/api/invoices/sales-return-requests', {

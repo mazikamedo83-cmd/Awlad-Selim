@@ -1302,7 +1302,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     type === 'purchase'
       ? await resolvePurchaseItemsWithInlineProductsPgTx(client, payload.items, now)
       : payload.items;
-  const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
+  // New invoices are tax-free by business rule; legacy invoice edits retain their stored historical tax values.
+  const totals = recomputeInvoiceTotals({ ...payload, taxTotal: 0, items: resolvedItems });
   if (type === 'sales') {
     await assertSalesPricingPermissionsPgTx(client, actor, payload.saleChannel, totals);
     if (status === 'confirmed' && payload.customerId) {
@@ -1641,7 +1642,8 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
     type === 'purchase'
       ? resolvePurchaseItemsWithInlineProductsJsonTx(db, payload.items, now)
       : payload.items;
-  const totals = recomputeInvoiceTotals({ ...payload, items: resolvedItems });
+  // New invoices are tax-free by business rule; legacy invoice edits retain their stored historical tax values.
+  const totals = recomputeInvoiceTotals({ ...payload, taxTotal: 0, items: resolvedItems });
   const seqKey = type === 'sales' ? 'salesInvoiceNo' : type === 'quote' ? 'quoteNo' : 'purchaseInvoiceNo';
   const prefix = type === 'sales' ? 'INV' : type === 'quote' ? 'QT' : 'PUR';
   const num = nextJsonSequence(db, seqKey, db.invoices.filter((i) => i.type === type), 'invoiceNumber', /(\d+)$/);
@@ -3301,6 +3303,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
           items: newItemsRaw,
           discountTotal: updates.discountTotal ?? inv.discountTotal,
           paidAmount: inv.paidAmount,
+          taxTotal: inv.taxTotal || 0,
           appliedAdvanceAmount: inv.appliedAdvanceAmount || 0,
         },
         inv.items
@@ -3308,6 +3311,16 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
       if (inv.type === 'sales') {
         await assertSalesPricingPermissionsPgTx(client, actor, inv.saleChannel || updates.saleChannel, totals);
+        if (inv.status === 'confirmed' && inv.customerId) {
+          const minInfo = await resolveEffectiveMinOrderPgTx(client, inv.customerId, { lock: true });
+          if (minInfo?.isEnabled !== false && minInfo?.applies === true && minInfo?.source === 'customer_override' && Number(minInfo.effectiveMinAmount || 0) > 0) {
+            const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+            const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+            if (!check.allowed) {
+              throw new AppError(400, `لا يمكن تعديل الفاتورة: صافيها بعد الخصم (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى للعميل (${check.minOrderAmount} ج.م).`, 'MIN_ORDER_NOT_MET', check);
+            }
+          }
+        }
       }
 
       if (totals.grandTotal < round2(Number(inv.paidAmount || 0)) - 0.01) {
@@ -3622,11 +3635,22 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         items: updates.items || inv.items,
         discountTotal: updates.discountTotal ?? inv.discountTotal,
         paidAmount: inv.paidAmount,
+        taxTotal: inv.taxTotal || 0,
         appliedAdvanceAmount: inv.appliedAdvanceAmount || 0,
       },
       inv.items
     );
     assertGranularInvoiceEditPermissions(actor, inv, totals, updates, false);
+    if (inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId) {
+      const minInfo = resolveEffectiveMinOrderJsonTx(db, inv.customerId);
+      if (minInfo?.isEnabled !== false && minInfo?.applies === true && minInfo?.source === 'customer_override' && Number(minInfo.effectiveMinAmount || 0) > 0) {
+        const netAfterManualDiscount = round2(Math.max(0, totals.subtotal - totals.discountTotal));
+        const check = evaluateMinOrderCheck(netAfterManualDiscount, minInfo);
+        if (!check.allowed) {
+          throw new AppError(400, `لا يمكن تعديل الفاتورة: صافيها بعد الخصم (${check.currentOrderTotal} ج.م) أقل من الحد الأدنى للعميل (${check.minOrderAmount} ج.م).`, 'MIN_ORDER_NOT_MET', check);
+        }
+      }
+    }
     const oldCostByProd = new Map((inv.items || []).map((o) => [o.productId, Number(o.purchasePriceAtTime || 0)]));
     for (const it of totals.items) {
       const prod = (db.products || []).find((p) => p.id === it.productId);
@@ -3957,6 +3981,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
           items: resolvedItemsRaw,
           discountTotal: updates.discountTotal ?? inv.discountTotal,
           paidAmount: nextDraftPaidAmount,
+          taxTotal: inv.taxTotal || 0,
           appliedAdvanceAmount: 0,
         },
         inv.items
@@ -4398,6 +4423,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
         items: resolvedItemsRaw,
         discountTotal: updates.discountTotal ?? inv.discountTotal,
         paidAmount: nextDraftPaidAmount,
+        taxTotal: inv.taxTotal || 0,
         appliedAdvanceAmount: 0,
       },
       inv.items
@@ -6063,8 +6089,8 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
 
       const retActorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
         [
           retId,
           returnNumber,
@@ -6081,6 +6107,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           resolvedCashboxId,
           retTransferLink.id,
           retTransferLink.number,
+          orig.type || (returnData.type === 'sales_return' ? 'sales' : 'purchase'),
+          orig.id,
+          orig.invoiceNumber,
           returnData.reason || 'مرتجع فاتورة',
           returnData.notes || '',
           actor.fullName,
@@ -6258,6 +6287,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
         type: returnData.type,
         originalInvoiceId: orig.id,
         originalInvoiceNumber: orig.invoiceNumber,
+        relatedDocType: orig.type || (isSalesReturn ? 'sales' : 'purchase'),
+        relatedDocId: orig.id,
+        relatedDocNumber: orig.invoiceNumber,
         date: retDate,
         partyId: authoritativePartyId || 'general',
         partyName: authoritativePartyName || '',
@@ -6541,6 +6573,9 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       type: returnData.type,
       originalInvoiceId: orig.id,
       originalInvoiceNumber: orig.invoiceNumber,
+      relatedDocType: orig.type || (isSalesReturn ? 'sales' : 'purchase'),
+      relatedDocId: orig.id,
+      relatedDocNumber: orig.invoiceNumber,
       date: retDate,
       partyId: authoritativePartyId || 'general',
       partyName: authoritativePartyName || '',
@@ -7130,8 +7165,8 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
         };
         const prActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'purchase_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
           [
             retId,
             returnNumber,
@@ -7147,6 +7182,9 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
             cashboxId,
             prLink.id,
             prLink.number,
+            'purchase',
+            orig.id,
+            orig.invoiceNumber,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
@@ -7293,6 +7331,9 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           type: 'purchase_return',
           originalInvoiceId: orig.id,
           originalInvoiceNumber: orig.invoiceNumber,
+          relatedDocType: 'purchase',
+          relatedDocId: orig.id,
+          relatedDocNumber: orig.invoiceNumber,
           date: retDate,
           partyId: orig.supplierId || 'general',
           partyName: orig.supplierName || '',
@@ -7491,6 +7532,9 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           type: 'purchase_return',
           originalInvoiceId: orig.id,
           originalInvoiceNumber: orig.invoiceNumber,
+          relatedDocType: 'purchase',
+          relatedDocId: orig.id,
+          relatedDocNumber: orig.invoiceNumber,
           date: retDate,
           partyId: orig.supplierId || 'general',
           partyName: orig.supplierName || '',
@@ -8041,16 +8085,22 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
 }
 
 export async function approveSalesReturnRequest(requestId, payload = {}, actor, idempotencyKey = '') {
-  if (!actor || actor.role === 'representative' || actor.role === 'customer') {
-    throw new AppError(403, 'اعتماد طلبات مرتجع المبيعات مخصص للإدارة ومسؤولي المبيعات والخزينة فقط', 'FORBIDDEN_APPROVE_RETURN_REQUEST');
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح لك باعتماد طلب مرتجع المبيعات', 'FORBIDDEN_APPROVE_RETURN_REQUEST');
   }
+  const isRepApprover = actor.role === 'representative';
   if (
+    !isRepApprover &&
     actor.role !== 'admin' &&
     !actor.permissions?.canManageSales &&
     !actor.permissions?.canApprove &&
     !hasTreasuryAuthority(actor)
   ) {
     throw new AppError(403, 'ليس لديك صلاحية اعتماد طلبات مرتجع المبيعات', 'FORBIDDEN_PERMISSION');
+  }
+  const repActor = isRepApprover ? await getRepresentativeByUserId(actor.id) : null;
+  if (isRepApprover && !repActor) {
+    throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   }
 
   const now = nowIso();
@@ -8073,6 +8123,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           await client.query(`SELECT * FROM sales_return_request_items WHERE request_id = $1`, [requestId])
         ).rows;
         const reqObj = mapPgSalesReturnRequestRow(reqRow, reqItemRows);
+        if (isRepApprover && (!reqObj.representativeId || reqObj.representativeId !== repActor.id)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات مرتجعات فواتيره هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
 
         const orig = await fetchFullInvoicePg(client, reqObj.originalInvoiceId);
         if (!orig) throw new AppError(404, 'فاتورة المبيعات الأصلية غير موجودة', 'INVOICE_NOT_FOUND');
@@ -8085,8 +8138,15 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (!String(orig.customerId || '').trim() && !String(orig.customerName || '').trim()) {
           throw new AppError(400, 'بيانات العميل في فاتورة المبيعات الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
         }
+        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
+        }
 
-        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
+        // Representatives may approve only their own sales-return requests, as a customer-balance
+        // credit. Cash refunds remain restricted to treasury-authorized staff.
+        const refundType = isRepApprover
+          ? 'balance'
+          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
@@ -8166,8 +8226,8 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         };
         const srActorCtx = await resolveActorIdentityPgTx(client, actor);
         await client.query(
-          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          `INSERT INTO invoice_returns (id, return_number, type, original_invoice_id, original_invoice_number, date, party_id, party_name, warehouse_id, warehouse_name, grand_total, refund_type, cashbox_id, linked_rep_transfer_id, linked_rep_transfer_number, related_doc_type, related_doc_id, related_doc_number, reason, notes, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+           VALUES ($1,$2,'sales_return',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
           [
             retId,
             returnNumber,
@@ -8183,6 +8243,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             cashboxId,
             srLink.id,
             srLink.number,
+            'sales',
+            orig.id,
+            orig.invoiceNumber,
             reqObj.reason,
             approveNotes ? `${reqObj.notes ? reqObj.notes + ' | ' : ''}اعتماد: ${approveNotes}` : (reqObj.notes || `معتمد من طلب ${reqObj.requestNumber}`),
             actor.fullName,
@@ -8335,6 +8398,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           type: 'sales_return',
           originalInvoiceId: orig.id,
           originalInvoiceNumber: orig.invoiceNumber,
+          relatedDocType: 'sales',
+          relatedDocId: orig.id,
+          relatedDocNumber: orig.invoiceNumber,
           date: retDate,
           partyId: orig.customerId || 'general',
           partyName: orig.customerName || 'عميل نقدي',
@@ -8377,6 +8443,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (reqObj.status !== 'pending') {
           throw new AppError(409, `تمت معالجة هذا الطلب مسبقًا (${reqObj.status})`, 'REQUEST_ALREADY_PROCESSED');
         }
+        if (isRepApprover && (!repActor?.id || reqObj.representativeId !== repActor.id)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات مرتجعات فواتيره هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
 
         const orig = db.invoices.find((i) => i.id === reqObj.originalInvoiceId);
         if (!orig) throw new AppError(404, 'فاتورة المبيعات الأصلية غير موجودة', 'INVOICE_NOT_FOUND');
@@ -8389,8 +8458,14 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
         if (!String(orig.customerId || '').trim() && !String(orig.customerName || '').trim()) {
           throw new AppError(400, 'بيانات العميل في فاتورة المبيعات الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
         }
+        if (isRepApprover && !isRepOwnerOfInvoice(orig, actor, repActor)) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد مرتجع فاتورة تخصه فقط', 'FORBIDDEN_INVOICE_ACCESS');
+        }
 
-        const refundType = (payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance';
+        // Match PostgreSQL policy: representative approvals are always customer-balance credits.
+        const refundType = isRepApprover
+          ? 'balance'
+          : ((payload?.refundType || reqObj.refundType) === 'cash' ? 'cash' : 'balance');
         if (refundType === 'cash' && !hasTreasuryAuthority(actor)) {
           throw new AppError(403, 'اعتماد المرتجعات النقدية مخصص للإدارة ومسؤولي الخزائن والحسابات فقط', 'FORBIDDEN_TREASURY_PERMISSION');
         }
@@ -8541,6 +8616,9 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
           type: 'sales_return',
           originalInvoiceId: orig.id,
           originalInvoiceNumber: orig.invoiceNumber,
+          relatedDocType: 'sales',
+          relatedDocId: orig.id,
+          relatedDocNumber: orig.invoiceNumber,
           date: retDate,
           partyId: orig.customerId || 'general',
           partyName: orig.customerName || 'عميل نقدي',
@@ -8893,6 +8971,9 @@ export async function getLegacyOwnershipDiagnostics() {
       type: r.type,
       date: r.date,
       originalInvoiceId: r.original_invoice_id || undefined,
+      relatedDocType: r.related_doc_type || undefined,
+      relatedDocId: r.related_doc_id || undefined,
+      relatedDocNumber: r.related_doc_number || undefined,
       createdBy: r.created_by || '',
       grandTotal: Number(r.grand_total || 0),
     }));
@@ -8937,6 +9018,9 @@ export async function getLegacyOwnershipDiagnostics() {
         type: r.type,
         date: r.date,
         originalInvoiceId: r.originalInvoiceId || undefined,
+        relatedDocType: r.relatedDocType || undefined,
+        relatedDocId: r.relatedDocId || undefined,
+        relatedDocNumber: r.relatedDocNumber || undefined,
         createdBy: r.createdBy || '',
         grandTotal: Number(r.grandTotal || 0),
       }));

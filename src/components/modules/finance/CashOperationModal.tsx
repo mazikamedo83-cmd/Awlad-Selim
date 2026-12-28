@@ -74,6 +74,9 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [category, setCategory] = useState<string>('');
   const [recipientOrPayer, setRecipientOrPayer] = useState<string>('');
+  const [relatedDocType, setRelatedDocType] = useState<string>('');
+  const [relatedDocId, setRelatedDocId] = useState<string>('');
+  const [relatedDocNumber, setRelatedDocNumber] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +94,9 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
     setAmount('');
     setDate(new Date().toISOString().split('T')[0]);
     setRecipientOrPayer('');
+    setRelatedDocType('');
+    setRelatedDocId('');
+    setRelatedDocNumber('');
     setNotes('');
     setError(null);
     setSavedOpSnapshot(null);
@@ -142,6 +148,10 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
       setError(t('يرجى تحديد خزينة وجهة مختلفة للترحيل', 'Please select a different destination cashbox'));
       return;
     }
+    if ((relatedDocId.trim() || relatedDocNumber.trim()) && !relatedDocType) {
+      setError(t('يرجى تحديد نوع المستند الأصلي المرتبط', 'Please choose the source document type'));
+      return;
+    }
     if (!amountNum || amountNum <= 0) {
       setError(t('يرجى إدخال مبلغ صحيح أكبر من الصفر', 'Please enter a valid amount greater than zero'));
       return;
@@ -167,6 +177,9 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
         date,
         category: category.trim() || OP_LABELS[opType].defaultCategory,
         recipientOrPayer: recipientOrPayer.trim(),
+        relatedDocType: relatedDocType || undefined,
+        relatedDocId: relatedDocId.trim() || undefined,
+        relatedDocNumber: relatedDocNumber.trim() || undefined,
         notes: notes.trim(),
       });
     } finally {
@@ -427,6 +440,47 @@ export const CashOperationModal: React.FC<CashOperationModalProps> = ({
                 />
               </div>
             )}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="font-black text-sm text-slate-800">{t('ربط بالمستند الأصلي (اختياري)', 'Link to original source document (optional)')}</div>
+            <select
+              disabled={isLockedSaved}
+              value={relatedDocType}
+              onChange={(e) => setRelatedDocType(e.target.value)}
+              className="w-full h-9 bg-white border border-slate-300 rounded-md px-2.5 font-bold disabled:bg-slate-100"
+            >
+              <option value="">{t('بدون مستند مرتبط', 'No linked document')}</option>
+              <option value="sales">{t('فاتورة مبيعات', 'Sales invoice')}</option>
+              <option value="purchase">{t('فاتورة مشتريات', 'Purchase invoice')}</option>
+              <option value="sales_return">{t('مرتجع مبيعات', 'Sales return')}</option>
+              <option value="purchase_return">{t('مرتجع مشتريات', 'Purchase return')}</option>
+              <option value="expense_income">{t('مصروف / إيراد', 'Expense / income')}</option>
+              <option value="invoice_payment">{t('سند سداد فاتورة', 'Invoice payment')}</option>
+              <option value="custody_expense">{t('مصروف عهدة', 'Custody expense')}</option>
+              <option value="custody_collection">{t('تحصيل عهدة', 'Custody collection')}</option>
+              <option value="financial_transaction">{t('حركة خزينة', 'Cash transaction')}</option>
+              <option value="treasury_transfer">{t('تحويل خزينة', 'Treasury transfer')}</option>
+              <option value="rep_transfer">{t('تحويل مندوب', 'Representative transfer')}</option>
+            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                disabled={isLockedSaved}
+                value={relatedDocId}
+                onChange={(e) => setRelatedDocId(e.target.value)}
+                placeholder={t('معرف المستند الأصلي', 'Original document ID')}
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-mono disabled:bg-slate-100"
+              />
+              <input
+                type="text"
+                disabled={isLockedSaved}
+                value={relatedDocNumber}
+                onChange={(e) => setRelatedDocNumber(e.target.value)}
+                placeholder={t('رقم المستند الأصلي', 'Original document number')}
+                className="w-full h-8 bg-white border border-slate-300 rounded-md px-2.5 font-bold disabled:bg-slate-100"
+              />
+            </div>
           </div>
 
           <div>

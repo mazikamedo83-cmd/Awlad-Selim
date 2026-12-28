@@ -160,6 +160,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
   const [custPickerSearch, setCustPickerSearch] = useState('');
   const [bundleItems, setBundleItems] = useState<MarketingBundleItem[]>([]);
   const [bundleSearch, setBundleSearch] = useState('');
+  const [allowRepeat, setAllowRepeat] = useState(false);
+  const [maxRepeatsPerInvoice, setMaxRepeatsPerInvoice] = useState('1');
 
   useRegisterUnsavedChanges('mkt-offers', formOpen, t('إدارة العروض التسويقية'));
 
@@ -195,6 +197,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setCustPickerSearch('');
     setBundleItems([]);
     setBundleSearch('');
+    setAllowRepeat(false);
+    setMaxRepeatsPerInvoice('1');
   };
 
   const openCreateForm = () => {
@@ -259,6 +263,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
           }))
         : []
     );
+    setAllowRepeat(offer.allowRepeat === true);
+    setMaxRepeatsPerInvoice(String(Math.max(1, Number(offer.maxRepeatsPerInvoice || 1))));
     setFormOpen(true);
   };
 
@@ -354,9 +360,11 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     }>;
 
     let totalOffer = totalOfferByLines;
-    if (discountType === 'fixed_price' && Number(offerPrice) > 0) {
+    if (hasPerLineOffer) {
+      totalOffer = totalOfferByLines;
+    } else if (discountType === 'fixed_price' && Number(offerPrice) > 0) {
       totalOffer = Number(offerPrice);
-    } else if (!hasPerLineOffer && discountType === 'percent' && Number(discountValue) > 0) {
+    } else if (discountType === 'percent' && Number(discountValue) > 0) {
       totalOffer = totalRegular * (1 - Number(discountValue) / 100);
     } else if (!hasPerLineOffer && discountType === 'fixed_amount' && Number(discountValue) > 0) {
       totalOffer = Math.max(0, totalRegular - Number(discountValue));
@@ -525,10 +533,15 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     const parsedGetQty = Math.max(1, Number(getQty) || 1);
     const parsedSortOrder = Math.max(1, Number(sortOrder) || offers.length + 1);
 
+    const allBundleItemsHaveCustomPrices =
+      offerType === 'bundle' &&
+      bundleItems.length > 0 &&
+      bundleItems.every((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null && Number.isFinite(Number(item.offerUnitPrice)));
     if (
       effectiveDiscountType === 'fixed_price' &&
       applyToPricing &&
-      (!parsedOfferPrice || parsedOfferPrice <= 0)
+      (!parsedOfferPrice || parsedOfferPrice <= 0) &&
+      !allBundleItemsHaveCustomPrices
     ) {
       onFeedback({
         type: 'error',
@@ -587,6 +600,8 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       applyToPricing: effectiveDiscountType !== 'none' && applyToPricing,
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       bundleItems: offerType === 'bundle' ? bundleItems : undefined,
+      allowRepeat: offerType === 'bundle' ? allowRepeat : false,
+      maxRepeatsPerInvoice: offerType === 'bundle' && allowRepeat ? Math.max(1, Math.floor(Number(maxRepeatsPerInvoice) || 1)) : 1,
       targetProductIds: effectiveTargetProductIds,
       targetCollectionIds,
       targetBrandIds,
@@ -1013,7 +1028,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
               {offerType !== 'image_banner' && discountType === 'fixed_price' && (
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                    {t('سعر العرض النهائي', 'Special Promo Price')} ({t(currency)})
+                    {offerType === 'bundle'
+                      ? t('سعر إجمالي بديل للباقة (اختياري عند تسعير كل صنف)', 'Fallback bundle total (optional when every item is priced)')
+                      : t('سعر العرض النهائي', 'Special Promo Price')} ({t(currency)})
                   </label>
                   <input
                     type="number"
@@ -1184,6 +1201,21 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                 <span className="text-[10.5px] font-bold text-slate-500">
                   {t('سعر البيع الأساسي في المخزون لن يتغير أبداً', 'Base catalog selling price is never modified')}
                 </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] p-2">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                  <input type="checkbox" checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} />
+                  {t('السماح بتكرار الباقة داخل الفاتورة', 'Allow bundle repetition in one invoice')}
+                </label>
+                {allowRepeat && (
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                    {t('الحد الأقصى للتكرار', 'Maximum repeats')}
+                    <input type="number" min="1" max="100" step="1" value={maxRepeatsPerInvoice}
+                      onChange={(e) => setMaxRepeatsPerInvoice(e.target.value)}
+                      className="w-20 h-7 rounded border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#132544] px-2 text-center font-mono" />
+                  </label>
+                )}
+                {!allowRepeat && <span className="text-[11px] text-slate-500">{t('الباقة تُضاف مرة واحدة فقط افتراضيًا.', 'A bundle is limited to one complete set by default.')}</span>}
               </div>
               <div className="space-y-1.5">
                 <input
@@ -1875,9 +1907,11 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-[#97AECE] awlad-tabular">
-                        {offer.discountType === 'fixed_price' && offer.offerPrice
-                          ? `${t('سعر خاص:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
-                          : offer.discountType === 'percent' && offer.discountValue > 0
+                        {offer.offerType === 'bundle' && (offer.bundleItems || []).some((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null)
+                          ? t('تسعير مخصص لكل صنف داخل الباقة', 'Custom price per bundle item')
+                          : offer.discountType === 'fixed_price' && offer.offerPrice
+                            ? `${t('سعر خاص:', 'Promo Price:')} ${formatLocaleNumber(offer.offerPrice)} ${t(currency)}`
+                            : offer.discountType === 'percent' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)}%`
                           : offer.discountType === 'fixed_amount' && offer.discountValue > 0
                           ? `${t('خصم:', 'Discount:')} ${formatLocaleNumber(offer.discountValue)} ${t(currency)}`

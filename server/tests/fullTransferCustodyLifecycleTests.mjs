@@ -405,11 +405,18 @@ async function runSuite(label, isPg) {
           body: {
             representativeId: rep1.id,
             customerId: customer.id,
+            invoiceId: createdSaleIds[i],
             amount: 100,
+            relatedDocType: 'sales',
+            relatedDocId: createdSaleIds[i],
+            relatedDocNumber: `SOURCE-SALE-${i}`,
             notes: `تحصيل عميل رقم ${i}`,
           },
         });
         assert.equal(colRes.status, 201, `collection ${i} failed: ${JSON.stringify(colRes.json)}`);
+        assert.equal(colRes.json.entry?.relatedDocType, 'sales');
+        assert.equal(colRes.json.entry?.relatedDocId, createdSaleIds[i]);
+        assert.equal(colRes.json.entry?.relatedDocNumber, `SOURCE-SALE-${i}`);
         collectionIds.push(colRes.json.entry?.id || colRes.json.id);
       }
 
@@ -427,6 +434,8 @@ async function runSuite(label, isPg) {
       });
       assert.equal(srRes.status, 201, `sales return failed: ${JSON.stringify(srRes.json)}`);
       salesReturnDoc = srRes.json.returnRecord || srRes.json.invoiceReturn || srRes.json;
+      assert.equal(salesReturnDoc.relatedDocType, 'sales');
+      assert.equal(salesReturnDoc.relatedDocId, createdSaleIds[0]);
 
       // 1 purchase return (credit on purchase 1: 2 cartons prod2 = 100 — must NOT be subtracted from cash netSettlementAmount!)
       const prRes = await req(baseUrl, 'POST', '/api/invoices/returns', {
@@ -441,6 +450,8 @@ async function runSuite(label, isPg) {
       });
       assert.equal(prRes.status, 201, `purchase return failed: ${JSON.stringify(prRes.json)}`);
       purchaseReturnDoc = prRes.json.returnRecord || prRes.json.invoiceReturn || prRes.json;
+      assert.equal(purchaseReturnDoc.relatedDocType, 'purchase');
+      assert.equal(purchaseReturnDoc.relatedDocId, createdPurchaseIds[0]);
 
       // 1 custody expense submitted by rep1 via rep custody endpoint
       const expRes = await req(baseUrl, 'POST', '/api/treasury/custody/expenses', {
@@ -449,11 +460,17 @@ async function runSuite(label, isPg) {
           representativeId: rep1.id,
           category: 'وقود ومواصلات',
           amount: 50,
+          relatedDocType: 'purchase',
+          relatedDocId: createdPurchaseIds[0],
+          relatedDocNumber: 'SOURCE-PURCHASE-001',
           notes: 'مصروف عهدة ميداني للاختبار',
         },
       });
       assert.equal(expRes.status, 201, `custody expense failed: ${JSON.stringify(expRes.json)}`);
       standaloneExpenseDoc = expRes.json.expense || expRes.json.record || expRes.json;
+      assert.equal(standaloneExpenseDoc.relatedDocType, 'purchase');
+      assert.equal(standaloneExpenseDoc.relatedDocId, createdPurchaseIds[0]);
+      assert.equal(standaloneExpenseDoc.relatedDocNumber, 'SOURCE-PURCHASE-001');
 
       // 1 financial transfer (rep1 -> owner: 200 EGP awaiting_receipt)
       const ftRes = await req(baseUrl, 'POST', '/api/inventory/rep-transfers', {
@@ -624,6 +641,9 @@ async function runSuite(label, isPg) {
       const expList = expRegRes.json.expenses || expRegRes.json.records || expRegRes.json.items || [];
       const expInRegistry = expList.find((e) => e.id === expId);
       assert.ok(expInRegistry, `Custody expense ${expId} must appear in native /api/treasury/custody/expenses registry`);
+      assert.equal(expInRegistry.relatedDocType, 'purchase');
+      assert.equal(expInRegistry.relatedDocId, createdPurchaseIds[0]);
+      assert.equal(expInRegistry.relatedDocNumber, 'SOURCE-PURCHASE-001');
       assert.equal(expInRegistry.linkedRepTransferId, transferOrder.id);
 
       const trId = repCashTransferDoc.id;
@@ -643,6 +663,22 @@ async function runSuite(label, isPg) {
       const srcSale = await req(baseUrl, 'GET', `/api/sync/source-document?docType=sales_invoice&docId=${encodeURIComponent(createdSaleIds[0])}`, { token: adminToken });
       assert.equal(srcSale.status, 200);
       assert.equal(srcSale.json.document?.id, createdSaleIds[0]);
+
+      const srcPurchase = await req(baseUrl, 'GET', `/api/sync/source-document?docType=purchase_invoice&docId=${encodeURIComponent(createdPurchaseIds[0])}`, { token: adminToken });
+      assert.equal(srcPurchase.status, 200);
+      assert.equal(srcPurchase.json.document?.id, createdPurchaseIds[0]);
+
+      const srcSalesReturn = await req(baseUrl, 'GET', `/api/sync/source-document?docType=sales_return&docId=${encodeURIComponent(salesReturnDoc.id)}`, { token: adminToken });
+      assert.equal(srcSalesReturn.status, 200);
+      assert.equal(srcSalesReturn.json.document?.id, salesReturnDoc.id);
+
+      const srcPurchaseReturn = await req(baseUrl, 'GET', `/api/sync/source-document?docType=purchase_return&docId=${encodeURIComponent(purchaseReturnDoc.id)}`, { token: adminToken });
+      assert.equal(srcPurchaseReturn.status, 200);
+      assert.equal(srcPurchaseReturn.json.document?.id, purchaseReturnDoc.id);
+
+      const srcRepTransfer = await req(baseUrl, 'GET', `/api/sync/source-document?docType=rep_transfer&docId=${encodeURIComponent(repCashTransferDoc.id)}`, { token: adminToken });
+      assert.equal(srcRepTransfer.status, 200);
+      assert.equal(srcRepTransfer.json.document?.id, repCashTransferDoc.id);
 
       // Integrated report deduplicates expenses and computes cash-only net settlement
       const repReport = await req(baseUrl, 'GET', `/api/inventory/rep-item-transfers/report?search=${encodeURIComponent(transferOrder.requestNumber)}`, { token: adminToken });

@@ -25,7 +25,7 @@ export function getCustomerSimplifiedOrderStatus(rawStatus?: string | null): Cus
   if (s === 'cancelled' || s === 'canceled') {
     return { code: 'cancelled', labelAr: 'تم إلغاء الطلب', labelEn: 'Order Cancelled', stepIndex: -1 };
   }
-  if (['invoiced', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'closed'].includes(s)) {
+  if (['invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'delivery_failed', 'collected', 'closed'].includes(s)) {
     return { code: 'invoice_approved', labelAr: 'تم اعتماد الفاتورة', labelEn: 'Invoice Approved', stepIndex: 2 };
   }
   if (['approved', 'reviewed'].includes(s)) {

@@ -108,31 +108,19 @@ function normalizeBrandKey(name) {
 function deriveOfferStatusFromFlags({ status, isActive = true, isPublished = true, startsAt = null, endsAt = null }, nowMs = Date.now()) {
   const cleanStatus = status ? String(status).trim() : '';
   if (cleanStatus && VALID_OFFER_STATUSES.has(cleanStatus)) {
-    if (cleanStatus === 'published' && endsAt) {
-      const endMs = Date.parse(endsAt);
-      if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
-    }
     if (cleanStatus === 'published' && startsAt) {
       const startMs = Date.parse(startsAt);
       if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
     }
     if (cleanStatus === 'scheduled' && startsAt) {
       const startMs = Date.parse(startsAt);
-      if (Number.isFinite(startMs) && nowMs >= startMs) {
-        const endMs = endsAt ? Date.parse(endsAt) : NaN;
-        if (!Number.isFinite(endMs) || nowMs <= endMs) return 'published';
-        return 'ended';
-      }
+      if (Number.isFinite(startMs) && nowMs >= startMs) return 'published';
     }
     return cleanStatus;
   }
   if (isActive === false && isPublished === false) return 'ended';
   if (isActive === false) return 'paused';
   if (isPublished === false) return 'draft';
-  if (endsAt) {
-    const endMs = Date.parse(endsAt);
-    if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
-  }
   if (startsAt) {
     const startMs = Date.parse(startsAt);
     if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
@@ -175,6 +163,18 @@ function isWindowActive(item, nowMs = Date.now()) {
   if (item.endsAt) {
     const endMs = Date.parse(item.endsAt);
     if (Number.isFinite(endMs) && nowMs > endMs) return false;
+  }
+  return true;
+}
+
+// Offers do not expire automatically. An end date is retained as descriptive metadata;
+// only an explicit admin status change can pause or end an offer.
+function isOfferWindowActive(item, nowMs = Date.now()) {
+  if (!item || item.isActive === false) return false;
+  if (item.status === 'draft' || item.status === 'paused' || item.status === 'ended') return false;
+  if (item.startsAt) {
+    const startMs = Date.parse(item.startsAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
   }
   return true;
 }
@@ -280,7 +280,7 @@ export function computeOfferFeasibility(offer, products = []) {
   let totalCost = 0;
   let totalRegularPrice = 0;
   let totalPerItemOfferPrice = 0;
-  let allHaveOfferUnitPrice = items.length > 0;
+  let hasAnyOfferUnitPrice = false;
 
   for (const spec of items) {
     const prod = prodMap.get(spec.productId);
@@ -299,7 +299,7 @@ export function computeOfferFeasibility(offer, products = []) {
         : round2(Number(prod.sellingPrice || 0) * factor)
       : 0;
     const hasCustomPrice = spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice));
-    if (!hasCustomPrice) allHaveOfferUnitPrice = false;
+    if (hasCustomPrice) hasAnyOfferUnitPrice = true;
     const unitOffer = hasCustomPrice ? round2(Number(spec.offerUnitPrice)) : unitRegular;
 
     const lineCost = round2(unitCost * qty);
@@ -325,11 +325,13 @@ export function computeOfferFeasibility(offer, products = []) {
   }
 
   let totalOfferPrice = totalPerItemOfferPrice;
-  if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
+  if (hasAnyOfferUnitPrice) {
+    totalOfferPrice = totalPerItemOfferPrice;
+  } else if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
     totalOfferPrice = round2(Number(offer.offerPrice));
-  } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+  } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0) {
     totalOfferPrice = round2(totalRegularPrice * (1 - Number(offer.discountValue) / 100));
-  } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+  } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0) {
     totalOfferPrice = round2(Math.max(0, totalRegularPrice - Number(offer.discountValue)));
   }
 
@@ -364,12 +366,8 @@ function mapPgOfferRow(row, images = []) {
   });
   const saleChannel = VALID_SALE_CHANNELS.has(row.sale_channel) ? row.sale_channel : 'both';
   const rawConflict = row.conflict_policy;
-  const allowStacking = Boolean(row.allow_stacking) || rawConflict === 'allow_stacking';
-  const conflictPolicy = VALID_CONFLICT_POLICIES.has(rawConflict)
-    ? rawConflict
-    : allowStacking
-    ? 'allow_stacking'
-    : 'highest_discount';
+  const allowStacking = row.allow_stacking === true;
+  const conflictPolicy = allowStacking ? 'allow_stacking' : (VALID_CONFLICT_POLICIES.has(rawConflict) && rawConflict === 'highest_priority' ? 'highest_priority' : 'highest_discount');
   return {
     id: row.id,
     internalName: row.internal_name || '',
@@ -395,6 +393,8 @@ function mapPgOfferRow(row, images = []) {
     conflictPolicy,
     minCartTotal: round2(Math.max(0, Number(row.min_cart_total || 0))),
     bundleItems: normalizeBundleItems(row.bundle_items),
+    allowRepeat: row.allow_repeat === true,
+    maxRepeatsPerInvoice: Math.max(1, Math.floor(Number(row.max_repeats_per_invoice || 1))),
     maxTotalUses:
       row.max_total_uses !== null && row.max_total_uses !== undefined
         ? Math.max(1, Math.floor(Number(row.max_total_uses)))
@@ -545,12 +545,8 @@ async function readRawMarketingState() {
     offers: [...(db.marketingOffers || [])]
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((off) => {
-        const allowStacking = Boolean(off.allowStacking) || off.conflictPolicy === 'allow_stacking';
-        const conflictPolicy = VALID_CONFLICT_POLICIES.has(off.conflictPolicy)
-          ? off.conflictPolicy
-          : allowStacking
-          ? 'allow_stacking'
-          : 'highest_discount';
+        const allowStacking = off.allowStacking === true;
+        const conflictPolicy = allowStacking ? 'allow_stacking' : (off.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
         return {
           ...off,
           internalName: off.internalName || '',
@@ -1338,7 +1334,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
         ? null
         : round2(Number(payload.offerPrice))
       : existing?.offerPrice ?? null;
-  if (discountType === 'fixed_price' && (!offerPrice || offerPrice <= 0)) {
+  if (discountType === 'fixed_price' && offerType !== 'bundle' && (!offerPrice || offerPrice <= 0)) {
     throw new AppError(400, 'سعر العرض المحدد يجب أن يكون أكبر من صفر', 'INVALID_OFFER_PRICE');
   }
 
@@ -1404,7 +1400,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   }
 
   const rawAllowStacking =
-    payload.allowStacking !== undefined ? Boolean(payload.allowStacking) : undefined;
+    payload.allowStacking === true ? true : payload.allowStacking === false ? false : undefined;
   let conflictPolicy =
     payload.conflictPolicy !== undefined
       ? String(payload.conflictPolicy || 'highest_discount').trim()
@@ -1415,7 +1411,8 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   if (payload.conflictPolicy === undefined && rawAllowStacking !== undefined) {
     conflictPolicy = rawAllowStacking ? 'allow_stacking' : (existing?.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
   }
-  const allowStacking = conflictPolicy === 'allow_stacking' || Boolean(rawAllowStacking ?? (payload.conflictPolicy ? false : existing?.allowStacking));
+  const allowStacking = rawAllowStacking !== undefined ? rawAllowStacking : existing?.allowStacking === true;
+  conflictPolicy = allowStacking ? 'allow_stacking' : (conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
 
   const minCartTotal =
     payload.minCartTotal !== undefined
@@ -1429,10 +1426,26 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
   if (offerType === 'bundle' && bundleItems.length === 0) {
     throw new AppError(400, 'يجب تحديد أصناف الباقة وكمياتها لعرض الباقة', 'INVALID_BUNDLE_ITEMS');
   }
+  const allBundleItemsHaveCustomPrices =
+    bundleItems.length > 0 &&
+    bundleItems.every((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null && Number.isFinite(Number(item.offerUnitPrice)));
+  if (discountType === 'fixed_price' && offerType === 'bundle' && (!offerPrice || offerPrice <= 0) && !allBundleItemsHaveCustomPrices) {
+    throw new AppError(400, 'حدد سعرًا إجماليًا للباقة أو سعرًا مخصصًا لكل صنف داخلها', 'INVALID_OFFER_PRICE');
+  }
   if (offerType === 'cart_total') {
     if (!['percent', 'fixed_amount'].includes(discountType)) {
       throw new AppError(400, 'عرض إجمالي السلة يتطلب تحديد خصم بنسبة مئوية أو مبلغ ثابت', 'INVALID_CART_OFFER_DISCOUNT');
     }
+  }
+
+  const allowRepeat = offerType === 'bundle'
+    ? (payload.allowRepeat === true ? true : payload.allowRepeat === false ? false : existing?.allowRepeat === true)
+    : false;
+  const maxRepeatsPerInvoice = allowRepeat
+    ? Math.floor(Number(payload.maxRepeatsPerInvoice ?? existing?.maxRepeatsPerInvoice ?? 1))
+    : 1;
+  if (!Number.isFinite(maxRepeatsPerInvoice) || maxRepeatsPerInvoice < 1 || maxRepeatsPerInvoice > 100) {
+    throw new AppError(400, 'الحد الأقصى لتكرار الباقة داخل الفاتورة يجب أن يكون من 1 إلى 100', 'INVALID_BUNDLE_REPEAT_LIMIT');
   }
 
   const maxTotalUses =
@@ -1557,6 +1570,8 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
     conflictPolicy,
     minCartTotal,
     bundleItems,
+    allowRepeat,
+    maxRepeatsPerInvoice,
     maxTotalUses,
     maxUsesPerCustomer,
     usageCount: Math.max(0, Math.floor(Number(existing?.usageCount || 0))),
@@ -1600,8 +1615,8 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           max_total_uses, max_uses_per_customer, usage_count, priority,
           status, target_product_ids, target_collection_ids, target_brand_ids, target_customer_ids, target_customer_groups,
           starts_at, ends_at, is_active, is_published, sort_order,
-          created_by, updated_by, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$37,$38,$38)`,
+          created_by, updated_by, created_at, updated_at, allow_repeat, max_repeats_per_invoice
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$37,$38,$38,$39,$40)`,
         [
           id,
           normalized.internalName,
@@ -1641,6 +1656,8 @@ export async function createMarketingOffer(payload = {}, actor = null) {
           sortOrder,
           actor?.id || null,
           now,
+          normalized.allowRepeat,
+          normalized.maxRepeatsPerInvoice,
         ]
       );
       for (const img of normalized.images) {
@@ -1716,8 +1733,8 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           max_total_uses = $21, max_uses_per_customer = $22, priority = $23, status = $24,
           target_product_ids = $25, target_collection_ids = $26, target_brand_ids = $27, target_customer_ids = $28, target_customer_groups = $29,
           starts_at = $30, ends_at = $31, is_active = $32, is_published = $33, sort_order = $34,
-          updated_by = $35, updated_at = $36
-         WHERE id = $37`,
+          updated_by = $35, updated_at = $36, allow_repeat = $37, max_repeats_per_invoice = $38
+         WHERE id = $39`,
         [
           normalized.internalName,
           normalized.title,
@@ -1755,6 +1772,8 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
           normalized.sortOrder,
           actor?.id || null,
           now,
+          normalized.allowRepeat,
+          normalized.maxRepeatsPerInvoice,
           cleanId,
         ]
       );
@@ -2997,7 +3016,7 @@ function selectWinningItemOffers(regularPrice, candidates = []) {
   }
 
   const stackable = candidates
-    .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking === true)
+    .filter((c) => c.allowStacking === true)
     .sort((a, b) => {
       if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
       return (a.sortOrder || 0) - (b.sortOrder || 0);
@@ -3175,7 +3194,7 @@ export function resolveActiveMarketingPromoForProduct(
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
     if (offer.offerType === 'bundle' || offer.offerType === 'cart_total') continue;
-    if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferWindowActive(offer, nowMs)) continue;
     if (!isOfferChannelMatch(offer, channel)) continue;
     if (offer.unit && offer.unit !== cleanUnit) continue;
     if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
@@ -3194,7 +3213,7 @@ export function resolveActiveMarketingPromoForProduct(
       effectivePrice: discounted.effectivePrice,
       discountAmount: round2(regularPrice - discounted.effectivePrice),
       allowStacking: Boolean(offer.allowStacking),
-      conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+      conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : (offer.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
       priority: Number(offer.priority || 0),
       sortOrder: Number(offer.sortOrder || 0),
       offer,
@@ -3304,7 +3323,7 @@ export function evaluateCartPricingAndOffers({
   const eligibleOffers = [];
   for (const offer of lookup.offers || []) {
     if (!offer || offer.isActive === false || offer.isPublished === false) continue;
-    if (!isWindowActive(offer, nowMs)) continue;
+    if (!isOfferWindowActive(offer, nowMs)) continue;
     if (!isOfferChannelMatch(offer, effectiveChannel)) continue;
     if (!doesOfferMatchCustomer(offer, customerId, customer)) continue;
     const limitHit = isOfferUsageLimitReached(offer, usageStats, customerId);
@@ -3328,7 +3347,7 @@ export function evaluateCartPricingAndOffers({
       badgeText: offer.badgeText || '',
       discountType: offer.discountType || 'none',
       saleChannel: offer.saleChannel || 'both',
-      conflictPolicy: offer.conflictPolicy || 'highest_discount',
+      conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : (offer.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
       discountAmount: 0,
       giftValue: 0,
       freeGiftQty: 0,
@@ -3359,6 +3378,10 @@ export function evaluateCartPricingAndOffers({
       if (setsForSpec < maxSets) maxSets = setsForSpec;
     }
     if (!Number.isFinite(maxSets) || maxSets <= 0) continue;
+    // A bundle is one complete set per invoice by default. Repetition is an explicit admin opt-in.
+    maxSets = bundle.allowRepeat === true
+      ? Math.min(maxSets, Math.max(1, Math.floor(Number(bundle.maxRepeatsPerInvoice || 1))))
+      : 1;
 
     // Collect slices for maxSets
     const allocations = [];
@@ -3384,9 +3407,7 @@ export function evaluateCartPricingAndOffers({
     const hasPerItemOfferPrices = bundle.bundleItems.some(
       (spec) => spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice))
     );
-    if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
-      bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
-    } else if (hasPerItemOfferPrices) {
+    if (hasPerItemOfferPrices) {
       bundleTargetTotal = round2(
         allocations.reduce((sum, alloc) => {
           const spec = bundle.bundleItems.find(
@@ -3399,6 +3420,8 @@ export function evaluateCartPricingAndOffers({
           return sum + alloc.take * customUnit;
         }, 0)
       );
+    } else if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
+      bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
     } else if (bundle.discountType === 'percent' && Number(bundle.discountValue || 0) > 0) {
       bundleTargetTotal = round2(bundleRegularTotal * (1 - Number(bundle.discountValue) / 100));
     } else if (bundle.discountType === 'fixed_amount' && Number(bundle.discountValue || 0) > 0) {
@@ -3452,7 +3475,7 @@ export function evaluateCartPricingAndOffers({
             giftValue: round2(freeQty * line.regularUnitPrice),
             priority: Number(offer.priority || 0),
             sortOrder: Number(offer.sortOrder || 0),
-            conflictPolicy: offer.conflictPolicy || 'highest_discount',
+            conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : (offer.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
           };
         })
         .filter((g) => g.freeQty > 0);
@@ -3467,7 +3490,7 @@ export function evaluateCartPricingAndOffers({
         });
         const bestGift = giftCandidates[0];
         line.hasFreeGiftApplied = true;
-        line.allowStackingGiftAndDiscount = Boolean(bestGift.offer.allowStacking || bestGift.offer.conflictPolicy === 'allow_stacking');
+        line.allowStackingGiftAndDiscount = bestGift.offer.allowStacking === true;
         freeGiftItems.push({
           productId: line.productId,
           productCode: line.productCode,
@@ -3535,7 +3558,7 @@ export function evaluateCartPricingAndOffers({
           regularPrice: line.regularUnitPrice,
           effectivePrice: discounted.effectivePrice,
           allowStacking: Boolean(offer.allowStacking),
-          conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+          conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : (offer.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
           priority: Number(offer.priority || 0),
           sortOrder: Number(offer.sortOrder || 0),
           offer,
@@ -3639,7 +3662,7 @@ export function evaluateCartPricingAndOffers({
         discountAmount: disc,
         effectivePrice: round2(subtotalAfterLineOffers - disc),
         allowStacking: Boolean(offer.allowStacking),
-        conflictPolicy: offer.conflictPolicy || (offer.allowStacking ? 'allow_stacking' : 'highest_discount'),
+        conflictPolicy: offer.allowStacking === true ? 'allow_stacking' : (offer.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
         priority: Number(offer.priority || 0),
         sortOrder: Number(offer.sortOrder || 0),
       });
@@ -3660,7 +3683,7 @@ export function evaluateCartPricingAndOffers({
         recordAppliedOffer(best.offer, { discountDelta: cartOfferDiscount });
       } else {
         const stackable = cartCandidates
-          .filter((c) => c.conflictPolicy === 'allow_stacking' || c.allowStacking)
+          .filter((c) => c.allowStacking === true)
           .sort((a, b) => b.priority - a.priority || a.sortOrder - b.sortOrder);
 
         let stackedTotal = subtotalAfterLineOffers;
@@ -4277,7 +4300,7 @@ export async function getPublishedMarketingCatalogForActor(
   const offers = rawState.offers
     .filter((off) => {
       if (!off.isActive || !off.isPublished) return false;
-      if (!isWindowActive(off, nowMs)) return false;
+      if (!isOfferWindowActive(off, nowMs)) return false;
       if ((isCustomer || !user) && !doesOfferMatchCustomer(off, customerId, customer)) {
         return false;
       }
@@ -4334,11 +4357,13 @@ export async function getPublishedMarketingCatalogForActor(
         buyQty: Math.max(0, Number(off.buyQty || 0)),
         getQty: Math.max(0, Number(off.getQty || 0)),
         terms: off.terms || '',
-        allowStacking: Boolean(off.allowStacking),
+        allowStacking: off.allowStacking === true,
         saleChannel: off.saleChannel || 'both',
-        conflictPolicy: off.conflictPolicy || (off.allowStacking ? 'allow_stacking' : 'highest_discount'),
+        conflictPolicy: off.allowStacking === true ? 'allow_stacking' : (off.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount'),
         minCartTotal: round2(Number(off.minCartTotal || 0)),
         bundleItems: normalizeBundleItems(off.bundleItems),
+        allowRepeat: off.allowRepeat === true,
+        maxRepeatsPerInvoice: Math.max(1, Math.floor(Number(off.maxRepeatsPerInvoice || 1))),
         maxTotalUses: off.maxTotalUses ?? null,
         maxUsesPerCustomer: off.maxUsesPerCustomer ?? null,
         usageCount: totalUsed,

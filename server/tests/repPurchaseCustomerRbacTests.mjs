@@ -309,7 +309,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       cbMainId = (
         await req(baseUrl, 'POST', '/api/admin/cashboxes', {
           token: adminToken,
-          body: { name: 'الخزينة الرئيسية', type: 'cash', openingBalance: 10000 },
+          body: { name: 'الخزينة الرئيسية', type: 'cash', openingBalance: 0 },
         })
       ).json.cashbox.id;
 
@@ -426,7 +426,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(Number(prod.stockPerWarehouse[whMainId]), 100);
       assert.equal(Number(prod.purchasePrice), 50);
       assert.equal(Number(supp.currentBalance), 1000);
-      assert.equal(Number(cb.currentBalance), 10000);
+      assert.equal(Number(cb.currentBalance), 0, 'New default cashbox must start at zero; a draft purchase must not create a balance');
     });
 
     // ------------------------------------------------------------------
@@ -459,10 +459,10 @@ async function runSuite(label, isPg = false, pgPool = null) {
       });
       assert.equal(dupSendRes.status, 409, 'Duplicate send on already-sent purchase invoice must be blocked');
 
-      // Stock & balances remain completely unchanged
+      // Draft purchase dispatch must not change stock or the zero-balance new cashbox.
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 100);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0);
     });
 
     // ------------------------------------------------------------------
@@ -516,7 +516,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       // Still ZERO stock/supplier/cashbox effect
       let boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 100);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0, 'Receiving or rejecting a draft purchase must not fund a zero-balance cashbox');
 
       // Rep edits the rejected draft unitPrice from 80 -> 70 and resends
       const editRes = await req(baseUrl, 'PUT', `/api/invoices/purchase/${repDraftInvId}`, {
@@ -563,6 +563,20 @@ async function runSuite(label, isPg = false, pgPool = null) {
     // Scenario 6: Admin confirms draft purchase -> posts stock, weighted avg cost, supplier balance & cashbox; double confirm blocked
     // ------------------------------------------------------------------
     await test(`${label} | 6. Admin confirms purchase draft -> updates stock, weighted avg cost, supplier & cashbox; blocks double confirm`, async () => {
+      // Keep the new cashbox at zero throughout draft/send/receive/reject checks.
+      // Fund it with a real, auditable deposit only when the admin is about to confirm the paid purchase.
+      const purchaseFunding = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: {
+          type: 'cash_deposit',
+          cashboxId: cbMainId,
+          amount: 10000,
+          date: '2026-12-22',
+          notes: 'إيداع نقدي فعلي قبل اعتماد وسداد فاتورة الشراء',
+        },
+      });
+      assert.equal(purchaseFunding.status, 201, JSON.stringify(purchaseFunding.json));
+
       const confirmRes = await req(baseUrl, 'POST', `/api/invoices/${repDraftInvId}/confirm`, {
         token: adminToken,
         body: { cashboxId: cbMainId },
@@ -587,7 +601,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(Number(prod.purchasePrice), 70);
       // Initial supplier balance 1000 + remaining 200 = 1200
       assert.equal(Number(supp.currentBalance), 1200);
-      // Initial cashbox 10000 - paid 500 = 9500
+      // Explicitly deposited 10000 - paid 500 = 9500
       assert.equal(Number(cb.currentBalance), 9500);
     });
 

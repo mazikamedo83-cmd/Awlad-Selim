@@ -56,13 +56,13 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
     currentUser?.role !== 'customer' &&
     (currentUser?.role === 'admin' || hasPermission('canManagePurchases') || hasPermission('canApprove'));
   const canManageSalesReturnRequests =
-    !isRepRole &&
-    currentUser?.role !== 'customer' &&
-    (currentUser?.role === 'admin' ||
-      hasPermission('canManageSales') ||
-      hasPermission('canApprove') ||
-      hasPermission('canManageCashboxes') ||
-      hasPermission('canManageAccounts'));
+    isRepRole ||
+    (currentUser?.role !== 'customer' &&
+      (currentUser?.role === 'admin' ||
+        hasPermission('canManageSales') ||
+        hasPermission('canApprove') ||
+        hasPermission('canManageCashboxes') ||
+        hasPermission('canManageAccounts')));
   const canUseTreasuryCashRefund =
     !isRepRole &&
     currentUser?.role !== 'customer' &&
@@ -1020,18 +1020,20 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ initialTypeFilter = 'a
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{t('اعتماد', 'Approve')}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRejectingSalesReq(r);
-                          setRejectSalesReason('');
-                          setRejectSalesError(null);
-                        }}
-                        className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>{t('رفض', 'Reject')}</span>
-                      </button>
+                      {!isRepRole && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingSalesReq(r);
+                            setRejectSalesReason('');
+                            setRejectSalesError(null);
+                          }}
+                          className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>{t('رفض', 'Reject')}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center justify-center gap-1.5">

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getPool, withTransaction, isStrictPostgresMode } from './postgres.js';
+import { getPool, withTransaction, isStrictPostgresMode, isUsingInjectedPool } from './postgres.js';
 import { readJsonDatabase, withJsonTransaction } from './jsonLedger.js';
 import { generateServerId } from '../utils/crypto.js';
 import { AppError, normalizePhoneDigits, nowIso } from '../utils/errors.js';
@@ -138,168 +138,188 @@ export function logIdentityConflictJsonTx(db, { conflictType, severity = 'warnin
   return id;
 }
 
-export async function assertNoSameRoleDuplicatesPgTx(client, { entityType, excludeEntityId = null, phone = '', nationalId = '', allowPhoneOverlap = false }) {
+const PHONE_ROLE_TABLES = {
+  user: { table: 'users', nameColumn: 'full_name', hasUserLink: false },
+  employee: { table: 'employees', nameColumn: 'full_name', hasUserLink: true },
+  representative: { table: 'representatives', nameColumn: 'name', hasUserLink: true },
+  customer: { table: 'customers', nameColumn: 'name', hasUserLink: true },
+  supplier: { table: 'suppliers', nameColumn: 'name', hasUserLink: false },
+};
+
+export async function assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId = null, linkedEmployeeId = null }) {
   const normPhone = normalizePhoneDigits(phone);
-  const normNid = normalizeNationalId(nationalId);
-
-  if (entityType === 'employee') {
-    if (normNid) {
-      const nidRes = await client.query(
-        `SELECT id, full_name, code, national_id FROM employees WHERE national_id IS NOT NULL AND national_id <> ''`
-      );
-      const dupNid = (nidRes.rows || []).filter(
-        (r) => r.id !== excludeEntityId && normalizeNationalId(r.national_id) === normNid
-      );
-      if (dupNid.length > 0) {
-        await logIdentityConflictPgTx(client, {
-          conflictType: 'duplicate_national_id_blocked',
-          severity: 'high',
-          identifierKey: `employee:nid:${normNid}`,
-          candidateRecords: dupNid.map((d) => ({ entityType: 'employee', id: d.id, name: d.full_name, code: d.code, nationalId: d.national_id })),
-        });
-        throw new AppError(
-          409,
-          `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid[0].full_name} - ${dupNid[0].code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
-          'DUPLICATE_EMPLOYEE_NATIONAL_ID'
-        );
-      }
+  if (!normPhone) return;
+  for (const [otherType, meta] of Object.entries(PHONE_ROLE_TABLES)) {
+    if (otherType === entityType) continue;
+    const params = [normPhone];
+    let where = 'normalized_phone = $1';
+    if (otherType === 'user' && linkedUserId) {
+      params.push(String(linkedUserId));
+      where += ` AND id::text <> $${params.length}`;
     }
-    if (normPhone && !allowPhoneOverlap) {
-      const phRes = await client.query(
-        `SELECT id, full_name, code, phone FROM employees WHERE normalized_phone = $1 LIMIT 2`,
-        [normPhone]
-      );
-      const dupPh = (phRes.rows || []).filter((r) => r.id !== excludeEntityId);
-      if (dupPh.length > 0) {
-        throw new AppError(
-          409,
-          `رقم الهاتف (${phone}) مسجل مسبقًا للموظف (${dupPh[0].full_name} - ${dupPh[0].code}). يرجى ربط الحساب بالموظف القائم بدلاً من إنشاء سجل مكرر.`,
-          'DUPLICATE_EMPLOYEE_PHONE'
-        );
-      }
+    if (otherType === 'employee' && linkedEmployeeId) {
+      params.push(String(linkedEmployeeId));
+      where += ` AND id::text <> $${params.length}`;
     }
-  }
-
-  if (entityType === 'supplier' && normPhone && !allowPhoneOverlap) {
-    const supRes = await client.query(
-      `SELECT id, name, code, phone FROM suppliers WHERE normalized_phone = $1 LIMIT 2`,
-      [normPhone]
-    );
-    const dupSup = (supRes.rows || []).filter((r) => r.id !== excludeEntityId);
-    if (dupSup.length > 0) {
+    const row = (await client.query(
+      `SELECT id, ${meta.nameColumn} AS display_name FROM ${meta.table} WHERE ${where} LIMIT 1`,
+      params
+    )).rows[0];
+    if (row) {
       throw new AppError(
         409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للمورد (${dupSup[0].name} - ${dupSup[0].code}).`,
-        'DUPLICATE_SUPPLIER_PHONE'
-      );
-    }
-  }
-
-  if (entityType === 'customer' && normPhone && !allowPhoneOverlap) {
-    const custRes = await client.query(
-      `SELECT id, name, code, phone FROM customers WHERE normalized_phone = $1 LIMIT 2`,
-      [normPhone]
-    );
-    const dupCust = (custRes.rows || []).filter((r) => r.id !== excludeEntityId);
-    if (dupCust.length > 0) {
-      throw new AppError(
-        409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للعميل (${dupCust[0].name} - ${dupCust[0].code}).`,
-        'DUPLICATE_CUSTOMER_PHONE'
-      );
-    }
-  }
-
-  if (entityType === 'representative' && normPhone && !allowPhoneOverlap) {
-    const repRes = await client.query(
-      `SELECT id, name, code, phone FROM representatives WHERE normalized_phone = $1 LIMIT 2`,
-      [normPhone]
-    );
-    const dupRep = (repRes.rows || []).filter((r) => r.id !== excludeEntityId);
-    if (dupRep.length > 0) {
-      throw new AppError(
-        409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للمندوب (${dupRep[0].name}).`,
-        'DUPLICATE_REP_PHONE'
+        `رقم الهاتف (${phone}) مسجل مسبقًا في سجل ${otherType} (${row.display_name || row.id}). لا يمكن استخدامه لأكثر من دور.`,
+        'DUPLICATE_PHONE_CROSS_ROLE'
       );
     }
   }
 }
 
-export function assertNoSameRoleDuplicatesJsonTx(db, { entityType, excludeEntityId = null, phone = '', nationalId = '', allowPhoneOverlap = false }) {
+export function assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId = null, linkedEmployeeId = null }) {
+  const normPhone = normalizePhoneDigits(phone);
+  if (!normPhone) return;
+  const collections = {
+    user: db.users || [],
+    employee: db.employees || [],
+    representative: db.representatives || [],
+    customer: db.customers || [],
+    supplier: db.suppliers || [],
+  };
+  for (const [otherType, rows] of Object.entries(collections)) {
+    if (otherType === entityType) continue;
+    const row = rows.find((item) => {
+      const itemPhone = normalizePhoneDigits(item.normalizedPhone || item.phone || '');
+      if (itemPhone !== normPhone) return false;
+      if (linkedUserId && otherType === 'user' && item.id === linkedUserId) return false;
+      if (linkedEmployeeId && otherType === 'employee' && item.id === linkedEmployeeId) return false;
+      return true;
+    });
+    if (row) {
+      throw new AppError(
+        409,
+        `رقم الهاتف (${phone}) مسجل مسبقًا في سجل ${otherType} (${row.fullName || row.name || row.username || row.id}). لا يمكن استخدامه لأكثر من دور.`,
+        'DUPLICATE_PHONE_CROSS_ROLE'
+      );
+    }
+  }
+}
+
+export async function assertNoSameRoleDuplicatesPgTx(client, {
+  entityType,
+  excludeEntityId = null,
+  phone = '',
+  nationalId = '',
+  allowPhoneOverlap = false,
+  linkedUserId = null,
+}) {
+  const normPhone = normalizePhoneDigits(phone);
+  const normNid = normalizeNationalId(nationalId);
+  if (normPhone && !isUsingInjectedPool()) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normPhone}`]);
+  }
+
+  if (entityType === 'employee' && normNid) {
+    const nidRes = await client.query(
+      `SELECT id, full_name, code, national_id FROM employees WHERE national_id IS NOT NULL AND national_id <> ''`
+    );
+    const dupNid = (nidRes.rows || []).filter(
+      (r) => r.id !== excludeEntityId && normalizeNationalId(r.national_id) === normNid
+    );
+    if (dupNid.length > 0) {
+      await logIdentityConflictPgTx(client, {
+        conflictType: 'duplicate_national_id_blocked',
+        severity: 'high',
+        identifierKey: `employee:nid:${normNid}`,
+        candidateRecords: dupNid.map((d) => ({ entityType: 'employee', id: d.id, name: d.full_name, code: d.code, nationalId: d.national_id })),
+      });
+      throw new AppError(
+        409,
+        `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid[0].full_name} - ${dupNid[0].code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
+        'DUPLICATE_EMPLOYEE_NATIONAL_ID'
+      );
+    }
+  }
+
+  if (normPhone && !allowPhoneOverlap) {
+    const sameRole = {
+      employee: { table: 'employees', nameColumn: 'full_name', codeColumn: 'code' },
+      supplier: { table: 'suppliers', nameColumn: 'name', codeColumn: 'code' },
+      customer: { table: 'customers', nameColumn: 'name', codeColumn: 'code' },
+      representative: { table: 'representatives', nameColumn: 'name', codeColumn: 'code' },
+    }[entityType];
+    if (sameRole) {
+      const rows = (await client.query(
+        `SELECT id, ${sameRole.nameColumn} AS display_name, ${sameRole.codeColumn} AS display_code
+         FROM ${sameRole.table} WHERE normalized_phone = $1 LIMIT 5`,
+        [normPhone]
+      )).rows || [];
+      const duplicate = rows.find((r) => r.id !== excludeEntityId);
+      if (duplicate) {
+        const roleLabel = entityType === 'employee' ? 'الموظف' : entityType === 'supplier' ? 'المورد' : entityType === 'customer' ? 'العميل' : 'المندوب';
+        throw new AppError(
+          409,
+          `رقم الهاتف (${phone}) مسجل مسبقًا لدى ${roleLabel} (${duplicate.display_name || ''} - ${duplicate.display_code || ''}).`,
+          entityType === 'employee' ? 'DUPLICATE_EMPLOYEE_PHONE' : entityType === 'supplier' ? 'DUPLICATE_SUPPLIER_PHONE' : entityType === 'customer' ? 'DUPLICATE_CUSTOMER_PHONE' : 'DUPLICATE_REP_PHONE'
+        );
+      }
+    }
+  }
+  if (normPhone) {
+    await assertCrossRolePhoneUniquePgTx(client, { entityType, phone, linkedUserId });
+  }
+}
+
+export function assertNoSameRoleDuplicatesJsonTx(db, {
+  entityType,
+  excludeEntityId = null,
+  phone = '',
+  nationalId = '',
+  allowPhoneOverlap = false,
+  linkedUserId = null,
+}) {
   const normPhone = normalizePhoneDigits(phone);
   const normNid = normalizeNationalId(nationalId);
 
-  if (entityType === 'employee') {
-    if (normNid) {
-      const dupNid = (db.employees || []).find(
-        (e) => e.id !== excludeEntityId && e.nationalId && normalizeNationalId(e.nationalId) === normNid
-      );
-      if (dupNid) {
-        logIdentityConflictJsonTx(db, {
-          conflictType: 'duplicate_national_id_blocked',
-          severity: 'high',
-          identifierKey: `employee:nid:${normNid}`,
-          candidateRecords: [{ entityType: 'employee', id: dupNid.id, name: dupNid.name, code: dupNid.code, nationalId: dupNid.nationalId }],
-        });
-        throw new AppError(
-          409,
-          `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid.name} - ${dupNid.code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
-          'DUPLICATE_EMPLOYEE_NATIONAL_ID'
-        );
-      }
-    }
-    if (normPhone && !allowPhoneOverlap) {
-      const dupPh = (db.employees || []).find(
-        (e) => e.id !== excludeEntityId && e.phone && normalizePhoneDigits(e.phone) === normPhone
-      );
-      if (dupPh) {
-        throw new AppError(
-          409,
-          `رقم الهاتف (${phone}) مسجل مسبقًا للموظف (${dupPh.name} - ${dupPh.code}). يرجى ربط الحساب بالموظف القائم بدلاً من إنشاء سجل مكرر.`,
-          'DUPLICATE_EMPLOYEE_PHONE'
-        );
-      }
-    }
-  }
-
-  if (entityType === 'supplier' && normPhone && !allowPhoneOverlap) {
-    const dupSup = (db.suppliers || []).find(
-      (s) => s.id !== excludeEntityId && s.phone && normalizePhoneDigits(s.phone) === normPhone
+  if (entityType === 'employee' && normNid) {
+    const dupNid = (db.employees || []).find(
+      (e) => e.id !== excludeEntityId && e.nationalId && normalizeNationalId(e.nationalId) === normNid
     );
-    if (dupSup) {
+    if (dupNid) {
+      logIdentityConflictJsonTx(db, {
+        conflictType: 'duplicate_national_id_blocked',
+        severity: 'high',
+        identifierKey: `employee:nid:${normNid}`,
+        candidateRecords: [{ entityType: 'employee', id: dupNid.id, name: dupNid.name, code: dupNid.code, nationalId: dupNid.nationalId }],
+      });
       throw new AppError(
         409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للمورد (${dupSup.name} - ${dupSup.code}).`,
-        'DUPLICATE_SUPPLIER_PHONE'
+        `الرقم القومي (${nationalId}) مسجل مسبقًا للموظف (${dupNid.name} - ${dupNid.code}). لا يمكن تكرار ملف الموظف؛ يمكنك تعديل أو ربط السجل القائم.`,
+        'DUPLICATE_EMPLOYEE_NATIONAL_ID'
       );
     }
   }
 
-  if (entityType === 'customer' && normPhone && !allowPhoneOverlap) {
-    const dupCust = (db.customers || []).find(
-      (c) => c.id !== excludeEntityId && c.phone && normalizePhoneDigits(c.phone) === normPhone
+  if (normPhone && !allowPhoneOverlap) {
+    const sameRoleRows = {
+      employee: db.employees || [],
+      supplier: db.suppliers || [],
+      customer: db.customers || [],
+      representative: db.representatives || [],
+    }[entityType] || [];
+    const sameRoleDuplicate = sameRoleRows.find((item) =>
+      item.id !== excludeEntityId && normalizePhoneDigits(item.normalizedPhone || item.phone || '') === normPhone
     );
-    if (dupCust) {
+    if (sameRoleDuplicate) {
+      const roleLabel = entityType === 'employee' ? 'الموظف' : entityType === 'supplier' ? 'المورد' : entityType === 'customer' ? 'العميل' : 'المندوب';
       throw new AppError(
         409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للعميل (${dupCust.name} - ${dupCust.code}).`,
-        'DUPLICATE_CUSTOMER_PHONE'
+        `رقم الهاتف (${phone}) مسجل مسبقًا لدى ${roleLabel} (${sameRoleDuplicate.fullName || sameRoleDuplicate.name || ''} - ${sameRoleDuplicate.code || ''}).`,
+        entityType === 'employee' ? 'DUPLICATE_EMPLOYEE_PHONE' : entityType === 'supplier' ? 'DUPLICATE_SUPPLIER_PHONE' : entityType === 'customer' ? 'DUPLICATE_CUSTOMER_PHONE' : 'DUPLICATE_REP_PHONE'
       );
     }
   }
-
-  if (entityType === 'representative' && normPhone && !allowPhoneOverlap) {
-    const dupRep = (db.representatives || []).find(
-      (r) => r.id !== excludeEntityId && r.phone && normalizePhoneDigits(r.phone) === normPhone
-    );
-    if (dupRep) {
-      throw new AppError(
-        409,
-        `رقم الهاتف (${phone}) مسجل مسبقًا للمندوب (${dupRep.name}).`,
-        'DUPLICATE_REP_PHONE'
-      );
-    }
+  if (normPhone) {
+    assertCrossRolePhoneUniqueJsonTx(db, { entityType, phone, linkedUserId });
   }
 }
 

@@ -73,6 +73,8 @@ import {
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
+  assertCrossRolePhoneUniquePgTx,
+  assertCrossRolePhoneUniqueJsonTx,
   resolveIdentityContextForUserPg,
   resolveIdentityContextForUserJson,
 } from '../identityManager.js';
@@ -761,6 +763,20 @@ export async function bootstrapAdmin(
   });
 }
 
+function sanitizeCustomerProfileForSelf(profile) {
+  if (!profile || typeof profile !== 'object') return profile || null;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    assignedRepId: _assignedRepId,
+    assignedRep: _assignedRep,
+    proposedRouteId: _proposedRouteId,
+    routeAssignmentStatus: _routeAssignmentStatus,
+    ...safeProfile
+  } = profile;
+  return safeProfile;
+}
+
 async function resolveLinkedProfilesPg(clientOrPool, user) {
   let customerProfile = null;
   let representativeProfile = null;
@@ -769,29 +785,7 @@ async function resolveLinkedProfilesPg(clientOrPool, user) {
   if (user.role === 'customer') {
     const custRes = await clientOrPool.query('SELECT * FROM customers WHERE user_id = $1 LIMIT 1', [user.id]);
     if (custRes.rows[0]) {
-      customerProfile = mapPgCustomerRow(custRes.rows[0]);
-      if (customerProfile?.salesRouteId) {
-        const srRes = await clientOrPool.query(
-          'SELECT name FROM sales_routes WHERE id = $1 LIMIT 1',
-          [customerProfile.salesRouteId]
-        );
-        if (srRes.rows[0]) {
-          customerProfile.salesRouteName = srRes.rows[0].name;
-        }
-      }
-      if (customerProfile?.assignedRepId) {
-        const repRes = await clientOrPool.query(
-          'SELECT id, name, phone FROM representatives WHERE id = $1 LIMIT 1',
-          [customerProfile.assignedRepId]
-        );
-        if (repRes.rows[0]) {
-          customerProfile.assignedRep = {
-            id: repRes.rows[0].id,
-            name: repRes.rows[0].name,
-            phone: repRes.rows[0].phone || '',
-          };
-        }
-      }
+      customerProfile = sanitizeCustomerProfileForSelf(mapPgCustomerRow(custRes.rows[0]));
     } else if (String(user.notes || '').includes(CUSTOMER_PHONE_CONFLICT_MARKER)) {
       linkWarning = CUSTOMER_PHONE_CONFLICT_WARNING;
     } else {
@@ -836,22 +830,7 @@ function resolveLinkedProfilesJson(db, user) {
   if (user.role === 'customer') {
     const cust = db.customers.find((c) => c.userId === user.id);
     if (cust) {
-      const cloned = structuredClone(cust);
-      if (cloned.salesRouteId) {
-        const route = (db.salesRoutes || []).find((r) => r && r.id === cloned.salesRouteId);
-        if (route) cloned.salesRouteName = route.name;
-      }
-      if (cloned.assignedRepId) {
-        const rep = (db.representatives || []).find((r) => r.id === cloned.assignedRepId);
-        if (rep) {
-          cloned.assignedRep = {
-            id: rep.id,
-            name: rep.name,
-            phone: rep.phone || '',
-          };
-        }
-      }
-      customerProfile = cloned;
+      customerProfile = sanitizeCustomerProfileForSelf(structuredClone(cust));
     } else if (String(user.notes || '').includes(CUSTOMER_PHONE_CONFLICT_MARKER)) {
       linkWarning = CUSTOMER_PHONE_CONFLICT_WARNING;
     } else {
@@ -1350,6 +1329,9 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
   const rawIdemKey = String(payload.idempotencyKey || payload.operationId || meta.idempotencyKey || '').trim();
   const scopedIdem = buildScopedIdemKey('POST /api/auth/register', { id: 'anon' }, rawIdemKey);
   const normPhone = normalizeRegPhone(phone);
+  if (!/^01[0-9]{9}$/.test(normPhone)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
   const payloadDigest = sha256Hex(`${role}::${cleanUsernameLower}::${normPhone}`);
   const installationId = await ensureInstallationId();
 
@@ -1364,7 +1346,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
 
   const lockKeys = [
     `u:${cleanUsernameLower}`,
-    normPhone ? `p:${role}:${normPhone}` : '',
+    normPhone ? `p:${normPhone}` : '',
   ];
 
   return withRegistrationLocks(lockKeys, async () => {
@@ -1380,7 +1362,10 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         // Cross-process PostgreSQL transaction advisory locks on username & phone
         await acquirePgTxAdvisoryLock(client, 849202, toAdvisoryLockInt32(`u:${cleanUsernameLower}`));
         if (normPhone) {
-          await acquirePgTxAdvisoryLock(client, 849203, toAdvisoryLockInt32(`p:${role}:${normPhone}`));
+          await acquirePgTxAdvisoryLock(client, 849203, toAdvisoryLockInt32(`p:${normPhone}`));
+          if (!isUsingInjectedPool()) {
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normPhone}`]);
+          }
         }
 
         if (scopedIdem) {
@@ -1396,8 +1381,8 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
         }
         if (normPhone) {
           const dupPhoneUser = await client.query(
-            `SELECT id FROM users WHERE role = $1 AND normalized_phone = $2 AND normalized_phone <> '' LIMIT 1`,
-            [role, normPhone]
+            `SELECT id FROM users WHERE normalized_phone = $1 AND normalized_phone <> '' LIMIT 1`,
+            [normPhone]
           );
           if (dupPhoneUser.rows[0]) {
             throw new AppError(
@@ -1406,6 +1391,11 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               role === 'representative' ? 'REP_PHONE_CONFLICT' : 'CUSTOMER_PHONE_CONFLICT'
             );
           }
+          await assertCrossRolePhoneUniquePgTx(client, {
+            entityType: role,
+            phone,
+            linkedUserId: userId,
+          });
         }
 
         let customerProfile = null;
@@ -1550,15 +1540,12 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             effectiveRouteStatus = resolved.assigned ? 'auto_assigned' : 'unassigned';
             effectiveProposedRouteId = null;
             autoRouteInfo = {
-              assigned: resolved.assigned,
-              route: resolved.route
-                ? {
-                    id: resolved.route.id,
-                    name: resolved.route.name,
-                    representativeName: resolved.route.representativeName || '',
-                  }
-                : null,
-              message: resolved.message,
+              assigned: Boolean(resolved.assigned),
+              // Internal route IDs/names and representative identity stay server-side.
+              route: null,
+              message: resolved.assigned
+                ? 'تم تحديد التغطية الجغرافية بنجاح'
+                : 'سيتم مراجعة التغطية الجغرافية من الإدارة',
             };
           } else if (proposedRouteId) {
             const rCheck = await client.query(
@@ -1911,7 +1898,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
               linkedRoles: idCtx.linkedRoles,
-              customerProfile,
+              customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
               routeInfo: autoRouteInfo,
               representativeProfile: null,
               linkWarning: null,
@@ -1925,7 +1912,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               identityId: idCtx.identityId,
               employeeId: idCtx.employeeId,
               linkedRoles: idCtx.linkedRoles,
-              customerProfile,
+              customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
               representativeProfile,
               linkWarning: null,
             };
@@ -2045,12 +2032,15 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
       if ((db.users || []).some((u) => String(u.username || '').toLowerCase() === cleanUsernameLower)) {
         throw new AppError(409, 'اسم المستخدم مسجل مسبقًا، يرجى اختيار اسم آخر أو تسجيل الدخول', 'DUPLICATE_USERNAME');
       }
-      if (normPhone && (db.users || []).some((u) => u.role === role && normalizeRegPhone(u.phone) === normPhone)) {
+      if (normPhone && (db.users || []).some((u) => normalizeRegPhone(u.phone) === normPhone)) {
         throw new AppError(
           409,
           role === 'representative' ? REP_PHONE_CONFLICT_WARNING : CUSTOMER_PHONE_CONFLICT_WARNING,
           role === 'representative' ? 'REP_PHONE_CONFLICT' : 'CUSTOMER_PHONE_CONFLICT'
         );
+      }
+      if (normPhone) {
+        assertCrossRolePhoneUniqueJsonTx(db, { entityType: role, phone, linkedUserId: userId });
       }
 
       let customerProfile = null;
@@ -2127,15 +2117,11 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           effectiveRouteStatusJson = resolved.assigned ? 'auto_assigned' : 'unassigned';
           effectiveProposedRouteIdJson = undefined;
           autoRouteInfoJson = {
-            assigned: resolved.assigned,
-            route: resolved.route
-              ? {
-                  id: resolved.route.id,
-                  name: resolved.route.name,
-                  representativeName: resolved.route.representativeName || '',
-                }
-              : null,
-            message: resolved.message,
+            assigned: Boolean(resolved.assigned),
+            route: null,
+            message: resolved.assigned
+              ? 'تم تحديد التغطية الجغرافية بنجاح'
+              : 'سيتم مراجعة التغطية الجغرافية من الإدارة',
           };
         } else if (proposedRouteId) {
           const routeList = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
@@ -2461,7 +2447,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
           linkedRoles: idCtxJson.linkedRoles,
-          customerProfile,
+          customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
           routeInfo: autoRouteInfoJson,
           representativeProfile: null,
           linkWarning: null,
@@ -2475,7 +2461,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
           identityId: idCtxJson.identityId,
           employeeId: idCtxJson.employeeId,
           linkedRoles: idCtxJson.linkedRoles,
-          customerProfile,
+          customerProfile: sanitizeCustomerProfileForSelf(customerProfile),
           representativeProfile,
           linkWarning: null,
         };

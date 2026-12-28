@@ -26,7 +26,12 @@ import {
 import {
   measureElementHeightMm,
 } from '../../services/thermalPrintService';
-import { computeInvoicePrintFinancials } from '../../utils/dualInvoicePrint';
+import {
+  buildDesignerDataContext,
+  computeInvoicePrintFinancials,
+  renderDesignerElementsHtml,
+  resolveEffectiveCopyPrintSettings,
+} from '../../utils/dualInvoicePrint';
 import { resolveGlobalPrintConfig } from '../../utils/globalPrintConfig';
 
 export interface PrintStatementRow {
@@ -49,6 +54,10 @@ export interface PrintData {
   statementPeriod?: string;
   statementRows?: PrintStatementRow[];
   partyName?: string;
+  partyId?: string;
+  partyEntityType?: 'customer' | 'supplier';
+  invoiceId?: string;
+  sourceEntities?: Record<string, Record<string, unknown>>;
   partyPhone?: string;
   partyAddress?: string;
   warehouseName?: string;
@@ -89,7 +98,7 @@ interface PrintDocumentProps {
 const noopRegisterHandler = () => () => {};
 
 export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClose, data }) => {
-  const { settings, representatives, warehouses } = useData();
+  const { settings, representatives, warehouses, customers, suppliers } = useData();
   const shortcutsCtx = useOptionalShortcuts();
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
@@ -208,6 +217,98 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const footerCustomFields = applicableCustomFields.filter((f) => f.placement === 'footer');
 
   const brandLang: 'ar' | 'en' = locale.toLowerCase().startsWith('en') ? 'en' : 'ar';
+  const designerCopySettings = useMemo(
+    () => resolveEffectiveCopyPrintSettings('customer', settings),
+    [settings]
+  );
+  const designerEntityRecords = useMemo(() => {
+    const partyRecord =
+      data?.partyEntityType === 'supplier'
+        ? suppliers.find((s) => s.id === data.partyId)
+        : data?.partyEntityType === 'customer'
+          ? customers.find((s) => s.id === data.partyId)
+          : undefined;
+    const repRecord = data?.representativeName
+      ? representatives.find((r) => r.name === data.representativeName)
+      : undefined;
+    const sourceEntities = data?.sourceEntities || {};
+    const partyFields = (partyRecord || {
+      name: data?.partyName || '',
+      phone: data?.partyPhone || '',
+      address: data?.partyAddress || '',
+    }) as unknown as Record<string, unknown>;
+    return {
+      ...sourceEntities,
+      // Preserve caller-supplied entity fields; enrich only the active party record.
+      customers: {
+        ...(sourceEntities.customers || {}),
+        ...(data?.partyEntityType === 'customer' ? partyFields : {}),
+      },
+      suppliers: {
+        ...(sourceEntities.suppliers || {}),
+        ...(data?.partyEntityType === 'supplier' ? partyFields : {}),
+      },
+      invoices: {
+        ...(sourceEntities.invoices || {}),
+        id: data?.invoiceId || (sourceEntities.invoices as Record<string, unknown> | undefined)?.id || '',
+        invoiceNumber: data?.docNumber || (sourceEntities.invoices as Record<string, unknown> | undefined)?.invoiceNumber || '',
+        date: data?.date || (sourceEntities.invoices as Record<string, unknown> | undefined)?.date || '',
+        docType: data?.docType || (sourceEntities.invoices as Record<string, unknown> | undefined)?.docType || '',
+        grandTotal: data?.grandTotal ?? (sourceEntities.invoices as Record<string, unknown> | undefined)?.grandTotal ?? 0,
+      },
+      representatives: {
+        ...(sourceEntities.representatives || {}),
+        ...((repRecord || {}) as unknown as Record<string, unknown>),
+      },
+      warehouses: {
+        ...(sourceEntities.warehouses || {}),
+        ...((matchedWarehouse || {}) as unknown as Record<string, unknown>),
+      },
+      company: {
+        ...(sourceEntities.company || {}),
+        name: settings.companyName || (sourceEntities.company as Record<string, unknown> | undefined)?.name || '',
+        phone: resolvedPhonesStr || (sourceEntities.company as Record<string, unknown> | undefined)?.phone || '',
+        address: settings.address || (sourceEntities.company as Record<string, unknown> | undefined)?.address || '',
+      },
+    };
+  }, [data, suppliers, customers, representatives, matchedWarehouse, settings.companyName, settings.address, resolvedPhonesStr]);
+  const designerDataContext = useMemo(
+    () => buildDesignerDataContext({
+      customerName: data?.partyName,
+      customerPhone: data?.partyPhone,
+      customerAddress: data?.partyAddress,
+      representativeName: data?.representativeName,
+      issuedBy: data?.issuedBy,
+      warehouseName: data?.warehouseName,
+      invoiceNumber: data?.docNumber,
+      date: data?.date,
+      issueTime: data?.issueTime,
+      paymentTypeLabel: data?.paymentType,
+      itemsCount: data?.items?.length,
+      subtotal: data?.subtotal,
+      discountTotal: data?.discountTotal,
+      grandTotal: data?.grandTotal,
+      paidAmount: data?.paidAmount,
+      remainingAmount: data?.remainingAmount,
+      previousBalance: data?.previousBalance,
+      currentBalance: data?.currentBalance,
+      notes: data?.notes,
+      currencyLabel: displayCurrency,
+      customEntities: designerEntityRecords,
+    }, {
+      companyName: settings.companyName || '',
+      companyPhones: resolvedPhonesStr,
+      companyAddress: settings.address || '',
+    }, brandLang),
+    [data, designerEntityRecords, settings.companyName, settings.address, resolvedPhonesStr, displayCurrency, brandLang]
+  );
+  const renderDesignerPlacement = (placement: 'header' | 'meta' | 'after_table' | 'totals' | 'footer') =>
+    renderDesignerElementsHtml(designerCopySettings.customElements, layoutCfg.textAlign, designerDataContext, placement);
+  const designerHeaderHtml = renderDesignerPlacement('header');
+  const designerMetaHtml = renderDesignerPlacement('meta');
+  const designerAfterTableHtml = renderDesignerPlacement('after_table');
+  const designerTotalsHtml = renderDesignerPlacement('totals');
+  const designerFooterHtml = renderDesignerPlacement('footer');
   const displayCompanyName = resolveDisplayCompanyName(settings.companyName, brandLang);
   const resolvedFooterText = (
     tpl?.footerText ||
@@ -585,6 +686,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 </div>
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {/* Items / Statement Table */}
                 {data.items && data.items.length > 0 && (
                   <table
@@ -629,6 +732,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </table>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 {/* Totals Summary */}
                 <div className="flex justify-between items-start gap-6" style={{ marginTop: `${Math.max(6, layoutCfg.tableToTotalsSpacingPx)}px` }}>
                   <div className="flex-1 text-slate-600 border border-slate-200 rounded-xl p-3 bg-slate-50" style={{ fontSize: `${globalPrintCfg.metaFontSizePx}px` }}>
@@ -705,6 +809,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 </div>
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
                 {((showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone) || footerCustomFields.length > 0) && (
                   <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap gap-x-5 gap-y-1 text-xs font-semibold text-blue-950">
                     {showRepPhone && repPhonePlacement === 'footer' && resolvedRepPhone && (
@@ -720,6 +825,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 {showSignatureBoxes && (
                   <div className="grid grid-cols-3 gap-6 text-center text-xs mt-12 pt-6 border-t border-slate-200">
                     <div>
@@ -860,6 +966,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   ))}
                 </div>
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {/* Previous Balance before statement rows (invoices display it inside ordered totals block below) */}
                 {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-2 py-1 border-b border-dashed border-black font-bold" style={{ fontSize: thermalFontSizePx(10.5) }}>
@@ -926,6 +1034,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 {/* Complete Totals Block — Mandatory Order 1→7 & Strict >0 Visibility */}
                 <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
                   {isStatementDoc ? (
@@ -1006,6 +1115,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
+                {designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 <div className="text-center mt-2 pt-1.5 border-t border-dashed border-black font-semibold" style={{ fontSize: thermalFontSizePx(9.2) }}>
                   <p>{resolvedFooterText}</p>
                   <p className="font-mono mt-0.5" dir="ltr" style={{ fontSize: thermalFontSizePx(8.5) }}>
@@ -1090,6 +1201,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </p>
                 ))}
 
+{designerHeaderHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerHeaderHtml }} />}
+                {designerMetaHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerMetaHtml }} />}
                 {isStatementDoc && showPreviousBalance && data.previousBalance !== undefined && (
                   <div className="flex justify-between gap-1 border-t border-dashed border-black pt-0.5 font-bold" style={{ fontSize: thermalFontSizePx(8.8) }}>
                     <span>{t('السابق:', 'Prev:')}</span>
@@ -1125,6 +1238,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
                   {isStatementDoc ? (
                     <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
@@ -1192,6 +1306,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
 
+{designerTotalsHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerTotalsHtml }} />}
+                {designerFooterHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerFooterHtml }} />}
                 <div className="text-center mt-2 pt-1 border-t border-dashed border-black" style={{ fontSize: thermalFontSizePx(8) }}>
                   {resolvedFooterText}
                 </div>

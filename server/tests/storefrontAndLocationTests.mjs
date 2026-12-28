@@ -28,6 +28,7 @@ for (const pgEnvKey of [
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { isOfferWindowActive } = await import('../db/stores/storefrontStore.js');
 
 let passed = 0;
 async function test(name, fn) {
@@ -110,6 +111,19 @@ async function runSuite(modeLabel, pgPool = null) {
 
     const bootData = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const whMainId = bootData.warehouses[0].id;
+
+    await test(`[${modeLabel}] Published storefront offers do not auto-expire from end-date metadata`, async () => {
+      const pastEndOffer = {
+        id: 'offer-expired-metadata',
+        isActive: true,
+        startsAt: '2020-01-01T00:00:00.000Z',
+        endsAt: '2020-01-02T00:00:00.000Z',
+      };
+      assert.equal(isOfferWindowActive(pastEndOffer, Date.parse('2026-12-28T12:00:00.000Z')), true,
+        'A published offer remains active until manually paused; endsAt is descriptive metadata only');
+      assert.equal(isOfferWindowActive({ ...pastEndOffer, isActive: false }, Date.parse('2026-12-28T12:00:00.000Z')), false,
+        'An administrator can still pause an offer explicitly');
+    });
 
     // Create products for promo & regular price tests
     const p1Res = await req(baseUrl, 'POST', '/api/products', {

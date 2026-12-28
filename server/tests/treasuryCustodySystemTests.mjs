@@ -97,9 +97,13 @@ async function seedMode(mode) {
     setInjectedPool(null);
     setPgActive(false);
     const db = createEmptyDatabaseState();
+    const historicalMain = { id: 'cb-main', name: 'الخزينة الرئيسية التاريخية', type: 'cashbox', subtype: 'main_cashbox', accountCode: 'CB-0001', openingBalance: 50000, currentBalance: 50000, isPrimary: true, isDefault: true, isSystem: false, status: 'active' };
+    const existingMainIndex = db.cashboxes.findIndex((cashbox) => cashbox.id === historicalMain.id);
+    if (existingMainIndex >= 0) Object.assign(db.cashboxes[existingMainIndex], historicalMain);
+    else db.cashboxes.push(historicalMain);
     db.representatives.push(
-      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001' },
-      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002' }
+      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001', status: 'active' },
+      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002', status: 'active' }
     );
     db.customers.push({
       id: 'cust-1',
@@ -120,7 +124,7 @@ async function seedMode(mode) {
       remainingAmount: 12000,
       payments: [],
     });
-    writeJsonDatabase(db);
+    await writeJsonDatabase(db);
     return;
   }
 
@@ -133,8 +137,8 @@ async function seedMode(mode) {
 
   await pool.query(
     `INSERT INTO cashboxes (id, name, type, account_code, subtype, opening_balance, current_balance, is_default, is_system, status)
-     VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 'CB-0001', 'main_cashbox', 0, 0, TRUE, FALSE, 'active')
-     ON CONFLICT (id) DO NOTHING`
+     VALUES ('cb-main', 'الخزينة الرئيسية', 'cashbox', 'CB-0001', 'main_cashbox', 50000, 50000, TRUE, FALSE, 'active')
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, type = EXCLUDED.type, account_code = EXCLUDED.account_code, subtype = EXCLUDED.subtype, opening_balance = EXCLUDED.opening_balance, current_balance = EXCLUDED.current_balance, is_default = EXCLUDED.is_default, is_system = EXCLUDED.is_system, status = EXCLUDED.status`
   );
   await pool.query(
     `INSERT INTO users (id, username, full_name, password_hash, role, is_active)
@@ -183,15 +187,18 @@ async function runSuiteForMode(mode) {
   console.log(`\n=== Treasury & Custody 15-Scenario Verification [${mode.toUpperCase()}] ===`);
   await seedMode(mode);
 
-  // Create CB-A (50,000), CB-B (0), Bank-1 (5,000)
-  const cbA = await createTreasuryAccount({ name: 'خزينة رئيسية اختبار', subtype: 'main_cashbox', openingBalance: 50000 }, ADMIN);
+  // Preserve a pre-existing historical 50,000 EGP cashbox; every newly created account starts at zero.
+  const cbA = (await listTreasuryAccounts(ADMIN, { includeSystem: true, includeSuspended: true })).find((a) => a.id === 'cb-main');
+  assert.ok(cbA, 'Historical main cashbox must remain available');
   const cbB = await createTreasuryAccount({ name: 'خزينة فرعية اختبار', subtype: 'sub_cashbox', openingBalance: 0 }, ADMIN);
   const bank1 = await createTreasuryAccount({ name: 'بنك مصر', subtype: 'bank', accountNumber: '123456789', openingBalance: 5000 }, ADMIN);
-  assert.ok(cbA.accountCode.startsWith('CB-'));
+  assert.ok(cbB.accountCode.startsWith('CB-'));
   assert.ok(bank1.accountCode.startsWith('BNK-'));
+  assert.equal(cbB.currentBalance, 0, 'New cashboxes must start at zero regardless of supplied opening balance');
+  assert.equal(bank1.currentBalance, 0, 'New bank accounts must start at zero');
 
   const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
-  assert.equal(initialTotal, 55000);
+  assert.equal(initialTotal, 50000, 'Only the preserved historical cashbox balance contributes; new accounts start at zero');
 
   // TEST 1 & 2 (Req 6): Transfer 10,000 EGP between 2 cashboxes — retired cb-in-transit; settles atomically on manual confirm receipt
   const trf1 = await createTreasuryTransfer(
@@ -213,7 +220,7 @@ async function runSuiteForMode(mode) {
   assert.equal(await getAccountBal(mode, cbA.id), 50000);
   assert.equal(await getAccountBal(mode, cbB.id), 0);
   const midReport = await getTreasuryReports(ADMIN);
-  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 55000, 'Pending transfer must preserve total company funds');
+  assert.equal(midReport.totalFundsBreakdown.totalCompanyFunds, 50000, 'Pending transfer must preserve total company funds');
   console.log('  [PASS] 1 & 2. Pending transfer preserves balances without posting to retired cb-in-transit');
 
   // Confirm receipt of trf1 — performs direct atomic double-entry source -> target

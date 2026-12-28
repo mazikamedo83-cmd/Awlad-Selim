@@ -412,6 +412,9 @@ CREATE TABLE IF NOT EXISTS invoice_returns (
   type VARCHAR(32) NOT NULL, -- 'sales_return' | 'purchase_return'
   original_invoice_id VARCHAR(64) NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
   original_invoice_number VARCHAR(64) NOT NULL,
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   date DATE NOT NULL,
   party_id VARCHAR(64) NOT NULL,
   party_name TEXT NOT NULL,
@@ -643,7 +646,9 @@ CREATE TABLE IF NOT EXISTS employees (
   full_name TEXT NOT NULL,
   job_title TEXT NOT NULL,
   department TEXT,
+  user_id VARCHAR(64),
   phone VARCHAR(32),
+  normalized_phone VARCHAR(32) DEFAULT '',
   national_id VARCHAR(32),
   address TEXT,
   hire_date DATE NOT NULL,
@@ -668,6 +673,9 @@ CREATE TABLE IF NOT EXISTS expenses_incomes (
   notes TEXT,
   created_by VARCHAR(64) NOT NULL,
   created_by_user_id VARCHAR(64),
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -722,9 +730,10 @@ CREATE TABLE IF NOT EXISTS customer_item_orders (
   total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   advance_paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled')),
+  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled')),
   delivery_rep_id VARCHAR(64),
   delivery_rep_name TEXT DEFAULT '',
+  delivery_recipient_name TEXT DEFAULT '',
   delivered_at TIMESTAMPTZ,
   delivery_notes TEXT DEFAULT '',
   delivery_proof TEXT,
@@ -1131,6 +1140,9 @@ ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS created_by_user_id V
 CREATE INDEX IF NOT EXISTS idx_users_role_norm_phone ON users(role, normalized_phone);
 CREATE INDEX IF NOT EXISTS idx_customers_norm_phone ON customers(normalized_phone);
 CREATE INDEX IF NOT EXISTS idx_reps_norm_phone ON representatives(normalized_phone);
+
+
+
 
 -- Composite indexes for enterprise report & ledger queries
 CREATE INDEX IF NOT EXISTS idx_invoices_wh_date ON invoices(warehouse_id, date DESC);
@@ -1927,6 +1939,8 @@ ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS sale_channel VARCHAR(16) N
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS conflict_policy VARCHAR(24) NOT NULL DEFAULT 'highest_discount';
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS min_cart_total NUMERIC(14, 2) NOT NULL DEFAULT 0.00;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS bundle_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS allow_repeat BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_repeats_per_invoice INT NOT NULL DEFAULT 1;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_total_uses INT;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS max_uses_per_customer INT;
 ALTER TABLE marketing_offers ADD COLUMN IF NOT EXISTS usage_count INT NOT NULL DEFAULT 0;
@@ -2184,14 +2198,14 @@ $$;
 -- 67. نظام الحد الأدنى لقيمة طلبات العملاء والاستثناءات الفردية وسجل التعديلات (v30)
 CREATE TABLE IF NOT EXISTS store_order_settings (
   id VARCHAR(64) PRIMARY KEY,
-  default_min_order_amount NUMERIC(14, 2) NOT NULL DEFAULT 1500.00 CHECK (default_min_order_amount >= 0),
+  default_min_order_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (default_min_order_amount >= 0),
   updated_by_user_id VARCHAR(64),
   updated_by_name TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 INSERT INTO store_order_settings (id, default_min_order_amount, updated_by_name)
-VALUES ('default', 1500.00, 'system')
+VALUES ('default', 0.00, 'system')
 ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS customer_min_order_overrides (
@@ -2431,6 +2445,9 @@ CREATE INDEX IF NOT EXISTS idx_invoices_sales_route ON invoices(sales_route_id);
 ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE store_order_settings ADD COLUMN IF NOT EXISTS scope_mode VARCHAR(32) NOT NULL DEFAULT 'all';
 
+-- The business policy is customer-specific only; preserve overrides while retiring any legacy global threshold.
+UPDATE store_order_settings SET default_min_order_amount = 0, is_enabled = TRUE, scope_mode = 'selected_only' WHERE id = 'default';
+
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_exempt BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE customer_min_order_overrides ADD COLUMN IF NOT EXISTS is_targeted BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE customer_min_order_overrides ALTER COLUMN min_order_amount DROP NOT NULL;
@@ -2594,6 +2611,9 @@ CREATE TABLE IF NOT EXISTS treasury_transfers (
   is_reversal BOOLEAN NOT NULL DEFAULT FALSE,
   affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
   notes TEXT DEFAULT '',
+  related_doc_type VARCHAR(64),
+  related_doc_id VARCHAR(64),
+  related_doc_number VARCHAR(64),
   attachment_name TEXT DEFAULT '',
   attachment_data_ref TEXT DEFAULT '',
   audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -2674,6 +2694,9 @@ CREATE TABLE IF NOT EXISTS rep_custody_ledger (
   related_transfer_number VARCHAR(64) DEFAULT '',
   related_invoice_id VARCHAR(64),
   related_invoice_number VARCHAR(64) DEFAULT '',
+  related_doc_type VARCHAR(48) DEFAULT '',
+  related_doc_id VARCHAR(64) DEFAULT '',
+  related_doc_number VARCHAR(64) DEFAULT '',
   related_customer_id VARCHAR(64),
   related_customer_name TEXT DEFAULT '',
   related_expense_id VARCHAR(64),
@@ -2706,6 +2729,9 @@ CREATE TABLE IF NOT EXISTS rep_custody_expenses (
   attachment_data_ref TEXT DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
   linked_expense_income_id VARCHAR(64),
+  related_doc_type VARCHAR(48) DEFAULT '',
+  related_doc_id VARCHAR(64) DEFAULT '',
+  related_doc_number VARCHAR(64) DEFAULT '',
   requested_by_user_id VARCHAR(64),
   requested_by_name TEXT NOT NULL DEFAULT '',
   reviewed_by_user_id VARCHAR(64),

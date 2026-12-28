@@ -362,11 +362,20 @@ async function runSuite(label, isPg) {
       assert.equal(repAssigned.status, 200);
       assert.equal(repAssigned.json.order.status, 'rep_assigned');
       assert.equal(repAssigned.json.order.deliveryRepId, rep1Id);
-
-      // Out for delivery by rep1
-      const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+      const prepDelivery = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+        token: adminToken, body: { status: 'preparing' },
+      });
+      assert.equal(prepDelivery.status, 200);
+      // Admin dispatches directly from preparing; the representative cannot start/dispatch delivery.
+      const repDispatchBlocked = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
         token: rep1Token,
-        body: { status: 'out_for_delivery', sourcePlatform: 'android', deliveryNotes: 'في الطريق للعميل' },
+        body: { status: 'out_for_delivery', sourcePlatform: 'android' },
+      });
+      assert.equal(repDispatchBlocked.status, 403);
+      assert.equal(repDispatchBlocked.json.code, 'FORBIDDEN_DISPATCH_BY_REP');
+      const outRes = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
+        token: adminToken,
+        body: { status: 'out_for_delivery', deliveryNotes: 'تم خروج الطلب للتوصيل' },
       });
       assert.equal(outRes.status, 200);
       assert.equal(outRes.json.order.status, 'out_for_delivery');
@@ -409,7 +418,7 @@ async function runSuite(label, isPg) {
 
       const afterBoot = await getBootstrap(baseUrl, adminToken);
       const cb = afterBoot.cashboxes.find((c) => c.id === cbMainId);
-      assert.equal(cb.currentBalance, 1050, 'Cashbox reflects exactly 50 collected');
+      assert.equal(cb.currentBalance, 50, 'New cashbox starts at zero and reflects only the 50 actually collected');
     });
 
     // Scenario 2: Windows & Android Arabic/English aliases parity
@@ -430,7 +439,7 @@ async function runSuite(label, isPg) {
 
       const r2 = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
-        body: { stage: 'في الطريق', deliveryRepId: rep2Id, sourcePlatform: 'android' },
+        body: { stage: 'out_for_delivery', deliveryRepId: rep2Id, sourcePlatform: 'android' },
       });
       assert.equal(r2.status, 200);
       assert.equal(r2.json.order.status, 'out_for_delivery');
@@ -807,8 +816,12 @@ async function runSuite(label, isPg) {
         })
       ).json.order;
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/approve`, { token: adminToken, body: {} });
-      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'rep_assigned', deliveryRepId: rep1Id } });
-      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'out_for_delivery' } });
+      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/assign-rep`, { token: adminToken, body: { repId: rep1Id } });
+      await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'preparing' } });
+      const dispatched = await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: adminToken, body: { status: 'out_for_delivery' } });
+      assert.equal(dispatched.status, 200);
+      const repDispatchDenied = await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'out_for_delivery' } });
+      assert.equal(repDispatchDenied.status, 403);
       await req(baseUrl, 'POST', `/api/orders/${offOrd.id}/stage`, { token: rep1Token, body: { status: 'delivered' } });
 
       const cbBeforeSync = (await getBootstrap(baseUrl, adminToken)).cashboxes.find((c) => c.id === cbMainId).currentBalance;
@@ -926,8 +939,13 @@ async function runSuite(label, isPg) {
           })
         ).json.order;
         await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/approve`, { token: adminToken, body: {} });
-        await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, { token: adminToken, body: { status: 'out_for_delivery', deliveryRepId: rep1Id } });
-        await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, { token: adminToken, body: { status: 'delivered' } });
+        for (const status of ['preparing', 'out_for_delivery', 'delivered']) {
+          const stageRes = await req(baseUrl, 'POST', `/api/orders/${rbOrd.id}/stage`, {
+            token: adminToken,
+            body: { status, ...(status === 'preparing' ? { deliveryRepId: rep1Id } : {}) },
+          });
+          assert.equal(stageRes.status, 200, `Expected rollback fixture stage ${status}: ${JSON.stringify(stageRes.json)}`);
+        }
 
         const cbBeforeRb = (await getBootstrap(baseUrl, adminToken)).cashboxes.find((c) => c.id === cbMainId).currentBalance;
 

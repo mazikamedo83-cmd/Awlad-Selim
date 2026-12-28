@@ -198,6 +198,78 @@ try {
   let customerId = '';
   let productId = '';
 
+  await test('1A. Real PostgreSQL enforces 11-digit normalized phones and cross-role uniqueness without rewriting legacy rows', async () => {
+    const pool = getPool();
+    const firstId = 'phone_guard_customer_001';
+    const duplicateId = 'phone_guard_rep_001';
+    const invalidId = 'phone_guard_invalid_001';
+    const profileCustomerId = 'phone_guard_profile_customer';
+    const profileRepId = 'phone_guard_profile_rep';
+    const profileInvalidId = 'phone_guard_profile_invalid';
+    const profileUserId = 'phone_guard_profile_user';
+    try {
+      await pool.query(
+        `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+         VALUES ($1, $2, $3, 'x', 'customer', TRUE, $4, '')`,
+        [firstId, firstId, 'Phone Guard Customer', '٠١٠١٢٣٤٥٦٧٨']
+      );
+      const normalized = await pool.query('SELECT normalized_phone FROM users WHERE id = $1', [firstId]);
+      assert.equal(normalized.rows[0]?.normalized_phone, '01012345678');
+
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'representative', TRUE, $4, '')`,
+          [duplicateId, duplicateId, 'Phone Guard Representative', '+20 101 234 5678']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'users_normalized_phone_unique'
+      );
+
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'employee', TRUE, $4, '')`,
+          [invalidId, invalidId, 'Phone Guard Invalid', '0101234567']
+        ),
+        (err) => err?.code === '23514' && err?.constraint === 'users_egyptian_mobile_format'
+      );
+
+      await pool.query(
+        `INSERT INTO customers (id, code, name, phone, normalized_phone)
+         VALUES ($1, $2, $3, $4, '')`,
+        [profileCustomerId, profileCustomerId, 'Profile Phone Guard Customer', '01012345679']
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO representatives (id, code, name, phone, normalized_phone)
+           VALUES ($1, $2, $3, $4, '')`,
+          [profileRepId, profileRepId, 'Profile Phone Guard Rep', '01012345679']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'global_phone_customers_unique'
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO users (id, username, full_name, password_hash, role, is_active, phone, normalized_phone)
+           VALUES ($1, $2, $3, 'x', 'representative', TRUE, $4, '')`,
+          [profileUserId, profileUserId, 'Profile Phone Guard User', '01012345679']
+        ),
+        (err) => err?.code === '23505' && err?.constraint === 'global_phone_customers_unique'
+      );
+      await assert.rejects(
+        () => pool.query(
+          `INSERT INTO customers (id, code, name, phone, normalized_phone)
+           VALUES ($1, $2, $3, $4, '')`,
+          [profileInvalidId, profileInvalidId, 'Profile Phone Guard Invalid', '0101234567']
+        ),
+        (err) => err?.code === '23514' && err?.constraint === 'profile_egyptian_mobile_format'
+      );
+    } finally {
+      await pool.query('DELETE FROM users WHERE id = ANY($1::varchar[])', [[firstId, duplicateId, invalidId, profileUserId]]);
+      await pool.query('DELETE FROM representatives WHERE id = $1', [profileRepId]);
+      await pool.query('DELETE FROM customers WHERE id = ANY($1::varchar[])', [[profileCustomerId, profileInvalidId]]);
+    }
+  });
+
   await test('2. Concurrent bootstrap-admin & concurrent duplicate registration enforce real PG uniqueness', async () => {
     const [b1, b2] = await Promise.all([
       req(baseUrl, 'POST', '/api/auth/bootstrap-admin', {
@@ -300,6 +372,13 @@ try {
     });
     assert.equal(cbRes.status, 201);
     cbMainId = cbRes.json.cashbox.id;
+    assert.equal(Number(cbRes.json.cashbox.openingBalance), 0, 'New cashboxes must ignore legacy opening-balance inputs');
+    assert.equal(Number(cbRes.json.cashbox.currentBalance), 0, 'New cashboxes must start at zero');
+    const seedDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: cbMainId, amount: 10000, date: '2026-12-22', category: 'إيداع تأسيسي فعلي', notes: 'إيداع مسجل لاختبار التكامل' },
+    });
+    assert.equal(seedDeposit.status, 201, 'Initial cash must enter only through an explicit deposit transaction');
 
     const supRes = await req(baseUrl, 'POST', '/api/admin/suppliers', {
       token: adminToken,
@@ -1898,15 +1977,18 @@ try {
   });
 
   await test('18. Real PostgreSQL minimum order policy, targeted offer privacy & marketing offers report', async () => {
+    // Global minimum-order thresholds are intentionally disabled: policy is per-customer only.
     const minRes = await req(baseUrl, 'PUT', '/api/storefront/admin/min-order/global', {
       token: adminToken,
       body: { isEnabled: true, scopeMode: 'all', defaultMinOrderAmount: 250 },
     });
-    assert.equal(minRes.status, 200, JSON.stringify(minRes.json));
+    assert.equal(minRes.status, 400, JSON.stringify(minRes.json));
+    assert.equal(minRes.json.code, 'GLOBAL_MIN_ORDER_DISABLED');
 
     const minRead = await req(baseUrl, 'GET', '/api/storefront/admin/min-order', { token: adminToken });
     assert.equal(minRead.status, 200, JSON.stringify(minRead.json));
-    assert.equal(Number(minRead.json.settings?.defaultMinOrderAmount ?? minRead.json.defaultMinOrderAmount), 250);
+    assert.equal(Number(minRead.json.settings?.defaultMinOrderAmount ?? minRead.json.defaultMinOrderAmount), 0);
+    assert.equal(minRead.json.scopeMode, 'selected_only');
 
     // Create a targeted offer strictly for customerId
     const offRes = await req(baseUrl, 'POST', '/api/marketing/offers', {

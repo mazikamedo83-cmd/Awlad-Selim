@@ -1,4 +1,4 @@
-import { getPool, withTransaction } from '../postgres.js';
+import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
 import { withJsonTransaction, readJsonDatabase, nextJsonSequence } from '../jsonLedger.js';
 import { hashPasswordBcrypt, generateServerId } from '../../utils/crypto.js';
 import {
@@ -46,6 +46,8 @@ import {
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
+  assertNoSameRoleDuplicatesPgTx,
+  assertNoSameRoleDuplicatesJsonTx,
   resolveActorIdentityPgTx,
   resolveActorIdentityJsonTx,
   logIdentityConflictPgTx,
@@ -64,12 +66,17 @@ export const DEFAULT_MOBILE_CONFIG = {
   requireOrderApproval: true,
 };
 
+function assertValidEgyptianMobilePhone(rawPhone) {
+  const raw = String(rawPhone || '').trim();
+  if (!raw) return;
+  const normalized = normalizePhoneDigitsShared(raw);
+  if (!/^01[0-9]{9}$/.test(normalized)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
+}
+
 export function normalizePhoneDigits(rawPhone) {
-  let digits = String(rawPhone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0020') && digits.length >= 13) digits = '0' + digits.slice(4);
-  else if (digits.startsWith('20') && digits.length >= 12) digits = '0' + digits.slice(2);
-  return digits;
+  return normalizePhoneDigitsShared(rawPhone);
 }
 
 export function sanitizeSafeImageUrl(raw) {
@@ -352,6 +359,7 @@ export async function createCustomer(payload, actor) {
   const primaryPhone = normalizedPhones.find((p) => p.isPrimary)?.number || normalizedPhones[0]?.number || String(payload.phone || '').trim();
   const secondaryEntry = normalizedPhones.find((p) => !p.isPrimary && p.number !== primaryPhone) || normalizedPhones[1];
   const secondaryPhone = secondaryEntry?.number || (payload.secondaryPhone ? String(payload.secondaryPhone).trim() : null);
+  normalizedPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
 
   const safePhoto = sanitizeSafeImageUrl(payload.shopPhoto ?? payload.photo);
   const resolvedGeo = resolveCustomerGeoInput(payload, {});
@@ -375,6 +383,11 @@ export async function createCustomer(payload, actor) {
 
   if (await isPgMode()) {
     const created = await withTransaction(async (client) => {
+      await assertNoSameRoleDuplicatesPgTx(client, {
+        entityType: 'customer',
+        phone: primaryPhone,
+        linkedUserId: userId,
+      });
       if (userId) {
         const dupLink = await client.query('SELECT id FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
         if (dupLink.rows[0]) {
@@ -467,6 +480,11 @@ export async function createCustomer(payload, actor) {
   }
 
   const created = await withJsonTransaction(async (db) => {
+    assertNoSameRoleDuplicatesJsonTx(db, {
+      entityType: 'customer',
+      phone: primaryPhone,
+      linkedUserId: userId,
+    });
     if (userId && db.customers.some((c) => c.userId === userId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط مسبقًا بعميل آخر', 'USER_ALREADY_LINKED');
     }
@@ -574,6 +592,9 @@ function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
   } else {
     nextPhones = normalizeCustomerPhonesList(cur.phones, cur.phone || '', cur.secondaryPhone || '');
   }
+  if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined) {
+    nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
+  }
 
   const nextPrimary = nextPhones.find((p) => p.isPrimary)?.number || nextPhones[0]?.number || (updates.phone !== undefined ? String(updates.phone || '') : cur.phone || '');
   const nextSecondaryEntry = nextPhones.find((p) => !p.isPrimary && p.number !== nextPrimary) || nextPhones[1];
@@ -656,6 +677,16 @@ export async function updateCustomer(customerId, updates, actor) {
             : normalizeAllowedRepIds(cur.assignedRepId, cur.allowedRepIds));
 
       const { nextPhones, nextPrimary, nextSecondary, nextPhoto, nextGeo, nextLat, nextLng, nextCity, nextLocationCapturedAt } = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+      if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined || updates.userId !== undefined) {
+        assertValidEgyptianMobilePhone(nextPrimary);
+        nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
+        await assertNoSameRoleDuplicatesPgTx(client, {
+          entityType: 'customer',
+          excludeEntityId: customerId,
+          phone: nextPrimary,
+          linkedUserId: nextUserId,
+        });
+      }
       const nextCreditLimit = isRepActor
         ? (cur.creditLimit ?? null)
         : updates.creditLimit !== undefined
@@ -808,6 +839,17 @@ export async function updateCustomer(customerId, updates, actor) {
     const idx = db.customers.findIndex((c) => c.id === customerId);
     if (idx === -1) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     const cur = normalizeCustomerRecordShape(db.customers[idx]);
+    const nextPhoneSet = resolveUpdatedCustomerPhonesAndPhoto(cur, updates);
+    if (updates.phones !== undefined || updates.phone !== undefined || updates.secondaryPhone !== undefined || updates.userId !== undefined) {
+      assertValidEgyptianMobilePhone(nextPhoneSet.nextPrimary);
+      nextPhoneSet.nextPhones.forEach((entry) => assertValidEgyptianMobilePhone(entry?.number ?? entry?.phone));
+      assertNoSameRoleDuplicatesJsonTx(db, {
+        entityType: 'customer',
+        excludeEntityId: customerId,
+        phone: nextPhoneSet.nextPrimary,
+        linkedUserId: updates.userId !== undefined ? (updates.userId || null) : (cur.userId || null),
+      });
+    }
     if (!isRepActor && updates.userId && updates.userId !== cur.userId && db.customers.some((c) => c.userId === updates.userId && c.id !== customerId)) {
       throw new AppError(409, 'حساب المستخدم المختار مرتبط بعميل آخر', 'USER_ALREADY_LINKED');
     }
@@ -4861,6 +4903,9 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       type: r.type,
       originalInvoiceId: r.original_invoice_id,
       originalInvoiceNumber: r.original_invoice_number,
+          relatedDocType: r.related_doc_type || undefined,
+          relatedDocId: r.related_doc_id || undefined,
+          relatedDocNumber: r.related_doc_number || undefined,
       date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : String(r.date || '').split('T')[0],
       partyId: r.party_id,
       partyName: r.party_name,

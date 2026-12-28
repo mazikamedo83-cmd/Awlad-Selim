@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getPool, withTransaction } from '../postgres.js';
+import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
 import {
   IN_TRANSIT_ACCOUNT_ID,
   ensureEmployeeCashboxPg,
@@ -82,6 +82,15 @@ import {
   isoTimestamp,
 } from './mode.js';
 import { listUserNotifications } from '../../utils/notificationService.js';
+
+export function assertValidEgyptianMobilePhone(rawPhone) {
+  const raw = String(rawPhone || '').trim();
+  if (!raw) return;
+  const normalized = normalizePhoneDigits(raw);
+  if (!/^01[0-9]{9}$/.test(normalized)) {
+    throw new AppError(400, 'رقم الهاتف يجب أن يتكون من 11 رقمًا ويبدأ بـ 01', 'INVALID_PHONE_FORMAT');
+  }
+}
 
 async function resolveOptionalRepTransferPg(client, rawId, rawNumber) {
   const idVal = String(rawId || '').trim();
@@ -311,6 +320,8 @@ import {
 import {
   attachRecordToIdentityPgTx,
   attachRecordToIdentityJsonTx,
+  assertCrossRolePhoneUniquePgTx,
+  assertCrossRolePhoneUniqueJsonTx,
   assertNoSameRoleDuplicatesPgTx,
   assertNoSameRoleDuplicatesJsonTx,
   splitDetachedEmployeeUserIdentityPgTx,
@@ -655,6 +666,9 @@ export async function getStaffBootstrapData(actor) {
           type: r.type,
           originalInvoiceId: r.original_invoice_id,
           originalInvoiceNumber: r.original_invoice_number,
+          relatedDocType: r.related_doc_type || undefined,
+          relatedDocId: r.related_doc_id || undefined,
+          relatedDocNumber: r.related_doc_number || undefined,
           date: isoDateOnly(r.date),
           partyId: r.party_id,
           partyName: r.party_name,
@@ -950,6 +964,9 @@ export async function getStaffBootstrapData(actor) {
             notes: ex.notes || '',
             linkedRepTransferId: ex.linked_rep_transfer_id || undefined,
             linkedRepTransferNumber: ex.linked_rep_transfer_number || undefined,
+            relatedDocType: ex.related_doc_type || undefined,
+            relatedDocId: ex.related_doc_id || undefined,
+            relatedDocNumber: ex.related_doc_number || undefined,
             createdBy: ex.created_by,
             createdAt: isoTimestamp(ex.created_at),
           })),
@@ -1314,7 +1331,7 @@ export async function deleteWarehouse(warehouseId, actor) {
   return { ok: true };
 }
 
-export async function transferStock({ productId, fromWarehouseId, toWarehouseId, quantity, notes = '' }, actor, idempotencyKey = '') {
+export async function transferStock({ productId, fromWarehouseId, toWarehouseId, quantity, notes = '', relatedDocType = null, relatedDocId = null, relatedDocNumber = null }, actor, idempotencyKey = '') {
   if (!productId || !fromWarehouseId || !toWarehouseId) {
     throw new AppError(400, 'يجب تحديد الصنف ومستودع المصدر ومستودع الوجهة', 'INVALID_TRANSFER_PARAMS');
   }
@@ -1353,14 +1370,14 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
       const mInId = generateServerId('SM');
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_out',$10,$11,1,$12,$13,$14,'direct_transfer',$15,$16,$17,$18,$19,$20,$21)`,
-        [mOutId, mOutId, dateStr, prod.id, prod.name, fromWh.id, fromWh.name, toWh.id, toWh.name, qty, prod.base_unit, prod.purchase_price, curFrom, stockMap[fromWarehouseId], `تحويل صادر إلى ${toWh.name}: ${notes}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_out',$10,$11,1,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [mOutId, mOutId, dateStr, prod.id, prod.name, fromWh.id, fromWh.name, toWh.id, toWh.name, qty, prod.base_unit, prod.purchase_price, curFrom, stockMap[fromWarehouseId], relatedDocType || 'direct_transfer', relatedDocId, relatedDocNumber, `تحويل صادر إلى ${toWh.name}: ${notes}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
       await client.query(
-        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,1,$12,$13,$14,'direct_transfer',$15,$16,$17,$18,$19,$20,$21)`,
-        [mInId, mInId, dateStr, prod.id, prod.name, toWh.id, toWh.name, fromWh.id, fromWh.name, qty, prod.base_unit, prod.purchase_price, curTo, stockMap[toWarehouseId], `تحويل وارد من ${fromWh.name}: ${notes}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, target_warehouse_id, target_warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_before, balance_after, related_doc_type, related_doc_id, related_doc_number, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'transfer_in',$10,$11,1,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [mInId, mInId, dateStr, prod.id, prod.name, toWh.id, toWh.name, fromWh.id, fromWh.name, qty, prod.base_unit, prod.purchase_price, curTo, stockMap[toWarehouseId], relatedDocType || 'direct_transfer', relatedDocId, relatedDocNumber, `تحويل وارد من ${fromWh.name}: ${notes}`, actor.id, actorName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
       const backInStockTransition = await evaluateBackInStockTransitionsPgTx(client, {
         productIds: [productId],
@@ -1424,6 +1441,9 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
         actorIdentityId: actorCtxJson.actorIdentityId,
         actorEmployeeId: actorCtxJson.actorEmployeeId,
         actingRole: actorCtxJson.actingRole,
+        relatedDocType,
+        relatedDocId,
+        relatedDocNumber,
         createdAt: now,
       },
       {
@@ -1446,6 +1466,9 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
         actorIdentityId: actorCtxJson.actorIdentityId,
         actorEmployeeId: actorCtxJson.actorEmployeeId,
         actingRole: actorCtxJson.actingRole,
+        relatedDocType: relatedDocType || 'direct_transfer',
+        relatedDocId,
+        relatedDocNumber,
         createdAt: now,
       }
     );
@@ -4731,6 +4754,7 @@ export async function createAdminUser(payload, actor) {
   const fullName = String(payload.fullName || '').trim();
   const password = String(payload.password || '');
   const targetRole = String(payload.role || 'sales').trim();
+  assertValidEgyptianMobilePhone(payload.phone);
   if (!ALLOWED_USER_ROLES.has(targetRole)) {
     throw new AppError(400, 'الدور الوظيفي المحدد غير صالح', 'INVALID_ROLE');
   }
@@ -4772,6 +4796,17 @@ export async function createAdminUser(payload, actor) {
     const user = await withTransaction(async (client) => {
       const dup = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1', [username]);
       if (dup.rows[0]) throw new AppError(409, 'اسم المستخدم مسجل مسبقًا', 'DUPLICATE_USERNAME');
+      const normalizedPhone = normalizePhoneDigits(payload.phone || '');
+      if (normalizedPhone) {
+        if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normalizedPhone}`]);
+        const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 LIMIT 1', [normalizedPhone]);
+        if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+        await assertCrossRolePhoneUniquePgTx(client, {
+          entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
+          phone: payload.phone || '',
+          linkedEmployeeId: requestedLinkedEmployeeId,
+        });
+      }
 
       const linkedEmployeeId = requestedLinkedEmployeeId;
       let linkedEmpRow = null;
@@ -4951,8 +4986,18 @@ export async function createAdminUser(payload, actor) {
       }
 
       let sharedIdentityId;
+      let linkedEmployeeCashboxId;
       if (linkedEmployeeId) {
         await client.query('UPDATE employees SET user_id = $1 WHERE id = $2', [id, linkedEmployeeId]);
+        const linkedEmpStatus = await client.query('SELECT status, full_name FROM employees WHERE id = $1 LIMIT 1', [linkedEmployeeId]);
+        if (payload.isActive === false) {
+          await client.query("UPDATE employees SET status = 'inactive' WHERE id = $1", [linkedEmployeeId]);
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox'", [linkedEmployeeId]);
+        } else {
+          await client.query("UPDATE employees SET status = 'active' WHERE id = $1", [linkedEmployeeId]);
+          const employeeCashbox = await ensureEmployeeCashboxPg(client, linkedEmployeeId, linkedEmpStatus.rows[0]?.full_name || fullName, id);
+          linkedEmployeeCashboxId = employeeCashbox?.id || undefined;
+        }
         sharedIdentityId = await alignEmployeeUserIdentityPgTx(client, {
           userId: id,
           employeeId: linkedEmployeeId,
@@ -4988,6 +5033,12 @@ export async function createAdminUser(payload, actor) {
       }
       let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
+        if (payload.isActive === false) {
+          await client.query("UPDATE representatives SET status = 'inactive' WHERE id = $1", [resolvedLinkedRepId]);
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox'", [resolvedLinkedRepId]);
+        } else {
+          await client.query("UPDATE representatives SET status = 'active' WHERE id = $1", [resolvedLinkedRepId]);
+        }
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
           entityId: resolvedLinkedRepId,
@@ -4998,8 +5049,11 @@ export async function createAdminUser(payload, actor) {
           explicitIdentityId: sharedIdentityId,
           now,
         });
-        const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, fullName);
-        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+        // Pending/deactivated representative accounts must not receive a custody cashbox.
+        if (payload.isActive !== false) {
+          const repCashbox = await ensureRepCustodyCashboxPg(client, resolvedLinkedRepId, fullName);
+          resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+        }
       }
 
       const r = await client.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -5009,6 +5063,7 @@ export async function createAdminUser(payload, actor) {
         identityId: sanitized.identityId || sharedIdentityId,
         employeeId: sanitized.employeeId || linkedEmployeeId || undefined,
         ...(linkedEmployeeId ? { linkedEmployeeId } : {}),
+        ...(linkedEmployeeCashboxId ? { linkedCashboxId: linkedEmployeeCashboxId } : {}),
         ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
         ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
         ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
@@ -5021,6 +5076,17 @@ export async function createAdminUser(payload, actor) {
   const user = await withJsonTransaction(async (db) => {
     if (db.users.some((u) => String(u.username || '').toLowerCase() === username.toLowerCase())) {
       throw new AppError(409, 'اسم المستخدم مسجل مسبقًا', 'DUPLICATE_USERNAME');
+    }
+    const normalizedPhone = normalizePhoneDigits(payload.phone || '');
+    if (normalizedPhone && db.users.some((u) => normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
+      throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+    }
+    if (normalizedPhone) {
+      assertCrossRolePhoneUniqueJsonTx(db, {
+        entityType: ['customer', 'representative', 'employee'].includes(targetRole) ? targetRole : 'user',
+        phone: payload.phone || '',
+        linkedEmployeeId: requestedLinkedEmployeeId,
+      });
     }
 
     const linkedEmployeeId = requestedLinkedEmployeeId || undefined;
@@ -5152,9 +5218,19 @@ export async function createAdminUser(payload, actor) {
       resolvedLinkedRepId = autoRepId;
     }
 
+    let linkedEmployeeCashboxIdJson;
     let sharedIdentityIdJson;
     if (linkedEmployeeId && linkedEmpObj) {
       linkedEmpObj.userId = id;
+      if (payload.isActive === false) {
+        linkedEmpObj.status = 'inactive';
+        const employeeCashbox = (db.cashboxes || []).find((cb) => cb.employeeId === linkedEmployeeId && cb.subtype === 'employee_cashbox');
+        if (employeeCashbox) employeeCashbox.status = 'suspended';
+      } else {
+        linkedEmpObj.status = 'active';
+        const employeeCashbox = ensureEmployeeCashboxJson(db, linkedEmployeeId);
+        linkedEmployeeCashboxIdJson = employeeCashbox?.id || undefined;
+      }
       sharedIdentityIdJson = alignEmployeeUserIdentityJsonTx(db, {
         userId: id,
         employeeId: linkedEmployeeId,
@@ -5191,6 +5267,10 @@ export async function createAdminUser(payload, actor) {
     }
     let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
+      const linkedRep = (db.representatives || []).find((rp) => rp.id === resolvedLinkedRepId);
+      if (linkedRep) linkedRep.status = payload.isActive === false ? 'inactive' : 'active';
+      const existingRepCashbox = (db.cashboxes || []).find((cb) => cb.representativeId === resolvedLinkedRepId && cb.subtype === 'rep_cashbox');
+      if (existingRepCashbox && payload.isActive === false) existingRepCashbox.status = 'suspended';
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: resolvedLinkedRepId,
@@ -5201,8 +5281,11 @@ export async function createAdminUser(payload, actor) {
         explicitIdentityId: sharedIdentityIdJson,
         now,
       });
-      const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
-      resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+      // Pending/deactivated representative accounts must not receive a custody cashbox.
+      if (newUser.isActive !== false) {
+        const repCashbox = ensureRepCustodyCashboxJson(db, resolvedLinkedRepId);
+        resolvedLinkedRepCashboxId = repCashbox?.id || undefined;
+      }
     }
 
     const sanitized = sanitizeUser(newUser);
@@ -5210,6 +5293,7 @@ export async function createAdminUser(payload, actor) {
       ...sanitized,
       identityId: sharedIdentityIdJson,
       ...(linkedEmployeeId ? { linkedEmployeeId, employeeId: linkedEmployeeId } : {}),
+      ...(linkedEmployeeCashboxIdJson ? { linkedCashboxId: linkedEmployeeCashboxIdJson } : {}),
       ...(resolvedLinkedCustomerId ? { linkedCustomerId: resolvedLinkedCustomerId } : {}),
       ...(resolvedLinkedRepId ? { linkedRepresentativeId: resolvedLinkedRepId } : {}),
       ...(resolvedLinkedRepCashboxId ? { linkedCashboxId: resolvedLinkedRepCashboxId } : {}),
@@ -5221,6 +5305,7 @@ export async function createAdminUser(payload, actor) {
 
 export async function updateAdminUser(userId, updates, actor) {
   const now = nowIso();
+  if (updates.phone !== undefined) assertValidEgyptianMobilePhone(updates.phone);
   if (updates.role !== undefined) {
     const cleanRole = String(updates.role || '').trim();
     if (!ALLOWED_USER_ROLES.has(cleanRole)) {
@@ -5268,6 +5353,15 @@ export async function updateAdminUser(userId, updates, actor) {
         }
       }
       const nextPhoneVal = updates.phone ?? cur.phone ?? '';
+      if (updates.phone !== undefined) {
+        const normalizedPhone = normalizePhoneDigits(nextPhoneVal);
+        if (normalizedPhone) {
+          if (!isUsingInjectedPool()) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`tejarty-global-phone:${normalizedPhone}`]);
+          const duplicatePhone = await client.query('SELECT id FROM users WHERE normalized_phone = $1 AND id <> $2 LIMIT 1', [normalizedPhone, userId]);
+          if (duplicatePhone.rows[0]) throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+          await assertCrossRolePhoneUniquePgTx(client, { entityType: ['customer', 'representative', 'employee'].includes(effectiveRole) ? effectiveRole : 'user', phone: nextPhoneVal, linkedUserId: userId });
+        }
+      }
       const hasEmpUpdate = updates.linkedEmployeeId !== undefined || updates.employeeId !== undefined;
       const requestedEmpVal = hasEmpUpdate
         ? (String(updates.linkedEmployeeId ?? updates.employeeId ?? '').trim() || null)
@@ -5342,6 +5436,16 @@ export async function updateAdminUser(userId, updates, actor) {
       }
       if (nextEmployeeId) {
         await client.query('UPDATE employees SET user_id = $1 WHERE id = $2', [userId, nextEmployeeId]);
+      }
+      if (nextEmployeeId && (updates.isActive !== undefined || empLinkChanged)) {
+        const nextUserActive = (updates.isActive ?? cur.is_active) !== false;
+        const employeeStatus = nextUserActive ? 'active' : 'inactive';
+        await client.query('UPDATE employees SET status = $1 WHERE id = $2', [employeeStatus, nextEmployeeId]);
+        if (!nextUserActive) {
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox'", [nextEmployeeId]);
+        } else {
+          await ensureEmployeeCashboxPg(client, nextEmployeeId, nextEmpRow?.full_name || updates.fullName || cur.full_name, userId);
+        }
       }
       if (nextPasswordHash) {
         await client.query(`UPDATE users SET password_hash = $1, password_algo = 'bcrypt' WHERE id = $2`, [nextPasswordHash, userId]);
@@ -5583,6 +5687,12 @@ export async function updateAdminUser(userId, updates, actor) {
       }
       let resolvedLinkedRepCashboxId;
       if (resolvedLinkedRepId) {
+        const nextUserActive = (updates.isActive ?? cur.is_active) !== false;
+        const repStatus = nextUserActive ? 'active' : 'inactive';
+        await client.query('UPDATE representatives SET status = $1 WHERE id = $2', [repStatus, resolvedLinkedRepId]);
+        if (!nextUserActive) {
+          await client.query("UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox'", [resolvedLinkedRepId]);
+        }
         await attachRecordToIdentityPgTx(client, {
           entityType: 'representative',
           entityId: resolvedLinkedRepId,
@@ -5704,6 +5814,15 @@ export async function updateAdminUser(userId, updates, actor) {
     if (cur.role === 'admin' && effectiveRole === 'admin' && resolvedPerms.canManageUsers === false) {
       if ((db.users || []).filter((u) => u.role === 'admin' && u.isActive).length <= 1) {
         throw new AppError(409, 'لا يمكن سحب صلاحية إدارة المستخدمين من آخر مدير عام نشط', 'SUPER_ADMIN_PROTECTED');
+      }
+    }
+    if (updates.phone !== undefined) {
+      const normalizedPhone = normalizePhoneDigits(rest.phone ?? cur.phone ?? '');
+      if (normalizedPhone && (db.users || []).some((u) => u.id !== userId && normalizePhoneDigits(u.phone || '') === normalizedPhone)) {
+        throw new AppError(409, 'رقم الهاتف مسجل مسبقًا لحساب آخر', 'DUPLICATE_PHONE');
+      }
+      if (normalizedPhone) {
+        assertCrossRolePhoneUniqueJsonTx(db, { entityType: ['customer', 'representative', 'employee'].includes(effectiveRole) ? effectiveRole : 'user', phone: rest.phone ?? cur.phone ?? '', linkedUserId: userId });
       }
     }
     const oldSnapshotJson = {
@@ -5890,6 +6009,13 @@ export async function updateAdminUser(userId, updates, actor) {
     }
     let sharedUpdJsonIdentityId;
     if (nextEmployeeId && nextEmpObj) {
+      if (updates.isActive !== undefined || empLinkChanged) {
+        const nextUserActive = (updates.isActive ?? cur.isActive) !== false;
+        nextEmpObj.status = nextUserActive ? 'active' : 'inactive';
+        const empCashbox = (db.cashboxes || []).find((cb) => cb.employeeId === nextEmployeeId && cb.subtype === 'employee_cashbox');
+        if (!nextUserActive && empCashbox) empCashbox.status = 'suspended';
+        else if (nextUserActive) ensureEmployeeCashboxJson(db, nextEmployeeId);
+      }
       sharedUpdJsonIdentityId = alignEmployeeUserIdentityJsonTx(db, {
         userId,
         employeeId: nextEmployeeId,
@@ -5925,6 +6051,11 @@ export async function updateAdminUser(userId, updates, actor) {
     }
     let resolvedLinkedRepCashboxId;
     if (resolvedLinkedRepId) {
+      const nextUserActive = (updates.isActive ?? cur.isActive) !== false;
+      const linkedRep = (db.representatives || []).find((rp) => rp.id === resolvedLinkedRepId);
+      if (linkedRep) linkedRep.status = nextUserActive ? 'active' : 'inactive';
+      const repCashbox = (db.cashboxes || []).find((cb) => cb.representativeId === resolvedLinkedRepId && cb.subtype === 'rep_cashbox');
+      if (!nextUserActive && repCashbox) repCashbox.status = 'suspended';
       attachRecordToIdentityJsonTx(db, {
         entityType: 'representative',
         entityId: resolvedLinkedRepId,
@@ -6719,6 +6850,9 @@ export async function getSupplierStatementData(supplierId, actor = null) {
         type: r.type,
         originalInvoiceId: r.original_invoice_id,
         originalInvoiceNumber: r.original_invoice_number,
+          relatedDocType: r.related_doc_type || undefined,
+          relatedDocId: r.related_doc_id || undefined,
+          relatedDocNumber: r.related_doc_number || undefined,
         date: isoDateOnly(r.date),
         partyId: r.party_id,
         partyName: r.party_name,
@@ -6976,12 +7110,14 @@ export async function createCashbox(payload, actor) {
   if (subtype === 'in_transit') {
     throw new AppError(400, 'تم إلغاء نوع حساب أموال بالطريق ولا يمكن إنشاء خزنة بهذا النوع', 'INVALID_SUBTYPE');
   }
+  if (subtype === 'rep_cashbox' || subtype === 'employee_cashbox') {
+    throw new AppError(400, 'الخزائن الشخصية تُنشأ تلقائيًا عند تفعيل المندوب أو الموظف فقط', 'PERSONAL_CASHBOX_AUTO_MANAGED');
+  }
   const type = subtype === 'bank' || payload?.type === 'bank' ? 'bank' : 'cashbox';
   const id = generateServerId(type === 'bank' ? 'BANK' : 'CASH');
-  const opening = round2(payload?.openingBalance || 0);
-  if (!Number.isFinite(opening) || opening < 0) {
-    throw new AppError(400, 'الرصيد الافتتاحي لا يمكن أن يكون سالبًا', 'INVALID_AMOUNT');
-  }
+  // Legacy API compatibility: new cashboxes must always start at zero.
+  // Any funding must be recorded later as an explicit deposit transaction.
+  const opening = 0;
   const status = payload?.status === 'suspended' ? 'suspended' : 'active';
   const isPrimary = Boolean(payload?.isPrimary ?? payload?.isDefault);
   if (isPrimary && status !== 'active') {
@@ -7337,7 +7473,7 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
     module: 'المالية',
     recordId: summary?.txId || fromId,
   });
-  return { ok: true };
+  return { ok: true, ...summary };
 }
 
 export async function addExpenseOrIncome(payload, actor) {
@@ -7350,6 +7486,12 @@ export async function addExpenseOrIncome(payload, actor) {
   const id = generateServerId('EXP');
   const recordNumber = `${payload.type === 'expense' ? 'EXP' : 'INC'}-${Date.now().toString().slice(-6)}`;
   const dateStr = payload.date || todayIso();
+  const relatedDocType = String(payload.relatedDocType || '').trim().slice(0, 64) || undefined;
+  const relatedDocId = String(payload.relatedDocId || '').trim().slice(0, 64) || undefined;
+  const relatedDocNumber = String(payload.relatedDocNumber || '').trim().slice(0, 64) || undefined;
+  if ((relatedDocId || relatedDocNumber) && !relatedDocType) {
+    throw new AppError(400, 'يجب تحديد نوع المستند الأصلي عند ربط سند المصروف/الإيراد', 'INVALID_SOURCE_DOCUMENT_LINK');
+  }
 
   let resolvedTransferLink = { id: undefined, number: undefined };
   if (await isPgMode()) {
@@ -7366,13 +7508,13 @@ export async function addExpenseOrIncome(payload, actor) {
       await client.query('UPDATE cashboxes SET current_balance = $1 WHERE id = $2', [nextCb, cbRes.rows[0].id]);
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
       await client.query(
-        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, linked_rep_transfer_id, linked_rep_transfer_number, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+        `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, attachment_name, notes, linked_rep_transfer_id, linked_rep_transfer_number, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, related_doc_type, related_doc_id, related_doc_number, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        [id, recordNumber, payload.type, payload.category, amt, dateStr, cbRes.rows[0].id, cbRes.rows[0].name, payload.paymentMethod || 'cash', payload.recipientOrPayer || '', payload.attachmentName || null, payload.notes || '', expLink.id, expLink.number, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, relatedDocType || null, relatedDocId || null, relatedDocNumber || null, now]
       );
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'expense_income',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [generateServerId('FT'), `TRX-${Date.now().toString().slice(-6)}`, dateStr, payload.type, amt, cbRes.rows[0].id, cbRes.rows[0].name, nextCb, payload.category, id, recordNumber, expLink.id, expLink.number, `${payload.type === 'expense' ? 'سند صرف' : 'سند قبض'}: ${payload.category}`, payload.notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
     });
@@ -7396,6 +7538,9 @@ export async function addExpenseOrIncome(payload, actor) {
         cashboxName: cb.name,
         amount: amt,
         ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
+        relatedDocType,
+        relatedDocId,
+        relatedDocNumber,
         createdByUserId: actor.id,
         createdBy: actor.fullName,
         actorIdentityId: actorCtxJson.actorIdentityId,
@@ -7413,6 +7558,7 @@ export async function addExpenseOrIncome(payload, actor) {
         balanceAfter: cb.currentBalance,
         amount: amt,
         category: payload.category,
+        relatedDocType: 'expense_income',
         relatedDocId: id,
         relatedDocNumber: recordNumber,
         ...(expLink.id ? { linkedRepTransferId: expLink.id, linkedRepTransferNumber: expLink.number || undefined } : {}),
@@ -7721,7 +7867,10 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
 
 export async function addRepresentative(payload, actor) {
   const id = generateServerId('REP');
-  const opening = round2(payload.openingBalance || 0);
+  // New representative records and their personal custody accounts must start at zero.
+  // Legacy openingBalance payloads are intentionally ignored; funding is recorded as deposits.
+  const opening = 0;
+  assertValidEgyptianMobilePhone(payload.phone);
   const now = nowIso();
   if (await isPgMode()) {
     return withTransaction(async (client) => {
@@ -7729,6 +7878,15 @@ export async function addRepresentative(payload, actor) {
         const existingRes = await client.query('SELECT * FROM representatives WHERE user_id = $1 LIMIT 1', [payload.userId]);
         if (existingRes.rows[0]) {
           const cur = existingRes.rows[0];
+          if (payload.phone !== undefined) {
+            await assertNoSameRoleDuplicatesPgTx(client, {
+              entityType: 'representative',
+              excludeEntityId: cur.id,
+              phone: payload.phone,
+              linkedUserId: payload.userId || null,
+              allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+            });
+          }
           const nextOpening = Math.abs(Number(cur.opening_balance || 0)) < 0.001 && Math.abs(Number(cur.current_balance || 0)) < 0.001 ? opening : Number(cur.opening_balance || 0);
           const nextCurrent = Math.abs(Number(cur.opening_balance || 0)) < 0.001 && Math.abs(Number(cur.current_balance || 0)) < 0.001 ? opening : Number(cur.current_balance || 0);
           await client.query(
@@ -7748,6 +7906,8 @@ export async function addRepresentative(payload, actor) {
           });
           if ((payload.status || cur.status || 'active') === 'active') {
             await ensureRepCustodyCashboxPg(client, cur.id, payload.name || cur.name);
+          } else if ((payload.status || cur.status) === 'inactive') {
+            await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND status <> 'suspended'`, [cur.id]);
           }
           return {
             ...payload,
@@ -7759,11 +7919,12 @@ export async function addRepresentative(payload, actor) {
           };
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (payload.phone) {
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           phone: payload.phone,
-          allowPhoneOverlap: false,
+          linkedUserId: payload.userId || null,
+          allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
         });
       }
       await client.query(
@@ -7782,7 +7943,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
-      await ensureRepCustodyCashboxPg(client, id, payload.name);
+      if ((payload.status || 'active') === 'active') await ensureRepCustodyCashboxPg(client, id, payload.name);
       return { ...payload, id, identityId: idnId, openingBalance: opening, currentBalance: opening };
     });
   } else {
@@ -7793,6 +7954,15 @@ export async function addRepresentative(payload, actor) {
         const idx = (db.representatives || []).findIndex((r) => r.userId === payload.userId);
         if (idx !== -1) {
           const cur = db.representatives[idx];
+          if (payload.phone !== undefined) {
+            assertNoSameRoleDuplicatesJsonTx(db, {
+              entityType: 'representative',
+              excludeEntityId: cur.id,
+              phone: payload.phone,
+              linkedUserId: payload.userId || null,
+              allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
+            });
+          }
           const canUpdateBal = Math.abs(Number(cur.openingBalance || 0)) < 0.001 && Math.abs(Number(cur.currentBalance || 0)) < 0.001;
           db.representatives[idx] = {
             ...cur,
@@ -7813,16 +7983,21 @@ export async function addRepresentative(payload, actor) {
             linkedEmployeeId: payload.employeeId || null,
             now,
           });
-          ensureRepCustodyCashboxJson(db, cur.id);
+          if ((db.representatives[idx].status || 'active') === 'active') {
+            ensureRepCustodyCashboxJson(db, cur.id);
+          } else if (db.representatives[idx].status === 'inactive') {
+            for (const cb of db.cashboxes || []) if (cb.representativeId === cur.id && cb.subtype === 'rep_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
+          }
           existingRep = db.representatives[idx];
           return;
         }
       }
-      if (payload.phone && !payload.allowPhoneOverlap) {
+      if (payload.phone) {
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           phone: payload.phone,
-          allowPhoneOverlap: false,
+          linkedUserId: payload.userId || null,
+          allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
         });
       }
       newRepObj = { ...payload, id, openingBalance: opening, currentBalance: opening };
@@ -7838,7 +8013,7 @@ export async function addRepresentative(payload, actor) {
         linkedEmployeeId: payload.employeeId || null,
         now,
       });
-      ensureRepCustodyCashboxJson(db, id);
+      if ((payload.status || 'active') === 'active') ensureRepCustodyCashboxJson(db, id);
     });
     if (existingRep) return existingRep;
     return newRepObj;
@@ -7847,33 +8022,38 @@ export async function addRepresentative(payload, actor) {
 
 export async function updateRepresentative(id, updates, actor = null) {
   const now = nowIso();
+  // Custody balances are ledger-derived; reject legacy direct balance edits in both storage modes.
+  const safeUpdates = { ...(updates || {}) };
+  delete safeUpdates.openingBalance;
+  delete safeUpdates.currentBalance;
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM representatives WHERE id = $1 FOR UPDATE', [id]);
       const cur = existing.rows[0];
       if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
-      if (updates.phone !== undefined) {
+      if (safeUpdates.phone !== undefined || safeUpdates.userId !== undefined) {
+        const nextRepPhone = safeUpdates.phone !== undefined ? safeUpdates.phone : (cur.phone || '');
+        assertValidEgyptianMobilePhone(nextRepPhone);
         await assertNoSameRoleDuplicatesPgTx(client, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: nextRepPhone,
+          linkedUserId: safeUpdates.userId ?? cur.user_id ?? null,
+          allowPhoneOverlap: Boolean(safeUpdates.allowPhoneOverlap),
         });
       }
       await client.query(
-        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id), opening_balance = COALESCE($10, opening_balance), current_balance = COALESCE($11, current_balance) WHERE id = $12`,
+        `UPDATE representatives SET name = COALESCE($1, name), phone = COALESCE($2, phone), normalized_phone = COALESCE($3, normalized_phone), vehicle_number = COALESCE($4, vehicle_number), commission_rate = COALESCE($5, commission_rate), status = COALESCE($6, status), user_id = COALESCE($7, user_id), notes = COALESCE($8, notes), warehouse_id = COALESCE($9, warehouse_id) WHERE id = $10`,
         [
-          updates.name ?? null,
-          updates.phone ?? null,
-          updates.phone !== undefined ? normalizePhoneDigits(updates.phone) : null,
-          updates.vehicleNumber ?? null,
-          updates.commissionRate ?? null,
-          updates.status ?? null,
-          updates.userId ?? null,
-          updates.notes ?? null,
-          updates.warehouseId ?? null,
-          updates.openingBalance !== undefined ? round2(updates.openingBalance) : null,
-          updates.currentBalance !== undefined ? round2(updates.currentBalance) : null,
+          safeUpdates.name ?? null,
+          safeUpdates.phone ?? null,
+          safeUpdates.phone !== undefined ? normalizePhoneDigits(safeUpdates.phone) : null,
+          safeUpdates.vehicleNumber ?? null,
+          safeUpdates.commissionRate ?? null,
+          safeUpdates.status ?? null,
+          safeUpdates.userId ?? null,
+          safeUpdates.notes ?? null,
+          safeUpdates.warehouseId ?? null,
           id,
         ]
       );
@@ -7881,31 +8061,38 @@ export async function updateRepresentative(id, updates, actor = null) {
         entityType: 'representative',
         entityId: id,
         roleKey: 'representative',
-        fullName: updates.name ?? cur.name,
-        phone: updates.phone ?? cur.phone ?? '',
-        explicitIdentityId: updates.identityId || cur.identity_id || null,
-        linkedUserId: updates.userId ?? cur.user_id ?? null,
-        linkedEmployeeId: updates.employeeId || null,
+        fullName: safeUpdates.name ?? cur.name,
+        phone: safeUpdates.phone ?? cur.phone ?? '',
+        explicitIdentityId: safeUpdates.identityId || cur.identity_id || null,
+        linkedUserId: safeUpdates.userId !== undefined ? (safeUpdates.userId || null) : (cur.user_id || null),
+        linkedEmployeeId: safeUpdates.employeeId || null,
         now,
       });
-      if ((updates.status ?? cur.status ?? 'active') === 'active') {
-        await ensureRepCustodyCashboxPg(client, id, updates.name ?? cur.name);
+      if ((safeUpdates.status ?? cur.status ?? 'active') === 'active') {
+        await ensureRepCustodyCashboxPg(client, id, safeUpdates.name ?? cur.name);
+      } else if ((safeUpdates.status ?? cur.status) === 'inactive') {
+        await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE representative_id = $1 AND subtype = 'rep_cashbox' AND status <> 'suspended'`, [id]);
       }
     });
   } else {
     await withJsonTransaction((db) => {
-      if (updates.phone !== undefined) {
+      const cur = (db.representatives || []).find((r) => r.id === id);
+      if (!cur) throw new AppError(404, 'المندوب غير موجود', 'REP_NOT_FOUND');
+      if (safeUpdates.phone !== undefined || safeUpdates.userId !== undefined) {
+        const nextRepPhone = safeUpdates.phone !== undefined ? safeUpdates.phone : (cur.phone || '');
+        assertValidEgyptianMobilePhone(nextRepPhone);
         assertNoSameRoleDuplicatesJsonTx(db, {
           entityType: 'representative',
           excludeEntityId: id,
-          phone: updates.phone,
-          allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
+          phone: nextRepPhone,
+          linkedUserId: safeUpdates.userId !== undefined ? (safeUpdates.userId || null) : (cur.userId || null),
+          allowPhoneOverlap: Boolean(safeUpdates.allowPhoneOverlap),
         });
       }
       let targetRep = null;
       db.representatives = db.representatives.map((r) => {
         if (r.id !== id) return r;
-        targetRep = { ...r, ...updates, id, updatedAt: now };
+        targetRep = { ...r, ...safeUpdates, id, updatedAt: now };
         return targetRep;
       });
       if (targetRep) {
@@ -7915,13 +8102,15 @@ export async function updateRepresentative(id, updates, actor = null) {
           roleKey: 'representative',
           fullName: targetRep.name,
           phone: targetRep.phone || '',
-          explicitIdentityId: updates.identityId || targetRep.identityId || null,
+          explicitIdentityId: safeUpdates.identityId || targetRep.identityId || null,
           linkedUserId: targetRep.userId || null,
-          linkedEmployeeId: updates.employeeId || null,
+          linkedEmployeeId: safeUpdates.employeeId || null,
           now,
         });
         if ((targetRep.status || 'active') === 'active') {
           ensureRepCustodyCashboxJson(db, id);
+        } else if (targetRep.status === 'inactive') {
+          for (const cb of db.cashboxes || []) if (cb.representativeId === id && cb.subtype === 'rep_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
         }
       }
     });
@@ -7930,7 +8119,7 @@ export async function updateRepresentative(id, updates, actor = null) {
     await recordAuditLog({
       userId: actor.id,
       userName: actor.fullName,
-      action: `تحديث بيانات المندوب (${updates.name || id})`,
+      action: `تحديث بيانات المندوب (${safeUpdates.name || id})`,
       module: 'المندوبون',
       recordId: id,
     });
@@ -7951,6 +8140,7 @@ export async function addEmployee(payload, actor = null) {
   const hireDate = cleanPayload.hireDate || todayIso();
   const status = cleanPayload.status || 'active';
   const phone = String(cleanPayload.phone || '').trim();
+  assertValidEgyptianMobilePhone(phone);
   const nationalId = String(cleanPayload.nationalId || '').trim();
   const linkedUserId = String(cleanPayload.userId || '').trim() || null;
   const now = nowIso();
@@ -7987,6 +8177,7 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
+        linkedUserId,
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
       await client.query(
@@ -8047,6 +8238,7 @@ export async function addEmployee(payload, actor = null) {
         entityType: 'employee',
         phone,
         nationalId,
+        linkedUserId,
         allowPhoneOverlap: Boolean(payload.allowPhoneOverlap),
       });
       const newEmp = {
@@ -8134,12 +8326,14 @@ export async function updateEmployee(id, updates, actor = null) {
         if (dup.rows[0]) throw new AppError(409, 'كود الموظف مستخدم مسبقًا', 'DUPLICATE_EMPLOYEE_CODE');
       }
       const nextPhone = updates.phone ?? cur.phone ?? '';
+      if (updates.phone !== undefined) assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.national_id ?? '';
       await assertNoSameRoleDuplicatesPgTx(client, {
         entityType: 'employee',
         excludeEntityId: id,
         phone: nextPhone,
         nationalId: nextNationalId,
+        linkedUserId: updates.userId !== undefined ? (String(updates.userId || '').trim() || null) : (cur.user_id || null),
         allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
       });
       const hasUserUpdate = updates.userId !== undefined;
@@ -8228,6 +8422,8 @@ export async function updateEmployee(id, updates, actor = null) {
       }
       if ((cleanUpdates.status ?? cur.status ?? 'active') === 'active') {
         await ensureEmployeeCashboxPg(client, id, empName, nextUserId);
+      } else if ((cleanUpdates.status ?? cur.status) === 'inactive') {
+        await client.query(`UPDATE cashboxes SET status = 'suspended', updated_at = NOW() WHERE employee_id = $1 AND subtype = 'employee_cashbox' AND status <> 'suspended'`, [id]);
       }
     });
   } else {
@@ -8238,12 +8434,14 @@ export async function updateEmployee(id, updates, actor = null) {
       empName = String(updates.name ?? cur.name).trim();
       if (!empName) throw new AppError(400, 'اسم الموظف مطلوب', 'INVALID_EMPLOYEE_NAME');
       const nextPhone = updates.phone ?? cur.phone ?? '';
+      if (updates.phone !== undefined) assertValidEgyptianMobilePhone(nextPhone);
       const nextNationalId = updates.nationalId ?? cur.nationalId ?? '';
       assertNoSameRoleDuplicatesJsonTx(db, {
         entityType: 'employee',
         excludeEntityId: id,
         phone: nextPhone,
         nationalId: nextNationalId,
+        linkedUserId: updates.userId !== undefined ? (String(updates.userId || '').trim() || null) : (cur.userId || null),
         allowPhoneOverlap: Boolean(updates.allowPhoneOverlap),
       });
       const hasUserUpdate = updates.userId !== undefined;
@@ -8304,6 +8502,8 @@ export async function updateEmployee(id, updates, actor = null) {
       }
       if ((db.employees[idx].status || 'active') === 'active') {
         ensureEmployeeCashboxJson(db, id);
+      } else if (db.employees[idx].status === 'inactive') {
+        for (const cb of db.cashboxes || []) if (cb.employeeId === id && cb.subtype === 'employee_cashbox') { cb.status = 'suspended'; cb.updatedAt = now; }
       }
     });
   }
@@ -8357,6 +8557,12 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         : 'مصروفات تشغيل')
   ).trim();
   const recipientOrPayer = String(payload.recipientOrPayer || '').trim();
+  const relatedDocType = String(payload.relatedDocType || '').trim().slice(0, 64) || undefined;
+  const relatedDocId = String(payload.relatedDocId || '').trim().slice(0, 64) || undefined;
+  const relatedDocNumber = String(payload.relatedDocNumber || '').trim().slice(0, 64) || undefined;
+  if ((relatedDocId || relatedDocNumber) && !relatedDocType) {
+    throw new AppError(400, 'يجب تحديد نوع المستند الأصلي عند ربط العملية النقدية', 'INVALID_SOURCE_DOCUMENT_LINK');
+  }
   const cleanIdem = String(idempotencyKey || payload?.idempotencyKey || '').trim();
   const endpoint = 'POST /api/admin/cash-operations';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
@@ -8367,7 +8573,7 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     amount: amt,
     date: dateStr,
   });
-  const requestMeta = { category, notes, recipientOrPayer };
+  const requestMeta = { category, notes, recipientOrPayer, relatedDocType, relatedDocId, relatedDocNumber };
   const hasPayloadConflict = (existingDup) => {
     if (!existingDup) return false;
     if (existingDup.requestFingerprint && existingDup.requestFingerprint !== requestFingerprint) {
@@ -8386,6 +8592,11 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
       String(payload.recipientOrPayer || '').trim() !== prevMeta.recipientOrPayer
     ) {
       return true;
+    }
+    for (const key of ['relatedDocType', 'relatedDocId', 'relatedDocNumber']) {
+      if (payload[key] !== undefined && prevMeta[key] !== undefined && String(payload[key] || '').trim() !== String(prevMeta[key] || '').trim()) {
+        return true;
+      }
     }
     return false;
   };
@@ -8455,9 +8666,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         const voucherNo = `${opType === 'expense' ? 'EXP' : 'INC'}-${String(seqRes.rows[0].n).padStart(5, '0')}`;
         const expType = opType === 'expense' ? 'expense' : 'income';
         await client.query(
-          `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'cash',$9,$10,$11,$12,$13,$14,$15,$16)`,
-          [expId, voucherNo, expType, category, amt, dateStr, cb.id, cb.name, recipientOrPayer, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
+          `INSERT INTO expenses_incomes (id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, related_doc_type, related_doc_id, related_doc_number, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'cash',$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          [expId, voucherNo, expType, category, amt, dateStr, cb.id, cb.name, recipientOrPayer, notes, actor.id, actor.fullName, actorCtx.actorIdentityId || null, actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, relatedDocType || null, relatedDocId || null, relatedDocNumber || null, now]
         );
         expenseIncomeRecord = {
           id: expId,
@@ -8476,6 +8687,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
           actorIdentityId: actorCtx.actorIdentityId || undefined,
           actorEmployeeId: actorCtx.actorEmployeeId || undefined,
           actingRole: actorCtx.actingRole || actor.role || undefined,
+          relatedDocType,
+          relatedDocId,
+          relatedDocNumber,
           createdAt: now,
         };
       }
@@ -8486,13 +8700,14 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
           : `${category}${recipientOrPayer ? ` - ${recipientOrPayer}` : ''}`;
 
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [
           ftId, txNumber, dateStr, finType, amt, cb.id, cb.name, nextBal, category,
           recipientOrPayer || (targetCb ? targetCb.name : ''),
-          expenseIncomeRecord?.id || null,
-          expenseIncomeRecord?.recordNumber || txNumber,
+          expenseIncomeRecord ? 'expense_income' : (relatedDocType || (targetCb ? 'cashbox_transfer' : 'manual')),
+          expenseIncomeRecord?.id || relatedDocId || ftId,
+          expenseIncomeRecord?.recordNumber || relatedDocNumber || txNumber,
           desc, notes, actor.id, actor.fullName,
           actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null,
@@ -8512,6 +8727,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         targetCashboxName: targetCb?.name,
         amount: amt,
         category,
+        relatedDocType: expenseIncomeRecord ? 'expense_income' : (relatedDocType || (targetCb ? 'cashbox_transfer' : 'manual')),
+        relatedDocId: expenseIncomeRecord?.id || relatedDocId || ftId,
+        relatedDocNumber: expenseIncomeRecord?.recordNumber || relatedDocNumber || txNumber,
         partyName: recipientOrPayer || undefined,
         description: desc,
         notes,
@@ -8605,6 +8823,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
         paymentMethod: 'cash',
         recipientOrPayer,
         notes,
+        relatedDocType,
+        relatedDocId,
+        relatedDocNumber,
         createdByUserId: actor.id,
         createdBy: actor.fullName,
         actorIdentityId: actorCtxJson.actorIdentityId,
@@ -8632,9 +8853,9 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
       targetCashboxName: targetCb?.name,
       amount: amt,
       category,
-      relatedDocType: 'manual',
-      relatedDocId: expenseIncomeRecord?.id,
-      relatedDocNumber: expenseIncomeRecord?.recordNumber || txNumber,
+      relatedDocType: expenseIncomeRecord ? 'expense_income' : (relatedDocType || (targetCb ? 'cashbox_transfer' : 'manual')),
+      relatedDocId: expenseIncomeRecord?.id || relatedDocId || ftId,
+      relatedDocNumber: expenseIncomeRecord?.recordNumber || relatedDocNumber || txNumber,
       partyName: recipientOrPayer || undefined,
       description: desc,
       notes,
@@ -11655,10 +11876,12 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
 }
 
 export async function approveRepCustodyReturnRequest(requestId, payload = {}, actor, idempotencyKey = '') {
-  if (!actor || actor.role === 'customer' || actor.role === 'representative') {
-    throw new AppError(403, 'اعتماد طلبات إرجاع العهدة متاح للإدارة وموظفي المخزن المخولين فقط', 'FORBIDDEN');
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح لك باعتماد طلب إرجاع العهدة', 'FORBIDDEN');
   }
+  const isRep = actor.role === 'representative';
   const canApprove =
+    isRep ||
     actor.role === 'admin' ||
     Boolean(actor.permissions?.canApprove) ||
     Boolean(actor.permissions?.canManageInventory) ||
@@ -11692,6 +11915,12 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       const rRes = await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1 FOR UPDATE', [requestId]);
       const req = rRes.rows[0];
       if (!req) throw new AppError(404, 'طلب إرجاع البضاعة غير موجود', 'NOT_FOUND');
+      if (isRep) {
+        const ownRep = (await client.query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
+        if (!ownRep || req.representative_id !== ownRep.id) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات إرجاع عهدته هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
+      }
       if (req.status !== 'pending' && req.status !== 'under_review') {
         throw new AppError(409, 'تم البت في طلب إرجاع البضاعة مسبقاً', 'ALREADY_DECIDED');
       }
@@ -11728,6 +11957,9 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
           ? parseFiniteNonNegativeQty(override.approvedQty, 'الكميات المستلمة والمعتمدة يجب أن لا تقل عن صفر')
           : actualReceivedQty;
 
+        if (actualReceivedQty > requestedQty) {
+          throw new AppError(400, `الكمية المستلمة فعلياً للصنف (${row.product_name}) لا يمكن أن تتجاوز الكمية المطلوبة (${requestedQty})`, 'INVALID_QUANTITY');
+        }
         if (approvedQty > actualReceivedQty) {
           throw new AppError(400, `الكمية المعتمدة للصنف (${row.product_name}) لا يمكن أن تتجاوز الكمية المستلمة فعلياً (${actualReceivedQty})`, 'INVALID_QUANTITY');
         }
@@ -11898,6 +12130,12 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
       db.repCustodyReturnRequests = db.repCustodyReturnRequests || [];
       const req = db.repCustodyReturnRequests.find((r) => r.id === requestId);
       if (!req) throw new AppError(404, 'طلب إرجاع البضاعة غير موجود', 'NOT_FOUND');
+      if (isRep) {
+        const ownRep = (db.representatives || []).find((repRow) => repRow.userId === actor.id);
+        if (!ownRep || req.representativeId !== ownRep.id) {
+          throw new AppError(403, 'يمكن للمندوب اعتماد طلبات إرجاع عهدته هو فقط', 'FORBIDDEN_RETURN_OWNERSHIP');
+        }
+      }
       if (req.status !== 'pending' && req.status !== 'under_review') {
         throw new AppError(409, 'تم البت في طلب إرجاع البضاعة مسبقاً', 'ALREADY_DECIDED');
       }
@@ -11921,6 +12159,9 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
           ? parseFiniteNonNegativeQty(override.approvedQty, 'الكميات المستلمة والمعتمدة يجب أن لا تقل عن صفر')
           : actualReceivedQty;
 
+        if (actualReceivedQty > requestedQty) {
+          throw new AppError(400, `الكمية المستلمة فعلياً للصنف (${row.productName}) لا يمكن أن تتجاوز الكمية المطلوبة (${requestedQty})`, 'INVALID_QUANTITY');
+        }
         if (approvedQty > actualReceivedQty) {
           throw new AppError(400, `الكمية المعتمدة للصنف (${row.productName}) لا يمكن أن تتجاوز الكمية المستلمة فعلياً (${actualReceivedQty})`, 'INVALID_QUANTITY');
         }
@@ -12585,10 +12826,11 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     if (!doc) return null;
     return { docType: cleanType, document: doc };
   }
-  if (cleanType === 'sales_invoice' || cleanType === 'purchase_invoice' || cleanType === 'invoice') {
+  if (cleanType === 'sales_invoice' || cleanType === 'purchase_invoice' || cleanType === 'invoice' || cleanType === 'sales' || cleanType === 'purchase') {
     const doc = (boot.invoices || []).find((x) => x.id === cleanId);
     if (!doc) return null;
-    return { docType: cleanType, document: doc };
+    const resolvedType = cleanType === 'sales' ? 'sales_invoice' : cleanType === 'purchase' ? 'purchase_invoice' : cleanType;
+    return { docType: resolvedType, document: doc };
   }
   if (cleanType === 'sales_return' || cleanType === 'purchase_return' || cleanType === 'invoice_return') {
     const doc = (boot.invoiceReturns || []).find((x) => x.id === cleanId);
@@ -12601,6 +12843,144 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     return { docType: 'expense_income', document: doc };
   }
   const repOwner = actor.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
+  if (cleanType === 'financial_transaction' || cleanType === 'cash_transaction') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query('SELECT * FROM financial_transactions WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        if (actor.role === 'representative') {
+          const ownerBox = await getPool().query(
+            `SELECT id FROM cashboxes WHERE id = $1 AND representative_id = $2 AND subtype = 'rep_cashbox' LIMIT 1`,
+            [row.cashbox_id, repOwner?.id || '']
+          );
+          if (!ownerBox.rows[0]) return null;
+        }
+        doc = {
+          id: row.id,
+          transactionNumber: row.transaction_number,
+          date: row.date ? String(row.date).slice(0, 10) : '',
+          type: row.type,
+          amount: round2(row.amount || 0),
+          cashboxId: row.cashbox_id,
+          cashboxName: row.cashbox_name || '',
+          balanceAfter: round2(row.balance_after || 0),
+          category: row.category || '',
+          relatedEntityType: row.related_entity_type || undefined,
+          relatedEntityId: row.related_entity_id || undefined,
+          relatedEntityName: row.related_entity_name || '',
+          relatedDocType: row.related_doc_type || undefined,
+          relatedDocId: row.related_doc_id || undefined,
+          relatedDocNumber: row.related_doc_number || '',
+          description: row.description || '',
+          notes: row.notes || '',
+          createdBy: row.created_by || '',
+          createdByUserId: row.created_by_user_id || undefined,
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      const db = readJsonDatabase();
+      const row = (db.financialTransactions || []).find((x) => x.id === cleanId);
+      if (row) {
+        if (actor.role === 'representative') {
+          const ownerBox = (db.cashboxes || []).find((x) =>
+            x.id === row.cashboxId && x.representativeId === repOwner?.id && x.subtype === 'rep_cashbox'
+          );
+          if (!ownerBox) return null;
+        }
+        doc = row;
+      }
+    }
+    if (!doc) return null;
+    return { docType: 'financial_transaction', document: doc };
+  }
+  if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
+    let doc = null;
+    if (await isPgMode()) {
+      const r = await getPool().query('SELECT * FROM treasury_transfers WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = r.rows[0];
+      if (row) {
+        if (actor.role === 'representative') {
+          const relatedRep = row.source_rep_id === repOwner?.id || row.target_rep_id === repOwner?.id;
+          const ownedBoxes = await getPool().query(
+            `SELECT id FROM cashboxes WHERE id = ANY($1::varchar[]) AND representative_id = $2 AND subtype = 'rep_cashbox'`,
+            [[row.source_cashbox_id, row.target_cashbox_id].filter(Boolean), repOwner?.id || '']
+          );
+          if (!relatedRep && !ownedBoxes.rows.length) return null;
+        }
+        doc = {
+          id: row.id,
+          transferNumber: row.transfer_number,
+          clientUuid: row.client_uuid || undefined,
+          transferType: row.transfer_type,
+          sourceCashboxId: row.source_cashbox_id,
+          sourceCashboxName: row.source_cashbox_name || '',
+          targetCashboxId: row.target_cashbox_id,
+          targetCashboxName: row.target_cashbox_name || '',
+          sourceRepId: row.source_rep_id || undefined,
+          sourceRepName: row.source_rep_name || '',
+          targetRepId: row.target_rep_id || undefined,
+          targetRepName: row.target_rep_name || '',
+          branchFromId: row.branch_from_id || undefined,
+          branchToId: row.branch_to_id || undefined,
+          amount: round2(row.amount || 0),
+          feeAmount: round2(row.fee_amount || 0),
+          inTransitAmount: round2(row.in_transit_amount || 0),
+          transferDate: row.transfer_date ? String(row.transfer_date).slice(0, 10) : '',
+          status: row.status,
+          executedByUserId: row.executed_by_user_id || undefined,
+          executedByName: row.executed_by_name || '',
+          receiverUserId: row.receiver_user_id || undefined,
+          receiverName: row.receiver_name || '',
+          approvedByUserId: row.approved_by_user_id || undefined,
+          approvedByName: row.approved_by_name || '',
+          sentAt: row.sent_at || undefined,
+          approvedAt: row.approved_at || undefined,
+          receivedAt: row.received_at || undefined,
+          rejectedByUserId: row.rejected_by_user_id || undefined,
+          rejectedByName: row.rejected_by_name || '',
+          rejectedAt: row.rejected_at || undefined,
+          rejectionReason: row.rejection_reason || '',
+          cancelledByUserId: row.cancelled_by_user_id || undefined,
+          cancelledByName: row.cancelled_by_name || '',
+          cancelledAt: row.cancelled_at || undefined,
+          cancelReason: row.cancel_reason || '',
+          reversalOfTransferId: row.reversal_of_transfer_id || undefined,
+          isReversal: Boolean(row.is_reversal),
+          affectsPnl: Boolean(row.affects_pnl),
+          notes: row.notes || '',
+          relatedDocType: row.related_doc_type || undefined,
+          relatedDocId: row.related_doc_id || undefined,
+          relatedDocNumber: row.related_doc_number || undefined,
+          attachmentName: row.attachment_name || '',
+          attachmentDataRef: row.attachment_data_ref || '',
+          auditTrail: row.audit_trail || [],
+          originDeviceId: row.origin_device_id || undefined,
+          syncStatus: row.sync_status || 'synced',
+          version: Number(row.version || 1),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      }
+    } else {
+      const db = readJsonDatabase();
+      const row = (db.treasuryTransfers || []).find((x) => x.id === cleanId);
+      if (row) {
+        if (actor.role === 'representative') {
+          const relatedRep = row.sourceRepId === repOwner?.id || row.targetRepId === repOwner?.id;
+          const ownedBoxes = (db.cashboxes || []).some((x) =>
+            [row.sourceCashboxId, row.targetCashboxId].includes(x.id) &&
+            x.representativeId === repOwner?.id && x.subtype === 'rep_cashbox'
+          );
+          if (!relatedRep && !ownedBoxes) return null;
+        }
+        doc = row;
+      }
+    }
+    if (!doc) return null;
+    return { docType: 'treasury_transfer', document: doc };
+  }
   if (cleanType === 'custody_expense' || cleanType === 'rep_custody_expense') {
     let doc = null;
     if (await isPgMode()) {
@@ -12617,6 +12997,9 @@ export async function getSyncSourceDocument(docType, docId, actor) {
           date: row.expense_date ? String(row.expense_date).slice(0, 10) : '',
           status: row.status,
           notes: row.notes || '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
           linkedRepTransferId: row.linked_rep_transfer_id || undefined,
           linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
           createdBy: row.requested_by_name || '',
@@ -12629,6 +13012,42 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     if (!doc) return null;
     if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
     return { docType: 'custody_expense', document: doc };
+  }
+  if (cleanType === 'custody_settlement' || cleanType === 'rep_custody_settlement') {
+    let settlement = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_settlements WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        settlement = {
+          id: row.id,
+          settlementNumber: row.settlement_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          custodyCashboxId: row.custody_cashbox_id,
+          counterpartyCashboxId: row.counterparty_cashbox_id || undefined,
+          settlementType: row.settlement_type,
+          amount: round2(row.amount || 0),
+          settlementDate: row.settlement_date ? String(row.settlement_date).slice(0, 10) : '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          reason: row.reason || '',
+          notes: row.notes || '',
+          status: row.status,
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          requestedByName: row.requested_by_name || '',
+          reviewedByName: row.reviewed_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      settlement = (readJsonDatabase().repCustodySettlements || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!settlement) return null;
+    if (actor.role === 'representative' && (!repOwner || settlement.representativeId !== repOwner.id)) return null;
+    return { docType: 'custody_settlement', document: settlement };
   }
   if (cleanType === 'invoice_payment' || cleanType === 'collection') {
     let doc = null;
@@ -12667,7 +13086,7 @@ export async function getSyncSourceDocument(docType, docId, actor) {
     if (actor.role === 'representative' && (!repOwner || doc.representativeId !== repOwner.id)) return null;
     return { docType: 'invoice_payment', document: doc };
   }
-  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_ledger') {
+  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_ledger' || cleanType === 'rep_custody_collection') {
     let doc = null;
     if (await isPgMode()) {
       const r = await getPool().query(`SELECT * FROM rep_custody_ledger WHERE id = $1 LIMIT 1`, [cleanId]);
@@ -12684,6 +13103,11 @@ export async function getSyncSourceDocument(docType, docId, actor) {
           partyName: row.related_customer_name || '',
           status: row.status,
           notes: row.notes || '',
+          relatedInvoiceId: row.related_invoice_id || undefined,
+          relatedInvoiceNumber: row.related_invoice_number || undefined,
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
           linkedRepTransferId: row.linked_rep_transfer_id || undefined,
           linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
           createdBy: row.created_by_name || '',

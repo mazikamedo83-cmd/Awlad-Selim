@@ -201,20 +201,18 @@ function ensureJsonMinOrderState(db) {
   if (!db.storeOrderSettings || typeof db.storeOrderSettings !== 'object') {
     db.storeOrderSettings = {
       id: GLOBAL_SETTINGS_ROW_ID,
-      defaultMinOrderAmount: 1500,
+      defaultMinOrderAmount: 0,
       isEnabled: true,
-      scopeMode: 'all',
+      scopeMode: 'selected_only',
       updatedByUserId: null,
       updatedByName: 'system',
       updatedAt: nowIso(),
     };
   } else {
-    if (db.storeOrderSettings.isEnabled === undefined) {
-      db.storeOrderSettings.isEnabled = true;
-    }
-    if (!VALID_SCOPE_MODES.has(db.storeOrderSettings.scopeMode)) {
-      db.storeOrderSettings.scopeMode = 'all';
-    }
+    // Legacy global thresholds are retired. Individual customer overrides remain untouched.
+    db.storeOrderSettings.defaultMinOrderAmount = 0;
+    db.storeOrderSettings.isEnabled = true;
+    db.storeOrderSettings.scopeMode = 'selected_only';
   }
   if (!Array.isArray(db.customerMinOrderOverrides)) {
     db.customerMinOrderOverrides = [];
@@ -528,6 +526,12 @@ export async function updateGlobalMinOrderAmount(input, actor) {
     : undefined;
   const nextEnabledInput = hasEnabled ? Boolean(input.isEnabled) : undefined;
   const nextScopeModeInput = hasScopeMode ? normalizeScopeMode(input.scopeMode) : undefined;
+  if (amount !== undefined && amount !== 0) {
+    throw new AppError(400, 'تم إلغاء الحد العام؛ حدد قيمة مستقلة لكل عميل بدلًا منه.', 'GLOBAL_MIN_ORDER_DISABLED');
+  }
+  if (nextEnabledInput === false || (nextScopeModeInput !== undefined && nextScopeModeInput !== 'selected_only')) {
+    throw new AppError(400, 'نظام الحد الأدنى يعمل للعملاء المحددين فقط ولا يمكن تحويله إلى حد عام.', 'CUSTOMER_ONLY_MIN_ORDER_POLICY');
+  }
   const now = nowIso();
 
   let auditSummary = [];
@@ -543,9 +547,9 @@ export async function updateGlobalMinOrderAmount(input, actor) {
       const oldEnabled = prevRow ? prevRow.is_enabled !== false : true;
       const oldScopeMode = prevRow && VALID_SCOPE_MODES.has(prevRow.scope_mode) ? prevRow.scope_mode : 'all';
 
-      const finalAmount = amount !== undefined ? amount : (oldAmount ?? 1500);
-      const finalEnabled = nextEnabledInput !== undefined ? nextEnabledInput : oldEnabled;
-      const finalScopeMode = nextScopeModeInput !== undefined ? nextScopeModeInput : oldScopeMode;
+      const finalAmount = 0;
+      const finalEnabled = true;
+      const finalScopeMode = 'selected_only';
 
       await client.query(
         `INSERT INTO store_order_settings (id, default_min_order_amount, is_enabled, scope_mode, updated_by_user_id, updated_by_name, updated_at)
@@ -637,9 +641,9 @@ export async function updateGlobalMinOrderAmount(input, actor) {
         ? db.storeOrderSettings.scopeMode
         : 'all';
 
-      const finalAmount = amount !== undefined ? amount : oldAmount;
-      const finalEnabled = nextEnabledInput !== undefined ? nextEnabledInput : oldEnabled;
-      const finalScopeMode = nextScopeModeInput !== undefined ? nextScopeModeInput : oldScopeMode;
+      const finalAmount = 0;
+      const finalEnabled = true;
+      const finalScopeMode = 'selected_only';
 
       db.storeOrderSettings = {
         id: GLOBAL_SETTINGS_ROW_ID,

@@ -14,8 +14,8 @@ interface MobileNotificationsSheetProps {
   unreadCount: number;
   onMarkAllRead: () => void;
   onSelectNotification: (item: MobileNotificationItem) => void;
-  notificationPreferences: { soundEnabled: boolean; orderAlerts: boolean; marketingAlerts: boolean; vibrationEnabled: boolean; quietHoursEnabled: boolean };
-  onNotificationPreferenceChange: (key: 'soundEnabled' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => void;
+  notificationPreferences?: { soundEnabled: boolean; orderAlerts: boolean; marketingAlerts: boolean; vibrationEnabled: boolean; quietHoursEnabled: boolean };
+  onNotificationPreferenceChange?: (key: 'soundEnabled' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => void;
 }
 
 export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> = ({
@@ -25,8 +25,8 @@ export const MobileNotificationsSheet: React.FC<MobileNotificationsSheetProps> =
   unreadCount,
   onMarkAllRead,
   onSelectNotification,
-  notificationPreferences,
-  onNotificationPreferenceChange,
+  notificationPreferences = { soundEnabled: true, orderAlerts: true, marketingAlerts: true, vibrationEnabled: false, quietHoursEnabled: false },
+  onNotificationPreferenceChange = () => {},
 }) => {
   const { t, dir, isRtl } = usePreferences();
   const scrollListRef = useRef<HTMLDivElement | null>(null);

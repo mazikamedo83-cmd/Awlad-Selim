@@ -237,6 +237,11 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(cb1Res.status, 201);
       cb1Id = cb1Res.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: cb1Id, amount: 10000, category: 'إيداع فعلي لتمويل اختبار العمليات' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       const cb2Res = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
         token: adminToken,
@@ -504,6 +509,13 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(appRes.status, 200);
 
+      // Isolate rep-override authorization from the delivery state machine.
+      const prepForDelivery = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, body: { stage: 'preparing' },
+      });
+      assert.equal(prepForDelivery.status, 200);
+      // salesNoPriv tries overriding deliveryRepId while the order is still preparing.
+      // This isolates authorization from duplicate/invalid lifecycle transitions.
       // salesNoPriv tries overriding deliveryRepId via stage advance -> 403 FORBIDDEN_ORDER_REP_OVERRIDE
       const stageRepBlocked = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
         token: salesNoPrivToken,
@@ -519,6 +531,10 @@ async function runDualModeSuite(modeName) {
       });
       assert.equal(stageFakeRep.status, 404);
       assert.equal(stageFakeRep.json?.code, 'REPRESENTATIVE_NOT_FOUND');
+      const dispatched = await req(baseUrl, 'POST', `/api/orders/${orderId}/stage`, {
+        token: adminToken, body: { stage: 'out_for_delivery' },
+      });
+      assert.equal(dispatched.status, 200);
 
       // salesNoPriv tries convert-to-invoice with cash payment -> 403 FORBIDDEN_TREASURY_PERMISSION
       const ordCashBlocked = await req(baseUrl, 'POST', `/api/orders/${orderId}/convert-to-invoice`, {
@@ -872,12 +888,30 @@ async function runDualModeSuite(modeName) {
       assert.equal(Number(convRes.json.invoice.appliedAdvanceAmount), 20);
       assert.equal(Number(convRes.json.invoice.remainingAmount), 70);
 
-      // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
+      const preparingForDelivery = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: managerToken,
+        body: { stage: 'preparing' },
+      });
+      assert.equal(preparingForDelivery.status, 200);
       const stOut = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
-        token: repAToken,
+        token: managerToken,
         body: { stage: 'out_for_delivery' },
       });
       assert.equal(stOut.status, 200);
+
+      // Rep records delivery outcome only after the admin has dispatched the order.
+      const repCannotDispatch = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: repAToken,
+        body: { stage: 'out_for_delivery' },
+      });
+      assert.equal(repCannotDispatch.status, 403);
+
+      // Rep collects remaining via stage transition -> must sanitize invoice cost & order paymentsHistory cashboxName
+      const stDelivered = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
+        token: repAToken,
+        body: { stage: 'delivered' },
+      });
+      assert.equal(stDelivered.status, 200, JSON.stringify(stDelivered.json));
 
       const stCollected = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: repAToken,

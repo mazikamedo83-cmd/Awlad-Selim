@@ -29,7 +29,7 @@ for (const pgEnvKey of [
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
-const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { resetPgModeCache, setPgActive } = await import('../db/stores/mode.js');
 const { readJsonDatabase } = await import('../db/jsonLedger.js');
 
 const {
@@ -127,6 +127,9 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
     resetPgModeCache();
     const initRes = await initializeSchema(pgPool as any);
     assert.equal(initRes.success, true, `PostgreSQL schema init failed: ${initRes.error}`);
+    // pg-mem does not implement every PostgreSQL health probe; after schema
+    // initialization, explicitly mark this injected test pool as the active PG backend.
+    setPgActive(true);
   } else {
     setInjectedPool(null);
     resetPgModeCache();
@@ -352,7 +355,7 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
           rows: suppRows,
         },
       });
-      assert.equal(resSupp.status, 201);
+      assert.equal(resSupp.status, 201, `Supplier import failed: ${JSON.stringify(resSupp.json)}`);
       assert.equal(resSupp.json.createdCount, 1000);
 
       // 1,000 Products with Groups, Categories, Units, Wholesale Tiers & Opening Stock

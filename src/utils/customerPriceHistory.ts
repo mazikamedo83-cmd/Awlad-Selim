@@ -235,7 +235,7 @@ export function mergeServerAndLocalPendingPriceHistory({
     if (productId && pid !== productId) continue;
     const localEntries = localMap[pid] || [];
     const serverEntries = merged[pid] || [];
-    // Combine newest-first, deduplicate by invoiceId/invoiceNumber+price, cap at 3, store [oldest..newest]
+    // Combine newest-first, deduplicate by invoiceId/invoiceNumber+price, cap at 3, and keep newest-first consistently.
     // Exclude any server entry whose invoice has pending local edits or offline sales returns (already computed in localEntries)
     const combinedNewestFirst = [
       ...[...localEntries].reverse(),
@@ -253,7 +253,7 @@ export function mergeServerAndLocalPendingPriceHistory({
         String(b.invoiceId || b.invoiceNumber || '').localeCompare(String(a.invoiceId || a.invoiceNumber || ''))
     );
 
-    const outOldestFirst: CustomerPriceHistoryEntry[] = [];
+    const outNewestFirst: CustomerPriceHistoryEntry[] = [];
     const seen = new Set<string>();
     for (const entry of combinedNewestFirst) {
       const priceKey = roundCurrency(Number(entry.price || 0)).toFixed(2);
@@ -262,11 +262,11 @@ export function mergeServerAndLocalPendingPriceHistory({
         : `${String(entry.invoiceNumber || '').trim()}::${String(entry.date || '').trim()}::${priceKey}`;
       if (seen.has(opKey)) continue;
       seen.add(opKey);
-      outOldestFirst.unshift(entry);
-      if (outOldestFirst.length >= 3) break;
+      outNewestFirst.push(entry);
+      if (outNewestFirst.length >= 3) break;
     }
-    if (outOldestFirst.length > 0) {
-      merged[pid] = outOldestFirst;
+    if (outNewestFirst.length > 0) {
+      merged[pid] = outNewestFirst;
     } else {
       delete merged[pid];
     }
@@ -292,9 +292,12 @@ export function formatCustomerPriceHistoryForDisplay({
   const matchedUnit = (product.units || []).find((u) => u.name === targetUnitName);
   const curFactor = targetUnitName === product.baseUnit ? 1 : Number(matchedUnit?.conversionFactor || 1) || 1;
 
-  // Take up to the 3 most recent actual operations ([oldest..newest] -> reversed newest first),
-  // convert to the selected unit, and display ordered from lowest price to highest price by default.
-  const newestFirst = [...entries].reverse();
+  // Sort by the actual sale date so callers with ascending or unsorted histories
+  // still receive the latest three operations. Price sorting is display-only.
+  const newestFirst = [...entries].sort((a, b) => {
+    if (typeof a === 'number' || typeof b === 'number') return 0;
+    return String(b.date || '').localeCompare(String(a.date || ''));
+  });
 
   const mapped = newestFirst
     .slice(0, 3)

@@ -14,7 +14,7 @@ import { ChangePasswordModal } from './components/modules/auth/ChangePasswordMod
 import { AccountSwitcherModal } from './components/modules/auth/AccountSwitcherModal';
 import { Header } from './components/layout/Header';
 import { Sidebar, NavItemKey } from './components/layout/Sidebar';
-import { ShieldAlert, AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { ShieldAlert, AlertCircle, CheckCircle2, X, Smartphone } from 'lucide-react';
 import { UserPermissions, CashOperationType } from './types';
 
 // Views
@@ -181,6 +181,8 @@ const MainAppContent: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth < 768 || isNativeCapacitor() : false
   );
   const [isSectionsOpen, setIsSectionsOpen] = useState<boolean>(true);
+  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
+  const [mobilePreviewWidth, setMobilePreviewWidth] = useState<360 | 390 | 430>(390);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [cashOpModal, setCashOpModal] = useState<{ open: boolean; mode: CashOperationType }>({
     open: false,
@@ -463,21 +465,21 @@ const MainAppContent: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div dir={dir} className="flex items-center justify-center min-h-screen tejarty-brand-gradient text-white font-sans">
-        <div className="text-center space-y-3 px-4">
-          <div className="inline-flex items-center justify-center bg-white rounded-xl p-2.5 shadow-lg border-2 border-[#FFB800]/70 mx-auto">
-            <img
-              src="/tejarty-store-logo.png"
-              alt={t('تجارتي ستور', 'TEJARTY STORE')}
-              className="h-16 w-auto object-contain"
-            />
+      <main dir={dir} className="tejarty-launch-screen min-h-screen w-full flex items-center justify-center text-white font-sans">
+        <div className="tejarty-launch-orbit" aria-hidden="true" />
+        <div className="relative z-10 flex flex-col items-center text-center px-6">
+          <div className="tejarty-launch-logo inline-flex items-center justify-center bg-white/95 rounded-[1.65rem] p-4 sm:p-5 border border-[#F4D38A]/70">
+            <img src="/tejarty-store-logo.png" alt={t('تجارتي ستور', 'TEJARTY STORE')} className="h-20 sm:h-24 w-auto max-w-[72vw] object-contain" />
           </div>
-          <div className="w-10 h-10 border-4 border-[#FFC000] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-sm font-bold text-blue-100">
-            {t('جاري تشغيل نظام تجارتي ستور...', 'Starting TEJARTY STORE...')}
-          </p>
+          <h1 className="mt-7 text-2xl sm:text-3xl font-black tracking-wide text-white">{t('تجارتي ستور', 'TEJARTY STORE')}</h1>
+          <p className="mt-2 text-xs sm:text-sm font-semibold text-blue-100/90">{t('كل تجارتك… في مكان واحد', 'Your business, beautifully connected.')}</p>
+          <div className="flex items-center justify-center gap-2 mt-7" role="status" aria-label={t('لحظة واحدة', 'One moment')}>
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+            <span className="tejarty-launch-dot w-1.5 h-1.5 rounded-full bg-[#FFD477]" />
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -825,6 +827,58 @@ const MainAppContent: React.FC = () => {
       {renderMapsQuotaBanner()}
       {renderFloatingPairingBanner()}
 
+      {isWindowsDesktop && isAuthenticated && currentUser && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsMobilePreviewOpen((open) => !open)}
+            className="fixed bottom-5 right-5 z-[90] h-11 px-4 rounded-full bg-[var(--tejarty-royal-700)] text-white shadow-xl flex items-center gap-2 text-xs font-black hover:brightness-110"
+            aria-label={isMobilePreviewOpen ? t('إغلاق معاينة الموبايل') : t('فتح معاينة الموبايل')}
+          >
+            {isMobilePreviewOpen ? <X className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+            {isMobilePreviewOpen ? t('إغلاق المعاينة') : t('معاينة الموبايل')}
+          </button>
+          {isMobilePreviewOpen && (
+            <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
+              <div className="w-full max-w-[460px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
+                <div className="w-full flex items-center justify-between gap-2 text-white text-xs font-bold px-2">
+                  <div className="min-w-0">
+                    <span className="block">{t('معاينة واجهة الموبايل —')} {currentUser.fullName || currentUser.role}</span>
+                    <span className="block mt-1 text-[10px] text-white/70">{t('نفس دور الحساب الحالي وصلاحياته')}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select aria-label={t('عرض شاشة الموبايل')} value={mobilePreviewWidth} onChange={(event) => setMobilePreviewWidth(Number(event.target.value) as 360 | 390 | 430)} className="h-8 rounded-lg bg-white/15 border border-white/20 px-2 text-white text-[11px] font-bold outline-none">
+                      <option value={360} className="text-slate-900">360 px</option>
+                      <option value={390} className="text-slate-900">390 px</option>
+                      <option value={430} className="text-slate-900">430 px</option>
+                    </select>
+                    <button type="button" onClick={() => setIsMobilePreviewOpen(false)} className="p-2 rounded-full bg-white/15 hover:bg-white/25" aria-label={t('إغلاق')}><X className="w-4 h-4" /></button>
+                  </div>
+                </div>
+                <div className="relative flex-1 min-h-0 w-full bg-black rounded-[34px] border-[7px] border-slate-900 shadow-2xl overflow-hidden transition-[max-width] duration-200" style={{ maxWidth: `${mobilePreviewWidth}px` }}>
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 z-[80] w-24 h-4 rounded-b-xl bg-slate-900" />
+                  <div className="h-full w-full overflow-y-auto bg-[var(--tejarty-surface-page)] pointer-events-none select-none" aria-label={t('معاينة مرئية للقراءة فقط؛ التفاعل مع الأزرار والعمليات معطل لحماية البيانات الحقيقية.')}>
+                    {String(currentUser.role) === 'customer' || String(currentUser.role) === 'representative' ? (
+                      <MobilePortal />
+                    ) : (
+                      <StaffMobileShell
+                        currentPage={currentPage}
+                        onNavigate={(page) => setCurrentPage(page)}
+                        onOpenCashOp={(mode) => setCashOpModal({ open: true, mode })}
+                      >
+                        {renderDbOrSyncAlert()}
+                        {renderActivePage()}
+                      </StaffMobileShell>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[10px] text-center text-white/85 max-w-[430px]">{t('المعاينة للعرض والقراءة فقط؛ التفاعل مع الأزرار والعمليات معطل لحماية بيانات الحساب الحقيقي. استخدم التطبيق الفعلي لتنفيذ العمليات.')}</p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
       {!isWindowsDesktop && (isMobileApp || isMobileViewport) ? (
         <StaffMobileShell
           currentPage={currentPage}
@@ -834,7 +888,7 @@ const MainAppContent: React.FC = () => {
           {renderDbOrSyncAlert()}
           {renderActivePage()}
         </StaffMobileShell>
-      ) : (
+      ) : !isMobilePreviewOpen ? (
         <div
           dir={dir}
           className={`${
@@ -873,7 +927,7 @@ const MainAppContent: React.FC = () => {
             </main>
           </div>
         </div>
-      )}
+      ) : null}
     </ShortcutsProvider>
   );
 };

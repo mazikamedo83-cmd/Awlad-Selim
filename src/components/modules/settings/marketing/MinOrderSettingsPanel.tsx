@@ -110,9 +110,9 @@ export const MinOrderSettingsPanel: React.FC<MinOrderSettingsPanelProps> = ({ on
 
   const applyServerSettings = useCallback((data: MinOrderAdminSettings) => {
     const normalized: MinOrderAdminSettings = {
-      defaultMinOrderAmount: data.defaultMinOrderAmount,
-      isEnabled: data.isEnabled !== false,
-      scopeMode: data.scopeMode || 'all',
+      defaultMinOrderAmount: 0,
+      isEnabled: true,
+      scopeMode: 'selected_only',
       updatedByName: data.updatedByName,
       updatedAt: data.updatedAt,
       currency: data.currency || 'ج.م',
@@ -629,102 +629,27 @@ export const MinOrderSettingsPanel: React.FC<MinOrderSettingsPanelProps> = ({ on
           </div>
         </div>
 
-        {/* Global Value Form + Summary Cards */}
-        <form onSubmit={handleSaveGlobal} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-4">
-            <label className="block text-[11px] font-bold text-slate-700 dark:text-[#CBD9EE] mb-1">
-              {t(`قيمة الحد الأدنى العام (${currencyLabel})`, `Global Minimum (${currencyLabel})`)}
-            </label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              dir="ltr"
-              data-testid="min-order-global-input"
-              value={globalInput}
-              onChange={(e) => setGlobalInput(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg border border-slate-300 dark:border-[#2A436E] bg-white dark:bg-[#091529] text-slate-900 dark:text-white text-sm font-black font-mono text-start awlad-tabular"
-            />
-          </div>
-          <div className="md:col-span-3">
-            <button
-              type="submit"
-              disabled={isSavingGlobal}
-              data-testid="min-order-save-global"
-              className="w-full h-9 px-4 rounded-lg bg-[#0B3C91] hover:bg-[#082F7A] dark:bg-[#1659C8] dark:hover:bg-[#1E6AE8] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSavingGlobal ? t('جاري الحفظ...', 'Saving...') : t('حفظ الحد العام', 'Save Global Limit')}</span>
-            </button>
-          </div>
-          <div className="md:col-span-5 grid grid-cols-3 gap-2 text-[11px]">
-            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#091529] px-2.5 py-1.5">
-              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('مُطبّق عليهم', 'Applied')}</div>
-              <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 awlad-tabular">
-                {formatLocaleNumber(stats.applied)}
-              </div>
-            </div>
-            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#091529] px-2.5 py-1.5">
-              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('مستثنون', 'Exempt')}</div>
-              <div className="text-sm font-black text-rose-700 dark:text-rose-300 awlad-tabular">
-                {formatLocaleNumber(stats.exempt)}
-              </div>
-            </div>
-            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-slate-50 dark:bg-[#091529] px-2.5 py-1.5">
-              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('حد مخصص', 'Custom')}</div>
-              <div className="text-sm font-black text-amber-700 dark:text-amber-300 awlad-tabular">
-                {formatLocaleNumber(stats.custom)}
-              </div>
-            </div>
-          </div>
-        </form>
-
-        {/* 3 Scope Mode Selectors */}
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-black text-slate-700 dark:text-[#CBD9EE]">
-            {t('طريقة تحديد العملاء:', 'Customer Targeting Mode:')}
+        <div className="rounded-lg border border-blue-200 dark:border-[#2A436E] bg-blue-50/70 dark:bg-[#10203D] p-3 space-y-2">
+          <p className="text-sm font-black text-[#0B3C91] dark:text-[#93C5FD]">
+            {t('الحد الأدنى أصبح خاصًا بكل عميل فقط', 'Minimum order is now customer-specific only')}
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-            {scopeOptions.map((opt) => {
-              const Icon = opt.icon;
-              const active = scopeMode === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  data-testid={`scope-mode-${opt.key}`}
-                  disabled={isChangingScope}
-                  onClick={() => void handleChangeScopeMode(opt.key)}
-                  aria-pressed={active}
-                  className={`p-3 rounded-xl border text-start transition-all cursor-pointer flex items-start gap-2.5 disabled:opacity-60 ${
-                    active
-                      ? 'bg-[#EEF3FA] dark:bg-[#1659C8]/20 border-[#0B3C91] dark:border-[#60A5FA] ring-1 ring-[#0B3C91]/30 dark:ring-[#60A5FA]/30'
-                      : 'bg-slate-50/70 dark:bg-[#091529] border-slate-200 dark:border-[#21375C] hover:border-slate-300 dark:hover:border-[#325183]'
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      active
-                        ? 'bg-[#0B3C91] dark:bg-[#1659C8] text-white'
-                        : 'bg-white dark:bg-[#132544] text-slate-600 dark:text-[#9DB4D6] border border-slate-200 dark:border-[#21375C]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-slate-900 dark:text-[#F3F7FC]">{opt.title}</div>
-                    <div className="text-[10.5px] text-slate-500 dark:text-[#97AECE] mt-0.5 leading-snug">{opt.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
+          <p className="text-xs text-slate-600 dark:text-[#CBD9EE]">
+            {t('لا يوجد حد عام على المتجر. لا يُطبّق أي حد إلا على العميل الذي تحدد له الإدارة قيمة خاصة؛ ويمكن ترك العميل بلا حد.', 'There is no store-wide minimum. A limit applies only to customers with an individual amount assigned by an administrator; all other customers have no minimum.')}
+          </p>
+          <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#091529] px-2.5 py-1.5">
+              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('عملاء لديهم حد', 'Custom limits')}</div>
+              <div className="text-sm font-black text-amber-700 dark:text-amber-300 awlad-tabular">{formatLocaleNumber(stats.custom)}</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#091529] px-2.5 py-1.5">
+              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('مستثنون', 'Exempt')}</div>
+              <div className="text-sm font-black text-rose-700 dark:text-rose-300 awlad-tabular">{formatLocaleNumber(stats.exempt)}</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#091529] px-2.5 py-1.5">
+              <div className="text-slate-500 dark:text-[#97AECE] font-bold">{t('إجمالي العملاء', 'Customers')}</div>
+              <div className="text-sm font-black text-slate-800 dark:text-[#E5F0FF] awlad-tabular">{formatLocaleNumber(stats.total)}</div>
+            </div>
           </div>
-          {settings?.updatedAt && (
-            <p className="text-[10.5px] text-slate-500 dark:text-[#8FA6C9]">
-              {t('آخر تحديث:', 'Last updated:')} {formatLocaleDateTime(settings.updatedAt)}
-              {settings.updatedByName ? ` · ${settings.updatedByName}` : ''}
-            </p>
-          )}
         </div>
       </div>
 

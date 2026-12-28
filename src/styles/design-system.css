@@ -664,3 +664,39 @@ html[dir='ltr'] .tejarty-brand-gradient {
     line-height: 1 !important;
   }
 }
+
+
+/* Quiet, consistent keyboard focus across desktop and mobile-accessible controls. */
+@media not print {
+  :where(
+    button,
+    a[href],
+    input:not([type="hidden"]),
+    select,
+    textarea,
+    [role="button"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+    outline: 2px solid var(--tejarty-brand-accent, #0038A0);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tejarty-brand-accent, #0038A0) 16%, transparent);
+  }
+
+  html.dark :where(
+    button,
+    a[href],
+    input:not([type="hidden"]),
+    select,
+    textarea,
+    [role="button"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+    outline-color: #8EC0FF;
+    box-shadow: 0 0 0 3px rgba(142, 192, 255, .18);
+  }
+
+  :where(button, [role="button"]):disabled,
+  :where(button, [role="button"])[aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}

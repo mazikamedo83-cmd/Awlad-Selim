@@ -149,6 +149,9 @@ export function resolveCustomerDisplayOrderMeta(rawStatus, hasInvoice = false) {
   if (s === 'cancelled' || s === 'canceled') {
     return { customerDisplayStatus: 'cancelled', customerDisplayLabel: 'تم إلغاء الطلب' };
   }
+  if (s === 'delivery_failed') {
+    return { customerDisplayStatus: 'delivery_failed', customerDisplayLabel: 'تعذر تسليم الطلب' };
+  }
   if (
     hasInvoice ||
     ['invoice_approved', 'converted', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'closed', 'completed'].includes(s)
@@ -165,6 +168,49 @@ export function attachCustomerDisplayOrderMeta(ord) {
   if (!ord || typeof ord !== 'object') return ord;
   const meta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
   return { ...ord, ...meta };
+}
+
+function sanitizeCustomerVisibleOrder(order) {
+  if (!order || typeof order !== 'object') return order;
+  const {
+    salesRouteId: _salesRouteId,
+    salesRouteName: _salesRouteName,
+    representativeId: _representativeId,
+    representativeName: _representativeName,
+    deliveryRepId: _deliveryRepId,
+    deliveryRepName: _deliveryRepName,
+    linkedRepTransferId: _linkedRepTransferId,
+    linkedRepTransferNumber: _linkedRepTransferNumber,
+    deliveryNotes: _deliveryNotes,
+    deliveryProof: _deliveryProof,
+    deliveryRecipientName: _deliveryRecipientName,
+    rejectionReason: _rejectionReason,
+    statusHistory: _statusHistory,
+    submittedByName: _submittedByName,
+    ...safeOrder
+  } = order;
+  return {
+    ...safeOrder,
+    submittedByName: '',
+    statusHistory: (order.statusHistory || []).map((event) => ({
+      id: event.id,
+      fromStatus: event.fromStatus || null,
+      toStatus: event.toStatus,
+      changedByName: '',
+      reason: event.toStatus === 'rejected'
+        ? 'تم رفض الطلب من الإدارة'
+        : event.toStatus === 'cancelled'
+          ? 'تم إلغاء الطلب'
+          : undefined,
+      changedAt: event.changedAt,
+    })),
+    paymentsHistory: (order.paymentsHistory || []).map((payment) => ({
+      ...payment,
+      cashboxName: '',
+      createdBy: '',
+      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+    })),
+  };
 }
 
 function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = new Map(), viewer = null) {
@@ -437,7 +483,8 @@ export async function listOrders(authContext, filters = {}) {
       advPaymentsMap,
       actor
     );
-    return list.filter((o) => matchesOrderFilters(o, filters));
+    const filtered = list.filter((o) => matchesOrderFilters(o, filters));
+    return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
   }
 
   const db = readJsonDatabase();
@@ -469,9 +516,10 @@ export async function listOrders(authContext, filters = {}) {
     })
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
-  return enrichOrderCollection(scoped, invoiceMap, advPaymentsMap, actor).filter((o) =>
+  const filtered = enrichOrderCollection(scoped, invoiceMap, advPaymentsMap, actor).filter((o) =>
     matchesOrderFilters(o, filters)
   );
+  return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
 }
 
 export async function getOrderById(orderId, authContext) {
@@ -550,12 +598,13 @@ export async function getOrderById(orderId, authContext) {
       orderId,
       advPayRes.rows.map((a) => ({ ...a, date: isoDateOnly(a.date), createdAt: isoTimestamp(a.created_at) }))
     );
-    return enrichOrderCollection(
+    const detailedOrder = enrichOrderCollection(
       [mapPgOrderRow(row, itemsRes.rows, histRes.rows)],
       invoiceMap,
       advPaymentsMap,
       actor
     )[0];
+    return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
   }
 
   const db = readJsonDatabase();
@@ -584,7 +633,8 @@ export async function getOrderById(orderId, authContext) {
   const advPaymentsMap = new Map([
     [orderId, (db.orderAdvancePayments || []).filter((a) => a.orderId === orderId)],
   ]);
-  return enrichOrderCollection([order], invoiceMap, advPaymentsMap, actor)[0];
+  const detailedOrder = enrichOrderCollection([order], invoiceMap, advPaymentsMap, actor)[0];
+  return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
 }
 
 export async function createCustomerOrder(payload, authContext) {
@@ -882,7 +932,7 @@ export async function createCustomerOrder(payload, authContext) {
         }).catch(() => {});
       }
     }
-    return result;
+    return isCustomer ? { ...result, order: sanitizeCustomerVisibleOrder(result.order) } : result;
   }
 
   // JSON Ledger fallback
@@ -1067,7 +1117,7 @@ export async function createCustomerOrder(payload, authContext) {
       }).catch(() => {});
     }
   }
-  return result;
+  return isCustomer ? { ...result, order: sanitizeCustomerVisibleOrder(result.order) } : result;
 }
 
 function assertPendingOrderOwnership(ord, authContext) {
@@ -1949,7 +1999,7 @@ export async function assignOrderDeliveryRep(
       }
 
       const prevStatus = row.status;
-      const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+      const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
       const needsLinkUpdate = Boolean(
         targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linked_customer_order_id !== orderId)
       );
@@ -2100,7 +2150,7 @@ export async function assignOrderDeliveryRep(
     }
 
     const prevStatus = ord.status;
-    const nextStatus = ['invoiced', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
+    const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
     const needsLinkUpdate = Boolean(
       targetTransfer && (existingLinkId !== targetTransfer.id || targetTransfer.linkedCustomerOrderId !== orderId)
     );
@@ -2689,8 +2739,16 @@ export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
   return withOrderLock(orderId, async () => {
   const actor = authContext.user;
   const targetStatus = String(payload.status || '').trim();
-  if (!['out_for_delivery', 'delivered'].includes(targetStatus)) {
-    throw new AppError(400, 'حالة التوصيل غير صالحة (يجب أن تكون جاري التوصيل أو تم التسليم)', 'INVALID_DELIVERY_STATUS');
+  if (!['out_for_delivery', 'delivered', 'delivery_failed'].includes(targetStatus)) {
+    throw new AppError(400, 'حالة التوصيل غير صالحة', 'INVALID_DELIVERY_STATUS');
+  }
+  const deliveryRecipientName = String(payload.deliveryRecipientName || '').trim().slice(0, 120);
+  const deliveryFailureReason = String(payload.deliveryFailureReason || '').trim();
+  if (targetStatus === 'delivery_failed' && deliveryFailureReason.length < 3) {
+    throw new AppError(400, 'يجب تسجيل سبب تعذر التسليم قبل حفظ الحالة', 'DELIVERY_FAILURE_REASON_REQUIRED');
+  }
+  if (targetStatus === 'delivery_failed' && Number(payload.collectedAmount || 0) > 0) {
+    throw new AppError(400, 'لا يمكن تسجيل تحصيل عند تعذر التسليم', 'DELIVERY_FAILURE_CANNOT_COLLECT');
   }
   const isRep = actor.role === 'representative';
   const rep = isRep ? authContext.representativeProfile || (await getRepresentativeByUserId(actor.id)) : null;
@@ -2699,6 +2757,9 @@ export async function updateOrderDeliveryStatus(orderId, payload, authContext) {
   }
   const now = nowIso();
   const collectedAmount = round2(Math.max(0, Number(payload.collectedAmount || 0)));
+  if (collectedAmount > 0 && String(payload.paymentMethod || 'cash') !== 'cash') {
+    throw new AppError(400, 'تحصيل طلبات التوصيل يكون نقدياً عند الاستلام فقط', 'DELIVERY_CASH_ONLY');
+  }
   const rawProof = payload.deliveryProof ? String(payload.deliveryProof).trim() : '';
   let deliveryProof = undefined;
   let deliveryNotes = String(payload.deliveryNotes || '').trim();
@@ -2731,15 +2792,29 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         'approved',
         'rep_assigned',
         'preparing',
+        'ready_for_delivery',
         'out_for_delivery',
         'invoiced',
         'delivered',
+        'delivery_failed',
       ]);
       if (!DELIVERY_ALLOWED_SOURCE_STATUSES.has(row.status)) {
         throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
       }
+      if (isRep && targetStatus === 'out_for_delivery') {
+        throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+      }
+      if (targetStatus === 'out_for_delivery' && !['preparing', 'ready_for_delivery', 'out_for_delivery'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
+      }
+      if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن تأكيد التسليم قبل تسجيل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+      }
+      if (targetStatus === 'delivery_failed' && !['out_for_delivery', 'delivery_failed'].includes(String(row.status || ''))) {
+        throw new AppError(409, 'لا يمكن تسجيل تعذر التسليم قبل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+      }
       if (isRep) {
-        const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
+        const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id;
         if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
       }
 
@@ -2753,7 +2828,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
             {
               amount: collectedAmount,
               cashboxId: payload.cashboxId,
-              paymentMethod: payload.paymentMethod || 'cash',
+              paymentMethod: 'cash',
               date: payload.date || todayIso(),
               notes: deliveryNotes || `تحصيل مندوب عند تسليم الطلب رقم ${row.request_number}`,
             },
@@ -2794,8 +2869,9 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       const nextDeliveryRepId = freshOrd.delivery_rep_id || rep?.id || null;
       const nextDeliveryRepName = String(freshOrd.delivery_rep_name || '').trim() || rep?.name || '';
       const nextDeliveredAt = targetStatus === 'delivered' ? (freshOrd.delivered_at || now) : (freshOrd.delivered_at || null);
-      const nextDeliveryNotes = deliveryNotes || freshOrd.delivery_notes || '';
+      const nextDeliveryNotes = deliveryFailureReason ? `تعذر التسليم: ${deliveryFailureReason}` : (deliveryNotes || freshOrd.delivery_notes || '');
       const nextDeliveryProof = deliveryProof || freshOrd.delivery_proof || null;
+      const nextDeliveryRecipientName = targetStatus === 'delivered' ? deliveryRecipientName : (freshOrd.delivery_recipient_name || '');
 
       await client.query(
         `UPDATE customer_item_orders
@@ -2805,11 +2881,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
              delivered_at = $4,
              delivery_notes = $5,
              delivery_proof = $6,
-             collected_amount = $7,
-             remaining_amount = $8,
+             delivery_recipient_name = $7,
+             collected_amount = $8,
+             remaining_amount = $9,
              version = COALESCE(version, 1) + 1,
-             updated_at = $9
-         WHERE id = $10`,
+             updated_at = $10
+         WHERE id = $11`,
         [
           targetStatus,
           nextDeliveryRepId,
@@ -2817,6 +2894,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
           nextDeliveredAt,
           nextDeliveryNotes,
           nextDeliveryProof,
+          nextDeliveryRecipientName,
           nextCollected,
           nextRemaining,
           now,
@@ -2828,7 +2906,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
         deliveryNotes ||
         (targetStatus === 'delivered'
           ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}`
-          : 'بدء توصيل الطلب للعميل');
+          : targetStatus === 'delivery_failed' ? `تعذر التسليم: ${deliveryFailureReason}` : 'بدء توصيل الطلب للعميل');
 
       await client.query(
         `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
@@ -2883,15 +2961,29 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       'approved',
       'rep_assigned',
       'preparing',
+      'ready_for_delivery',
       'out_for_delivery',
       'invoiced',
       'delivered',
+      'delivery_failed',
     ]);
     if (!DELIVERY_ALLOWED_SOURCE_STATUSES_JSON.has(ord.status)) {
       throw new AppError(409, `لا يمكن تحديث التوصيل لطلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
     }
+    if (isRep && targetStatus === 'out_for_delivery') {
+      throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+    }
+    if (targetStatus === 'out_for_delivery' && !['preparing', 'ready_for_delivery', 'out_for_delivery'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن إخراج الطلب للتوصيل قبل تأكيد اكتمال التجهيز من الإدارة', 'ORDER_NOT_READY_FOR_DELIVERY');
+    }
+    if (targetStatus === 'delivered' && !['out_for_delivery', 'delivered'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن تأكيد التسليم قبل تسجيل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+    }
+    if (targetStatus === 'delivery_failed' && !['out_for_delivery', 'delivery_failed'].includes(String(ord.status || ''))) {
+      throw new AppError(409, 'لا يمكن تسجيل تعذر التسليم قبل خروج الطلب للتوصيل', 'ORDER_NOT_OUT_FOR_DELIVERY');
+    }
     if (isRep) {
-      const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
+      const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id;
       if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة تسليم طلب لم يتم تعيينك له', 'FORBIDDEN_ORDER_ACCESS');
     }
 
@@ -2936,10 +3028,12 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       ord.deliveryRepId = rep.id;
       ord.deliveryRepName = rep.name;
     }
-    if (targetStatus === 'delivered' && !ord.deliveredAt) {
-      ord.deliveredAt = now;
+    if (targetStatus === 'delivered') {
+      if (!ord.deliveredAt) ord.deliveredAt = now;
+      ord.deliveryRecipientName = deliveryRecipientName || undefined;
     }
-    if (deliveryNotes) ord.deliveryNotes = deliveryNotes;
+    if (deliveryFailureReason) ord.deliveryNotes = `تعذر التسليم: ${deliveryFailureReason}`;
+    else if (deliveryNotes) ord.deliveryNotes = deliveryNotes;
     if (deliveryProof) ord.deliveryProof = deliveryProof;
     if (invoiceResult) {
       ord.collectedAmount = round2(invoiceResult.invoice.paidAmount);
@@ -2958,7 +3052,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       fromStatus: prevStatus,
       toStatus: targetStatus,
       changedByName: actor.fullName,
-      reason: deliveryNotes || (targetStatus === 'delivered' ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}` : 'بدء توصيل الطلب للعميل'),
+      reason: deliveryNotes || (targetStatus === 'delivered' ? `تم تسليم الطلب للعميل${collectedAmount > 0 ? ` مع تحصيل ${collectedAmount}` : ''}` : targetStatus === 'delivery_failed' ? `تعذر التسليم: ${deliveryFailureReason}` : 'بدء توصيل الطلب للعميل'),
       changedAt: now,
     });
 
@@ -2981,12 +3075,48 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
       module: 'طلبات العملاء والمندوبين',
       recordId: orderId,
     });
+    if (out.order?.customerId) {
+      const notificationByStatus = {
+        out_for_delivery: {
+          title: `طلبك خرج للتوصيل (${out.order.requestNumber})`,
+          body: 'تم تجهيز طلبك وتسليمه لفريق التوصيل.',
+          severity: 'info',
+        },
+        delivered: {
+          title: `تم تسليم طلبك (${out.order.requestNumber})`,
+          body: collectedAmount > 0 ? 'تم تسجيل التسليم والتحصيل النقدي الفعلي.' : 'تم تسجيل تسليم الطلب بنجاح.',
+          severity: 'success',
+        },
+        delivery_failed: {
+          title: `تعذر تسليم الطلب (${out.order.requestNumber})`,
+          body: 'تعذر إتمام التسليم. ستراجع الإدارة الحالة وتحدد الخطوة التالية.',
+          severity: 'warning',
+        },
+      };
+      const notice = notificationByStatus[targetStatus];
+      if (notice) {
+        await emitCentralNotification({
+          recipientRole: 'customer',
+          recipientUserId: out.order.requesterType === 'customer' ? out.order.userId || null : null,
+          recipientCustomerId: out.order.customerId,
+          type: 'order_status_updated',
+          severity: notice.severity,
+          title: notice.title,
+          body: notice.body,
+          entityType: 'order',
+          entityId: out.order.id,
+          actionRoute: 'orders',
+          dedupKey: `ord-delivery-${out.order.id}-${targetStatus}-${out.order.version || now}`,
+          metadata: { orderId: out.order.id, status: targetStatus },
+        }).catch(() => {});
+      }
+    }
   }
   return { deduplicated: Boolean(out.deduplicated), order: out.order, invoice: out.invoice || null, advancePayment: out.advancePayment || null };
   });
 }
 
-const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered']);
+const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered']);
 
 export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor, idempotencyKey = '') {
   if (!actor || actor.role === 'customer') {
@@ -3497,6 +3627,9 @@ const ORDER_SOURCE_STATUS_ALIASES = {
   'تمت الفوترة': 'invoiced',
   'تم ربطه بفاتورة': 'invoiced',
   preparing: 'preparing',
+  ready_for_delivery: 'ready_for_delivery',
+  'جاهز للتوصيل': 'ready_for_delivery',
+  'تم تجهيز الطلب': 'ready_for_delivery',
   'جاري التجهيز': 'preparing',
   'قيد التجهيز': 'preparing',
   rep_assigned: 'rep_assigned',
@@ -3538,6 +3671,9 @@ const TARGET_STAGE_ALIASES = {
   'معتمد': { targetStage: 'approved', isUncollectedMarker: false },
   'مقبول': { targetStage: 'approved', isUncollectedMarker: false },
   preparing: { targetStage: 'preparing', isUncollectedMarker: false },
+  ready_for_delivery: { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'جاهز للتوصيل': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'تم تجهيز الطلب': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
   'جاري التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'قيد التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
   'بدء التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
@@ -3595,11 +3731,15 @@ const ORDER_STAGE_TRANSITIONS = {
   under_review: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
   needs_review: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
   reviewed: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
-  approved: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'cancelled']),
-  rep_assigned: new Set(['preparing', 'out_for_delivery', 'delivered', 'cancelled']),
-  invoiced: new Set(['preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected']),
-  preparing: new Set(['rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'cancelled']),
-  out_for_delivery: new Set(['delivered', 'collected', 'cancelled']),
+  approved: new Set(['preparing', 'rep_assigned', 'cancelled']),
+  // Admin may dispatch an already-assigned, prepared order directly; reps still cannot dispatch.
+  rep_assigned: new Set(['preparing', 'out_for_delivery', 'cancelled']),
+  invoiced: new Set(['preparing', 'rep_assigned', 'collected']),
+  preparing: new Set(['rep_assigned', 'out_for_delivery', 'cancelled']),
+  // Legacy ready_for_delivery remains readable for existing records.
+  ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
+  delivery_failed: new Set(['out_for_delivery', 'cancelled']),
+  out_for_delivery: new Set(['delivered', 'cancelled']),
   delivered: new Set(['collected', 'closed']),
   collected: new Set(['collected', 'closed']),
 };
@@ -3734,6 +3874,7 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       under_review: 'بدء مراجعة الطلب',
       approved: 'اعتماد الطلب',
       preparing: 'بدء تجهيز الطلب',
+      ready_for_delivery: 'تأكيد اكتمال تجهيز الطلب وجاهزيته للتوصيل',
       rep_assigned: 'إسناد الطلب للمندوب',
       out_for_delivery: 'الطلب خرج للتوصيل',
       delivered: isUncollectedMarker ? 'تم التسليم — لم يتم التحصيل' : 'تم تسليم الطلب للعميل',
@@ -3762,6 +3903,21 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         const row = ordRes.rows[0];
         if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
+        if (isRep) {
+          const allowed = row.delivery_rep_id === rep.id || row.representative_id === rep.id || row.user_id === actor.id;
+          if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+        }
+        // Authorization must win over lifecycle conflicts: reps never dispatch, and
+        // staff without representative-management permission cannot reassign delivery.
+        if (isRep && targetStage === 'out_for_delivery') {
+          throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+        }
+        if (!isRep && deliveryRepIdInput) {
+          const currentOrderRepId = String(row.delivery_rep_id || row.representative_id || '').trim();
+          if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+            throw new AppError(403, 'لا يمكن تغيير أو تعيين مندوب التوصيل بدون صلاحية الإدارة أو مسؤول المناديب', 'FORBIDDEN_ORDER_REP_OVERRIDE');
+          }
+        }
         const currentStatus = normalizeStageSourceStatus(row.status);
         if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
           throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
@@ -3780,6 +3936,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           );
         }
 
+        if (isRep && targetStage === 'out_for_delivery') {
+          throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+        }
         if (targetStage === 'cancelled' && (row.invoice_id || currentStatus === 'invoiced')) {
           throw new AppError(
             409,
@@ -3791,15 +3950,6 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
           throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
         }
 
-        if (isRep) {
-          const allowed =
-            row.delivery_rep_id === rep.id ||
-            row.representative_id === rep.id ||
-            row.user_id === actor.id;
-          if (!allowed) {
-            throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
-          }
-        }
 
         let explicitDeliveryRepRequested = false;
         let resolvedDeliveryRepId = rep?.id || null;
@@ -4164,6 +4314,20 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       const ord = ordersList.find((o) => o && o.id === cleanOrderId);
       if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
 
+      if (isRep) {
+        const allowed = ord.deliveryRepId === rep.id || ord.representativeId === rep.id || ord.userId === actor.id;
+        if (!allowed) throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
+      }
+      // Keep authorization deterministic in the JSON ledger path as well.
+      if (isRep && targetStage === 'out_for_delivery') {
+        throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+      }
+      if (!isRep && deliveryRepIdInput) {
+        const currentOrderRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
+        if (deliveryRepIdInput !== currentOrderRepId && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+          throw new AppError(403, 'لا يمكن تغيير أو تعيين مندوب التوصيل بدون صلاحية الإدارة أو مسؤول المناديب', 'FORBIDDEN_ORDER_REP_OVERRIDE');
+        }
+      }
       const currentStatus = normalizeStageSourceStatus(ord.status);
       if (['rejected', 'cancelled', 'closed'].includes(currentStatus)) {
         throw new AppError(409, `لا يمكن تعديل مرحلة طلب بحالة (${ord.status})`, 'INVALID_ORDER_TRANSITION');
@@ -4182,7 +4346,10 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         );
       }
 
-      if (targetStage === 'cancelled' && (ord.invoiceId || currentStatus === 'invoiced')) {
+      if (isRep && targetStage === 'out_for_delivery') {
+      throw new AppError(403, 'تسجيل خروج الطلب للتوصيل من صلاحيات الإدارة فقط', 'FORBIDDEN_DISPATCH_BY_REP');
+    }
+    if (targetStage === 'cancelled' && (ord.invoiceId || currentStatus === 'invoiced')) {
         throw new AppError(
           409,
           'لا يمكن إلغاء طلب مرتبط بفاتورة مبيعات؛ يجب إلغاء الفاتورة أو عمل مرتجع مبيعات',
@@ -4193,15 +4360,6 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         throw new AppError(400, 'يرجى تحديد المندوب المسؤول عند الإسناد للمندوب', 'REP_REQUIRED');
       }
 
-      if (isRep) {
-        const allowed =
-          ord.deliveryRepId === rep.id ||
-          ord.representativeId === rep.id ||
-          ord.userId === actor.id;
-        if (!allowed) {
-          throw new AppError(403, 'غير مصرح لك بتحديث حالة أو تحصيل طلب غير مخصص لك', 'FORBIDDEN_ORDER_ACCESS');
-        }
-      }
 
       let explicitDeliveryRepRequested = false;
       let resolvedDeliveryRepId = rep?.id || null;

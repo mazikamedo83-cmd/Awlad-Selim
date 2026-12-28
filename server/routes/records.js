@@ -67,6 +67,60 @@ function redactCostFieldsDeep(row) {
   return copy;
 }
 
+function sanitizeCustomerOrderForResponse(row) {
+  if (!row || typeof row !== 'object') return row;
+  const safe = { ...row };
+  for (const key of [
+    'representativeId', 'representative_id', 'representativeName', 'representative_name', 'representativePhone', 'representative_phone', 'representative',
+    'deliveryRepId', 'delivery_rep_id', 'deliveryRepName', 'delivery_rep_name', 'deliveryRepPhone', 'delivery_rep_phone',
+    'driverName', 'driver_name', 'driverPhone', 'driver_phone', 'assignedRepPhone', 'assigned_rep_phone', 'assignedByName', 'assigned_by_name', 'approvedByName', 'approved_by_name',
+    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name',
+    'routeId', 'route_id', 'routeName', 'route_name',
+    'assignedRepId', 'assigned_rep_id', 'assignedRepName', 'assigned_rep_name',
+    'internalNotes', 'internal_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
+    'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+    'submittedByName', 'submitted_by_name', 'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
+    'linkedRepTransferId', 'linked_rep_transfer_id', 'linkedRepTransferNumber', 'linked_rep_transfer_number',
+    'rejectionReason', 'rejection_reason',
+  ]) delete safe[key];
+  safe.submittedByName = '';
+  safe.reviewedBy = '';
+  if (Array.isArray(safe.statusHistory)) {
+    safe.statusHistory = safe.statusHistory.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const toStatus = entry.toStatus || entry.to_status;
+      return {
+        id: entry.id,
+        fromStatus: entry.fromStatus || entry.from_status || null,
+        toStatus,
+        changedByName: '',
+        reason: toStatus === 'rejected' ? 'تم رفض الطلب من الإدارة' : toStatus === 'cancelled' ? 'تم إلغاء الطلب' : undefined,
+        changedAt: entry.changedAt || entry.changed_at,
+      };
+    });
+  }
+  if (Array.isArray(safe.paymentsHistory)) {
+    safe.paymentsHistory = safe.paymentsHistory.map((payment) => ({
+      ...payment,
+      cashboxName: '',
+      createdBy: '',
+      notes: payment.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+    }));
+  }
+  return safe;
+}
+
+function sanitizeCustomerInvoiceForResponse(row) {
+  if (!row || typeof row !== 'object') return row;
+  const safe = { ...row };
+  for (const key of [
+    'representativeId', 'representative_id', 'representativeName', 'representative_name', 'representativePhone', 'representative_phone', 'representative',
+    'salesRouteId', 'sales_route_id', 'salesRouteName', 'sales_route_name', 'routeId', 'route_id', 'routeName', 'route_name',
+    'createdByUserId', 'created_by_user_id', 'issuedBy', 'issued_by',
+  ]) delete safe[key];
+  return safe;
+}
+
 function safeUserDto(row) {
   const mapped = mapPgUserRow(row);
   if (!mapped) return null;
@@ -1260,6 +1314,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingCollections',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE` : '',
   },
 
   marketing_brands: {
@@ -1277,6 +1332,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingBrands',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE` : '',
   },
 
   marketing_banners: {
@@ -1293,6 +1349,7 @@ const ENTITY_REGISTRY = Object.freeze({
     jsonKey: 'marketingBanners',
     mapRow: mapSimpleRow,
     authorize: () => true,
+    scopeSql: async ({ user }) => user.role === 'customer' ? `is_active = TRUE AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())` : '',
   },
 
   import_batches: {
@@ -1935,7 +1992,12 @@ router.get(
       const pageRows = hasMore ? rowsRes.rows.slice(0, parsed.limit) : rowsRes.rows;
 
       let items = pageRows.map((r) => {
-        const mapped = def.mapRow(r);
+        let mapped = def.mapRow(r);
+        if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+          mapped = sanitizeCustomerOrderForResponse(mapped);
+        } else if (user.role === 'customer' && entity === 'sales_invoices') {
+          mapped = sanitizeCustomerInvoiceForResponse(mapped);
+        }
         return shouldRedact ? redactCostFieldsDeep(mapped) : mapped;
       });
 
@@ -2039,7 +2101,12 @@ router.get(
       } else if (entity === 'products') {
         list = list.filter((r) => r.status !== 'inactive');
       } else if (entity === 'marketing_offers') {
-        list = list.filter((r) => r.status === 'published');
+        list = list.filter((r) => r.status === 'published' && r.isActive !== false);
+      } else if (entity === 'marketing_collections' || entity === 'marketing_brands' || entity === 'marketing_section_brands') {
+        list = list.filter((r) => r.isActive !== false);
+      } else if (entity === 'marketing_banners') {
+        const now = Date.now();
+        list = list.filter((r) => r.isActive !== false && (!r.startsAt || new Date(r.startsAt).getTime() <= now) && (!r.endsAt || new Date(r.endsAt).getTime() >= now));
       } else if (entity === 'notifications') {
         list = list.filter(
           (r) =>
@@ -2135,6 +2202,12 @@ router.get(
     const mappedItems = list.map((item) => {
       if (entity === 'installments') {
         return mapInstallmentScheduleRow(item, false);
+      }
+      if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+        return sanitizeCustomerOrderForResponse(item);
+      }
+      if (user.role === 'customer' && entity === 'sales_invoices') {
+        return redactCostFieldsDeep(sanitizeCustomerInvoiceForResponse(item));
       }
       const copy = { ...item };
       if (entity === 'users') {

@@ -76,6 +76,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     invoiceReturns,
     invoices,
     customers,
+    suppliers,
     settings,
   } = useData();
   const { t, language } = usePreferences();
@@ -152,6 +153,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     [customers, invoice?.customerId]
   );
 
+  const supplierRecord = useMemo(
+    () => (invoice?.supplierId ? suppliers.find((s) => s.id === invoice.supplierId) : undefined),
+    [suppliers, invoice?.supplierId]
+  );
+
   const realBalances = useMemo(() => {
     if (!invoice || !customerRecord) return { previousBalance: undefined, currentBalance: undefined };
     const bal = Number(customerRecord.currentBalance);
@@ -185,6 +191,29 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       invoiceReturns,
       customerPhone: customerRecord?.phone,
       customerAddress: customerRecord?.address,
+      customerRecord: customerRecord ? ({ ...customerRecord } as unknown as Record<string, unknown>) : undefined,
+      supplierRecord: supplierRecord ? ({ ...supplierRecord } as unknown as Record<string, unknown>) : undefined,
+      customEntities: (() => {
+        const firstItem = invoice.items?.[0];
+        const firstProduct = products.find((p) => p.id === firstItem?.productId);
+        const firstGroup = productGroups.find((g) => g.id === firstProduct?.groupId);
+        const firstCategory = categories.find((cat) => cat.id === firstProduct?.categoryId);
+        const linkedReturn = invoiceReturns.find((ret) => ret.originalInvoiceId === invoice.id);
+        return {
+          products: firstProduct ? ({ ...firstProduct } as unknown as Record<string, unknown>) : {},
+          product_groups: firstGroup ? ({ ...firstGroup } as unknown as Record<string, unknown>) : {},
+          categories: firstCategory ? ({ ...firstCategory } as unknown as Record<string, unknown>) : {},
+          invoice_returns: linkedReturn ? ({ ...linkedReturn } as unknown as Record<string, unknown>) : {},
+        };
+      })(),
+      companyRecord: {
+        companyName: settings.companyName,
+        companySubtitle: settings.companySubtitle,
+        phone1: settings.phone1,
+        phone2: settings.phone2,
+        address: settings.address,
+        currency: settings.currency,
+      },
       previousBalance: realBalances.previousBalance,
       currentBalance: realBalances.currentBalance,
       lang,
@@ -199,8 +228,14 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     representatives,
     warehouses,
     invoiceReturns,
-    customerRecord?.phone,
-    customerRecord?.address,
+    customerRecord,
+    supplierRecord,
+    settings.companyName,
+    settings.companySubtitle,
+    settings.phone1,
+    settings.phone2,
+    settings.address,
+    settings.currency,
     realBalances.previousBalance,
     realBalances.currentBalance,
     lang,

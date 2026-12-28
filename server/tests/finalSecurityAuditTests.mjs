@@ -290,6 +290,11 @@ async function runFullModeAudit(modeName) {
       });
       assert.equal(cb1Res.status, 201);
       cashboxId = cb1Res.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId, amount: 50000, date: '2026-11-20', category: 'إيداع فعلي لتمويل اختبار التدقيق' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       const cb2Res = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
         token: adminToken,
@@ -586,7 +591,7 @@ async function runFullModeAudit(modeName) {
       const adminRep2 = (bootAdmin.json.data.representatives || []).find((r) => r.id === rep2Id);
       assert.ok(adminRep2);
       assert.equal(Number(adminRep2.commissionRate), 7.5);
-      assert.equal(Number(adminRep2.openingBalance), 1000);
+      assert.equal(Number(adminRep2.openingBalance), 0, 'New representative records must not receive an implicit opening balance');
       assert.equal(adminRep2.phone, '01088887777');
     });
 
@@ -1451,7 +1456,7 @@ async function runFullModeAudit(modeName) {
           fullName: 'مندوب المشتريات المخول',
           username: `dup_rep_pur_${modeName}`,
           password: 'Password123!',
-          phone: '01099887766',
+          phone: '01577778891',
           role: 'representative',
         },
       });
@@ -2450,13 +2455,24 @@ async function runFullModeAudit(modeName) {
       assert.equal(getCbBal(cbPending, cashboxId), cb1Start);
       assert.equal(getCbBal(cbPending, cashbox2Id), cb2Start);
 
-      // Rep cannot approve or reject own/other sales return request
-      const repApproveSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/approve`, {
+      // Representative may approve a request tied to their own invoice, but the refund is balance-only.
+      const repOwnSrrRes = await req(baseUrl, 'POST', '/api/invoices/sales-return-requests', {
         token: rep18Token,
-        body: { cashboxId },
+        body: {
+          originalInvoiceId: rep18SaleId,
+          refundType: 'cash',
+          reason: 'اختبار اعتماد المندوب لمرتجع على رصيد العميل فقط',
+          items: [{ productId, quantity: 1, unit: 'زجاجة', unitFactor: 1, unitPrice: 60 }],
+        },
       });
-      assert.equal(repApproveSrr.status, 403);
-      assert.equal(repApproveSrr.json.code, 'FORBIDDEN_APPROVE_RETURN_REQUEST');
+      assert.equal(repOwnSrrRes.status, 201);
+      const repOwnSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${repOwnSrrRes.json.request.id}/approve`, {
+        token: rep18Token,
+        body: { cashboxId: '' },
+      });
+      assert.equal(repOwnSrr.status, 200);
+      assert.equal(repOwnSrr.json.invoiceReturn.refundType, 'balance');
+      assert.ok(!repOwnSrr.json.invoiceReturn.cashboxId, 'Representative approval must never select or affect a cashbox');
 
       const repRejectSrr = await req(baseUrl, 'POST', `/api/invoices/sales-return-requests/${srr1.id}/reject`, {
         token: rep18Token,

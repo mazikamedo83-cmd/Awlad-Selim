@@ -587,6 +587,9 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
         type: r.type,
         originalInvoiceId: r.original_invoice_id,
         originalInvoiceNumber: r.original_invoice_number,
+        relatedDocType: r.related_doc_type || undefined,
+        relatedDocId: r.related_doc_id || undefined,
+        relatedDocNumber: r.related_doc_number || undefined,
         date: isoDateOnly(r.date),
         partyId: r.party_id,
         partyName: r.party_name,
@@ -906,6 +909,9 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
         paymentMethod: e.payment_method || 'cash',
         recipientOrPayer: e.recipient_or_payer || '',
         notes: e.notes || '',
+        relatedDocType: e.related_doc_type || undefined,
+        relatedDocId: e.related_doc_id || undefined,
+        relatedDocNumber: e.related_doc_number || undefined,
         createdBy: e.created_by,
         createdAt: isoTimestamp(e.created_at),
       })),
@@ -4577,6 +4583,227 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === op.id || a.recordId === op.representativeId),
       };
     }
+  }
+
+  if (cleanType === 'expense_income' || cleanType === 'expense' || cleanType === 'income') {
+    if (isRep) return null;
+    const expense = (data.expenseIncomes || []).find((x) =>
+      x.id === cleanId || x.recordNumber === cleanId || x.documentNumber === cleanId || x.number === cleanId
+    );
+    if (!expense) return null;
+    return {
+      docType: 'expense_income',
+      title: `${expense.type === 'income' ? 'سند إيراد' : 'سند مصروف'} رقم ${expense.recordNumber || expense.documentNumber || expense.number || expense.id}`,
+      document: {
+        ...expense,
+        branchName: resolveBranchName(expense.warehouseId, expense.cashboxId),
+        cashboxName: resolveCashboxName(expense.cashboxId, expense.cashboxName),
+        actualDateTime: formatActualDateTimeAr(expense.createdAt, expense.date),
+      },
+      auditTrail: (data.auditLogs || []).filter((a) => a.recordId === expense.id),
+    };
+  }
+
+  if (cleanType === 'custody_expense' || cleanType === 'rep_custody_expense') {
+    let expense = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_expenses WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        expense = {
+          id: row.id,
+          expenseNumber: row.expense_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          category: row.category || '',
+          amount: round2(row.amount || 0),
+          expenseDate: row.expense_date ? String(row.expense_date).slice(0, 10) : '',
+          description: row.description || '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          status: row.status,
+          notes: row.notes || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          requestedByName: row.requested_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      expense = (readJsonDatabase().repCustodyExpenses || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!expense) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || expense.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_expense',
+      title: `مصروف عهدة رقم ${expense.expenseNumber || expense.id}`,
+      document: expense,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === expense.id),
+    };
+  }
+
+  if (cleanType === 'custody_collection' || cleanType === 'rep_custody_collection' || cleanType === 'rep_custody_ledger') {
+    let entry = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_ledger WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        entry = {
+          id: row.id,
+          entryNumber: row.entry_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          entryType: row.entry_type,
+          amount: round2(row.amount || 0),
+          date: row.entry_date ? String(row.entry_date).slice(0, 10) : '',
+          partyName: row.related_customer_name || '',
+          status: row.status,
+          notes: row.notes || '',
+          relatedInvoiceId: row.related_invoice_id || undefined,
+          relatedInvoiceNumber: row.related_invoice_number || undefined,
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          createdBy: row.created_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      entry = (readJsonDatabase().repCustodyLedger || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!entry) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || entry.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_collection',
+      title: `تحصيل عهدة رقم ${entry.entryNumber || entry.id}`,
+      document: entry,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === entry.id),
+    };
+  }
+
+  if (cleanType === 'custody_settlement' || cleanType === 'rep_custody_settlement') {
+    let settlement = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM rep_custody_settlements WHERE id = $1 LIMIT 1', [cleanId]);
+      const row = result.rows[0];
+      if (row) {
+        settlement = {
+          id: row.id,
+          settlementNumber: row.settlement_number,
+          representativeId: row.representative_id,
+          representativeName: row.representative_name || '',
+          custodyCashboxId: row.custody_cashbox_id,
+          counterpartyCashboxId: row.counterparty_cashbox_id || undefined,
+          settlementType: row.settlement_type,
+          amount: round2(row.amount || 0),
+          settlementDate: row.settlement_date ? String(row.settlement_date).slice(0, 10) : '',
+          relatedDocType: row.related_doc_type || '',
+          relatedDocId: row.related_doc_id || '',
+          relatedDocNumber: row.related_doc_number || '',
+          reason: row.reason || '',
+          notes: row.notes || '',
+          status: row.status,
+          linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+          requestedByName: row.requested_by_name || '',
+          reviewedByName: row.reviewed_by_name || '',
+          createdAt: row.created_at,
+        };
+      }
+    } else {
+      settlement = (readJsonDatabase().repCustodySettlements || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!settlement) return null;
+    const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
+    if (isRep && (!ownRepId || settlement.representativeId !== ownRepId)) return null;
+    return {
+      docType: 'custody_settlement',
+      title: `تسوية عهدة رقم ${settlement.settlementNumber || settlement.id}`,
+      document: settlement,
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === settlement.id),
+    };
+  }
+
+  if (cleanType === 'treasury_transfer' || cleanType === 'cashbox_transfer') {
+    let transfer = null;
+    if (await isPgMode()) {
+      const result = await getPool().query('SELECT * FROM treasury_transfers WHERE id = $1 LIMIT 1', [cleanId]);
+      transfer = result.rows[0] || null;
+    } else {
+      transfer = (readJsonDatabase().treasuryTransfers || []).find((x) => x.id === cleanId) || null;
+    }
+    if (!transfer) return null;
+
+    if (isRep) {
+      let ownRepId = null;
+      if (await isPgMode()) {
+        const ownRepResult = await getPool().query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id]);
+        ownRepId = ownRepResult.rows[0]?.id || null;
+      } else {
+        ownRepId = (readJsonDatabase().representatives || []).find((x) => x.userId === actor.id)?.id || null;
+      }
+      if (!ownRepId) return null;
+      const relatedRep =
+        (transfer.source_rep_id || transfer.sourceRepId) === ownRepId ||
+        (transfer.target_rep_id || transfer.targetRepId) === ownRepId;
+      let ownsCashbox = false;
+      const sourceCashboxId = transfer.source_cashbox_id || transfer.sourceCashboxId;
+      const targetCashboxId = transfer.target_cashbox_id || transfer.targetCashboxId;
+      if (await isPgMode()) {
+        const owned = await getPool().query(
+          `SELECT id FROM cashboxes WHERE id = ANY($1::varchar[]) AND representative_id = $2 AND subtype = 'rep_cashbox'`,
+          [[sourceCashboxId, targetCashboxId].filter(Boolean), ownRepId]
+        );
+        ownsCashbox = owned.rows.length > 0;
+      } else {
+        ownsCashbox = (readJsonDatabase().cashboxes || []).some((x) =>
+          [sourceCashboxId, targetCashboxId].includes(x.id) &&
+          x.representativeId === ownRepId && x.subtype === 'rep_cashbox'
+        );
+      }
+      if (!relatedRep && !ownsCashbox) return null;
+    }
+
+    const mappedTransfer = {
+      id: transfer.id,
+      transferNumber: transfer.transfer_number || transfer.transferNumber,
+      transferType: transfer.transfer_type || transfer.transferType,
+      sourceCashboxId: transfer.source_cashbox_id || transfer.sourceCashboxId,
+      sourceCashboxName: transfer.source_cashbox_name || transfer.sourceCashboxName || '',
+      targetCashboxId: transfer.target_cashbox_id || transfer.targetCashboxId,
+      targetCashboxName: transfer.target_cashbox_name || transfer.targetCashboxName || '',
+      sourceRepId: transfer.source_rep_id || transfer.sourceRepId || undefined,
+      sourceRepName: transfer.source_rep_name || transfer.sourceRepName || '',
+      targetRepId: transfer.target_rep_id || transfer.targetRepId || undefined,
+      targetRepName: transfer.target_rep_name || transfer.targetRepName || '',
+      amount: round2(transfer.amount || 0),
+      feeAmount: round2(transfer.fee_amount || transfer.feeAmount || 0),
+      inTransitAmount: round2(transfer.in_transit_amount || transfer.inTransitAmount || 0),
+      transferDate: transfer.transfer_date || transfer.transferDate || '',
+      status: transfer.status,
+      relatedDocType: transfer.related_doc_type || transfer.relatedDocType || undefined,
+      relatedDocId: transfer.related_doc_id || transfer.relatedDocId || undefined,
+      relatedDocNumber: transfer.related_doc_number || transfer.relatedDocNumber || undefined,
+      notes: transfer.notes || '',
+      createdAt: transfer.created_at || transfer.createdAt,
+      updatedAt: transfer.updated_at || transfer.updatedAt,
+    };
+    return {
+      docType: 'treasury_transfer',
+      title: `تحويل خزينة رقم ${mappedTransfer.transferNumber || mappedTransfer.id}`,
+      document: {
+        ...mappedTransfer,
+        branchName: resolveBranchName(null, mappedTransfer.sourceCashboxId),
+        cashboxName: resolveCashboxName(mappedTransfer.sourceCashboxId, mappedTransfer.sourceCashboxName),
+        actualDateTime: formatActualDateTimeAr(mappedTransfer.createdAt, mappedTransfer.transferDate),
+      },
+      auditTrail: isRep ? [] : (data.auditLogs || []).filter((a) => a.recordId === mappedTransfer.id),
+    };
   }
 
   // Cash transaction / Expense / Payroll / Custody / Stock Movement fallback

@@ -96,6 +96,9 @@ async function run() {
   // 2. Dual invoice build carries totalPieces & itemsCount on both copies
   const bundle = buildDualInvoiceDocuments(uniformInvoice, {
     products: baseProducts as any,
+    customerPhone: '01012345678',
+    customerAddress: 'شارع النيل - الزقازيق',
+    customerRecord: { id: 'c1', name: 'عميل التجزئة الممتاز', phone: '01012345678', address: 'شارع النيل - الزقازيق' },
     previousBalance: 200,
     currentBalance: 330,
     lastThreePricesByProduct: {
@@ -155,9 +158,9 @@ async function run() {
     lang: 'ar',
     printSettings: { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, showLastThreePrices: true },
   });
-  assert.ok(optInRepHtml.includes('INV-OLD-1'), 'Opt-in showLastThreePrices=true renders on Rep copy');
-  assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if flag forced');
-  console.log('  [PASS] 5. showLastThreePrices privacy guard (OFF by default, opt-in Rep-only)');
+  assert.ok(!optInRepHtml.includes('INV-OLD-1'), 'Last 3 customer prices must never appear in invoice preview or print, even when a legacy print flag is enabled');
+  assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if a legacy flag is forced');
+  console.log('  [PASS] 5. Last 3 customer prices remain editor-only and are suppressed from every invoice preview/print copy');
 
   // 6. Advanced designer elements: data-source binding, placements, styling, offsets, and XSS escaping
   const customDesignerSettings: InvoiceCopyPrintSettings = normalizeCopyPrintSettings(
@@ -267,6 +270,116 @@ async function run() {
   const allHiddenGuard = normalizeCopyPrintSettings({ hiddenColumns: [0, 1, 2, 3] }, 'customer');
   assert.ok((allHiddenGuard.hiddenColumns?.length ?? 0) < 4, 'At least 1 column always stays visible');
   console.log('  [PASS] 8. Legacy config normalization & minimum 1 visible column guard');
+
+  // 8b. Built-in section offsets are sanitized, retained, and applied to generated print CSS.
+  const positionedSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    sectionOffsets: {
+      header: { x: 18, y: -12 },
+      meta: { x: -24, y: 30 },
+      table: { x: 36, y: 42 },
+      totals: { x: -18, y: 54 },
+      footer: { x: 12, y: -24 },
+    },
+  }, 'customer');
+  assert.deepEqual(positionedSettings.sectionOffsets?.table, { x: 36, y: 42 });
+  const positionedHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: positionedSettings,
+  });
+  assert.ok(positionedHtml.includes('transform: translate(18px, -12px)'), 'Header offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(-24px, 30px)'), 'Meta offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(36px, 42px)'), 'Items table offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(-18px, 54px)'), 'Totals offset must reach print CSS');
+  assert.ok(positionedHtml.includes('transform: translate(12px, -24px)'), 'Footer offset must reach print CSS');
+  const clampedSectionOffsets = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    sectionOffsets: { table: { x: 999, y: -999 } },
+  }, 'customer');
+  assert.deepEqual(clampedSectionOffsets.sectionOffsets?.table, { x: 120, y: -180 });
+  console.log('  [PASS] 8b. Built-in invoice section positions persist, clamp safely, and reach print CSS');
+
+  // 8c. Core customer fields can be hidden independently without deleting customer records.
+  const hiddenCustomerFields = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    hiddenFields: ['customerName', 'customerPhone', 'invoiceDate', 'invoiceNumber', 'repName', 'saleChannelLabel', 'paymentTypeLabel'],
+  }, 'customer');
+  assert.deepEqual(hiddenCustomerFields.hiddenFields, ['customerName', 'customerPhone', 'invoiceDate', 'invoiceNumber', 'repName', 'saleChannelLabel', 'paymentTypeLabel']);
+  const hiddenCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: hiddenCustomerFields,
+  });
+  assert.ok(!hiddenCustomerHtml.includes('data-field="customerName"'), 'Hidden customer name must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="customerPhone"'), 'Hidden customer phone must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceDate"'), 'Hidden invoice date must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="invoiceNumber"'), 'Hidden invoice number must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="repName"'), 'Hidden representative name must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="saleChannelLabel"'), 'Hidden sale channel must not print');
+  assert.ok(!hiddenCustomerHtml.includes('data-field="paymentTypeLabel"'), 'Hidden payment method must not print');
+  console.log('  [PASS] 8c. Customer name, phone, and invoice date visibility are independently configurable');
+
+  // 8d. A newly added custom field can bind directly to the live customer record context.
+  const customerBoundFieldSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    customElements: [{
+      id: 'customer-record-name',
+      type: 'field',
+      label: 'العميل المرتبط',
+      dataSource: 'customerName',
+      placement: 'meta',
+      visible: true,
+    }],
+  }, 'customer');
+  const customerBoundFieldHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customerBoundFieldSettings,
+  });
+  assert.ok(customerBoundFieldHtml.includes('العميل المرتبط: عميل التجزئة الممتاز'), 'Custom field must resolve the selected customer record value');
+  console.log('  [PASS] 8d. Custom invoice field resolves its selected customer data binding');
+
+  // 8e. Customer record fields (name/phone/address) resolve from the invoice's selected customer.
+  const customerRecordBindingSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    customElements: [
+      { id: 'bind-name', type: 'field', label: 'اسم السجل', dataSource: 'customerName', placement: 'meta', visible: true },
+      { id: 'bind-phone', type: 'field', label: 'هاتف السجل', dataSource: 'customerPhone', placement: 'meta', visible: true },
+      { id: 'bind-address', type: 'field', label: 'عنوان السجل', dataSource: 'customerAddress', placement: 'meta', visible: true },
+    ],
+  }, 'customer');
+  const customerRecordBindingHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customerRecordBindingSettings,
+  });
+  assert.ok(customerRecordBindingHtml.includes('اسم السجل: عميل التجزئة الممتاز'), 'Customer name binding uses the selected customer record');
+  assert.ok(customerRecordBindingHtml.includes('هاتف السجل: 01012345678'), 'Customer phone binding uses the selected customer record');
+  assert.ok(customerRecordBindingHtml.includes('عنوان السجل: شارع النيل - الزقازيق'), 'Customer address binding uses the selected customer record');
+  console.log('  [PASS] 8e. Customer name, phone and address bindings resolve from the selected customer');
+
+  // 8f. Column headings are editable and hidden totals/notes/address are omitted from actual print HTML.
+  const customizedRepSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_REP_PRINT_SETTINGS,
+    columnLabels: ['تسلسل', 'اسم الصنف الجديد', 'التصنيف', 'عدد العبوات', 'وحدة البيع', 'سعر العبوة', 'قيمة السطر'],
+    hiddenFields: ['customerAddress', 'subtotal', 'paidAmount', 'notes', 'warehouseName'],
+  }, 'rep');
+  const customizedRepHtml = buildRepPreparationHtml(bundle.repInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customizedRepSettings,
+  });
+  assert.ok(customizedRepHtml.includes('اسم الصنف الجديد'), 'Custom table heading is printed');
+  assert.ok(!customizedRepHtml.includes('data-field="subtotal"'), 'Hidden subtotal is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="paidAmount"'), 'Hidden paid amount is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="customerAddress"'), 'Hidden customer address is omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="notes"'), 'Hidden invoice notes are omitted');
+  assert.ok(!customizedRepHtml.includes('data-field="warehouseName"'), 'Hidden warehouse is omitted');
+  const customizedCustomerSettings = normalizeCopyPrintSettings({
+    ...DEFAULT_CUSTOMER_PRINT_SETTINGS,
+    columnLabels: ['اسم المجموعة', 'الكمية الإجمالية', 'وحدة الصنف', 'القيمة النهائية'],
+    hiddenFields: ['grandTotal', 'previousBalance', 'remainingAmount', 'currentBalance'],
+  }, 'customer');
+  const customizedCustomerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, company, {
+    format: 'a4', lang: 'ar', printSettings: customizedCustomerSettings,
+  });
+  assert.ok(customizedCustomerHtml.includes('اسم المجموعة'), 'Customer column heading is editable');
+  assert.ok(!customizedCustomerHtml.includes('data-field="grandTotal"'), 'Hidden customer grand total is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="previousBalance"'), 'Hidden previous balance is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="remainingAmount"'), 'Hidden remaining amount is omitted');
+  assert.ok(!customizedCustomerHtml.includes('data-field="currentBalance"'), 'Hidden current balance is omitted');
+  console.log('  [PASS] 8f. Custom column labels and per-copy field visibility reach generated print HTML');
 
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
   const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');

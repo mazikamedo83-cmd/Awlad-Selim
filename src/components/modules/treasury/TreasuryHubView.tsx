@@ -78,6 +78,62 @@ const TRANSFER_TYPE_LABELS: Record<TreasuryTransferType, string> = {
   rep_to_rep: 'تحويل بين مندوبين',
   branch_to_branch: 'تحويل بين فروع',
 };
+type RelatedDocumentPatch = {
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
+};
+
+function RelatedDocumentFields({
+  relatedDocType = '',
+  relatedDocId = '',
+  relatedDocNumber = '',
+  onChange,
+}: {
+  relatedDocType?: string;
+  relatedDocId?: string;
+  relatedDocNumber?: string;
+  onChange: (patch: RelatedDocumentPatch) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 space-y-2">
+      <div className="text-xs font-black text-indigo-900">ربط بالمستند الأصلي (اختياري)</div>
+      <select
+        value={relatedDocType}
+        onChange={(e) => onChange({ relatedDocType: e.target.value })}
+        className="w-full px-3 py-2 border rounded-xl text-sm bg-white"
+      >
+        <option value="">بدون مستند مرتبط</option>
+        <option value="sales">فاتورة مبيعات</option>
+        <option value="purchase">فاتورة مشتريات</option>
+        <option value="sales_return">مرتجع مبيعات</option>
+        <option value="purchase_return">مرتجع مشتريات</option>
+        <option value="expense_income">مصروف / إيراد</option>
+        <option value="invoice_payment">سند سداد فاتورة</option>
+        <option value="custody_expense">مصروف عهدة</option>
+        <option value="custody_collection">تحصيل عهدة</option>
+        <option value="financial_transaction">حركة خزينة</option>
+        <option value="treasury_transfer">تحويل خزينة</option>
+        <option value="rep_transfer">تحويل مندوب</option>
+      </select>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input
+          value={relatedDocId}
+          onChange={(e) => onChange({ relatedDocId: e.target.value })}
+          placeholder="معرف المستند الأصلي"
+          className="w-full px-3 py-2 border rounded-xl text-sm font-mono bg-white"
+        />
+        <input
+          value={relatedDocNumber}
+          onChange={(e) => onChange({ relatedDocNumber: e.target.value })}
+          placeholder="رقم المستند الأصلي"
+          className="w-full px-3 py-2 border rounded-xl text-sm bg-white"
+        />
+      </div>
+    </div>
+  );
+}
+
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   draft: { label: 'مسودة', cls: 'bg-slate-100 text-slate-700' },
@@ -183,7 +239,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     name: '',
     subtype: 'sub_cashbox' as TreasuryAccountSubtype,
     accountNumber: '',
-    openingBalance: '0',
     responsibleUserName: '',
     notes: '',
     isPrimary: false,
@@ -201,6 +256,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     feeAmount: '0',
     transferDate: todayStr(),
     notes: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
     attachmentName: '',
     sendNow: true,
     confirmImmediately: false,
@@ -224,6 +282,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     amount: '',
     transferDate: todayStr(),
     notes: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
     confirmImmediately: true,
   });
 
@@ -234,6 +295,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     amount: '',
     collectionDate: todayStr(),
     notes: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
   });
 
   const [depositModalOpen, setDepositModalOpen] = useState(false);
@@ -243,6 +307,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     amount: '',
     transferDate: todayStr(),
     notes: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
     confirmImmediately: false,
   });
 
@@ -254,6 +321,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     expenseDate: todayStr(),
     description: '',
     attachmentName: '',
+    relatedDocType: '',
+    relatedDocId: '',
+    relatedDocNumber: '',
   });
 
   const [settlementModalOpen, setSettlementModalOpen] = useState(false);
@@ -264,6 +334,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
     amount: '',
     settlementDate: todayStr(),
     relatedDocNumber: '',
+    relatedDocType: '',
+    relatedDocId: '',
     reason: '',
   });
 
@@ -452,7 +524,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           name: accForm.name,
           subtype: accForm.subtype,
           accountNumber: accForm.accountNumber,
-          openingBalance: Number(accForm.openingBalance || 0),
           responsibleUserName: accForm.responsibleUserName,
           notes: accForm.notes,
           isPrimary: accForm.isPrimary,
@@ -805,7 +876,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     name: '',
                     subtype: 'sub_cashbox',
                     accountNumber: '',
-                    openingBalance: '0',
                     responsibleUserName: '',
                     notes: '',
                     isPrimary: !primaryAccount,
@@ -865,7 +935,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                   <th className="p-3">التصنيف</th>
                   <th className="p-3">رقم الحساب</th>
                   <th className="p-3">المسؤول</th>
-                  <th className="p-3">الرصيد الافتتاحي</th>
                   <th className="p-3">الرصيد الحالي</th>
                   <th className="p-3">الحالة</th>
                   <th className="p-3">إجراءات</th>
@@ -901,7 +970,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       <td className="p-3 text-slate-600">{SUBTYPE_LABELS[acc.subtype] || acc.subtype}</td>
                       <td className="p-3 font-mono text-xs text-slate-500">{acc.accountNumber || '-'}</td>
                       <td className="p-3 text-slate-600">{acc.responsibleUserName || '-'}</td>
-                      <td className="p-3">{fmtMoney(acc.openingBalance)}</td>
                       <td className="p-3 font-bold text-slate-900">{fmtMoney(acc.currentBalance)}</td>
                       <td className="p-3">
                         <span
@@ -947,7 +1015,6 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                                     name: acc.name,
                                     subtype: acc.subtype === 'in_transit' ? 'sub_cashbox' : acc.subtype,
                                     accountNumber: acc.accountNumber || '',
-                                    openingBalance: String(acc.openingBalance),
                                     responsibleUserName: acc.responsibleUserName || '',
                                     notes: acc.notes || '',
                                     isPrimary: Boolean(acc.isPrimary),
@@ -1042,6 +1109,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       feeAmount: '0',
                       transferDate: todayStr(),
                       notes: '',
+                      relatedDocType: '',
+                      relatedDocId: '',
+                      relatedDocNumber: '',
                       attachmentName: '',
                       sendNow: true,
                       confirmImmediately: false,
@@ -1182,6 +1252,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                       amount: '',
                       transferDate: todayStr(),
                       notes: '',
+                      relatedDocType: '',
+                      relatedDocId: '',
+                      relatedDocNumber: '',
                       confirmImmediately: canConfirmReceipt,
                     });
                     setHandoverModalOpen(true);
@@ -1199,6 +1272,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     amount: '',
                     collectionDate: todayStr(),
                     notes: '',
+                    relatedDocType: '',
+                    relatedDocId: '',
+                    relatedDocNumber: '',
                   });
                   setCollectionModalOpen(true);
                 }}
@@ -1214,6 +1290,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     amount: '',
                     transferDate: todayStr(),
                     notes: '',
+                    relatedDocType: '',
+                    relatedDocId: '',
+                    relatedDocNumber: '',
                     confirmImmediately: false,
                   });
                   setDepositModalOpen(true);
@@ -1231,6 +1310,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     expenseDate: todayStr(),
                     description: '',
                     attachmentName: '',
+                    relatedDocType: '',
+                    relatedDocId: '',
+                    relatedDocNumber: '',
                   });
                   setExpenseModalOpen(true);
                 }}
@@ -1247,6 +1329,8 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                     amount: '',
                     settlementDate: todayStr(),
                     relatedDocNumber: '',
+                    relatedDocType: '',
+                    relatedDocId: '',
                     reason: '',
                   });
                   setSettlementModalOpen(true);
@@ -1910,7 +1994,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </select>
           <input value={accForm.accountNumber} onChange={(e) => setAccForm({ ...accForm, accountNumber: e.target.value })} placeholder="رقم الحساب البنكي / المحفظة (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
           {!editingAccount && (
-            <input type="number" step="0.01" min="0" value={accForm.openingBalance} onChange={(e) => setAccForm({ ...accForm, openingBalance: e.target.value })} placeholder="الرصيد الافتتاحي" className="w-full px-3 py-2 border rounded-xl text-sm" />
+            <p className="text-xs text-slate-500 bg-slate-50 border rounded-xl p-3">تبدأ الخزنة برصيد صفر. أضف الأموال لاحقًا من خلال حركة إيداع مسجلة.</p>
           )}
           <input value={accForm.responsibleUserName} onChange={(e) => setAccForm({ ...accForm, responsibleUserName: e.target.value })} placeholder="اسم المسؤول عن الخزينة" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <textarea value={accForm.notes} onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
@@ -1967,6 +2051,9 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
                         feeAmount: '0',
                         transferDate: todayStr(),
                         notes: `تصفية رصيد الخزينة «${src.name}» قبل الأرشفة`,
+                        relatedDocType: '',
+                        relatedDocId: '',
+                        relatedDocNumber: '',
                         attachmentName: '',
                         sendNow: true,
                         confirmImmediately: canConfirmReceipt,
@@ -2033,6 +2120,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             <input type="date" value={trfForm.transferDate} onChange={(e) => setTrfForm({ ...trfForm, transferDate: e.target.value })} className="px-3 py-2 border rounded-xl text-sm" />
           </div>
           <input value={trfForm.attachmentName} onChange={(e) => setTrfForm({ ...trfForm, attachmentName: e.target.value })} placeholder="اسم / مرجع المرفق (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={trfForm.relatedDocType} relatedDocId={trfForm.relatedDocId} relatedDocNumber={trfForm.relatedDocNumber} onChange={(patch) => setTrfForm({ ...trfForm, ...patch })} />
           <textarea value={trfForm.notes} onChange={(e) => setTrfForm({ ...trfForm, notes: e.target.value })} placeholder="ملاحظات التحويل" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <div className="flex flex-wrap gap-4 text-xs">
             <label className="flex items-center gap-1.5 cursor-pointer">
@@ -2062,6 +2150,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </select>
           <input required type="number" step="0.01" min="0.01" value={handoverForm.amount} onChange={(e) => setHandoverForm({ ...handoverForm, amount: e.target.value })} placeholder="مبلغ العهدة" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <input type="date" value={handoverForm.transferDate} onChange={(e) => setHandoverForm({ ...handoverForm, transferDate: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={handoverForm.relatedDocType} relatedDocId={handoverForm.relatedDocId} relatedDocNumber={handoverForm.relatedDocNumber} onChange={(patch) => setHandoverForm({ ...handoverForm, ...patch })} />
           <textarea value={handoverForm.notes} onChange={(e) => setHandoverForm({ ...handoverForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer">تسليم العهدة</button>
         </form>
@@ -2079,6 +2168,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </select>
           <input required type="number" step="0.01" min="0.01" value={collectionForm.amount} onChange={(e) => setCollectionForm({ ...collectionForm, amount: e.target.value })} placeholder="مبلغ التحصيل" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <input type="date" value={collectionForm.collectionDate} onChange={(e) => setCollectionForm({ ...collectionForm, collectionDate: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={collectionForm.relatedDocType} relatedDocId={collectionForm.relatedDocId} relatedDocNumber={collectionForm.relatedDocNumber} onChange={(patch) => setCollectionForm({ ...collectionForm, ...patch })} />
           <textarea value={collectionForm.notes} onChange={(e) => setCollectionForm({ ...collectionForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-semibold cursor-pointer">تسجيل التحصيل</button>
         </form>
@@ -2096,6 +2186,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           </select>
           <input required type="number" step="0.01" min="0.01" value={depositForm.amount} onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })} placeholder="مبلغ التوريد" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <input type="date" value={depositForm.transferDate} onChange={(e) => setDepositForm({ ...depositForm, transferDate: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={depositForm.relatedDocType} relatedDocId={depositForm.relatedDocId} relatedDocNumber={depositForm.relatedDocNumber} onChange={(patch) => setDepositForm({ ...depositForm, ...patch })} />
           <textarea value={depositForm.notes} onChange={(e) => setDepositForm({ ...depositForm, notes: e.target.value })} placeholder="ملاحظات" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer">إرسال التوريد</button>
         </form>
@@ -2110,6 +2201,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
           <input required value={expenseForm.category} onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })} placeholder="بند المصروف" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <input required type="number" step="0.01" min="0.01" value={expenseForm.amount} onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })} placeholder="المبلغ" className="w-full px-3 py-2 border rounded-xl text-sm" />
           <input type="date" value={expenseForm.expenseDate} onChange={(e) => setExpenseForm({ ...expenseForm, expenseDate: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={expenseForm.relatedDocType} relatedDocId={expenseForm.relatedDocId} relatedDocNumber={expenseForm.relatedDocNumber} onChange={(patch) => setExpenseForm({ ...expenseForm, ...patch })} />
           <textarea value={expenseForm.description} onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })} placeholder="وصف المصروف" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-semibold cursor-pointer">إرسال للاعتماد</button>
         </form>
@@ -2134,7 +2226,7 @@ export const TreasuryHubView: React.FC<TreasuryHubViewProps> = ({ initialTab = '
             </select>
           )}
           <input required type="number" step="0.01" min="0.01" value={settlementForm.amount} onChange={(e) => setSettlementForm({ ...settlementForm, amount: e.target.value })} placeholder="المبلغ" className="w-full px-3 py-2 border rounded-xl text-sm" />
-          <input value={settlementForm.relatedDocNumber} onChange={(e) => setSettlementForm({ ...settlementForm, relatedDocNumber: e.target.value })} placeholder="رقم المستند الأصلي (اختياري)" className="w-full px-3 py-2 border rounded-xl text-sm" />
+          <RelatedDocumentFields relatedDocType={settlementForm.relatedDocType} relatedDocId={settlementForm.relatedDocId} relatedDocNumber={settlementForm.relatedDocNumber} onChange={(patch) => setSettlementForm({ ...settlementForm, ...patch })} />
           <textarea value={settlementForm.reason} onChange={(e) => setSettlementForm({ ...settlementForm, reason: e.target.value })} placeholder="سبب التسوية" className="w-full px-3 py-2 border rounded-xl text-sm" rows={2} />
           <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold cursor-pointer">حفظ الطلب للاعتماد</button>
         </form>

@@ -407,6 +407,8 @@ async function runModeSuite(modeLabel, pgPool = null) {
       });
       assert.equal(bundleRes.status, 201);
       const bundleId = bundleRes.json.offer.id;
+      assert.equal(bundleRes.json.offer.allowRepeat, false, 'Bundle repetition must default to disabled');
+      assert.equal(bundleRes.json.offer.maxRepeatsPerInvoice, 1, 'Default bundle cap must be one set');
 
       // Also add a 10% p1 single offer to prove bundled quantities of p1 are NOT double discounted
       const extraP1Offer = await req(baseUrl, 'POST', '/api/marketing/offers', {
@@ -444,8 +446,56 @@ async function runModeSuite(modeLabel, pgPool = null) {
       assert.equal(prev.json.preview.offerDiscountTotal, 33.8); // 26 + 7.8
       assert.equal(prev.json.preview.grandTotal, 220.2);
 
-      await req(baseUrl, 'DELETE', `/api/marketing/offers/${bundleId}`, { token: adminToken });
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${extraP1Offer.json.offer.id}`, { token: adminToken });
+
+      // One bundle set is applied; leftover quantity uses the 5-unit tier price (75), not historical unit price (78).
+      const defaultSingleSet = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 5 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 2 },
+          ],
+        },
+      });
+      assert.equal(defaultSingleSet.status, 200);
+      assert.equal(defaultSingleSet.json.preview.grandTotal, 395);
+
+      // Admin may explicitly allow repetition and cap it at two sets per invoice.
+      const repeatUpdate = await req(baseUrl, 'PUT', `/api/marketing/offers/${bundleId}`, {
+        token: adminToken,
+        body: { allowRepeat: true, maxRepeatsPerInvoice: 2 },
+      });
+      assert.ok([200, 201].includes(repeatUpdate.status), JSON.stringify(repeatUpdate.json));
+      assert.equal(repeatUpdate.json.offer?.allowRepeat, true, 'Admin repeat opt-in must persist on the saved bundle');
+      assert.equal(repeatUpdate.json.offer?.maxRepeatsPerInvoice, 2, 'Saved bundle repeat cap must be two');
+
+      const twoSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 5 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 2 },
+          ],
+        },
+      });
+      assert.equal(twoSets.status, 200);
+      assert.equal(twoSets.json.preview.grandTotal, 375, 'Two 150 EGP bundle sets plus the one remaining p1 unit at its 75 EGP tier price must be charged');
+
+      const cappedSets = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenWholesale,
+        body: {
+          items: [
+            { productId: p1.id, unit: 'قطعة', quantity: 8 },
+            { productId: p2.id, unit: 'زجاجة', quantity: 4 },
+          ],
+        },
+      });
+      assert.equal(cappedSets.status, 200);
+      // Two 150 EGP bundle sets plus four leftover p1 units at the applicable 75 EGP tier and two p2 units at 20 EGP each = 640.
+      assert.equal(cappedSets.json.preview.grandTotal, 640, 'Two bundle sets plus all remaining quantities must use their applicable tier prices');
+
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${bundleId}`, { token: adminToken });
     });
 
     await test('3. Buy X Get Y free gift creates separate isFreeGift row, validates total stock (paid + gift), and deducts stock once with COGS', async () => {
@@ -727,7 +777,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
           discountType: 'percent',
           discountValue: 20,
           saleChannel: 'retail',
-          conflictPolicy: 'highest_discount',
+          conflictPolicy: 'highest_priority',
           priority: 1,
           targetProductIds: [p1.id],
           isActive: true,
@@ -791,6 +841,48 @@ async function runModeSuite(modeLabel, pgPool = null) {
 
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${s1.json.offer.id}`, { token: adminToken });
       await req(baseUrl, 'DELETE', `/api/marketing/offers/${s2.json.offer.id}`, { token: adminToken });
+
+      // Legacy rows may still carry conflict_policy=allow_stacking, but stacking must remain opt-in.
+      const legacyStackA = await req(baseUrl, 'POST', '/api/marketing/offers', {
+        token: adminToken,
+        body: {
+          title: 'سياسة تراكم قديمة 10%',
+          offerType: 'single_product',
+          discountType: 'percent',
+          discountValue: 10,
+          saleChannel: 'retail',
+          allowStacking: false,
+          conflictPolicy: 'allow_stacking',
+          targetProductIds: [p1.id],
+          isActive: true,
+          isPublished: true,
+          status: 'published',
+        },
+      });
+      const legacyStackB = await req(baseUrl, 'POST', '/api/marketing/offers', {
+        token: adminToken,
+        body: {
+          title: 'سياسة تراكم قديمة 5 جنيه',
+          offerType: 'single_product',
+          discountType: 'fixed_amount',
+          discountValue: 5,
+          saleChannel: 'retail',
+          allowStacking: false,
+          conflictPolicy: 'allow_stacking',
+          targetProductIds: [p1.id],
+          isActive: true,
+          isPublished: true,
+          status: 'published',
+        },
+      });
+      const legacyStackPreview = await req(baseUrl, 'POST', '/api/marketing/preview-cart', {
+        token: tokenRetail,
+        body: { items: [{ productId: p1.id, unit: 'قطعة', quantity: 1 }] },
+      });
+      assert.equal(legacyStackPreview.json.preview.grandTotal, 90, 'Legacy conflict policy must not stack when explicit opt-in is false');
+      assert.equal(legacyStackPreview.json.preview.appliedOfferIds.length, 1, 'Only the best single discount may apply without explicit opt-in');
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${legacyStackA.json.offer.id}`, { token: adminToken });
+      await req(baseUrl, 'DELETE', `/api/marketing/offers/${legacyStackB.json.offer.id}`, { token: adminToken });
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));

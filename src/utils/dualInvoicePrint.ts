@@ -19,11 +19,14 @@ export type InvoiceDesignerDataSource =
   | 'customerPhone'
   | 'customerAddress'
   | 'repName'
+  | 'issuedBy'
+  | 'warehouseName'
   | 'invoiceNumber'
   | 'invoiceDate'
   | 'invoiceTime'
   | 'saleChannelLabel'
   | 'paymentTypeLabel'
+  | 'statusLabel'
   | 'itemsCount'
   | 'totalPieces'
   | 'subtotal'
@@ -37,6 +40,8 @@ export type InvoiceDesignerDataSource =
   | 'companyPhones'
   | 'companyAddress'
   | 'notes';
+
+export type InvoiceDesignerBindableDataSource = Exclude<InvoiceDesignerDataSource, 'none'>;
 
 export type InvoiceDesignerPlacement = 'header' | 'meta' | 'after_table' | 'totals' | 'footer';
 
@@ -57,11 +62,14 @@ export const INVOICE_DESIGNER_DATA_SOURCES: Array<{
   { value: 'customerPhone', labelAr: 'هاتف العميل', labelEn: 'Customer Phone' },
   { value: 'customerAddress', labelAr: 'عنوان العميل', labelEn: 'Customer Address' },
   { value: 'repName', labelAr: 'اسم المندوب', labelEn: 'Representative Name' },
+  { value: 'issuedBy', labelAr: 'اسم المستخدم', labelEn: 'Issued By' },
+  { value: 'warehouseName', labelAr: 'المخزن', labelEn: 'Warehouse' }, 
   { value: 'invoiceNumber', labelAr: 'رقم الفاتورة', labelEn: 'Invoice Number' },
   { value: 'invoiceDate', labelAr: 'تاريخ الفاتورة', labelEn: 'Invoice Date' },
   { value: 'invoiceTime', labelAr: 'وقت الإصدار', labelEn: 'Issue Time' },
   { value: 'saleChannelLabel', labelAr: 'نوع البيع (جملة/قطاعي)', labelEn: 'Sale Channel' },
   { value: 'paymentTypeLabel', labelAr: 'طريقة الدفع', labelEn: 'Payment Method' },
+  { value: 'statusLabel', labelAr: 'حالة الفاتورة', labelEn: 'Invoice Status' },
   { value: 'itemsCount', labelAr: 'عدد الأصناف (السطور)', labelEn: 'Line Items Count' },
   { value: 'totalPieces', labelAr: 'إجمالي عدد القطع', labelEn: 'Total Pieces Count' },
   { value: 'subtotal', labelAr: 'الإجمالي قبل الخصم', labelEn: 'Subtotal' },
@@ -89,6 +97,9 @@ export const INVOICE_DESIGNER_PLACEMENTS: Array<{
   { value: 'footer', labelAr: 'التذييل', labelEn: 'Footer' },
 ];
 
+export type InvoiceLayoutSection = 'header' | 'meta' | 'table' | 'totals' | 'footer';
+export interface InvoiceSectionOffset { x: number; y: number; }
+
 export interface InvoiceCopyPrintSettings {
   marginTopMm: number;
   marginBottomMm: number;
@@ -106,6 +117,7 @@ export interface InvoiceCopyPrintSettings {
   tableToTotalsSpacingPx: number;
   columnWidthsPct: number[];
   columnOrder?: number[];
+  columnLabels?: string[];
   hiddenColumns?: number[];
   textAlign: 'right' | 'center' | 'left';
   numberAlign: 'right' | 'center' | 'left';
@@ -113,7 +125,9 @@ export interface InvoiceCopyPrintSettings {
   logoSizePx: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
+  hiddenFields?: InvoiceDesignerBindableDataSource[];
   customElements?: InvoiceDesignerElement[];
+  sectionOffsets?: Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>;
   sectionOrder?: string[];
   paperLayouts?: Partial<Record<DualPrintFormat, Partial<Omit<InvoiceCopyPrintSettings, 'paperLayouts'>>>>;
 }
@@ -125,6 +139,8 @@ export interface InvoiceDesignerElement {
   text?: string;
   imageUrl?: string;
   dataSource?: InvoiceDesignerDataSource;
+  /** Custom entity binding, e.g. customers.phone or invoices.invoiceNumber. */
+  customDataPath?: string;
   placement?: InvoiceDesignerPlacement;
   align?: 'right' | 'center' | 'left';
   fontFamily?: string;
@@ -420,6 +436,7 @@ export function normalizeCopyPrintSettings(
     tableToTotalsSpacingPx: clamp(raw?.tableToTotalsSpacingPx, 0, 36, base.tableToTotalsSpacingPx),
     columnWidthsPct: normalizedCols,
     columnOrder: normalizeColOrder(raw?.columnOrder),
+    columnLabels: Array.isArray(raw?.columnLabels) ? raw.columnLabels.slice(0, role === 'rep' ? 7 : 4).map((value) => String(value ?? '').trim().slice(0, 40)) : undefined,
     hiddenColumns: normalizeHiddenCols(raw?.hiddenColumns),
     textAlign: validAlign(raw?.textAlign, base.textAlign),
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
@@ -427,6 +444,21 @@ export function normalizeCopyPrintSettings(
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     showLastThreePrices: raw?.showLastThreePrices === true,
+    hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key))))) : [],
+    sectionOffsets: (() => {
+      const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
+      const keys: InvoiceLayoutSection[] = ['header', 'meta', 'table', 'totals', 'footer'];
+      return keys.reduce<Partial<Record<InvoiceLayoutSection, InvoiceSectionOffset>>>((result, key) => {
+        const offset = source[key];
+        if (offset && typeof offset === 'object') {
+          result[key] = {
+            x: clamp(offset.x, -120, 120, 0),
+            y: clamp(offset.y, -180, 180, 0),
+          };
+        }
+        return result;
+      }, {});
+    })(),
     customElements: Array.isArray(raw?.customElements)
       ? raw!.customElements
           .filter((el): el is InvoiceDesignerElement =>
@@ -441,6 +473,9 @@ export function normalizeCopyPrintSettings(
             dataSource: VALID_DATA_SOURCES.has(String(el.dataSource || 'none'))
               ? (String(el.dataSource || 'none') as InvoiceDesignerDataSource)
               : 'none',
+            customDataPath: /^[a-z][a-z0-9_]{0,39}\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || ''))
+              ? String(el.customDataPath).slice(0, 100)
+              : undefined,
             placement: VALID_PLACEMENTS.has(String(el.placement || 'after_table'))
               ? (String(el.placement || 'after_table') as InvoiceDesignerPlacement)
               : 'after_table',
@@ -487,7 +522,7 @@ export function sanitizeDesignerImageUrl(url: string | undefined): string {
   return '';
 }
 
-export type InvoiceDesignerDataContext = Partial<Record<Exclude<InvoiceDesignerDataSource, 'none'>, string>>;
+export type InvoiceDesignerDataContext = Partial<Record<Exclude<InvoiceDesignerDataSource, 'none'>, string>> & Record<string, string | undefined>;
 
 export function buildDesignerDataContext(
   doc: {
@@ -495,11 +530,14 @@ export function buildDesignerDataContext(
     customerPhone?: string;
     customerAddress?: string;
     representativeName?: string;
+    issuedBy?: string;
+    warehouseName?: string;
     invoiceNumber?: string;
     date?: string;
     issueTime?: string;
     saleChannelLabel?: string;
     paymentTypeLabel?: string;
+    statusLabel?: string;
     itemsCount?: number;
     totalPieces?: number;
     subtotal?: number;
@@ -511,6 +549,7 @@ export function buildDesignerDataContext(
     currentBalance?: number;
     notes?: string;
     currencyLabel?: string;
+    customEntities?: Record<string, Record<string, unknown>>;
   },
   company?: {
     companyName?: string;
@@ -521,16 +560,19 @@ export function buildDesignerDataContext(
 ): InvoiceDesignerDataContext {
   const cur = doc.currencyLabel || (lang === 'en' ? 'EGP' : 'ج.م');
   const pieceWord = lang === 'en' ? 'pcs' : 'قطعة';
-  return {
+  const result: InvoiceDesignerDataContext = {
     customerName: String(doc.customerName || ''),
     customerPhone: String(doc.customerPhone || ''),
     customerAddress: String(doc.customerAddress || ''),
     repName: String(doc.representativeName || ''),
+    issuedBy: String(doc.issuedBy || ''),
+    warehouseName: String(doc.warehouseName || ''),
     invoiceNumber: String(doc.invoiceNumber || ''),
     invoiceDate: String(doc.date || ''),
     invoiceTime: String(doc.issueTime || ''),
     saleChannelLabel: String(doc.saleChannelLabel || ''),
     paymentTypeLabel: String(doc.paymentTypeLabel || ''),
+    statusLabel: String(doc.statusLabel || ''),
     itemsCount: doc.itemsCount !== undefined ? String(doc.itemsCount) : '',
     totalPieces: doc.totalPieces !== undefined ? `${formatTotalPiecesValue(doc.totalPieces)} ${pieceWord}` : '',
     subtotal: doc.subtotal !== undefined ? `${Number(doc.subtotal).toFixed(2)} ${cur}` : '',
@@ -545,6 +587,30 @@ export function buildDesignerDataContext(
     companyAddress: String(company?.companyAddress || ''),
     notes: String(doc.notes || ''),
   };
+  // Designer bindings are intentionally allowlisted: custom labels may read known
+  // business fields, but must never expose arbitrary record properties or secrets.
+  const allowedEntityFields: Record<string, ReadonlySet<string>> = {
+    customers: new Set(['id', 'code', 'name', 'phone', 'phone2', 'address', 'city', 'area', 'routeName', 'balance', 'previousBalance', 'currentBalance']),
+    suppliers: new Set(['id', 'code', 'name', 'phone', 'phone2', 'address', 'balance']),
+    invoices: new Set(['id', 'invoiceNumber', 'date', 'type', 'status', 'customerName', 'customerPhone', 'supplierName', 'representativeName', 'warehouseName', 'subtotal', 'discount', 'discountTotal', 'grandTotal', 'paidAmount', 'remainingAmount', 'notes']),
+    representatives: new Set(['id', 'code', 'name', 'phone', 'address']),
+    warehouses: new Set(['id', 'code', 'name', 'address']),
+    company: new Set(['companyName', 'companyPhones', 'companyAddress', 'address', 'phone1', 'phone2']),
+  };
+  const entities = (doc as { customEntities?: Record<string, Record<string, unknown>> }).customEntities;
+  if (entities && typeof entities === 'object' && !Array.isArray(entities)) {
+    for (const [entityName, entity] of Object.entries(entities)) {
+      const allowedFields = allowedEntityFields[entityName];
+      if (!allowedFields || !entity || typeof entity !== 'object' || Array.isArray(entity)) continue;
+      for (const [fieldName, rawValue] of Object.entries(entity)) {
+        if (!allowedFields.has(fieldName)) continue;
+        if (rawValue === null || rawValue === undefined || ['string', 'number', 'boolean'].includes(typeof rawValue)) {
+          result[`${entityName}.${fieldName}`] = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 export function renderDesignerElementsHtml(
@@ -584,7 +650,8 @@ export function renderDesignerElementsHtml(
         : '';
       const style = `margin-top:${mt}px;margin-bottom:${mb}px;text-align:${safeAlign};font-size:${Math.max(7, Math.min(26, Number(el.fontSizePx || 10)))}px;font-weight:${el.bold ? '800' : '500'};color:${safeColor};${fontCss}${bgCss}${borderCss}padding:${pad}px ${pad > 0 ? pad + 2 : 0}px;${minHeightCss}${transformCss}word-break:break-word;width:${w}%;margin-inline:auto;`;
 
-      const boundKey = el.dataSource && el.dataSource !== 'none' && VALID_DATA_SOURCES.has(el.dataSource) ? el.dataSource : null;
+      const customPath = /^[a-z][a-z0-9_]{0,39}\.[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(String(el.customDataPath || '')) ? String(el.customDataPath) : null;
+      const boundKey = customPath || (el.dataSource && el.dataSource !== 'none' && VALID_DATA_SOURCES.has(el.dataSource) ? el.dataSource : null);
       const resolvedBoundVal = boundKey && dataContext ? String(dataContext[boundKey] ?? '') : '';
       const composedText = (() => {
         if (el.type === 'field' || boundKey) {
@@ -709,6 +776,11 @@ export interface DualInvoiceBuildContext {
   customerAddress?: string;
   lang?: 'ar' | 'en';
   currencyLabel?: string;
+  customerRecord?: Record<string, unknown>;
+  supplierRecord?: Record<string, unknown>;
+  companyRecord?: Record<string, unknown>;
+  /** Additional entity records keyed by safe source name for universal designer bindings. */
+  customEntities?: Record<string, Record<string, unknown>>;
   /**
    * Grouping mode for the dual invoice bundle:
    * - Customer consolidated copy is ALWAYS grouped strictly by product group/category
@@ -796,6 +868,7 @@ export interface RepPreparationInvoice {
   /** Optional last 3 actual confirmed prices for this customer per product (Rep copy ONLY) */
   lastThreePricesByProduct?: Record<string, LastThreePriceEntry[]>;
   currencyLabel: string;
+  customEntities?: Record<string, Record<string, unknown>>;
 }
 
 export interface CustomerConsolidatedUnitQty {
@@ -857,10 +930,12 @@ export interface CustomerConsolidatedInvoice {
   currentBalance?: number;
   issueTime?: string;
   issuedBy?: string;
+  notes?: string;
   isReprint?: boolean;
   reconciliationDelta: number;
   isReconciled: boolean;
   currencyLabel: string;
+  customEntities?: Record<string, Record<string, unknown>>;
 }
 
 export interface DualInvoiceBundle {
@@ -1297,8 +1372,18 @@ export function buildDualInvoiceDocuments(
     currentBalance: context.currentBalance !== undefined ? round2(context.currentBalance) : undefined,
     issueTime: context.issueTime || (invoice.createdAt ? new Date(invoice.createdAt).toLocaleTimeString(lang === 'en' ? 'en-US' : 'ar-EG', { hour: '2-digit', minute: '2-digit' }) : undefined),
     issuedBy: context.issuedBy || invoice.createdBy || undefined,
+    notes: invoice.notes || undefined,
     isReprint: Boolean(context.isReprint),
     currencyLabel,
+    customEntities: {
+      ...(context.customEntities || {}),
+      customers: context.customerRecord || { name: invoice.customerName || '', phone: context.customerPhone || invoice.customerPhone || '', address: context.customerAddress || '' },
+      suppliers: context.supplierRecord || { id: invoice.supplierId || '', name: invoice.supplierName || '' },
+      invoices: invoice as unknown as Record<string, unknown>,
+      representatives: (repObj || {}) as unknown as Record<string, unknown>,
+      warehouses: (warehouseObj || {}) as unknown as Record<string, unknown>,
+      company: context.companyRecord || {},
+    },
   };
 
   const itemsCount = (invoice.items || []).length;
@@ -1429,7 +1514,7 @@ function basePrintCss(
     html, body { margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: #fff; color: #000; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
-    .doc-header { display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
+    .doc-header { transform: translate(${ps?.sectionOffsets?.header?.x || 0}px, ${ps?.sectionOffsets?.header?.y || 0}px); display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
     .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
     .brand-name { margin: 0; font-size: ${headerFontPx}px; font-weight: 900; color: #001868; }
@@ -1440,12 +1525,12 @@ function basePrintCss(
     .status-banner { text-align: center; font-weight: 900; padding: 5px 8px; border-radius: 5px; margin-bottom: ${sectionGap}px; font-size: ${isThermal ? '9px' : '11.5px'}; }
     .status-banner.cancelled { background: #fef2f2; border: 2px solid #dc2626; color: #991b1b; }
     .status-banner.draft { background: #fffbeb; border: 1.5px dashed #d97706; color: #92400e; }
-    .meta-grid { display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '2px' : '5px 10px'}; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: ${isThermal ? '5px' : '7px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${metaFontPx}px; }
+    .meta-grid { transform: translate(${ps?.sectionOffsets?.meta?.x || 0}px, ${ps?.sectionOffsets?.meta?.y || 0}px); display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '2px' : '5px 10px'}; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: ${isThermal ? '5px' : '7px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${metaFontPx}px; }
     .meta-item { display: flex; gap: 4px; flex-wrap: wrap; }
     .meta-label { color: #475569; font-weight: 700; }
     .dept-section { margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.75))}px; }
     .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
-    table.invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
+    table.invoice-table { transform: translate(${ps?.sectionOffsets?.table?.x || 0}px, ${ps?.sectionOffsets?.table?.y || 0}px); width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
     table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
@@ -1460,7 +1545,7 @@ function basePrintCss(
     .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
     .gift-badge { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
     .ret-badge { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; font-size: 7.5px; font-weight: 800; padding: 0 3px; border-radius: 3px; margin-top: 1px; }
-    .summary-wrap { display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${tableToTotalsGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
+    .summary-wrap { transform: translate(${ps?.sectionOffsets?.totals?.x || 0}px, ${ps?.sectionOffsets?.totals?.y || 0}px); display: flex; justify-content: space-between; align-items: flex-start; gap: ${sectionGap}px; margin-top: ${tableToTotalsGap}px; page-break-inside: avoid; break-inside: avoid; ${isThermal ? 'flex-direction: column;' : ''} }
     .notes-box { flex: 1; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; font-size: ${metaFontPx}px; width: ${isThermal ? '100%' : 'auto'}; }
     .totals-box { width: ${isThermal ? '100%' : '290px'}; background: #f8fafc; border: 1.5px solid #001868; border-radius: 4px; padding: ${isThermal ? '5px 7px' : '7px 10px'}; }
     .total-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 3px 0; border-bottom: 1px dashed #cbd5e1; font-size: ${totalsFontPx}px; }
@@ -1470,7 +1555,7 @@ function basePrintCss(
     .total-row.paid { color: #047857; font-weight: 800; }
     .total-row.rem { color: #b91c1c; font-weight: 800; }
     .total-row.balance { background: #EEF3FA; padding: 3px 5px; border-radius: 3px; font-weight: 900; color: #001868; border-bottom: 0; margin-top: 2px; }
-    .doc-footer { margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${Math.max(6.8, Math.round(metaFontPx * 0.88 * 10) / 10)}px; color: #475569; page-break-inside: avoid; break-inside: avoid; }
+    .doc-footer { transform: translate(${ps?.sectionOffsets?.footer?.x || 0}px, ${ps?.sectionOffsets?.footer?.y || 0}px); margin-top: ${Math.max(6, sectionGap)}px; padding-top: 5px; border-top: 1px solid #94a3b8; display: flex; justify-content: space-between; gap: 6px; font-size: ${Math.max(6.8, Math.round(metaFontPx * 0.88 * 10) / 10)}px; color: #475569; page-break-inside: avoid; break-inside: avoid; }
     .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; margin-top: 22px; font-size: 10.5px; page-break-inside: avoid; break-inside: avoid; }
     .sig-line { border-top: 1px solid #64748b; margin-top: 24px; padding-top: 3px; color: #475569; }
     .reprint-tag { display: inline-block; border: 1px dashed #000; padding: 1px 6px; font-size: 9px; font-weight: 900; margin-bottom: 4px; }
@@ -1518,9 +1603,9 @@ export function buildRepPreparationHtml(
   const repVisibleWeightSum = safeRepColIndices.reduce((s, i) => s + (repCols[i] || 10), 0) || 100;
   const repScaledWidth = (i: number) => Math.round(((repCols[i] || 10) / repVisibleWeightSum) * 1000) / 10;
   const showTotalPieces = repPs ? repPs.showTotalPieces !== false : true;
-  const showCompanyName = centralTpl?.showCompanyName !== false;
-  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
-  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
+  const showCompanyName = centralTpl?.showCompanyName !== false && !repPs?.hiddenFields?.includes('companyName');
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false && !repPs?.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false && !repPs?.hiddenFields?.includes('companyPhones');
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
@@ -1591,7 +1676,7 @@ export function buildRepPreparationHtml(
       const tableHeader = `<tr>${safeRepColIndices
         .map((i) => {
           const meta = repHeaderLabels[i];
-          return `<th${meta.isNum ? ' class="num"' : ''} style="width:${repScaledWidth(i)}%;">${meta.label}</th>`;
+          return `<th${meta.isNum ? ' class="num"' : ''} style="width:${repScaledWidth(i)}%;">${escapeHtml(repPs?.columnLabels?.[i] || meta.label)}</th>`;
         })
         .join('')}</tr>`;
 
@@ -1620,10 +1705,8 @@ export function buildRepPreparationHtml(
   const elsAfterTable = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'after_table');
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
-  // Last 3 actual prices are OFF by default (preserving privacy test) and only printed if explicitly enabled in designer settings
-  const lastThreePricesHtml = repPs?.showLastThreePrices === true
-    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
-    : '';
+  // Actual customer price history is editor-only and must never appear in preview or printed output.
+  const lastThreePricesHtml = '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
@@ -1649,22 +1732,24 @@ export function buildRepPreparationHtml(
     </div>
     <div class="doc-badge">
       <span class="doc-kind">${escapeHtml(lang === 'en' ? '1. Rep Detailed Invoice' : '1. فاتورة المندوب التفصيلية')}</span>
-      <span class="doc-num">${escapeHtml(doc.invoiceNumber)}</span>
+      ${!repPs?.hiddenFields?.includes('invoiceNumber') ? `<span class="doc-num" data-field="invoiceNumber">${escapeHtml(doc.invoiceNumber)}</span>` : ''}
     </div>
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>
-    ${doc.customerPhone ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
-    ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
-    ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
-    ${doc.warehouseName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>
-    ${showTotalPieces ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Total Pieces:' : 'إجمالي عدد القطع:'}</span> <strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+    ${doc.issueTime && !repPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+    ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    ${doc.customerAddress && !repPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
+    ${doc.representativeName && !repPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
+    ${doc.issuedBy && !repPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
+    ${doc.warehouseName && !repPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
+    ${!repPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
+    ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="meta-item" data-field="totalPieces"><span class="meta-label">${lang === 'en' ? 'Total Pieces:' : 'إجمالي عدد القطع:'}</span> <strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
   </div>
   ${elsMeta}
 
@@ -1675,17 +1760,17 @@ export function buildRepPreparationHtml(
     const fin = computeInvoicePrintFinancials(doc);
     const cur = escapeHtml(doc.currencyLabel);
     return `<div class="summary-wrap">
-    ${doc.notes ? `<div class="notes-box"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
+    ${doc.notes && !repPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات التجهيز:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
-      ${showTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
-      ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showManualDiscount && !repPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
-      ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showRemainingAmount ? `<div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>` : ''}
+      ${!repPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showPreviousBalance && !repPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount && !repPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance && !repPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
   </div>`;
   })()}
@@ -1768,9 +1853,9 @@ export function buildCustomerConsolidatedHtml(
         doc.rows.flatMap((r) => (r.unitQuantities || []).map((uq) => ({ quantity: uq.quantity })))
       );
 
-  const showCompanyName = centralTpl?.showCompanyName !== false;
-  const showCompanyAddress = centralTpl?.showCompanyAddress !== false;
-  const showCompanyPhones = centralTpl?.showCompanyPhones !== false;
+  const showCompanyName = centralTpl?.showCompanyName !== false && !custPs?.hiddenFields?.includes('companyName');
+  const showCompanyAddress = centralTpl?.showCompanyAddress !== false && !custPs?.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = centralTpl?.showCompanyPhones !== false && !custPs?.hiddenFields?.includes('companyPhones');
   const companyName = resolveDisplayCompanyName(settings?.companyName, lang);
   const companyPhones = showCompanyPhones ? [settings?.phone1, settings?.phone2].filter(Boolean).join(' / ') : '';
   const companyExtraLine = [
@@ -1855,18 +1940,23 @@ export function buildCustomerConsolidatedHtml(
     </div>
     <div class="doc-badge">
       <span class="doc-kind">${escapeHtml(lang === 'en' ? 'Customer Invoice' : 'فاتورة مبيعات العميل')}</span>
-      <span class="doc-num">${escapeHtml(doc.invoiceNumber)}</span>
+      ${!custPs?.hiddenFields?.includes('invoiceNumber') ? `<span class="doc-num" data-field="invoiceNumber">${escapeHtml(doc.invoiceNumber)}</span>` : ''}
     </div>
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>
-    ${doc.customerPhone ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}${doc.issueTime ? ` — ${escapeHtml(doc.issueTime)}` : ''}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>
-    <div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>
-    ${doc.representativeName ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
-    ${doc.issuedBy ? `<div class="meta-item"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+    ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+     ${doc.customerAddress && !custPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+    ${doc.issueTime && !custPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
+    ${!custPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
+     ${!custPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
+    ${doc.representativeName && !custPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
+    ${doc.issuedBy && !custPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
+    ${doc.warehouseName && !custPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
   </div>
   ${elsMeta}
 
@@ -1876,7 +1966,7 @@ export function buildCustomerConsolidatedHtml(
         ${safeCustColIndices
           .map((i) => {
             const meta = custHeaderLabels[i];
-            return `<th${meta.isNum ? ' class="num"' : ''} style="width:${custScaledWidth(i)}%;">${meta.label}</th>`;
+            return `<th${meta.isNum ? ' class="num"' : ''} style="width:${custScaledWidth(i)}%;">${escapeHtml(custPs?.columnLabels?.[i] || meta.label)}</th>`;
           })
           .join('')}
       </tr>
@@ -1888,17 +1978,17 @@ export function buildCustomerConsolidatedHtml(
   ${elsAfterTable}
 
   <div class="summary-wrap">
-    <div></div>
+    ${doc.notes && !custPs?.hiddenFields?.includes('notes') ? `<div class="notes-box" data-field="notes"><strong>${lang === 'en' ? 'Notes:' : 'ملاحظات:'}</strong> ${escapeHtml(doc.notes)}</div>` : '<div></div>'}
     <div class="totals-box">
-      ${showCustomerTotalPieces ? `<div class="total-row"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
-      <div class="total-row"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>
-      ${fin.showManualDiscount ? `<div class="total-row"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${showCustomerTotalPieces && !custPs?.hiddenFields?.includes('totalPieces') ? `<div class="total-row" data-field="totalPieces"><span>${lang === 'en' ? 'Total Pieces' : 'إجمالي عدد القطع'}</span><strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('subtotal') ? `<div class="total-row" data-field="subtotal"><span>${lang === 'en' ? 'Subtotal' : 'إجمالي الفاتورة'}</span><strong class="num">${fin.subtotal.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showManualDiscount && !custPs?.hiddenFields?.includes('discountTotal') ? `<div class="total-row" data-field="discountTotal"><span>${lang === 'en' ? 'Manual Discount' : 'الخصم اليدوي'}</span><strong class="num">-${fin.discountTotal.toFixed(2)} ${cur}</strong></div>` : ''}
       ${fin.showTax ? `<div class="total-row"><span>${lang === 'en' ? 'Tax' : 'الضريبة'}</span><strong class="num">${fin.taxTotal.toFixed(2)} ${cur}</strong></div>` : ''}
-      <div class="total-row grand"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>
-      <div class="total-row paid"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>
-      ${fin.showPreviousBalance ? `<div class="total-row"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
-      ${fin.showRemainingAmount ? `<div class="total-row rem"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance ? `<div class="total-row balance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('grandTotal') ? `<div class="total-row grand" data-field="grandTotal"><span>${lang === 'en' ? 'Net Invoice Total' : 'صافي الفاتورة'}</span><span class="num">${fin.netTotal.toFixed(2)} ${cur}</span></div>` : ''}
+      ${!custPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${fin.paidAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showPreviousBalance && !custPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${lang === 'en' ? 'Previous Balance' : 'الرصيد السابق'}</span><strong class="num">${fin.previousBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
+      ${fin.showRemainingAmount && !custPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${fin.remainingAmount.toFixed(2)} ${cur}</span></div>` : ''}
+      ${fin.showCurrentBalance && !custPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${lang === 'en' ? 'Current Balance After Invoice' : 'الرصيد الحالي بعد الفاتورة'}</span><strong class="num">${fin.currentBalance!.toFixed(2)} ${cur}</strong></div>` : ''}
     </div>
   </div>
 

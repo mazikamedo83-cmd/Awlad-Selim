@@ -281,7 +281,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(pRes.status, 201);
       prod1 = pRes.json.product;
 
-      // Create Customer A & Customer B (shared phone intentionally to ensure phone never cross-links!)
+      // Create Customer A & Customer B with distinct valid phones; cross-role phone uniqueness is enforced globally.
       const cARes = await req(baseUrl, 'POST', '/api/customers', {
         token: adminToken,
         body: {
@@ -302,7 +302,7 @@ async function runSuiteA_JsonLedgerHttp() {
           code: 'C-002',
           name: 'سعيد التجاري',
           shopName: 'أسواق السلام',
-          phone: '01234567890',
+          phone: '01234567891',
           address: 'شارع الجيش - المنصورة',
         },
       });
@@ -2133,7 +2133,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(custBOrdersAfter.status, 200);
       const rejectedForB = custBOrdersAfter.json.orders.find((o) => o.id === custBOrd.id);
       assert.equal(rejectedForB.status, 'rejected');
-      assert.equal(rejectedForB.rejectionReason, 'الكمية غير متوفرة مؤقتًا');
+      assert.equal(rejectedForB.rejectionReason, undefined, 'Customer API must not disclose internal rejection reason text');
     });
 
     await test('40. Customer user creation auto-links 1:1 profile, prevents duplicate linking & repairs legacy unlinked users', async () => {
@@ -2520,8 +2520,14 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(invOrd9.status, 201);
       assert.equal(invOrd9.json.order.status, 'invoiced');
 
+      const preparingAfterInvoice = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, {
+        token: adminToken,
+        body: { stage: 'preparing' },
+      });
+      assert.equal(preparingAfterInvoice.status, 200);
+
       assert.equal(
-        (await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, { token: tokenRep, body: { stage: 'out_for_delivery' } })).status,
+        (await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, { token: adminToken, body: { stage: 'out_for_delivery' } })).status,
         200
       );
       assert.equal(
@@ -4010,7 +4016,8 @@ async function runSuiteB_PostgresPgMem() {
         })).status,
         201
       );
-      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'out_for_delivery' } })).status, 200);
+      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'preparing' } })).status, 200);
+      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'out_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'delivered' } })).status, 200);
       const collectPgRes = await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, {
         token: pgRepToken,

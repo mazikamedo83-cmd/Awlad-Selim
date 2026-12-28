@@ -919,6 +919,10 @@ export const PurchaseInvoicesView: React.FC<PurchaseInvoicesViewProps> = ({
       isReprint: effectiveCount > 0,
       reprintCount: effectiveCount,
       partyName: inv.supplierName ? translateSystemEntityName(inv.supplierName) : undefined,
+      partyId: inv.supplierId,
+      partyEntityType: 'supplier',
+      invoiceId: inv.id,
+      representativeName: inv.representativeName || undefined,
       warehouseName: inv.warehouseName ? translateSystemEntityName(inv.warehouseName) : undefined,
       paymentType:
         inv.paymentType === 'cash'

@@ -453,7 +453,7 @@ try {
         entityType: 'cashbox',
         localId: 'LOC-CB-1',
         summaryAr: 'إنشاء خزينة فرعية',
-        payload: { name: 'خزينة المبيعات اليومية', type: 'cash', openingBalance: 1000 },
+        payload: { name: 'خزينة المبيعات اليومية', type: 'cash', openingBalance: 0 },
       },
       {
         operationId: 'OP-CH-6-PRD',
@@ -651,8 +651,8 @@ try {
     assert.equal(Number(syncedCus.currentBalance), 80);
 
     const syncedCb = postBoot.cashboxes.find((c: any) => c.name === 'خزينة المبيعات اليومية');
-    // 1000 opening - 100 purchase partial - 25 supplier payment = 875
-    assert.equal(Number(syncedCb.currentBalance), 875);
+    // New cashbox starts at zero; explicit purchase/payment outflows cannot be represented as opening funds.
+    assert.equal(Number(syncedCb.currentBalance), -125);
 
     // Replay same financial operationId via /api/sync/push -> must STILL be blocked by server guard
     const pushReplay = await req(baseUrl, 'POST', '/api/sync/push', {
@@ -693,7 +693,7 @@ try {
 
     const bootAfterReplay = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     assert.equal(Number(bootAfterReplay.suppliers.find((s: any) => s.id === syncedSup.id).currentBalance), 25);
-    assert.equal(Number(bootAfterReplay.cashboxes.find((c: any) => c.id === syncedCb.id).currentBalance), 875);
+    assert.equal(Number(bootAfterReplay.cashboxes.find((c: any) => c.id === syncedCb.id).currentBalance), -125);
   });
 
   // 4. Non-blocking failure isolation + dependent op gating + financial guard preservation
@@ -727,7 +727,13 @@ try {
 
     const bootT4 = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const fundedCb = bootT4.cashboxes.find((c: any) => Number(c.currentBalance || 0) >= 50) || bootT4.cashboxes[0];
-    const cbBalanceBefore = Number(fundedCb.currentBalance || 0);
+    // The manual expense path must be tested against explicitly funded cash, never an assumed opening balance.
+    const fundManualExpense = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: fundedCb.id, amount: 100, date: '2026-12-01', category: 'تمويل فعلي لاختبار الإرسال اليدوي' },
+    });
+    assert.equal(fundManualExpense.status, 201, JSON.stringify(fundManualExpense.json));
+    const cbBalanceBefore = Number((await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data.cashboxes.find((c: any) => c.id === fundedCb.id).currentBalance || 0);
 
     const financialOp = await enqueueSyncOperation({
       userId: uId,

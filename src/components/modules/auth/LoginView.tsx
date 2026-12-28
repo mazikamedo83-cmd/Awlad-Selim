@@ -20,7 +20,7 @@ import {
   getLanDiscoveryDiagnosticHint,
   type PairingProgressStep,
 } from '../../../services/discovery';
-import { isNativeCapacitor } from '../../../services/native';
+import { getCurrentLocationSafe, isNativeCapacitor, reverseGeocodeCoords } from '../../../services/native';
 import { QrScannerModal } from '../../common/QrScannerModal';
 import { MobileServerModal } from '../mobile/MobileServerModal';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
@@ -110,6 +110,7 @@ export const LoginView: React.FC = () => {
   const [latitude, setLatitude] = useState<number | undefined>(undefined);
   const [longitude, setLongitude] = useState<number | undefined>(undefined);
   const [locationCapturedAt, setLocationCapturedAt] = useState<string | undefined>(undefined);
+  const [isCapturingRegistrationLocation, setIsCapturingRegistrationLocation] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [nationalId, setNationalId] = useState('');
   const [pendingActivationInfo, setPendingActivationInfo] = useState<{
@@ -225,6 +226,77 @@ export const LoginView: React.FC = () => {
       active = false;
     };
   }, [authMode, governorateId, cityId, neighborhoodId, t]);
+
+  const handleCaptureRegistrationLocation = async () => {
+    if (!governorateId || !cityId) {
+      setError(t('اختار المحافظة والمدينة الأول، وبعدها اضغط تحديد موقعي.', 'Choose the governorate and city first, then capture your location.'));
+      return;
+    }
+    setIsCapturingRegistrationLocation(true);
+    setError(null);
+    try {
+      const gps = await getCurrentLocationSafe();
+      if (!gps.ok || !gps.coords) {
+        setError(gps.error || t('تعذر تحديد موقعك. راجع صلاحية الموقع وحاول مرة أخرى.', 'Could not detect your location. Check location permission and try again.'));
+        return;
+      }
+      const [latText, lngText] = gps.coords.split(',').map((v) => v.trim());
+      const lat = Number(latText);
+      const lng = Number(lngText);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || isZeroZeroLocation(lat, lng)) {
+        setError(t('الموقع المستلم غير صالح. حاول تحديد الموقع مرة أخرى.', 'The captured location is invalid. Please try again.'));
+        return;
+      }
+      const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
+      if (!reverse.ok) {
+        setError(t('تم التقاط الإحداثيات، لكن تعذر تحديد الحي تلقائيًا. جرّب مرة أخرى أو استخدم تحديد الموقع اليدوي.', 'GPS was captured, but the neighborhood could not be resolved automatically. Retry or use manual location selection.'));
+        return;
+      }
+      const normalizeGeo = (value: string) => String(value || '').normalize('NFKD').replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+      const wantedGov = normalizeGeo(reverse.governorate || '');
+      const wantedCity = normalizeGeo(reverse.city || '');
+      const wantedArea = normalizeGeo(reverse.area || '');
+      const selectedGov = geoGovernorates.find((g) => g.id === governorateId);
+      if (!selectedGov || (wantedGov && ![normalizeGeo(selectedGov.name)].some((n) => n === wantedGov || n.includes(wantedGov) || wantedGov.includes(n)))) {
+        setError(t('موقعك لا يطابق المحافظة المختارة. راجع اختيار المحافظة أو غيّره.', 'Your location does not match the selected governorate. Review or change the governorate.'));
+        return;
+      }
+      const cityRes = await fetchGeoCitiesApi(governorateId);
+      const cityMatch = (cityRes.cities || []).find((item) => {
+        const n = normalizeGeo(item.name);
+        return wantedCity && (n === wantedCity || n.includes(wantedCity) || wantedCity.includes(n));
+      });
+      if (!cityMatch || cityMatch.id !== cityId) {
+        setError(t('موقعك لا يطابق المدينة المختارة. راجع اختيار المدينة أو غيّره.', 'Your location does not match the selected city. Review or change the city.'));
+        return;
+      }
+      const nbRes = await fetchGeoNeighborhoodsApi(cityId, governorateId);
+      const nbMatch = (nbRes.neighborhoods || []).find((item) => {
+        const n = normalizeGeo(item.name);
+        return wantedArea && (n === wantedArea || n.includes(wantedArea) || wantedArea.includes(n));
+      });
+      if (!nbMatch) {
+        setLatitude(lat);
+        setLongitude(lng);
+        setLocationCapturedAt(new Date().toISOString());
+        setAddress(reverse.address || address);
+        setError(t('تم تحديد موقعك، لكن اسم الحي غير مطابق لقائمة الأحياء المعتمدة. اختار الحي الصحيح من القائمة ليتم إسناد المندوب.', 'Your location was captured, but the detected neighborhood does not match the approved area list. Select the correct neighborhood to assign the representative.'));
+        return;
+      }
+      setLatitude(lat);
+      setLongitude(lng);
+      setLocationCapturedAt(new Date().toISOString());
+      setAddress(reverse.address || address);
+      setArea(nbMatch.name);
+      setNeighborhoodId(nbMatch.id);
+      setNeighborhoodName(nbMatch.name);
+      setInfoNotice(t('تم تحديد موقعك والحي تلقائيًا بنجاح.', 'Your location and neighborhood were detected automatically.'));
+    } catch (err: any) {
+      setError(err?.message || t('تعذر تحديد موقعك تلقائيًا. حاول مرة أخرى.', 'Could not detect your location automatically. Please try again.'));
+    } finally {
+      setIsCapturingRegistrationLocation(false);
+    }
+  };
 
   const handleResumeSavedAccount = async (acc: SavedDeviceAccount) => {
     setError(null);
@@ -413,6 +485,14 @@ export const LoginView: React.FC = () => {
         setError(t('كلمتا المرور غير متطابقتين', 'Passwords do not match'));
         return;
       }
+      if (latitude === undefined || longitude === undefined || !locationCapturedAt) {
+        setError(t('تحديد موقع المحل مطلوب قبل إكمال التسجيل. اضغط «تحديد موقعي تلقائيًا» واسمح للتطبيق باستخدام الموقع.', 'Shop location is required before registration. Tap “Detect My Location” and allow location access.'));
+        return;
+      }
+      if (!governorateId || !cityId || !neighborhoodId) {
+        setError(t('يرجى تحديد المحافظة والمدينة والحي قبل إكمال التسجيل.', 'Please select the governorate, city, and neighborhood before registration.'));
+        return;
+      }
       if (
         latitude !== undefined &&
         longitude !== undefined &&
@@ -450,7 +530,6 @@ export const LoginView: React.FC = () => {
           message:
             res.message ||
             t('تم استلام بيانات تسجيلك بنجاح. برجاء التواصل مع خدمة العملاء لتفعيل حسابك والاستمتاع بخدمات تجارتي ستور.'),
-          routeMessage: res.routeInfo?.message || undefined,
           phone: res.customerService?.phone,
           whatsapp: res.customerService?.whatsapp,
         });
@@ -1026,7 +1105,7 @@ export const LoginView: React.FC = () => {
                               {resolvedRouteInfo.loading
                                 ? t('جاري تحديد خط السير المناسب لمنطقتك...', 'Detecting sales route...')
                                 : resolvedRouteInfo.assigned
-                                ? t(`خط السير: ${resolvedRouteInfo.routeName}`, `Sales Route: ${resolvedRouteInfo.routeName}`)
+                                ? t('تم تحديد التغطية الجغرافية بنجاح', 'Your delivery area has been identified')
                                 : resolvedRouteInfo.message || t('لم يتم تحديد خط سير لهذه المنطقة حاليًا', 'No sales route assigned to this area yet')}
                             </span>
                             {resolvedRouteInfo.assigned && !resolvedRouteInfo.loading && (
@@ -1054,6 +1133,15 @@ export const LoginView: React.FC = () => {
                       >
                         <MapPin className="w-3.5 h-3.5" />
                         <span>{latitude !== undefined ? t('تعديل الموقع على الخريطة', 'Edit Map Location') : t('تحديد الموقع على الخريطة', 'Pin Location on Map')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCapturingRegistrationLocation || !governorateId || !cityId}
+                        onClick={() => void handleCaptureRegistrationLocation()}
+                        className="h-8 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>{isCapturingRegistrationLocation ? t('جاري تحديد الموقع...', 'Detecting location...') : t('تحديد موقعي تلقائيًا', 'Detect My Location')}</span>
                       </button>
                     </div>
                     {latitude !== undefined && longitude !== undefined && (

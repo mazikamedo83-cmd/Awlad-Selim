@@ -373,7 +373,6 @@ async function runOrderStageSuite(label) {
       });
       assert.equal(stPrep.status, 200);
       assert.equal(stPrep.json.order.status, 'preparing');
-
       // Verify unrelated rep2 cannot advance rep1's order -> 403
       const rep2Forbidden = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
         token: rep2Token,
@@ -382,9 +381,9 @@ async function runOrderStageSuite(label) {
       assert.equal(rep2Forbidden.status, 403);
       assert.equal(rep2Forbidden.json?.code, 'FORBIDDEN_ORDER_ACCESS');
 
-      // 2) preparing -> out_for_delivery (by assigned rep1)
+      // 2) Admin confirms preparation and dispatches directly to out_for_delivery.
       const stOut = await req(baseUrl, 'POST', `/api/orders/${targetOrderId}/stage`, {
-        token: rep1Token,
+        token: adminToken,
         body: { stage: 'out_for_delivery' },
       });
       assert.equal(stOut.status, 200);
@@ -448,7 +447,7 @@ async function runOrderStageSuite(label) {
       assert.equal(reloaded.status, 200);
       assert.equal(reloaded.json.order.status, 'closed');
       assert.equal(Number(reloaded.json.order.collectedAmount), 150);
-      assert.equal(reloaded.json.order.statusHistory.length, 6);
+      assert.equal(reloaded.json.order.statusHistory.length, 6, 'The new lifecycle skips the legacy ready_for_delivery stage');
 
       // Verify accounting/inventory isolation & zero unintended mutations
       const bootAfter = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
@@ -519,15 +518,24 @@ async function runOrderStageSuite(label) {
       assert.equal(invToClosed.status, 409);
       assert.equal(invToClosed.json?.code, 'INVALID_ORDER_TRANSITION');
 
+      // Follow the enforced preparation and delivery lifecycle before the concurrent collection attempt.
+      for (const stage of ['preparing', 'out_for_delivery', 'delivered']) {
+        const stageRes = await req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
+          token: adminToken,
+          body: { stage },
+        });
+        assert.equal(stageRes.status, 200, `Expected ${stage} transition to succeed: ${JSON.stringify(stageRes.json)}`);
+      }
+
       // Concurrent collection race for full invoice total -> 1 succeeds, 1 rejects cleanly (no 500)
       const [r1, r2] = await Promise.all([
         req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
           token: adminToken,
-          body: { stage: 'delivered', collectedAmount: invTotal, cashboxId: cbMainId },
+          body: { stage: 'collected', collectedAmount: invTotal, cashboxId: cbMainId },
         }),
         req(baseUrl, 'POST', `/api/orders/${ord2Id}/stage`, {
           token: adminToken,
-          body: { stage: 'delivered', collectedAmount: invTotal, cashboxId: cbMainId },
+          body: { stage: 'collected', collectedAmount: invTotal, cashboxId: cbMainId },
         }),
       ]);
       const okCount = [r1.status, r2.status].filter((s) => s === 200).length;
@@ -657,7 +665,7 @@ async function runOrderStageSuite(label) {
       assert.equal(arPrep.json.order.status, 'preparing');
 
       const arOut = await req(baseUrl, 'POST', `/api/orders/${siblingOrderId}/stage`, {
-        token: rep2Token,
+        token: adminToken,
         body: { stage: 'خرج مع المندوب' },
       });
       assert.equal(arOut.status, 200);
@@ -782,6 +790,7 @@ async function runOrderStageSuite(label) {
       assert.equal(overOrdRes.status, 201);
       const overOrdId = overOrdRes.json.order.id;
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
+      assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'preparing' } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: adminToken, body: { stage: 'out_for_delivery', deliveryRepId: rep1Id } })).status, 200);
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, { token: rep1Token, body: { stage: 'delivered' } })).status, 200);
       const overCollect = await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, {

@@ -268,8 +268,8 @@ async function runSuite(label, isPg = false, pgPool = null) {
 
       // Verify cbBranch2Id rose to 5200 while cbMainId stayed 1000
       let boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 5200);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 1000);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 200);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0);
       const updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
       assert.equal(updatedInv1.representativeId, repId, 'Rep attribution on invoice must be preserved after branch collection');
       assert.equal(updatedInv1.payments[0].collectionLocation, 'branch');
@@ -311,10 +311,10 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(repDirectPay.json.allocatedInvoices[0].invoiceId, repInv2Id);
       assert.equal(Number(repDirectPay.json.allocatedInvoices[0].remainingAmountAfter), 0);
 
-      // Verify cbMainId incremented by rep direct collection (1000 + 150 = 1150) & cbBranch2Id at 5650 (5200 + 450)
+      // New cashboxes start at zero; balances reflect only recorded collections (150 and 650).
       boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 5650);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 1150);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 650);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 150);
 
       // 2d. Branch collects 250 advance overpayment on zero-balance customer
       const advPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {

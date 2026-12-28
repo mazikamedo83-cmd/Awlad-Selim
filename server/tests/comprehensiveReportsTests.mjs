@@ -143,10 +143,15 @@ async function runComprehensiveScenario(modeLabel) {
 
     const cbRes = await req(baseUrl, 'POST', '/api/admin/cashboxes', {
       token: adminToken,
-      body: { name: 'خزينة السلام', type: 'cashbox', openingBalance: 10000, isDefault: true },
+      body: { name: 'خزينة السلام', type: 'cashbox', openingBalance: 0, isDefault: true },
     });
     assert.equal(cbRes.status, 201);
     const cbId = cbRes.json.cashbox.id;
+    const seedDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+      token: adminToken,
+      body: { type: 'cash_deposit', cashboxId: cbId, amount: 10000, date: '2026-11-19', category: 'إيداع فعلي لتمويل بيانات التقرير' },
+    });
+    assert.equal(seedDeposit.status, 201, JSON.stringify(seedDeposit.json));
 
     // Create 2 products (one with units & size/color classification 1)
     const p1Res = await req(baseUrl, 'POST', '/api/products', {
@@ -293,10 +298,15 @@ async function runComprehensiveScenario(modeLabel) {
     // Rep cash handover (توريد تحصيلات مندوب) + Cash withdrawal + Customer payment
     const cashRepRes = await req(baseUrl, 'POST', '/api/admin/representatives', {
       token: adminToken,
-      body: { name: 'مندوب التحصيل اليومي', phone: '01088776655' },
+      body: { name: 'مندوب التحصيل اليومي', phone: '01577778889', status: 'active' },
     });
-    assert.equal(cashRepRes.status, 201);
+    assert.equal(cashRepRes.status, 201, JSON.stringify(cashRepRes.json));
     const cashRepId = cashRepRes.json.representative.id;
+    const repCustodyFunding = await req(baseUrl, 'POST', '/api/treasury/custody/handovers', {
+      token: adminToken,
+      body: { sourceCashboxId: cbId, targetRepId: cashRepId, amount: 300, notes: 'تمويل عهدة فعلي لاختبار التوريد' },
+    });
+    assert.equal(repCustodyFunding.status, 201, JSON.stringify(repCustodyFunding.json));
 
     const trCreateRes = await req(baseUrl, 'POST', '/api/inventory/rep-transfers', {
       token: adminToken,
@@ -463,9 +473,9 @@ async function runComprehensiveScenario(modeLabel) {
     await test(`[${modeLabel}] Source document inspection loads rep_custody operations accurately`, async () => {
       const repRes = await req(baseUrl, 'POST', '/api/admin/representatives', {
         token: adminToken,
-        body: { name: 'مندوب العهدة للاختبار', phone: '01099887766' },
+        body: { name: 'مندوب العهدة للاختبار', phone: `015${String(Date.now()).slice(-6)}${String(Math.floor(Math.random() * 90) + 10)}`, status: 'active' },
       });
-      assert.equal(repRes.status, 201);
+      assert.equal(repRes.status, 201, JSON.stringify(repRes.json));
       const repId = repRes.json.representative.id;
 
       const vanRes = await req(baseUrl, 'POST', '/api/inventory/rep-van-warehouse', {

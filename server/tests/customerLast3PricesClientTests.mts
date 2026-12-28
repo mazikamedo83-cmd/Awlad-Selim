@@ -445,3 +445,13 @@ test('Client-7: CustomerLastPricesBar displays date, unit price, quantity, unit,
 });
 
 console.log(`\nALL CLIENT LAST-3-PRICES HELPERS & UI CONTRACT TESTS PASSED: ${passed}`);
+
+
+test('Client-8: invoice price history is controlled by the dedicated permission for every staff role', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const saleModal = fs.readFileSync(path.join(root, 'src/components/modules/sales/NewSaleInvoiceModal.tsx'), 'utf8');
+  assert.ok(saleModal.includes("currentUser?.role === 'admin'"), 'Administrator must be allowed');
+  assert.ok(saleModal.includes("currentUser?.permissions?.canViewCustomerPriceHistory === true"), 'Any staff member with the dedicated permission must be allowed');
+  assert.ok(saleModal.includes("hasPermission('canViewCustomerPriceHistory')"), 'Dedicated granular permission must be honored');
+  assert.ok(!saleModal.includes("hasPermission('canViewCustomerPriceHistory') || hasPermission('canView')"), 'Generic view permission must never grant price-history access');
+});

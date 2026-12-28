@@ -128,6 +128,11 @@ async function runMasterRepairSuite(label) {
       });
       assert.equal(cbRes.status, 201);
       cbMainId = cbRes.json.cashbox.id;
+      const mainCashDeposit = await req(baseUrl, 'POST', '/api/admin/cash-operations', {
+        token: adminToken,
+        body: { type: 'cash_deposit', cashboxId: cbMainId, amount: 10000, category: 'إيداع فعلي لتمويل اختبار الإلغاء' },
+      });
+      assert.equal(mainCashDeposit.status, 201, JSON.stringify(mainCashDeposit.json));
 
       // Two reps to verify rep ownership on invoice edit
       const rep1User = await req(baseUrl, 'POST', '/api/admin/users', {
@@ -332,11 +337,11 @@ async function runMasterRepairSuite(label) {
       assert.equal(editedInv.editHistory[0].before.grandTotal, 550);
       assert.equal(editedInv.editHistory[0].after.grandTotal, 770);
 
-      // Verify stock (92 - 4 = 88), customer balance (240 + 220 = 460), cashbox unchanged (10200)
+      // Verify stock (92 - 4 = 88), customer balance (240 + 220 = 460), cashbox unchanged (200)
       const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.products.find((p) => p.id === prodId).stockPerWarehouse[whMainId]), 88);
       assert.equal(Number(boot.customers.find((c) => c.id === custId).currentBalance), 460);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10200);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 10200, 'Explicit 10,000 deposit plus 200 sale collection must remain in the cashbox');
 
       // Verify sale_edit movement has balanceBefore=92, balanceAfter=88
       const editMv = (boot.stockMovements || []).find(
@@ -991,14 +996,18 @@ async function runMasterRepairSuite(label) {
       const bootBefore = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       const cbBefore = Number(bootBefore.cashboxes.find((c) => c.id === cbMainId).currentBalance);
 
+      for (const stage of ['preparing', 'out_for_delivery', 'delivered']) {
+        const stageRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, { token: adminToken, body: { stage } });
+        assert.equal(stageRes.status, 200, `Expected delivery stage ${stage} to succeed`);
+      }
       // Attempt collection with nonexistent cashbox -> must fail atomically without updating order stage or invoice
       const failBadCb = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
-        body: { stage: 'delivered', collectedAmount: 10, cashboxId: 'CB-NONEXISTENT-999' },
+        body: { stage: 'collected', collectedAmount: 10, cashboxId: 'CB-NONEXISTENT-999' },
       });
       assert.ok(failBadCb.status >= 400);
       const orderAfterFail = (await req(baseUrl, 'GET', `/api/orders/${ordId}`, { token: adminToken })).json.order;
-      assert.equal(orderAfterFail.status, 'invoiced', 'Failed payment inside tx must roll back order stage too');
+      assert.equal(orderAfterFail.status, 'delivered', 'Failed payment inside tx must roll back order stage too');
 
       // Replay-safe idempotent collection of half amount
       const halfAmount = Number((invoiceTotal / 2).toFixed(2));
@@ -1006,7 +1015,7 @@ async function runMasterRepairSuite(label) {
       const col1 = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {
         token: adminToken,
         headers: { 'Idempotency-Key': collectKey },
-        body: { stage: 'delivered', collectedAmount: halfAmount, cashboxId: cbMainId },
+        body: { stage: 'collected', collectedAmount: halfAmount, cashboxId: cbMainId },
       });
       assert.equal(col1.status, 200);
       const colReplay = await req(baseUrl, 'POST', `/api/orders/${ordId}/stage`, {

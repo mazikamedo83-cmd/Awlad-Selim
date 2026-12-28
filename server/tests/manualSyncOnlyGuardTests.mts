@@ -21,24 +21,25 @@ function test(name: string, fn: () => void) {
 
 console.log('\n=== Manual-Only Sync Guard Verification Suite ===');
 
-test('1. DataContext uses 10s delta auto-sync for general data with overlap guards while blocking financial/manual dispatch ops', () => {
+test('1. DataContext performs no background push/pull; all business synchronization is explicit', () => {
   const ctx = read('src/context/DataContext.tsx');
-  const policy = read('src/services/autoSyncPolicy.ts');
   const eng = read('src/services/syncEngine.ts');
-  assert.ok(/AUTO_SYNC_INTERVAL_MS\s*=\s*10_000\b/.test(policy), 'General delta auto-sync interval must be exactly 10s');
-  assert.ok(/AUTO_SYNC_FOREGROUND_MIN_GAP_MS\s*=\s*10_000\b/.test(policy), 'Foreground min gap must be 10s');
-  assert.ok(policy.includes('isAutoDeltaPushBlocked'), 'autoSyncPolicy must export isAutoDeltaPushBlocked');
-  assert.ok(ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'DataContext must schedule auto-sync with AUTO_SYNC_INTERVAL_MS');
-  assert.ok(ctx.includes('pullDelta: true'), 'Auto-sync scheduler must pull incremental delta updates');
-  assert.ok(ctx.includes('forceRetryFailed: false'), 'Auto-sync scheduler must not aggressively force-retry failed manual ops');
-  assert.ok(ctx.includes('skipFinancialAndManualOps: true'), 'runAutoDeltaTick must block financial/invoice/treasury/custody/manual ops');
-  assert.ok(eng.includes('isAutoDeltaPushBlocked(item, userRole)'), 'syncEngine must skip blocked financial/manual ops during auto delta');
-  assert.ok(eng.includes('technicalSyncLocks.get(params.userId)'), 'syncEngine must prevent concurrent sync cycles per user');
-  assert.ok(ctx.includes('if (isSyncingRef.current || technicalSyncPromiseRef.current) return;'), 'runAutoDeltaTick must prevent overlapping cycles');
-  assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'triggerMandatorySendNow must remain explicitly disabled');
-  const autoBlock = ctx.slice(ctx.indexOf('runAutoDeltaTick'), ctx.indexOf('triggerMandatorySendNow'));
-  assert.ok(!/executeManualSend\s*\(/.test(autoBlock), 'Auto-sync scheduler must never invoke executeManualSend');
-  assert.ok(!/executeManualReceiveConfirm\s*\(/.test(autoBlock), 'Auto-sync scheduler must never invoke executeManualReceiveConfirm');
+  assert.ok(ctx.includes('AUTO_SYNC_INTERVAL_MS'), 'Windows desktop may periodically refresh server-side data');
+  assert.ok(ctx.includes('if (!isWindowsDesktopApp() || !isAuthenticated'), 'Timed refresh must be Windows-only and require an authenticated user');
+  assert.ok(ctx.includes('pullOnly: true,'), 'Timed Windows refresh must be pull-only');
+  assert.ok(ctx.includes('skipFinancialAndManualOps: true,'), 'Timed Windows refresh must skip financial and manual operations');
+  assert.ok(!ctx.includes('runAutoDeltaTick'), 'DataContext must not keep a background delta-sync runner');
+  assert.ok(ctx.includes('window.setInterval(pullServerUpdates, AUTO_SYNC_INTERVAL_MS)'), 'Only the guarded Windows pull-only refresh may use a timer');
+  assert.ok(!ctx.includes('runAutoDeltaTick'), 'No general background delta push/pull runner may remain');
+  assert.ok(ctx.includes('Connectivity is observed for status display.'), 'Network listeners may update connectivity status only');
+  const connectivityEffect = ctx.slice(ctx.indexOf('const unsubscribeNet = subscribeNetworkStatus'), ctx.indexOf('return () => unsubscribeNet()'));
+  assert.ok(connectivityEffect.includes('setIsServerReachable(connected)'), 'Connectivity listener may update reachability state');
+  assert.ok(!/triggerTechnicalOutboxSync|runAutoDeltaTick|sendPending|pushDelta/.test(connectivityEffect), 'Connectivity listener must never trigger synchronization');
+  assert.ok(ctx.includes('mode: \'send_only\''), 'Send must remain an explicit send-only action');
+  assert.ok(ctx.includes('mode: \'receive_only\''), 'Receive must remain an explicit receive-only action');
+  assert.ok(ctx.includes('الإرسال التلقائي ملغى'), 'Automatic mandatory send must remain disabled');
+  assert.ok(eng.includes('isAutoDeltaPushBlocked(item, userRole)'), 'Sync engine retains server/client operation safety guards');
+  assert.ok(!/setInterval\s*\(/.test(eng), 'syncEngine must not register timers');
 });
 
 test('2. SSE is completely removed from DataContext, api.ts, server/app.js, and server/realtime/hub.js', () => {

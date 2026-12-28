@@ -310,28 +310,28 @@ export async function getTransferOrderLedger(transferId, actor) {
         [tid]
       ),
       pool.query(
-        `SELECT id, transfer_number, transfer_type, source_cashbox_id, source_cashbox_name, target_cashbox_id, target_cashbox_name, source_rep_id, target_rep_id, amount, transfer_date, status, executed_by_name, receiver_name, notes, created_at, linked_rep_transfer_id, linked_rep_transfer_number
+        `SELECT id, transfer_number, transfer_type, source_cashbox_id, source_cashbox_name, target_cashbox_id, target_cashbox_name, source_rep_id, target_rep_id, amount, transfer_date, status, executed_by_name, receiver_name, notes, related_doc_type, related_doc_id, related_doc_number, created_at, linked_rep_transfer_id, linked_rep_transfer_number
          FROM treasury_transfers
          WHERE linked_rep_transfer_id = $1
          ORDER BY transfer_date ASC, created_at ASC`,
         [tid]
       ),
       pool.query(
-        `SELECT id, entry_number, representative_id, representative_name, custody_cashbox_id, entry_type, direction, amount, balance_after, status, related_transfer_id, related_transfer_number, related_invoice_id, related_invoice_number, related_customer_id, related_customer_name, related_expense_id, related_settlement_id, entry_date, notes, created_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
+        `SELECT id, entry_number, representative_id, representative_name, custody_cashbox_id, entry_type, direction, amount, balance_after, status, related_transfer_id, related_transfer_number, related_invoice_id, related_invoice_number, related_doc_type, related_doc_id, related_doc_number, related_customer_id, related_customer_name, related_expense_id, related_settlement_id, entry_date, notes, created_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
          FROM rep_custody_ledger
          WHERE linked_rep_transfer_id = $1
          ORDER BY entry_date ASC, created_at ASC`,
         [tid]
       ),
       pool.query(
-        `SELECT id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, created_by, created_at, linked_rep_transfer_id, linked_rep_transfer_number
+        `SELECT id, voucher_number, type, category, amount, date, cashbox_id, cashbox_name, payment_method, recipient_or_payer, notes, related_doc_type, related_doc_id, related_doc_number, created_by, created_at, linked_rep_transfer_id, linked_rep_transfer_number
          FROM expenses_incomes
          WHERE linked_rep_transfer_id = $1
          ORDER BY date ASC, created_at ASC`,
         [tid]
       ),
       pool.query(
-        `SELECT id, expense_number, representative_id, representative_name, custody_cashbox_id, category, amount, expense_date, description, status, linked_expense_income_id, requested_by_name, reviewed_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
+        `SELECT id, expense_number, representative_id, representative_name, custody_cashbox_id, category, amount, expense_date, description, status, linked_expense_income_id, related_doc_type, related_doc_id, related_doc_number, requested_by_name, reviewed_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
          FROM rep_custody_expenses
          WHERE linked_rep_transfer_id = $1
          ORDER BY expense_date ASC, created_at ASC`,
@@ -373,7 +373,7 @@ export async function getTransferOrderLedger(transferId, actor) {
         [tid]
       ),
       pool.query(
-        `SELECT id, settlement_number, representative_id, representative_name, custody_cashbox_id, counterparty_cashbox_id, settlement_type, amount, settlement_date, reason, notes, status, requested_by_name, reviewed_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
+        `SELECT id, settlement_number, representative_id, representative_name, custody_cashbox_id, counterparty_cashbox_id, settlement_type, amount, settlement_date, related_doc_type, related_doc_id, related_doc_number, reason, notes, status, requested_by_name, reviewed_by_name, created_at, linked_rep_transfer_id, linked_rep_transfer_number
          FROM rep_custody_settlements
          WHERE linked_rep_transfer_id = $1
          ORDER BY settlement_date ASC, created_at ASC`,
@@ -514,6 +514,9 @@ export async function getTransferOrderLedger(transferId, actor) {
           executedByName: r.executed_by_name || '',
           receiverName: r.receiver_name || '',
           notes: r.notes || '',
+          relatedDocType: r.related_doc_type || '',
+          relatedDocId: r.related_doc_id || '',
+          relatedDocNumber: r.related_doc_number || '',
           linkedRepTransferId: r.linked_rep_transfer_id || tid,
           linkedRepTransferNumber: r.linked_rep_transfer_number || tnum,
           createdAt: isoTimestamp(r.created_at),
@@ -537,6 +540,9 @@ export async function getTransferOrderLedger(transferId, actor) {
           status: r.status,
           relatedTransferNumber: r.related_transfer_number || '',
           relatedInvoiceNumber: r.related_invoice_number || '',
+          relatedDocType: r.related_doc_type || '',
+          relatedDocId: r.related_doc_id || '',
+          relatedDocNumber: r.related_doc_number || '',
           relatedCustomerName: r.related_customer_name || '',
           entryDate: isoDateOnly(r.entry_date),
           notes: r.notes || '',
@@ -562,6 +568,9 @@ export async function getTransferOrderLedger(transferId, actor) {
           cashboxName: r.cashbox_name || '',
           recipientOrPayer: r.recipient_or_payer || '',
           notes: r.notes || '',
+          relatedDocType: r.related_doc_type || '',
+          relatedDocId: r.related_doc_id || '',
+          relatedDocNumber: r.related_doc_number || '',
           createdBy: r.created_by || '',
           linkedRepTransferId: r.linked_rep_transfer_id || tid,
           linkedRepTransferNumber: r.linked_rep_transfer_number || tnum,
@@ -585,6 +594,9 @@ export async function getTransferOrderLedger(transferId, actor) {
           description: r.description || '',
           status: r.status,
           linkedExpenseIncomeId: r.linked_expense_income_id || undefined,
+          relatedDocType: r.related_doc_type || '',
+          relatedDocId: r.related_doc_id || '',
+          relatedDocNumber: r.related_doc_number || '',
           requestedByName: r.requested_by_name || '',
           reviewedByName: r.reviewed_by_name || '',
           linkedRepTransferId: r.linked_rep_transfer_id || tid,
@@ -704,6 +716,9 @@ export async function getTransferOrderLedger(transferId, actor) {
           settlementType: r.settlement_type,
           amount: round2(Number(r.amount || 0)),
           settlementDate: isoDateOnly(r.settlement_date),
+          relatedDocType: r.related_doc_type || '',
+          relatedDocId: r.related_doc_id || '',
+          relatedDocNumber: r.related_doc_number || '',
           reason: r.reason || '',
           notes: r.notes || '',
           status: r.status,

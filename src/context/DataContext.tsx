@@ -67,11 +67,9 @@ import {
 import {
   getOrCreatePersistentDeviceId,
   isWindowsDesktopApp,
-  subscribeAppForeground,
   subscribeNetworkStatus,
 } from '../services/native';
 import {
-  AUTO_SYNC_FOREGROUND_MIN_GAP_MS,
   AUTO_SYNC_INTERVAL_MS,
   AutoSyncDisplayState,
   CASHBOX_DIRECT_EDIT_OPS,
@@ -511,12 +509,14 @@ export interface DataContextType extends DatabaseState {
   updateOrderDeliveryStatus: (
     orderId: string,
     payload: {
-      status: 'out_for_delivery' | 'delivered';
+      status: 'out_for_delivery' | 'delivered' | 'delivery_failed';
+      deliveryFailureReason?: string;
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       deliveryProof?: string;
+      deliveryRecipientName?: string;
     }
   ) => Promise<{ success: boolean; order?: CustomerItemOrderRequest; queuedOffline?: boolean; error?: string }>;
   advanceOrderStage: (
@@ -3382,20 +3382,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLastSuccessfulSyncAt(snap.serverTime || lastSyncMeta || snap.cachedAt || null);
         autoSyncAuthStoppedRef.current = false;
         setIsInitialLoaded(true);
-        // If a customer logs in with an empty/stale cached storefront (e.g. right after account activation),
-        // immediately pull fresh authoritative catalog, images, prices, and customer profile in the background.
-        const cachedCustomerNeedsRefresh =
-          currentUser.role === 'customer' &&
-          (!Array.isArray(snap.data.dbState.products) ||
-            snap.data.dbState.products.length === 0 ||
-            snap.customerProfile?.accountStatus !== 'active');
-        if (onlineNow && cachedCustomerNeedsRefresh && !cancelled) {
-          void loadRoleScopedData();
-        }
+        // Cached data is displayed immediately. A fresh server snapshot is fetched only after
+        // the user explicitly presses Receive in the Send & Receive workspace.
       } else {
-        // Brand new device/login with no cached snapshot: run one-time read-only baseline bootstrap
+        // A new device starts with an empty local baseline until the user explicitly receives data.
         autoSyncAuthStoppedRef.current = false;
-        await loadRoleScopedData();
+        setIsInitialLoaded(true);
+        setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'disconnected' : 'pending');
       }
     };
 
@@ -4359,6 +4352,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       silent?: boolean;
       skipFinancialAndManualOps?: boolean;
       syncChannel?: SyncChannel;
+      pullOnly?: boolean;
     }) => {
       if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) {
         return { ok: false, syncedCount: 0, failedCount: 0, conflictCount: 0 };
@@ -4422,7 +4416,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             forceFullPull: shouldForceFull,
             marketingVersion: Number(snapshotMetaRef.current.publishedMarketing?.version || 0) || undefined,
             hasBaselineSnapshot: hasBaseline,
-            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps),
+            skipFinancialAndManualOps: Boolean(options?.skipFinancialAndManualOps || options?.pullOnly),
+            pullOnly: Boolean(options?.pullOnly),
             syncChannel: options?.syncChannel || 'technical_delta',
           });
 
@@ -4534,89 +4529,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [triggerTechnicalOutboxSync]);
 
-  // Automatic 10-second Delta Sync scheduler (Windows & Android, offline-first).
-  // Strictly polls incremental changes (?since=) and pushes only safe non-financial/non-dispatch operations.
-  // NEVER touches manual Send/Receive dispatch batches, invoices, collections, treasury/cashboxes, or custody approvals.
+  // Connectivity is observed for status display. Windows receives server data only in the background;
+  // all business writes, representative dispatches, approvals, collections and custody remain manual.
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
-    let disposed = false;
-
-    const runAutoDeltaTick = (forceFull = false) => {
-      if (disposed || autoSyncAuthStoppedRef.current) return;
-      if (isDbUnavailableRef.current) return;
-      if (typeof window !== 'undefined' && Boolean((window as any).awladDesktop?.offlineMode)) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setIsServerReachable(false);
-        setNetworkStatus('disconnected');
-        return;
-      }
-      if (isSyncingRef.current || technicalSyncPromiseRef.current) return;
-      void triggerTechnicalOutboxSync({
-        forceRetryFailed: false,
-        pullDelta: true,
-        forceFullPull: forceFull,
-        silent: true,
-        skipFinancialAndManualOps: true,
-        syncChannel: 'technical_delta',
-      });
-    };
-
     const unsubscribeNet = subscribeNetworkStatus((connected) => {
-      if (disposed) return;
-      const wasOffline = !isServerReachableRef.current;
+      isServerReachableRef.current = connected;
       setIsServerReachable(connected);
       if (!connected) {
         setNetworkStatus('disconnected');
-        setLastAutoSyncError(null);
       } else {
-        setNetworkStatus((prev) => (prev === 'disconnected' ? 'connected' : prev));
-        if (wasOffline) {
-          runAutoDeltaTick(false);
-        }
+        setNetworkStatus((prev) => prev === 'disconnected' ? 'connected' : prev);
       }
     });
+    return () => unsubscribeNet();
+  }, [isAuthenticated, currentUser?.id, isInitialLoaded]);
 
-    const unsubscribeFg = subscribeAppForeground(() => {
-      if (disposed) return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
-    });
-
-    const handleVisibility = () => {
-      if (disposed || document.visibilityState !== 'visible') return;
-      if (Date.now() - lastAutoSyncSuccessMsRef.current >= AUTO_SYNC_FOREGROUND_MIN_GAP_MS) {
-        runAutoDeltaTick(false);
-      }
+  // Windows desktop: pull server-side changes only. The sync engine is explicitly
+  // placed in pullOnly mode, so no local outbox item can be sent by this timer.
+  useEffect(() => {
+    if (!isWindowsDesktopApp() || !isAuthenticated || !currentUser?.id || !isInitialLoaded) return;
+    let disposed = false;
+    const pullServerUpdates = () => {
+      if (disposed || document.visibilityState === 'hidden' || navigator.onLine === false) return;
+      void triggerTechnicalOutboxSync({
+        pullDelta: true,
+        pullOnly: true,
+        skipFinancialAndManualOps: true,
+        silent: true,
+      });
     };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
-
-    const handleBrowserOnline = () => {
-      if (disposed) return;
-      setIsServerReachable(true);
-      runAutoDeltaTick(false);
+    pullServerUpdates();
+    const timer = window.setInterval(pullServerUpdates, AUTO_SYNC_INTERVAL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') pullServerUpdates();
     };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleBrowserOnline);
-    }
-
-    const intervalId = window.setInterval(() => {
-      runAutoDeltaTick(false);
-    }, AUTO_SYNC_INTERVAL_MS);
-
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       disposed = true;
-      window.clearInterval(intervalId);
-      unsubscribeNet();
-      unsubscribeFg();
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleBrowserOnline);
-      }
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isAuthenticated, currentUser?.id, isInitialLoaded, triggerTechnicalOutboxSync]);
 
@@ -5116,9 +5068,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     'confirm_custody_receipt',
     'record_custody_delivery',
     'record_custody_return',
+    'execute_cash_operation',
   ]);
 
-  // Representative commercial operations held until explicit manual Send batch (general roles remain automatic)
+  // Representative commercial operations are held until explicit manual Send; other roles perform direct user-initiated saves
   const REP_BATCH_HOLD_OPS = new Set<SyncQueueItem['operationType']>([
     'create_order',
     'create_sales_invoice',
@@ -5712,7 +5665,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalUpdateProduct();
     }
     try {
@@ -5803,7 +5756,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalTransfer();
     }
     try {
@@ -5834,7 +5787,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalAdjust();
     }
     try {
@@ -5864,7 +5817,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalDamage();
     }
     try {
@@ -6327,7 +6280,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         syncStatus: op.status,
       };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateCustomer();
     }
     try {
@@ -6372,7 +6325,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }));
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalUpdateCustomer();
     }
     try {
@@ -6493,7 +6446,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCustomerPay();
     }
     try {
@@ -6566,7 +6519,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalUpdateSupplier();
     }
     try {
@@ -6733,7 +6686,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticInvoice, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateSalesInvoice();
     }
     try {
@@ -6813,7 +6766,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticPurchase, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreatePurchaseInvoice();
     }
     try {
@@ -6847,7 +6800,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalSendPurchase();
     }
     try {
@@ -6961,7 +6914,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticQuote, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateQuote();
     }
     try {
@@ -7047,7 +7000,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       return { success: true, invoice: optimisticInvoice, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalConvert();
     }
     try {
@@ -7120,7 +7073,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queuedOffline: true,
       };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalConfirm();
     }
     try {
@@ -7183,7 +7136,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalInvoicePay();
     }
     try {
@@ -7215,7 +7168,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalEditSales();
     }
     try {
@@ -7261,7 +7214,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalEditPurchase();
     }
     try {
@@ -7292,7 +7245,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateReturn();
     }
     try {
@@ -7333,7 +7286,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalPurchaseReturnReq();
     }
     try {
@@ -7411,7 +7364,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalSalesReturnReq();
     }
     try {
@@ -7544,7 +7497,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCbTransfer();
     }
     try {
@@ -7581,7 +7534,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       await queueLocalExp();
       return;
     }
@@ -7837,7 +7790,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCustodyDelivery();
     }
     try {
@@ -7892,7 +7845,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCustodyReturn();
     }
     try {
@@ -7959,7 +7912,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const idempotencyKey = payload.idempotencyKey || generateId('RCRQ');
       const res = await createRepCustodyReturnRequestApi({ ...payload, idempotencyKey });
-      await loadRoleScopedData();
+      // A representative's explicit request submission must not trigger an implicit receive/pull.
+      setData((prev) => ({
+        ...prev,
+        repCustodyReturnRequests: [
+          res.request,
+          ...(prev.repCustodyReturnRequests || []).filter((item) => item.id !== res.request.id),
+        ],
+      }));
       return { success: true, request: res.request };
     } catch (err: any) {
       return { success: false, error: err?.message ? tr(err.message) : tr('تعذر إرسال طلب إرجاع البضاعة', 'Could not submit custody return request') };
@@ -8074,7 +8034,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         queuedOffline: true,
       };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateOrder();
     }
     try {
@@ -8158,12 +8118,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateOrderDeliveryStatus = async (
     orderId: string,
     payload: {
-      status: 'out_for_delivery' | 'delivered';
+      status: 'out_for_delivery' | 'delivered' | 'delivery_failed';
       collectedAmount?: number;
       cashboxId?: string;
       paymentMethod?: 'cash' | 'bank' | 'cheque';
       deliveryNotes?: string;
       deliveryProof?: string;
+      deliveryRecipientName?: string;
     }
   ) => {
     const idempotencyKey = generateId('DELIV');
@@ -8173,12 +8134,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         operationType: 'update_order_delivery',
         entityType: 'order',
         entityId: orderId,
-        summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
+        summaryAr: `${payload.status === 'delivered' ? 'تسليم طلب' : payload.status === 'delivery_failed' ? 'تعذر تسليم طلب' : 'بدء توصيل طلب'} (${ord?.requestNumber || orderId})`,
         payload: { orderId, ...payload },
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalDeliveryUpdate();
     }
     try {
@@ -8226,7 +8187,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalAdvanceStage();
     }
     try {
@@ -8279,7 +8240,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalAdvancePayment();
     }
     try {
@@ -8749,7 +8710,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCashOp();
     }
     try {
