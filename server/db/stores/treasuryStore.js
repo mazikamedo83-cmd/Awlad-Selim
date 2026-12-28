@@ -475,6 +475,22 @@ function appendTrail(trail, actor, action, note = '') {
   return arr;
 }
 
+function canViewRepCustodyRecords(actor) {
+  if (!actor || actor.role === 'customer') return false;
+  if (actor.role === 'admin' || actor.role === 'representative') return true;
+  return (
+    hasGranularPermission(actor, 'canViewRepCustody') ||
+    hasGranularPermission(actor, 'canViewRepStatement') ||
+    hasGranularPermission(actor, 'canViewTreasuryReports')
+  );
+}
+
+function assertCanViewRepCustodyRecords(actor) {
+  if (!canViewRepCustodyRecords(actor)) {
+    throw new AppError(403, 'ليس لديك صلاحية عرض سجلات عهدة المناديب', 'FORBIDDEN_REP_CUSTODY_VIEW');
+  }
+}
+
 function assertAccountAccessible(account, actor, repProfileId = null) {
   if (!actor) throw new AppError(401, 'يجب تسجيل الدخول', 'UNAUTHORIZED');
   if (actor.role === 'admin') return;
@@ -3602,6 +3618,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
 // ---------- Custody Expenses (pending -> approved/rejected) ----------
 
 export async function listCustodyExpenses(actor, { representativeId, status } = {}) {
+  assertCanViewRepCustodyRecords(actor);
   if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
@@ -3979,6 +3996,7 @@ export async function rejectCustodyExpense(expenseId, actor, reason = '') {
 // ---------- Custody Settlements & Returns ----------
 
 export async function listCustodySettlements(actor, { representativeId, status } = {}) {
+  assertCanViewRepCustodyRecords(actor);
   if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
@@ -4422,6 +4440,7 @@ function computeCustodyStatementTotals(openingBalance, entries) {
 }
 
 export async function getRepFinancialCustodyStatement(actor, filters = {}) {
+  assertCanViewRepCustodyRecords(actor);
   const { dateFrom, dateTo, entryType, status, invoiceNumber, transferNumber } = filters;
 
   if (await isPgMode()) {
