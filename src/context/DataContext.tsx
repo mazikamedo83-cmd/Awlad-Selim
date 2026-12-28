@@ -7214,7 +7214,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalCreateReturn();
     }
     try {
@@ -7255,7 +7255,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalPurchaseReturnReq();
     }
     try {
@@ -7333,7 +7333,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return { success: true, queuedOffline: true };
     };
-    if (isCurrentlyOffline() && currentUser) {
+    if (currentUser?.role === 'representative' || (isCurrentlyOffline() && currentUser)) {
       return queueLocalSalesReturnReq();
     }
     try {
