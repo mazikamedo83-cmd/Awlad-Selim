@@ -1428,12 +1428,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const activeBranches = data.settings.extraSettings?.branches || [];
     const matchedBranch = activeBranches.find((b) => b.isDefault) || activeBranches[0];
     const resolvedBranchNumber = matchedBranch?.branchNumber || data.settings.branchNumber || '';
-    const repObj = inv.representativeId
-      ? data.representatives.find((r) => r.id === inv.representativeId)
-      : inv.representativeName
-      ? data.representatives.find((r) => r.name === inv.representativeName)
-      : undefined;
-
     exportHtmlToPdf({
       title: inv.status !== 'confirmed' ? t('مسودة فاتورة مبيعات', 'Draft Sales Invoice') : t('فاتورة مبيعات', 'Sales Invoice'),
       docTypeCategory: 'sales',
@@ -1446,8 +1440,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       phone2: data.settings.phone2,
       branchName: matchedBranch?.name,
       branchNumber: resolvedBranchNumber,
-      representativeName: inv.representativeName || repObj?.name,
-      representativePhone: repObj?.phone,
       docNumber: inv.invoiceNumber,
       dateRangeText: inv.date,
       meta: [
