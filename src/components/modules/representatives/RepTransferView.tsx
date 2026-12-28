@@ -24,6 +24,7 @@ import { QuantityInput } from '../../common/QuantityInput';
 import { PrintDocumentModal, PrintData } from '../../common/PrintDocument';
 import { SearchableFilterSelect } from '../../common/SearchableFilterSelect';
 import { handleDocumentKeyDown } from '../../../utils/keyboardForm';
+import { RepCustodyReturnRequestsPanel } from './RepCustodyReturnRequestsPanel';
 
 const roundQty3 = (val: number) => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
 import { exportToExcel } from '../../common/ExcelExporter';
@@ -70,7 +71,7 @@ const REP_DEFAULT_PERMISSIONS: UserPermissions = {
 };
 
 interface RepTransferViewProps {
-  initialTab?: 'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'unified-statement';
+  initialTab?: 'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'custody-returns' | 'unified-statement';
   embeddedMode?: boolean;
 }
 
@@ -87,7 +88,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   const { currentUser, hasPermission } = useAuth();
   const { t, isRtl } = usePreferences();
 
-  const [activeTab, setActiveTab] = useState<'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'unified-statement'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'cash-transfers' | 'item-transfers' | 'reps-list' | 'rep-custody-statement' | 'custody-returns' | 'unified-statement'>(initialTab);
   const [ledgerTransferId, setLedgerTransferId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmState, setConfirmState] = useState<{
@@ -1580,6 +1581,16 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         </button>
 
         <button
+          onClick={() => setActiveTab('custody-returns')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'custody-returns' ? 'bg-white text-blue-950 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <PackageCheck className="w-4 h-4 shrink-0" />
+          <span>{t('طلبات إرجاع العهدة', 'Custody Return Requests')}</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('unified-statement')}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'unified-statement' ? 'bg-white text-blue-950 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
@@ -2309,6 +2320,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
       {activeTab === 'unified-statement' && (
         <UnifiedRepStatementView isRepMode={isRepUser} initialRepId={custodyRepId} />
       )}
+
+      {activeTab === 'custody-returns' && <RepCustodyReturnRequestsPanel />}
 
       {/* TAB 4: Rep Custody & Account Statement */}
       {activeTab === 'rep-custody-statement' && (
