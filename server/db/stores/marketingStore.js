@@ -325,9 +325,11 @@ export function computeOfferFeasibility(offer, products = []) {
   }
 
   let totalOfferPrice = totalPerItemOfferPrice;
-  if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
+  if (allHaveOfferUnitPrice) {
+    totalOfferPrice = totalPerItemOfferPrice;
+  } else if (offer?.discountType === 'fixed_price' && Number(offer?.offerPrice || 0) > 0) {
     totalOfferPrice = round2(Number(offer.offerPrice));
-  } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
+  } else if (offer?.discountType === 'percent' && Number(offer?.discountValue || 0) > 0) {
     totalOfferPrice = round2(totalRegularPrice * (1 - Number(offer.discountValue) / 100));
   } else if (offer?.discountType === 'fixed_amount' && Number(offer?.discountValue || 0) > 0 && !allHaveOfferUnitPrice) {
     totalOfferPrice = round2(Math.max(0, totalRegularPrice - Number(offer.discountValue)));
@@ -1332,7 +1334,7 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
         ? null
         : round2(Number(payload.offerPrice))
       : existing?.offerPrice ?? null;
-  if (discountType === 'fixed_price' && (!offerPrice || offerPrice <= 0)) {
+  if (discountType === 'fixed_price' && offerType !== 'bundle' && (!offerPrice || offerPrice <= 0)) {
     throw new AppError(400, 'سعر العرض المحدد يجب أن يكون أكبر من صفر', 'INVALID_OFFER_PRICE');
   }
 
@@ -1423,6 +1425,12 @@ function normalizeOfferPayload(payload = {}, existing = null, offerId) {
       : normalizeBundleItems(existing?.bundleItems);
   if (offerType === 'bundle' && bundleItems.length === 0) {
     throw new AppError(400, 'يجب تحديد أصناف الباقة وكمياتها لعرض الباقة', 'INVALID_BUNDLE_ITEMS');
+  }
+  const allBundleItemsHaveCustomPrices =
+    bundleItems.length > 0 &&
+    bundleItems.every((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null && Number.isFinite(Number(item.offerUnitPrice)));
+  if (discountType === 'fixed_price' && offerType === 'bundle' && (!offerPrice || offerPrice <= 0) && !allBundleItemsHaveCustomPrices) {
+    throw new AppError(400, 'حدد سعرًا إجماليًا للباقة أو سعرًا مخصصًا لكل صنف داخلها', 'INVALID_OFFER_PRICE');
   }
   if (offerType === 'cart_total') {
     if (!['percent', 'fixed_amount'].includes(discountType)) {
@@ -3399,9 +3407,7 @@ export function evaluateCartPricingAndOffers({
     const hasPerItemOfferPrices = bundle.bundleItems.some(
       (spec) => spec.offerUnitPrice !== undefined && spec.offerUnitPrice !== null && Number.isFinite(Number(spec.offerUnitPrice))
     );
-    if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
-      bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
-    } else if (hasPerItemOfferPrices) {
+    if (hasPerItemOfferPrices) {
       bundleTargetTotal = round2(
         allocations.reduce((sum, alloc) => {
           const spec = bundle.bundleItems.find(
@@ -3414,6 +3420,8 @@ export function evaluateCartPricingAndOffers({
           return sum + alloc.take * customUnit;
         }, 0)
       );
+    } else if (bundle.discountType === 'fixed_price' && Number(bundle.offerPrice || 0) > 0) {
+      bundleTargetTotal = round2(Number(bundle.offerPrice) * maxSets);
     } else if (bundle.discountType === 'percent' && Number(bundle.discountValue || 0) > 0) {
       bundleTargetTotal = round2(bundleRegularTotal * (1 - Number(bundle.discountValue) / 100));
     } else if (bundle.discountType === 'fixed_amount' && Number(bundle.discountValue || 0) > 0) {
