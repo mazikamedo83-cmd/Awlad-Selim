@@ -360,9 +360,11 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     }>;
 
     let totalOffer = totalOfferByLines;
-    if (discountType === 'fixed_price' && Number(offerPrice) > 0) {
+    if (hasPerLineOffer) {
+      totalOffer = totalOfferByLines;
+    } else if (discountType === 'fixed_price' && Number(offerPrice) > 0) {
       totalOffer = Number(offerPrice);
-    } else if (!hasPerLineOffer && discountType === 'percent' && Number(discountValue) > 0) {
+    } else if (discountType === 'percent' && Number(discountValue) > 0) {
       totalOffer = totalRegular * (1 - Number(discountValue) / 100);
     } else if (!hasPerLineOffer && discountType === 'fixed_amount' && Number(discountValue) > 0) {
       totalOffer = Math.max(0, totalRegular - Number(discountValue));
@@ -531,10 +533,15 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     const parsedGetQty = Math.max(1, Number(getQty) || 1);
     const parsedSortOrder = Math.max(1, Number(sortOrder) || offers.length + 1);
 
+    const allBundleItemsHaveCustomPrices =
+      offerType === 'bundle' &&
+      bundleItems.length > 0 &&
+      bundleItems.every((item) => item.offerUnitPrice !== undefined && item.offerUnitPrice !== null && Number.isFinite(Number(item.offerUnitPrice)));
     if (
       effectiveDiscountType === 'fixed_price' &&
       applyToPricing &&
-      (!parsedOfferPrice || parsedOfferPrice <= 0)
+      (!parsedOfferPrice || parsedOfferPrice <= 0) &&
+      !allBundleItemsHaveCustomPrices
     ) {
       onFeedback({
         type: 'error',
@@ -1021,7 +1028,9 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
               {offerType !== 'image_banner' && discountType === 'fixed_price' && (
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-[#A9BCD9] mb-1">
-                    {t('سعر العرض النهائي', 'Special Promo Price')} ({t(currency)})
+                    {offerType === 'bundle'
+                      ? t('سعر إجمالي بديل للباقة (اختياري عند تسعير كل صنف)', 'Fallback bundle total (optional when every item is priced)')
+                      : t('سعر العرض النهائي', 'Special Promo Price')} ({t(currency)})
                   </label>
                   <input
                     type="number"
