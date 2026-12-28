@@ -465,7 +465,28 @@ if (runTarget('android')) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Shell Scripts Syntax Check (bash -n)
+// 4. iOS Xcode Project & Bundle Identity
+// ---------------------------------------------------------------------------
+if (runTarget('ios')) {
+  const cat = 'ios';
+  for (const file of ['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App/Info.plist']) {
+    const res = existsNonEmpty(file);
+    if (res.ok) pass(cat, `iOS source file present: ${file}`, `${res.size} bytes`);
+    else fail(cat, `Required iOS source file ${res.reason}: ${file}`);
+  }
+
+  if (existsNonEmpty('ios/App/App.xcodeproj/project.pbxproj').ok) {
+    const project = readText('ios/App/App.xcodeproj/project.pbxproj');
+    if (/PRODUCT_BUNDLE_IDENTIFIER\\s*=\\s*com\\.tejartystore\\.app\\s*;/.test(project)) {
+      pass(cat, 'iOS Xcode bundle identifier preserved as com.tejartystore.app');
+    } else {
+      fail(cat, 'iOS Xcode bundle identifier mismatch', 'Expected PRODUCT_BUNDLE_IDENTIFIER = com.tejartystore.app');
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Shell Scripts Syntax Check (bash -n)
 // ---------------------------------------------------------------------------
 if (runTarget('android') || runTarget('ci')) {
   const cat = 'scripts';
@@ -485,7 +506,7 @@ if (runTarget('android') || runTarget('ci')) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. PostgreSQL Schema & Migration Hygiene
+// 6. PostgreSQL Schema & Migration Hygiene
 // ---------------------------------------------------------------------------
 if (runTarget('postgres')) {
   const cat = 'postgres';
@@ -563,7 +584,7 @@ if (runTarget('postgres')) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. GitHub Actions Workflow Hygiene & Referenced File Integrity
+// 7. GitHub Actions Workflow Hygiene & Referenced File Integrity
 // ---------------------------------------------------------------------------
 if (runTarget('ci')) {
   const cat = 'workflows';
