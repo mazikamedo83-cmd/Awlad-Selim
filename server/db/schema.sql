@@ -730,7 +730,7 @@ CREATE TABLE IF NOT EXISTS customer_item_orders (
   total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   advance_paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
-  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'rep_assigned', 'out_for_delivery', 'delivered', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled')),
+  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'delivery_failed', 'needs_review', 'invoiced', 'collected', 'closed', 'cancelled')),
   delivery_rep_id VARCHAR(64),
   delivery_rep_name TEXT DEFAULT '',
   delivered_at TIMESTAMPTZ,
