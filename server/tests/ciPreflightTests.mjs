@@ -167,9 +167,7 @@ function createValidFixture() {
       '      - run: |',
       '          DUMP_DIR=$(mktemp -d)',
       '          trap cleanup EXIT',
-      '          pg_dump -Fc -d fixture_db -f "$DUMP_DIR/fixture.dump"
-          pg_restore --list "$DUMP_DIR/fixture.dump" >/dev/null
-          $files = @("build/installer.nsh", "build/icon.ico", "build/icon.png", "scripts/generate-win-icon.mjs")',
+      '          pg_dump -Fc -d fixture_db -f "$DUMP_DIR/fixture.dump"\\n          pg_restore --list "$DUMP_DIR/fixture.dump" >/dev/null\\n          $files = @("build/installer.nsh", "build/icon.ico", "build/icon.png", "scripts/generate-win-icon.mjs")',
       '          node scripts/run-all-server-tests.mjs',
     ].join('\n')
   );
