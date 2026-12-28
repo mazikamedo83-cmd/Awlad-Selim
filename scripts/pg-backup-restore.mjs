@@ -73,6 +73,14 @@ async function main() {
     throw new Error('--file <backup.json> is required for restore.');
   }
 
+  if (args.cmd === 'restore' && args.mode === 'clean_restore' && !args.allowCleanRestore) {
+    throw new Error('تم رفض الاستعادة المدمرة افتراضيًا. أضف --allow-clean-restore مع --confirm-database واسم قاعدة الهدف حرفيًا بعد أخذ نسخة احتياطية مستقلة.');
+  }
+
+  if (args.cmd === 'restore' && args.mode === 'clean_restore' && !args.confirmDatabase) {
+    throw new Error('تم رفض الاستعادة: يجب تمرير --confirm-database مع اسم قاعدة PostgreSQL الهدف حرفيًا.');
+  }
+
   const pool = getPool();
   if (!pool) {
     throw new Error(
