@@ -5040,7 +5040,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     'record_custody_return',
   ]);
 
-  // Representative commercial operations held until explicit manual Send batch (general roles remain automatic)
+  // Representative commercial operations are held until explicit manual Send; other roles perform direct user-initiated saves
   const REP_BATCH_HOLD_OPS = new Set<SyncQueueItem['operationType']>([
     'create_order',
     'create_sales_invoice',
