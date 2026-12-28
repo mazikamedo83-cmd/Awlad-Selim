@@ -83,7 +83,7 @@ export function formatCustomPrintFieldValue(field: CustomPrintField, locale: str
   if (field.type === 'number') {
     const num = Number(raw);
     if (Number.isFinite(num)) {
-      return num.toLocaleString(locale);
+      return Math.abs(num).toLocaleString(locale);
     }
   }
   return raw;
