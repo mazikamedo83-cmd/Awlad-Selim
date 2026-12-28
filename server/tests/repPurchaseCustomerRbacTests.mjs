@@ -426,7 +426,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(Number(prod.stockPerWarehouse[whMainId]), 100);
       assert.equal(Number(prod.purchasePrice), 50);
       assert.equal(Number(supp.currentBalance), 1000);
-      assert.equal(Number(cb.currentBalance), 10000);
+      assert.equal(Number(cb.currentBalance), 0, 'New default cashbox must start at zero; a draft purchase must not create a balance');
     });
 
     // ------------------------------------------------------------------
