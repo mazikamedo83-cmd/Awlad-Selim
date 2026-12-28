@@ -67,11 +67,17 @@ const {
   getActiveDir,
   getActiveLocale,
   translateSystemEntityName,
+  formatLocaleNumber,
 } = await import('../../src/i18n/translator.ts');
 const { AR_TO_EN_MAP, translateDynamicArabic } = await import('../../src/i18n/dictionary.ts');
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
+
+await test('locale number display uses positive magnitudes for financial values', () => {
+  assert.equal(formatLocaleNumber(-1250), formatLocaleNumber(1250));
+  assert.equal(formatLocaleNumber(-12.5, { minimumFractionDigits: 2 }), formatLocaleNumber(12.5, { minimumFractionDigits: 2 }));
+});
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void> | void) {
