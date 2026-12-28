@@ -32,6 +32,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
   invoiced: { labelAr: 'تمت الفوترة', labelEn: 'Invoiced', cls: 'bg-[#DCE6F5] text-[#011E58] border-[#B8CAE8]' },
   preparing: { labelAr: 'قيد التجهيز', labelEn: 'Preparing', cls: 'bg-[#EEF3FA] text-[#003589] border-[#B8CAE8]' },
   ready_for_delivery: { labelAr: 'جاهز للتوصيل', labelEn: 'Ready for Delivery', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  delivery_failed: { labelAr: 'تعذر التسليم', labelEn: 'Delivery Failed', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
   rep_assigned: { labelAr: 'مُسند لمندوب', labelEn: 'Assigned to Rep', cls: 'bg-[#DCE6F5] text-[#002160] border-[#B8CAE8]' },
   out_for_delivery: { labelAr: 'خرج للتوصيل', labelEn: 'Out for Delivery', cls: 'bg-[#003589]/10 text-[#003589] border-[#003589]/30' },
   delivered: { labelAr: 'تم التسليم', labelEn: 'Delivered', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
@@ -810,7 +811,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                 </button>
               </div>
               {canManageSales &&
-                ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected'].includes(selectedOrder.status) && (
+                ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'delivery_failed'].includes(selectedOrder.status) && (
                   <details className="group">
                     <summary className="h-8 px-2.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center cursor-pointer list-none select-none">
                       {t('مراحل التسليم المتقدمة (اختياري)', 'Advanced Delivery Stages (Optional)')}
@@ -829,6 +830,21 @@ export const CustomerRepOrdersView: React.FC = () => {
                         className="h-8 px-2.5 rounded-md bg-[#0049B0] hover:bg-[#003589] text-white font-bold cursor-pointer disabled:opacity-50"
                       >
                         {t('بدء التجهيز', 'Start Preparing')}
+                      </button>
+                    )}
+                    {selectedOrder.status === 'delivery_failed' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () => advanceOrderStage(selectedOrder.id, { status: 'ready_for_delivery', notes: t('اعتماد إعادة محاولة التوصيل بعد مراجعة الإدارة') }),
+                            t('تمت إعادة اعتماد الطلب للتوصيل', 'Order approved for another delivery attempt')
+                          )
+                        }
+                        className="h-8 px-2.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('إعادة اعتماد التوصيل', 'Approve Delivery Retry')}
                       </button>
                     )}
                     {selectedOrder.status === 'preparing' && (
