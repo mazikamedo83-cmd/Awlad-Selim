@@ -395,7 +395,7 @@ export function getDistrictsForGovernorate(governorateName) {
   const clean = String(governorateName || '').trim();
   if (!clean) return [];
   const found = EGYPT_GOVERNORATES.find(
-    (g) => g.name === clean || g.id === clean.toLowerCase() || stableGeoId('gov', g.id) === clean
+    (g) => g.name === clean || g.id === clean.toLowerCase() || g.sourceId === clean || stableGeoId('gov', g.id) === clean
   );
   return found ? found.districts : [];
 }
@@ -432,15 +432,17 @@ export function findStaticGovernorate(idOrName) {
 export function findStaticCity(cityIdOrName, govId = '') {
   const clean = String(cityIdOrName || '').trim();
   if (!clean) return null;
+  const expectedGovId = govId ? (findStaticGovernorate(govId)?.id || govId) : '';
   const byId = cityByIdMap.get(clean);
-  if (byId && (!govId || byId.governorateId === govId)) return byId;
-  return GEO_CITIES.find((c) => c.name === clean && (!govId || c.governorateId === govId)) || null;
+  if (byId && (!expectedGovId || byId.governorateId === expectedGovId)) return byId;
+  return GEO_CITIES.find((c) => c.name === clean && (!expectedGovId || c.governorateId === expectedGovId)) || null;
 }
 
 export function findStaticNeighborhood(nbIdOrName, cityId = '') {
   const clean = String(nbIdOrName || '').trim();
   if (!clean) return null;
+  const expectedCityId = cityId ? (cityByIdMap.get(cityId)?.id || cityId) : '';
   const byId = nbByIdMap.get(clean);
-  if (byId && (!cityId || byId.cityId === cityId)) return byId;
-  return GEO_NEIGHBORHOODS.find((n) => n.name === clean && (!cityId || n.cityId === cityId)) || null;
+  if (byId && (!expectedCityId || byId.cityId === expectedCityId)) return byId;
+  return GEO_NEIGHBORHOODS.find((n) => n.name === clean && (!expectedCityId || n.cityId === expectedCityId)) || null;
 }
