@@ -8,6 +8,7 @@ import { setActivePrintTemplateConfig } from '../components/common/PdfExporter';
 import { setActiveGlobalPrintSettings } from '../utils/globalPrintConfig';
 import {
   apiRequest,
+  ApiError,
   getConfiguredApiBaseUrl,
   setConfiguredApiBaseUrl,
   getStoredConnectionProfiles,
@@ -4992,7 +4993,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           invoiceReturns: data.invoiceReturns,
           customer: cust,
         });
-      } catch {
+      } catch (error) {
+        // Never turn an authorization/not-found/rate-limit denial into a local-cache disclosure.
+        if (
+          error instanceof ApiError &&
+          ([401, 403, 404, 429].includes(error.status) || error.code === 'FORBIDDEN_PRICE_HISTORY')
+        ) {
+          return {};
+        }
         return deriveCustomerPriceHistoryFromLocalData({
           customerId,
           productId,
