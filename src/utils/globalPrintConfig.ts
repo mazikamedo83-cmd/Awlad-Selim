@@ -169,8 +169,38 @@ function resolveLayoutForRole(
   hasExplicitSettingsOverride: boolean
 ): InvoiceCopyPrintSettings {
   const central = settings?.extraSettings?.dualInvoicePrintSettings?.[role];
+  const sharedSource = settings?.extraSettings?.dualInvoicePrintSettings?.customer
+    || settings?.extraSettings?.dualInvoicePrintSettings?.rep;
+  const sharedLayout = sharedSource && typeof sharedSource === 'object'
+    ? normalizeCopyPrintSettings(sharedSource, settings?.extraSettings?.dualInvoicePrintSettings?.customer ? 'customer' : 'rep')
+    : null;
+  const applySharedPageLayout = (roleLayout: InvoiceCopyPrintSettings): InvoiceCopyPrintSettings => {
+    if (!sharedLayout) return roleLayout;
+    // Content structure stays role-specific (columns/custom elements), while page-fit
+    // controls are a single shared setting so every document prints with the same geometry.
+    return {
+      ...roleLayout,
+      marginTopMm: sharedLayout.marginTopMm,
+      marginBottomMm: sharedLayout.marginBottomMm,
+      marginRightMm: sharedLayout.marginRightMm,
+      marginLeftMm: sharedLayout.marginLeftMm,
+      fontSizePx: sharedLayout.fontSizePx,
+      headerFontSizePx: sharedLayout.headerFontSizePx,
+      metaFontSizePx: sharedLayout.metaFontSizePx,
+      totalsFontSizePx: sharedLayout.totalsFontSizePx,
+      lineHeight: sharedLayout.lineHeight,
+      rowHeightPx: sharedLayout.rowHeightPx,
+      columnGapPx: sharedLayout.columnGapPx,
+      spacingPx: sharedLayout.spacingPx,
+      tableToTotalsSpacingPx: sharedLayout.tableToTotalsSpacingPx,
+      logoSizePx: sharedLayout.logoSizePx,
+      textAlign: sharedLayout.textAlign,
+      numberAlign: sharedLayout.numberAlign,
+      wrapText: sharedLayout.wrapText,
+    };
+  };
   if (central && typeof central === 'object') {
-    return normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer');
+    return applySharedPageLayout(normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer'));
   }
   if (role === 'admin') {
     // Inherit global layout metrics (margins, fonts, spacing) when admin layout is not separately set,
@@ -191,7 +221,7 @@ function resolveLayoutForRole(
   // If caller explicitly passed a settings object without role layout, check the other role
   // only when neither exists fall back to local cache (when not isolated) then defaults.
   if (!hasExplicitSettingsOverride) {
-    return loadCopyPrintSettings(role);
+    return applySharedPageLayout(loadCopyPrintSettings(role));
   }
   const base = role === 'customer' ? DEFAULT_CUSTOMER_PRINT_SETTINGS : DEFAULT_REP_PRINT_SETTINGS;
   return {
