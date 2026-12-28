@@ -491,6 +491,37 @@ async function findBatchByIdempotency(clientBatchUuid, idempotencyKey, actor = n
   return found ? sanitizeJsonBatchForViewer(found, actor) : null;
 }
 
+async function assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, actor) {
+  if (!actor?.id) throw new AppError(401, 'تعذر تحديد صاحب دفعة الإرسال', 'AUTH_REQUIRED');
+  let collision = false;
+  if (await isPgMode()) {
+    const res = await getPool().query(
+      `SELECT 1
+       FROM sync_dispatch_batches
+       WHERE sender_user_id <> $3
+         AND (client_batch_uuid = $1 OR idempotency_key = $2)
+       LIMIT 1`,
+      [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
+    );
+    collision = Boolean(res.rows[0]);
+  } else {
+    const db = readJsonDatabase();
+    collision = (db.syncDispatchBatches || []).some(
+      (batch) =>
+        (batch.senderUserId || batch.sender_user_id) !== actor.id &&
+        ((clientBatchUuid && batch.clientBatchUuid === clientBatchUuid) ||
+         (idempotencyKey && batch.idempotencyKey === idempotencyKey))
+    );
+  }
+  if (collision) {
+    throw new AppError(
+      409,
+      'معرّف دفعة الإرسال مستخدم بالفعل ولا يمكن إعادة استخدامه لحساب آخر',
+      'CLIENT_UUID_CONFLICT'
+    );
+  }
+}
+
 export async function getDispatchBatchDetails(batchId, actor) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بالوصول لدفعات الاستلام والإرسال', 'FORBIDDEN');
@@ -653,6 +684,10 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           })),
         };
       }
+
+      // The database keeps these keys globally unique for legacy compatibility.
+      // Reject cross-sender reuse before executing any business operation.
+      await assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, user);
 
   const recipientUser = await resolveDispatchRecipientUser(recipientUserId);
   if (!recipientUser || recipientUser.isActive === false) {
@@ -944,6 +979,9 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
                 })),
               };
             }
+            // A different server worker may have claimed the globally unique key
+            // after preflight. Never expose its batch or return a generic 500.
+            await assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, user);
           }
           if (attempt < 3 && (constraint.includes('batch_number') || msg.includes('batch_number'))) {
             batchRecord.batchNumber = await allocateDispatchBatchNumber();
