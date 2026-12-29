@@ -2385,6 +2385,17 @@ export async function createCustomNeighborhoodApi(payload: {
   return apiRequest('/api/sales-routes/geo/neighborhoods', { method: 'POST', body: payload });
 }
 
+
+export async function updateCustomNeighborhoodCoordinatesApi(
+  neighborhoodId: string,
+  payload: { latitude?: number; longitude?: number }
+): Promise<{ ok: boolean; neighborhood: import('../utils/egyptLocations').GeoNeighborhood }> {
+  return apiRequest(`/api/sales-routes/geo/neighborhoods/${encodeURIComponent(neighborhoodId)}/coordinates`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
 export async function findNearestNeighborhoodByCoordinatesApi(params: {
   latitude: number;
   longitude: number;
