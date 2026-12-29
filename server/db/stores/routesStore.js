@@ -130,7 +130,15 @@ export async function listGeoCities(governorateIdOrName) {
       `SELECT id, governorate_id, name FROM geo_cities WHERE governorate_id = $1 AND is_active = TRUE ORDER BY name ASC`,
       [govId]
     );
-    return res.rows.map((r) => ({ id: r.id, governorateId: r.governorate_id, name: r.name }));
+    return res.rows.map((r) => {
+      const catalogCity = findStaticCity(r.id);
+      return {
+        id: r.id,
+        governorateId: r.governorate_id,
+        name: r.name,
+        ...(catalogCity?.displayName ? { displayName: catalogCity.displayName } : {}),
+      };
+    });
   }
   const gov = findStaticGovernorate(cleanGov);
   if (!gov) return [];
