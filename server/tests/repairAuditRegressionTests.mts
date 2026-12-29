@@ -36,7 +36,7 @@ function createMockPgPool() {
   mem.public.registerFunction({
     name: 'current_database',
     returns: DataType.text,
-    implementation: () => 'tejarty_test',
+    implementation: () => 'tejarty_restore_test',
   });
   const pg = mem.adapters.createPg();
   const pool = new pg.Pool();
