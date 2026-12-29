@@ -299,7 +299,7 @@ async function runSuite(modeLabel, pgPool = null) {
       assert.equal(cfg.json.mapId, 'DEMO_MAP_ID');
       assert.equal(cfg.json.attributionId, 'gmp_mcp_codeassist_v1_aistudio');
 
-      const badRev = await req(baseUrl, 'GET', '/api/maps/reverse-geocode?lat=0&lng=0');
+      const badRev = await req(baseUrl, 'GET', '/api/maps/reverse-geocode?lat=0&lng=0', { token: adminToken });
       assert.equal(badRev.status, 400);
       assert.equal(badRev.json.code, 'ZERO_ZERO_COORDINATES');
     });
