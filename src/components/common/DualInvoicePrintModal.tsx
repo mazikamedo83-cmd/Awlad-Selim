@@ -68,6 +68,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   invoice,
   initialFormat,
 }) => {
+  const data = useData();
   const {
     products,
     productGroups,
