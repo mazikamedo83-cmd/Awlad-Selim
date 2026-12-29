@@ -438,7 +438,7 @@ test('Admin, rep, and customer share central print geometry without sharing thei
   }
   assert.deepEqual(rep.layout.columnWidthsPct, [8, 24, 14, 10, 10, 16, 18]);
   assert.deepEqual(admin.layout.columnWidthsPct, [50, 50]);
-  assert.equal(admin.layout.customElements.some((item: any) => item.id === 'admin-only'), false);
+  assert.equal((admin.layout.customElements ?? []).some((item: any) => item.id === 'admin-only'), false);
 });
 
 // 4. Customer consolidated invoice still strictly forbids individual item leaks & stays 4 columns
