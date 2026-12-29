@@ -489,7 +489,7 @@ export async function resolveGeoSelectionIds({
 
   const db = dbOverride || readJsonDatabase();
   const gov = findStaticGovernorate(rawGovId || rawGov);
-  const resolvedCity = findStaticCity(rawCityId || rawCity, gov?.id || '');
+  let resolvedCity = findStaticCity(rawCityId || rawCity, gov?.id || '');
   const resolvedGov = gov || (resolvedCity ? findStaticGovernorate(resolvedCity.governorateId) : null);
   let resolvedNb = null;
   if (rawNbId) {
@@ -505,6 +505,7 @@ export async function resolveGeoSelectionIds({
   }
   // Keep the JSON fallback's hierarchy checks equivalent to PostgreSQL.
   if (resolvedCity && resolvedGov && resolvedCity.governorateId !== resolvedGov.id) {
+    resolvedCity = null;
     resolvedNb = null;
   }
   if (resolvedNb && resolvedCity && resolvedNb.cityId !== resolvedCity.id) resolvedNb = null;
