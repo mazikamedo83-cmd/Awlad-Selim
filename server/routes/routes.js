@@ -11,6 +11,7 @@ import {
   listGeoCities,
   listGeoNeighborhoods,
   createCustomNeighborhood,
+  updateCustomNeighborhoodCoordinates,
   resolveRouteByGeoIds,
   listUnmappedCustomerAreas,
   moveNeighborhoodBetweenRoutes,
@@ -146,6 +147,19 @@ router.post(
     }
     const neighborhood = await createCustomNeighborhood(req.body || {}, user);
     res.status(neighborhood.alreadyExists ? 200 : 201).json({ ok: true, neighborhood });
+  })
+);
+
+
+router.put(
+  '/geo/neighborhoods/:id/coordinates',
+  asyncHandler(async (req, res) => {
+    const user = req.auth.user;
+    if (user.role !== 'admin' && !hasGranularPermission(user, 'canCreateRoute') && !hasGranularPermission(user, 'canEditRoute')) {
+      throw new AppError(403, 'ليس لديك صلاحية تعديل موقع الحي', 'FORBIDDEN_PERMISSION');
+    }
+    const neighborhood = await updateCustomNeighborhoodCoordinates(req.params.id, req.body || {}, user);
+    res.json({ ok: true, neighborhood });
   })
 );
 
