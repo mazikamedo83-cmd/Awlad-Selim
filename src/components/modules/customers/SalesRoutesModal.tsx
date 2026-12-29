@@ -1329,7 +1329,6 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
           )}
         </div>
       </div>
-    </div>
       <CustomerLocationPickerModal
         isOpen={showNeighborhoodMap}
         onClose={() => setShowNeighborhoodMap(false)}
@@ -1344,5 +1343,6 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
           setShowNeighborhoodMap(false);
         }}
       />
+    </div>
   );
 };
