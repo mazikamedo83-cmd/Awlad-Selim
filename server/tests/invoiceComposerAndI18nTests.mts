@@ -74,11 +74,6 @@ const { createApiApp } = await import('../app.js');
 const { setInjectedPool } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 
-await test('locale number display uses positive magnitudes for financial values', () => {
-  assert.equal(formatLocaleNumber(-1250), formatLocaleNumber(1250));
-  assert.equal(formatLocaleNumber(-12.5, { minimumFractionDigits: 2 }), formatLocaleNumber(12.5, { minimumFractionDigits: 2 }));
-});
-
 let passed = 0;
 async function test(name: string, fn: () => Promise<void> | void) {
   try {
@@ -91,6 +86,11 @@ async function test(name: string, fn: () => Promise<void> | void) {
     throw err;
   }
 }
+
+await test('locale number display uses positive magnitudes for financial values', () => {
+  assert.equal(formatLocaleNumber(-1250), formatLocaleNumber(1250));
+  assert.equal(formatLocaleNumber(-12.5, { minimumFractionDigits: 2 }), formatLocaleNumber(12.5, { minimumFractionDigits: 2 }));
+});
 
 async function req(baseUrl: string, method: string, urlPath: string, { token, body }: any = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
