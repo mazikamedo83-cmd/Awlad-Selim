@@ -313,7 +313,7 @@ export function createApiApp() {
     if (
       !proxiedHttp &&
       (isRequestHttps(req) ||
-        isDirectLoopbackSocket(req) ||
+        (isDirectLoopbackSocket(req) && !forwardedRequest) ||
         (allowLanHttp && isPrivateLanSocket(req) && !forwardedRequest))
     ) {
       return next();
