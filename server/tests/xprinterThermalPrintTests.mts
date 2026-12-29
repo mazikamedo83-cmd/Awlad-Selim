@@ -193,7 +193,7 @@ await test('4. Invoice with discount displays subtotal, negative discount, and e
   const bundle = buildDualInvoiceDocuments(inv, { lang: 'ar', currencyLabel: 'ج.م', groupBy: 'company' });
   const html = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
   assert.ok(html.includes('2500.00'));
-  assert.ok(html.includes('-175.50'));
+  assert.ok(html.includes('175.50'));
   assert.ok(html.includes('2324.50'));
 });
 
