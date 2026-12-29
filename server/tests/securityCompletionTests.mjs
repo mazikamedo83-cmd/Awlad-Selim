@@ -350,17 +350,25 @@ await (async () => {
       delete process.env.ALLOW_CLOUDFLARE_QUICK_TUNNEL;
 
       try {
-        // Attempt spoof via Origin matching spoofed X-Forwarded-Host without ALLOWED_ORIGINS
+        // A hostile origin is rejected by CORS even on a direct local request.
         const spoofRes = await req(baseUrl, 'GET', '/api/auth/status', {
+          headers: { Origin: 'https://evil-attacker.example' },
+        });
+        assert.equal(spoofRes.status, 403);
+        assert.equal(spoofRes.json?.code, 'CORS_FORBIDDEN');
+        assert.equal(spoofRes.headers.get('access-control-allow-origin'), null);
+
+        // An untrusted forwarded host/proto must not turn a local proxy hop into HTTPS.
+        const forwardedSpoofRes = await req(baseUrl, 'GET', '/api/auth/status', {
           headers: {
             Origin: 'https://evil-attacker.example',
             'X-Forwarded-Host': 'evil-attacker.example',
             'X-Forwarded-Proto': 'https',
           },
         });
-        assert.equal(spoofRes.status, 403);
-        assert.equal(spoofRes.json?.code, 'CORS_FORBIDDEN');
-        assert.equal(spoofRes.headers.get('access-control-allow-origin'), null);
+        assert.equal(forwardedSpoofRes.status, 403);
+        assert.equal(forwardedSpoofRes.json?.code, 'HTTPS_REQUIRED');
+        assert.equal(forwardedSpoofRes.headers.get('access-control-allow-origin'), null);
 
         // LAN and Cloudflare Tunnel rejected when not explicitly enabled
         const lanDenied = await req(baseUrl, 'GET', '/api/auth/status', {
