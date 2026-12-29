@@ -200,7 +200,24 @@ function resolveLayoutForRole(
     };
   };
   if (central && typeof central === 'object') {
-    return applySharedPageLayout(normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer'));
+    const normalized = normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer');
+    if (role === 'admin') {
+      // Admin reports may have their own table shape (including legacy 2-column
+      // layouts), but must not inherit customer/rep invoice designer elements.
+      const rawWidths = Array.isArray(central.columnWidthsPct)
+        ? central.columnWidthsPct.map(Number).filter((value) => Number.isFinite(value) && value > 0).slice(0, 12)
+        : [];
+      const totalWidth = rawWidths.reduce((sum, value) => sum + value, 0);
+      const adminWidths = rawWidths.length >= 2 && totalWidth > 0
+        ? rawWidths.map((value) => Math.round((value / totalWidth) * 1000) / 10)
+        : normalized.columnWidthsPct;
+      return applySharedPageLayout({
+        ...normalized,
+        columnWidthsPct: adminWidths,
+        customElements: [],
+      });
+    }
+    return applySharedPageLayout(normalized);
   }
   if (role === 'admin') {
     // Inherit global layout metrics (margins, fonts, spacing) when admin layout is not separately set,
