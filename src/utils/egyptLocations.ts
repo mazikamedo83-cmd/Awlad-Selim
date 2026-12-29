@@ -40,6 +40,7 @@ export interface GeoNeighborhood {
   latitude?: number;
   longitude?: number;
   source?: string;
+
 }
 
 /**
