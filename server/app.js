@@ -301,6 +301,13 @@ export function createApiApp() {
     if (!isProd) {
       return next();
     }
+    // DockHosting readiness probes connect directly to the container and do not
+    // carry the public proxy's X-Forwarded-Proto header. The public health
+    // endpoint is deliberately safe and must remain reachable for readiness;
+    // all application/API routes continue to require verified HTTPS.
+    if (req.method === 'GET' && req.path === '/api/health') {
+      return next();
+    }
     const xfProtoHeader = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
     const proxiedHttp = Boolean(req.app?.get('trust proxy') && xfProtoHeader && xfProtoHeader !== 'https');
     const forwardedRequest = Boolean(
