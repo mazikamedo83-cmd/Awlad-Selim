@@ -699,6 +699,8 @@ export function applyConfirmedEffectsJsonTx(db, invoice, actor) {
         relatedDocType: 'sales',
         relatedDocId: invoice.id,
         relatedDocNumber: invoice.invoiceNumber,
+        linkedRepTransferId: invoice.linkedRepTransferId || undefined,
+        linkedRepTransferNumber: invoice.linkedRepTransferNumber || undefined,
         relatedEntityId: invoice.customerId,
         partyId: invoice.customerId,
         partyName: invoice.customerName,
