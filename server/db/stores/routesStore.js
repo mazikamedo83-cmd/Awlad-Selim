@@ -163,7 +163,7 @@ export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '
     if (!resolvedCity) return [];
 
     const nRes = await pool.query(
-      `SELECT id, city_id, governorate_id, name, is_custom
+      `SELECT id, city_id, governorate_id, name, is_custom, latitude, longitude
        FROM geo_neighborhoods
        WHERE city_id = $1 AND is_active = TRUE
        ORDER BY name ASC`,
@@ -225,6 +225,8 @@ export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '
         governorateId: n.governorateId,
         name: n.name,
         isCustom: Boolean(n.isCustom),
+        latitude: n.latitude == null ? undefined : Number(n.latitude),
+        longitude: n.longitude == null ? undefined : Number(n.longitude),
         hasAssignedRoute: Boolean(b),
         ...(includeRouteInfo
           ? { boundRouteId: b?.routeId || null, boundRouteName: b?.routeName || null }
