@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.AWLAD_DATA_DIR
-  ? path.resolve(process.env.AWLAD_DATA_DIR)
+const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
+const dataDir = configuredDataDir
+  ? path.resolve(configuredDataDir)
   : path.join(__dirname, '..', 'data');
 const jwtSecretFile = path.join(dataDir, '.jwt_secret');
 
