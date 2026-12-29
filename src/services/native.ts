@@ -628,6 +628,28 @@ export function parseLatLngCoords(raw: string): { lat: number; lng: number } | n
   return { lat, lng };
 }
 
+type ReverseGeocodeCacheValue = {
+  expiresAt: number;
+  value: { ok: true; address: string; area?: string; city?: string; governorate?: string };
+};
+
+const reverseGeocodeCache = new Map<string, ReverseGeocodeCacheValue>();
+const REVERSE_GEOCODE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const REVERSE_GEOCODE_CACHE_MAX_ENTRIES = 300;
+
+function rememberReverseGeocode(
+  key: string,
+  value: ReverseGeocodeCacheValue['value']
+) {
+  if (reverseGeocodeCache.has(key)) reverseGeocodeCache.delete(key);
+  reverseGeocodeCache.set(key, { value, expiresAt: Date.now() + REVERSE_GEOCODE_CACHE_TTL_MS });
+  while (reverseGeocodeCache.size > REVERSE_GEOCODE_CACHE_MAX_ENTRIES) {
+    const oldestKey = reverseGeocodeCache.keys().next().value;
+    if (!oldestKey) break;
+    reverseGeocodeCache.delete(oldestKey);
+  }
+}
+
 export async function reverseGeocodeCoords(
   lat: number,
   lng: number,
@@ -647,6 +669,16 @@ export async function reverseGeocodeCoords(
   ) {
     return { ok: false, error: tr('إحداثيات الموقع غير صالحة أو تساوي (0, 0). يرجى اختيار موقع حقيقي.') };
   }
+  const cleanBase = String(apiBaseUrl || '').replace(/\/+$/, '');
+  const cacheKey = `${cleanBase}|${getActiveLanguage()}|${lat.toFixed(5)},${lng.toFixed(5)}`;
+  const cached = reverseGeocodeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    reverseGeocodeCache.delete(cacheKey);
+    reverseGeocodeCache.set(cacheKey, cached);
+    return cached.value;
+  }
+  if (cached) reverseGeocodeCache.delete(cacheKey);
+
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return {
       ok: false,
@@ -654,7 +686,6 @@ export async function reverseGeocodeCoords(
     };
   }
 
-  const cleanBase = String(apiBaseUrl || '').replace(/\/+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
   try {
@@ -670,13 +701,15 @@ export async function reverseGeocodeCoords(
     if (proxyRes) {
       const proxyJson: any = await proxyRes.json().catch(() => null);
       if (proxyRes.ok && proxyJson?.ok && proxyJson.address) {
-        return {
-          ok: true,
+        const value = {
+          ok: true as const,
           address: String(proxyJson.address),
           area: proxyJson.area ? String(proxyJson.area) : undefined,
           city: proxyJson.city ? String(proxyJson.city) : undefined,
           governorate: proxyJson.governorate ? String(proxyJson.governorate) : undefined,
         };
+        rememberReverseGeocode(cacheKey, value);
+        return value;
       }
       if (proxyJson?.quotaExceeded && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('gmp-quota-exceeded', { detail: { reason: 'reverse-geocode-429' } }));
@@ -739,7 +772,9 @@ export async function reverseGeocodeCoords(
     }
     const governorate =
       String(addrObj.state || addrObj.governorate || addrObj.province || addrObj.region || '').trim() || undefined;
-    return { ok: true, address, area, city, governorate };
+    const value = { ok: true as const, address, area, city, governorate };
+    rememberReverseGeocode(cacheKey, value);
+    return value;
   } catch {
     return {
       ok: false,
