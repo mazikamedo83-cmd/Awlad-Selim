@@ -1816,7 +1816,7 @@ export function buildRepPreparationHtml(
       ${!repPs?.hiddenFields?.includes('paidAmount') ? `<div class="total-row paid" data-field="paidAmount"><span>${lang === 'en' ? 'Paid' : 'المدفوع'}</span><span class="num">${formatPositivePrintAmount(fin.paidAmount)} ${cur}</span></div>` : ''}
       ${fin.showPreviousBalance && !repPs?.hiddenFields?.includes('previousBalance') ? `<div class="total-row" data-field="previousBalance"><span>${getCustomerBalanceKindLabel(fin.previousBalance, lang, 'previous')}</span><strong class="num">${formatPositivePrintAmount(fin.previousBalance ?? 0)} ${cur}</strong></div>` : ''}
       ${fin.showRemainingAmount && !repPs?.hiddenFields?.includes('remainingAmount') ? `<div class="total-row rem" data-field="remainingAmount"><span>${lang === 'en' ? 'Remaining from Invoice' : 'المتبقي من الفاتورة'}</span><span class="num">${formatPositivePrintAmount(fin.remainingAmount)} ${cur}</span></div>` : ''}
-      ${fin.showCurrentBalance && !repPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${getCustomerBalanceKindLabel(fin.currentBalance, lang, 'current')}</span><strong class="num">${formatPositivePrintAmount(fin.currentBalance)} ${cur}</strong></div>` : ''}
+      ${fin.showCurrentBalance && !repPs?.hiddenFields?.includes('currentBalance') ? `<div class="total-row balance" data-field="currentBalance"><span>${getCustomerBalanceKindLabel(fin.currentBalance, lang, 'current')}</span><strong class="num">${formatPositivePrintAmount(fin.currentBalance ?? 0)} ${cur}</strong></div>` : ''}
     </div>
   </div>`;
   })()}
