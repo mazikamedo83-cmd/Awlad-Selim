@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getPool, withTransaction, isPgConnectionError, sanitizePgErrorMessage } from '../postgres.js';
+import { getPool, withTransaction, isPgConnectionError, sanitizePgErrorMessage, isUsingInjectedPool } from '../postgres.js';
 import { readJsonDatabase, readJsonAuditLogs, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
 import { isPgMode, isStrictPostgresMode, markPgUnavailable, createDatabaseUnavailableError, isoTimestamp, mapPgUserRow } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
@@ -26,7 +26,7 @@ async function withDispatchKeyLock(keys, fn) {
     // The in-process mutex is not enough when Windows/server workers run in
     // separate processes. Hold deterministic PostgreSQL session locks for the
     // exact raw key values until the complete dispatch batch is persisted.
-    if (await isPgMode()) {
+    if (await isPgMode() && !isUsingInjectedPool()) {
       pgLockClient = await getPool().connect();
       for (const key of uniqueKeys) {
         await pgLockClient.query(
