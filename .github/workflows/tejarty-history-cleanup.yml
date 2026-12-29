@@ -173,7 +173,7 @@ jobs:
               else:
                   unreviewed.append(item)
           json.dump(approved, open(baseline_path, "w", encoding="utf-8"))
-          open(count_path, "w", encoding="utf-8").write(str(len(unreviewed)))
+          open(count_path, "w", encoding="utf-8").write(json.dumps({"approved": len(approved), "unreviewed": len(unreviewed)}))
           print(f"Reviewed historical false positives safely baselined: {len(approved)}")
           print(f"New or unreviewed findings requiring a stop: {len(unreviewed)}")
           PY
@@ -193,7 +193,7 @@ jobs:
           import collections, json, sys
           source, summary, details, unreviewed_count = sys.argv[1:5]
           findings = json.load(open(source, encoding="utf-8"))
-          pending = int(open(unreviewed_count, encoding="utf-8").read())
+          counts = json.load(open(unreviewed_count, encoding="utf-8"))
           by_rule = collections.Counter()
           by_file = collections.Counter()
           rows = []
@@ -205,15 +205,16 @@ jobs:
               rows.append((rule, path, str(item.get("Commit") or "unknown"),
                            str(item.get("StartLine") or 0), str(item.get("EndLine") or 0)))
           with open(summary, "w", encoding="utf-8") as f:
-              f.write(f"Unreviewed findings: {len(findings)}\\n")
-              f.write(f"Previously reviewed false positives safely baselined: {pending}\\n\\n")
+              f.write(f"Unreviewed findings: {len(findings)}\n")
+              f.write(f"Previously reviewed false positives safely baselined: {counts[\"approved\"]}\n")
+              f.write(f"Unreviewed findings before baseline: {counts[\"unreviewed\"]}\n\n")
               for name, count in sorted(by_rule.items()):
-                  f.write(f"{count}  {name}\\n")
+                  f.write(f"{count}  {name}\n")
               for name, count in sorted(by_file.items()):
                   f.write(f"{count}  {name}\\n")
           with open(details, "w", encoding="utf-8") as f:
-              f.write("Unreviewed Gitleaks locations only; no secret values or matched text.\\n")
-              f.write("RuleID\\tFile\\tCommit\\tStartLine\\tEndLine\\n")
+              f.write("Unreviewed Gitleaks locations only; no secret values or matched text.\n")
+              f.write("RuleID\tFile\tCommit\tStartLine\tEndLine\n")
               for row in sorted(rows):
                   f.write("\\t".join(row) + "\\n")
           print(f"Sanitized report created: {len(rows)} unreviewed locations.")
