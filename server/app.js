@@ -266,7 +266,14 @@ export function createApiApp() {
       try {
         const parsed = new URL(origin);
         const suffix = pattern.slice(1).toLowerCase(); // ".example.com"
-        return parsed.hostname.toLowerCase().endsWith(suffix);
+        // Wildcard subdomains are HTTPS-only and cannot broaden access to
+        // arbitrary ports or the bare parent domain.
+        return (
+          parsed.protocol === 'https:' &&
+          !parsed.port &&
+          parsed.hostname.toLowerCase() !== suffix.slice(1) &&
+          parsed.hostname.toLowerCase().endsWith(suffix)
+        );
       } catch {
         return false;
       }
