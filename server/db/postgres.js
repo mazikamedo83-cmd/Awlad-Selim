@@ -4037,53 +4037,81 @@ export async function initializeSchema(customPool = null, options = {}) {
           [g.id, g.code, g.name, g.sortOrder]
         );
       }
-      // Send each seed batch as one JSONB bind parameter. Some managed PostgreSQL
-      // proxies mishandle large extended-protocol bind lists (e.g. 150+ values)
-      // and report that the unnamed prepared statement expects zero parameters.
-      // jsonb_to_recordset keeps the operation parameterized while avoiding that
-      // proxy limitation; conflict handling remains idempotent and preserves custom rows.
-      const cityBatchSize = 50;
-      for (let i = 0; i < GEO_CITIES.length; i += cityBatchSize) {
-        const chunk = GEO_CITIES.slice(i, i + cityBatchSize).map((city) => ({
-          id: city.id,
-          governorate_id: city.governorateId,
-          name: city.name,
-        }));
-        await currentPool.query(
-          `INSERT INTO geo_cities (id, governorate_id, name, is_active)
-           SELECT seed.id, seed.governorate_id, seed.name, TRUE
-           FROM jsonb_to_recordset($1::jsonb) AS seed(
-             id VARCHAR(64), governorate_id VARCHAR(64), name TEXT
-           )
-           ON CONFLICT (id) DO NOTHING`,
-          [JSON.stringify(chunk)]
-        );
-      }
-      const neighborhoodBatchSize = 100;
-      for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += neighborhoodBatchSize) {
-        const chunk = GEO_NEIGHBORHOODS.slice(i, i + neighborhoodBatchSize).map((neighborhood) => ({
-          id: neighborhood.id,
-          city_id: neighborhood.cityId,
-          governorate_id: neighborhood.governorateId,
-          name: neighborhood.name,
-          latitude: neighborhood.latitude == null ? null : Number(neighborhood.latitude),
-          longitude: neighborhood.longitude == null ? null : Number(neighborhood.longitude),
-        }));
-        await currentPool.query(
-          `INSERT INTO geo_neighborhoods (
-             id, city_id, governorate_id, name, is_custom, is_active, latitude, longitude
-           )
-           SELECT seed.id, seed.city_id, seed.governorate_id, seed.name,
-                  FALSE, TRUE, seed.latitude, seed.longitude
-           FROM jsonb_to_recordset($1::jsonb) AS seed(
-             id VARCHAR(64), city_id VARCHAR(64), governorate_id VARCHAR(64),
-             name TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION
-           )
-           ON CONFLICT (id) DO UPDATE SET
-             latitude = COALESCE(geo_neighborhoods.latitude, EXCLUDED.latitude),
-             longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`,
-          [JSON.stringify(chunk)]
-        );
+      // Keep real PostgreSQL seed batches compact (one JSONB bind parameter) so
+      // managed proxies never see hundreds of extended-protocol parameters. pg-mem
+      // does not implement jsonb_to_recordset's typed record definition, so its
+      // injected test adapter uses the same idempotent inserts one row at a time.
+      const injectedTestPool = isUsingInjectedPool() || Boolean(customPool);
+      if (injectedTestPool) {
+        for (const city of GEO_CITIES) {
+          await currentPool.query(
+            `INSERT INTO geo_cities (id, governorate_id, name, is_active)
+             VALUES ($1, $2, $3, TRUE) ON CONFLICT (id) DO NOTHING`,
+            [city.id, city.governorateId, city.name]
+          );
+        }
+        for (const neighborhood of GEO_NEIGHBORHOODS) {
+          await currentPool.query(
+            `INSERT INTO geo_neighborhoods (
+               id, city_id, governorate_id, name, is_custom, is_active, latitude, longitude
+             ) VALUES ($1, $2, $3, $4, FALSE, TRUE, $5, $6)
+             ON CONFLICT (id) DO UPDATE SET
+               latitude = COALESCE(geo_neighborhoods.latitude, EXCLUDED.latitude),
+               longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`,
+            [
+              neighborhood.id,
+              neighborhood.cityId,
+              neighborhood.governorateId,
+              neighborhood.name,
+              neighborhood.latitude == null ? null : Number(neighborhood.latitude),
+              neighborhood.longitude == null ? null : Number(neighborhood.longitude),
+            ]
+          );
+        }
+      } else {
+        const cityBatchSize = 50;
+        for (let i = 0; i < GEO_CITIES.length; i += cityBatchSize) {
+          const chunk = GEO_CITIES.slice(i, i + cityBatchSize).map((city) => ({
+            id: city.id,
+            governorate_id: city.governorateId,
+            name: city.name,
+          }));
+          await currentPool.query(
+            `INSERT INTO geo_cities (id, governorate_id, name, is_active)
+             SELECT seed.id, seed.governorate_id, seed.name, TRUE
+             FROM jsonb_to_recordset($1::jsonb) AS seed(
+               id VARCHAR(64), governorate_id VARCHAR(64), name TEXT
+             )
+             ON CONFLICT (id) DO NOTHING`,
+            [JSON.stringify(chunk)]
+          );
+        }
+        const neighborhoodBatchSize = 100;
+        for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += neighborhoodBatchSize) {
+          const chunk = GEO_NEIGHBORHOODS.slice(i, i + neighborhoodBatchSize).map((neighborhood) => ({
+            id: neighborhood.id,
+            city_id: neighborhood.cityId,
+            governorate_id: neighborhood.governorateId,
+            name: neighborhood.name,
+            latitude: neighborhood.latitude == null ? null : Number(neighborhood.latitude),
+            longitude: neighborhood.longitude == null ? null : Number(neighborhood.longitude),
+          }));
+          await currentPool.query(
+            `INSERT INTO geo_neighborhoods (
+               id, city_id, governorate_id, name, is_custom, is_active, latitude, longitude
+             )
+             SELECT seed.id, seed.city_id, seed.governorate_id, seed.name,
+                    FALSE, TRUE, seed.latitude, seed.longitude
+             FROM jsonb_to_recordset($1::jsonb) AS seed(
+               id VARCHAR(64), city_id VARCHAR(64), governorate_id VARCHAR(64),
+               name TEXT, latitude DOUBLE PRECISION, longitude DOUBLE PRECISION
+             )
+             ON CONFLICT (id) DO UPDATE SET
+               latitude = COALESCE(geo_neighborhoods.latitude, EXCLUDED.latitude),
+               longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`,
+            [JSON.stringify(chunk)]
+          );
+        }
       }
 
       // Preserve existing customer route assignments cleanly without modifying addresses or financial records
