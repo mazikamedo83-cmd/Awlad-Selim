@@ -1915,7 +1915,7 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             const upd = await client.query(
               `UPDATE ${tbl}
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-               WHERE id = $3 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+               WHERE id = $3 AND COALESCE(linked_rep_transfer_id, '') = ''`,
               [transferRow.id, transferRow.request_number, docId]
             );
             if (upd.rowCount > 0) linkedDocsCount++;
@@ -1947,7 +1947,7 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
               `UPDATE financial_transactions
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
                WHERE related_doc_id = $3
-                 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+                 AND COALESCE(linked_rep_transfer_id, '') = ''`,
               [transferRow.id, transferRow.request_number, sourceDocId]
             );
           }
@@ -1968,7 +1968,7 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             `UPDATE financial_transactions
              SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
              WHERE related_doc_id = $3
-               AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+               AND COALESCE(linked_rep_transfer_id, '') = ''`,
             [transferRow.id, transferRow.request_number, linkedInvoice.id]
           );
         }
