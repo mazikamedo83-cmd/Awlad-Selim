@@ -133,7 +133,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tejarty-safe-gitleaks-summary-${{ github.run_id }}
-          path: |\n            ${{ runner.temp }}/tejarty-safe-findings-summary.txt\n            ${{ runner.temp }}/tejarty-safe-findings-details.txt
+          path: |
+            ${{ runner.temp }}/tejarty-safe-findings-summary.txt
+            ${{ runner.temp }}/tejarty-safe-findings-details.txt
           if-no-files-found: ignore
           retention-days: 7
 
