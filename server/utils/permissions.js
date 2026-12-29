@@ -97,7 +97,7 @@ export const GRANULAR_LEGACY_FALLBACKS = Object.freeze({
   canApproveCustodySettlement: ['canManageCashboxes', 'canApprove'],
   // Special high-sensitivity permission: NO fallback — Admin or explicit true only
   canCancelFinancialTx: [],
-  canViewTreasuryReports: ['canViewReports', 'canManageCashboxes'],
+  canViewTreasuryReports: ['canViewReports'],
   canViewAllCashboxes: ['canManageCashboxes'],
 
   // System Administration
