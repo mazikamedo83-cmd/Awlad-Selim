@@ -4047,13 +4047,19 @@ export async function initializeSchema(customPool = null, options = {}) {
         const vals = [];
         const placeholders = chunk
           .map((n, idx) => {
-            const b = idx * 4;
-            vals.push(n.id, n.cityId, n.governorateId, n.name);
-            return `(${b + 1},${b + 2},${b + 3},${b + 4},FALSE,TRUE)`;
+            const b = idx * 6;
+            const latitude = n.latitude == null ? null : Number(n.latitude);
+            const longitude = n.longitude == null ? null : Number(n.longitude);
+            vals.push(n.id, n.cityId, n.governorateId, n.name, latitude, longitude);
+            return `(${b + 1},${b + 2},${b + 3},${b + 4},FALSE,TRUE,${b + 5},${b + 6})`;
           })
           .join(',');
         await currentPool.query(
-          `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
+          `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active, latitude, longitude)
+           VALUES ${placeholders}
+           ON CONFLICT (id) DO UPDATE SET
+             latitude = COALESCE(geo_neighborhoods.latitude, EXCLUDED.latitude),
+             longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`,
           vals
         );
       }
