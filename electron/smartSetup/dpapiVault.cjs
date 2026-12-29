@@ -564,6 +564,23 @@ function readProtectedDatabaseSecrets({
   return parsed;
 }
 
+
+function updateProtectedGoogleMapsApiKey({ apiKey = '', paths = resolveProgramDataPaths(), dpapiProtect = defaultWindowsDpapiProtect, dpapiUnprotect = defaultWindowsDpapiUnprotect } = {}) {
+  const cleanKey = String(apiKey || '').trim();
+  if (cleanKey.length > 512 || /[\\r\\n\\0]/.test(cleanKey)) {
+    const err = new Error('مفتاح خرائط Google غير صالح.'); err.code = 'MAPS_API_KEY_INVALID'; throw err;
+  }
+  const existing = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
+  if (!existing) { const err = new Error('يجب إكمال إعداد PostgreSQL أولاً قبل حفظ مفتاح الخرائط.'); err.code = 'DPAPI_VAULT_MISSING'; throw err; }
+  return saveProtectedDatabaseConfig({
+    paths, pgHost: existing.pgHost, pgPort: existing.pgPort, pgDatabase: existing.pgDatabase,
+    pgUser: existing.pgUser, pgPassword: existing.pgPassword, jwtSecret: existing.jwtSecret,
+    internalBootstrapToken: existing.internalBootstrapToken, googleMapsApiKey: cleanKey,
+    port: Number(process.env.PORT || process.env.API_PORT || 3000),
+    appVersion: process.env.AWLAD_INSTALL_VERSION || '3.0.0', dpapiProtect, dpapiUnprotect,
+  });
+}
+
 function isVaultReadable(filePath) {
   if (!filePath) return false;
   let fd = null;
@@ -852,6 +869,7 @@ module.exports = {
   defaultWindowsDpapiUnprotect,
   formatRuntimeEnvContent,
   saveProtectedDatabaseConfig,
+  updateProtectedGoogleMapsApiKey,
   readProtectedDatabaseSecrets,
   readEnvFileIntoEnv,
   readNonSecretRuntimeEnv,
