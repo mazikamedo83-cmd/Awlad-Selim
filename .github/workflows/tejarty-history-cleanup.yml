@@ -9,11 +9,11 @@ on:
         type: choice
         options: [audit_only, rewrite]
         default: audit_only
-      confirm:
-        description: "For rewrite only, enter exactly REWRITE_ALL_GIT_HISTORY"
-        required: false
-        type: string
-        default: ""
+      confirm_rewrite:
+        description: "Explicitly approve rewriting Git history and force-pushing all branches and tags."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,10 +34,10 @@ jobs:
         shell: bash
         env:
           MODE: ${{ inputs.mode }}
-          CONFIRM: ${{ inputs.confirm }}
+          CONFIRM_REWRITE: ${{ inputs.confirm_rewrite }}
         run: |
-          if [[ "$MODE" == "rewrite" && "$CONFIRM" != "REWRITE_ALL_GIT_HISTORY" ]]; then
-            echo "::error::Rewrite blocked. Exact confirmation string was not supplied."
+          if [[ "$MODE" == "rewrite" && "$CONFIRM_REWRITE" != "true" ]]; then
+            echo "::error::Rewrite blocked. Set the explicit confirm_rewrite checkbox to true."
             exit 1
           fi
 
