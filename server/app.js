@@ -300,12 +300,18 @@ export function createApiApp() {
     }
     const xfProtoHeader = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
     const proxiedHttp = Boolean(req.app?.get('trust proxy') && xfProtoHeader && xfProtoHeader !== 'https');
+    const forwardedRequest = Boolean(
+      req.get('x-forwarded-for') ||
+      req.get('forwarded') ||
+      req.get('x-forwarded-host') ||
+      req.get('x-forwarded-proto')
+    );
     const allowLanHttp = process.env.ALLOW_MOBILE_LAN_HTTP === 'true';
     if (
       !proxiedHttp &&
       (isRequestHttps(req) ||
         isDirectLoopbackSocket(req) ||
-        (allowLanHttp && isPrivateLanSocket(req)))
+        (allowLanHttp && isPrivateLanSocket(req) && !forwardedRequest))
     ) {
       return next();
     }
