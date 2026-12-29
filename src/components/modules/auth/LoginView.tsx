@@ -34,6 +34,7 @@ import {
   fetchGeoGovernoratesApi,
   fetchGeoCitiesApi,
   fetchGeoNeighborhoodsApi,
+  findNearestNeighborhoodByCoordinatesApi,
   resolveSalesRouteByGeoApi,
 } from '../../../services/api';
 
@@ -234,6 +235,7 @@ export const LoginView: React.FC = () => {
     }
     setIsCapturingRegistrationLocation(true);
     setError(null);
+    setInfoNotice(null);
     try {
       const gps = await getCurrentLocationSafe();
       if (!gps.ok || !gps.coords) {
@@ -247,52 +249,59 @@ export const LoginView: React.FC = () => {
         setError(t('الموقع المستلم غير صالح. حاول تحديد الموقع مرة أخرى.', 'The captured location is invalid. Please try again.'));
         return;
       }
-      const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
-      if (!reverse.ok) {
-        setError(t('تم التقاط الإحداثيات، لكن تعذر تحديد الحي تلقائيًا. جرّب مرة أخرى أو استخدم تحديد الموقع اليدوي.', 'GPS was captured, but the neighborhood could not be resolved automatically. Retry or use manual location selection.'));
-        return;
-      }
-      const normalizeGeo = (value: string) => String(value || '').normalize('NFKD').replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
-      const wantedGov = normalizeGeo(reverse.governorate || '');
-      const wantedCity = normalizeGeo(reverse.city || '');
-      const wantedArea = normalizeGeo(reverse.area || '');
-      const selectedGov = geoGovernorates.find((g) => g.id === governorateId);
-      if (!selectedGov || (wantedGov && ![normalizeGeo(selectedGov.name)].some((n) => n === wantedGov || n.includes(wantedGov) || wantedGov.includes(n)))) {
-        setError(t('موقعك لا يطابق المحافظة المختارة. راجع اختيار المحافظة أو غيّره.', 'Your location does not match the selected governorate. Review or change the governorate.'));
-        return;
-      }
-      const cityRes = await fetchGeoCitiesApi(governorateId);
-      const cityMatch = (cityRes.cities || []).find((item) => {
-        const n = normalizeGeo(item.name);
-        return wantedCity && (n === wantedCity || n.includes(wantedCity) || wantedCity.includes(n));
+
+      // Resolve the nearest coordinate-backed shiyakha on our own catalog.
+      // This step does not call Google Maps and does not expose route/rep data.
+      const nearest = await findNearestNeighborhoodByCoordinatesApi({
+        latitude: lat,
+        longitude: lng,
+        governorateId,
+        cityId,
       });
-      if (!cityMatch || cityMatch.id !== cityId) {
-        setError(t('موقعك لا يطابق المدينة المختارة. راجع اختيار المدينة أو غيّره.', 'Your location does not match the selected city. Review or change the city.'));
-        return;
-      }
-      const nbRes = await fetchGeoNeighborhoodsApi(cityId, governorateId);
-      const nbMatch = (nbRes.neighborhoods || []).find((item) => {
-        const n = normalizeGeo(item.name);
-        return wantedArea && (n === wantedArea || n.includes(wantedArea) || wantedArea.includes(n));
-      });
-      if (!nbMatch) {
+      if (!nearest?.matched || !nearest.neighborhood?.id) {
         setLatitude(lat);
         setLongitude(lng);
         setLocationCapturedAt(new Date().toISOString());
-        setAddress(reverse.address || address);
-        setError(t('تم تحديد موقعك، لكن اسم الحي غير مطابق لقائمة الأحياء المعتمدة. اختار الحي الصحيح من القائمة ليتم إسناد المندوب.', 'Your location was captured, but the detected neighborhood does not match the approved area list. Select the correct neighborhood to assign the representative.'));
+        const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
+        if (reverse.ok && reverse.address) setAddress(reverse.address);
+        setError(
+          nearest?.reason === 'NO_COORDINATE_DATA'
+            ? t('تم حفظ موقعك، لكن لا توجد إحداثيات معتمدة للأحياء في المدينة المختارة. اختار الحي يدويًا.', 'Your location was saved, but the selected city has no coordinate-backed neighborhoods. Choose the neighborhood manually.')
+            : t('لم نتمكن من مطابقة موقعك مع حي قريب بدرجة موثوقة داخل المدينة المختارة. راجع المحافظة والمدينة أو اختار الحي يدويًا.', 'We could not confidently match your location to a nearby neighborhood in the selected city. Review the governorate and city or choose the neighborhood manually.')
+        );
         return;
       }
+
+      const selectedGov = geoGovernorates.find((g) => g.id === governorateId);
+      const selectedCity = geoCities.find((c) => c.id === cityId);
+      if (
+        nearest.neighborhood.governorateId !== governorateId ||
+        nearest.neighborhood.cityId !== cityId ||
+        !selectedGov ||
+        !selectedCity
+      ) {
+        setError(t('نتيجة تحديد الحي لا تطابق المحافظة والمدينة المختارتين. اختار الحي يدويًا أو راجع موقعك.', 'The suggested neighborhood does not match the selected governorate and city. Choose manually or review your location.'));
+        return;
+      }
+
+      const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
       setLatitude(lat);
       setLongitude(lng);
       setLocationCapturedAt(new Date().toISOString());
-      setAddress(reverse.address || address);
-      setArea(nbMatch.name);
-      setNeighborhoodId(nbMatch.id);
-      setNeighborhoodName(nbMatch.name);
-      setInfoNotice(t('تم تحديد موقعك والحي تلقائيًا بنجاح.', 'Your location and neighborhood were detected automatically.'));
+      if (reverse.ok && reverse.address) setAddress(reverse.address);
+      setGovernorate(selectedGov.name);
+      setCity(selectedCity.name);
+      setArea(nearest.neighborhood.name);
+      setNeighborhoodId(nearest.neighborhood.id);
+      setNeighborhoodName(nearest.neighborhood.name);
+      setInfoNotice(
+        t(
+          `تم اقتراح حي «${nearest.neighborhood.name}» باعتباره الأقرب لموقعك (حوالي ${nearest.distanceKm ?? '—'} كم). راجعه قبل إكمال التسجيل.`,
+          `Suggested “${nearest.neighborhood.name}” as the nearest area (about ${nearest.distanceKm ?? '—'} km). Review it before completing registration.`
+        )
+      );
     } catch (err: any) {
-      setError(err?.message || t('تعذر تحديد موقعك تلقائيًا. حاول مرة أخرى.', 'Could not detect your location automatically. Please try again.'));
+      setError(err?.message || t('تعذر تحديد أقرب حي تلقائيًا. يمكنك اختيار الحي يدويًا.', 'Could not determine the nearest neighborhood automatically. You can choose it manually.'));
     } finally {
       setIsCapturingRegistrationLocation(false);
     }
