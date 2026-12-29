@@ -1517,6 +1517,21 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
               },
               client
             );
+
+            // When a client submits canonical geo IDs, every supplied ID must
+            // resolve to that exact record. Do not silently recover a stale or
+            // cross-city neighborhood ID by matching its display name.
+            if (
+              (governorateIdInput && geoResolved.governorateId !== governorateIdInput) ||
+              (cityIdInput && geoResolved.cityId !== cityIdInput) ||
+              (neighborhoodIdInput && geoResolved.neighborhoodId !== neighborhoodIdInput)
+            ) {
+              throw new AppError(
+                400,
+                'بيانات الموقع الجغرافي غير متطابقة. حدّث المحافظة والمدينة والحي ثم حاول التسجيل مرة أخرى.',
+                'INVALID_GEO_SELECTION'
+              );
+            }
           }
 
           if (geoResolved.neighborhoodId) {
