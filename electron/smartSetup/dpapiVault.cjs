@@ -443,6 +443,7 @@ function saveProtectedDatabaseConfig({
   appVersion = '3.0.0',
   allowMobileLanHttp = true,
   internalBootstrapToken = '',
+  googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '',
   dpapiProtect = defaultWindowsDpapiProtect,
   dpapiUnprotect = defaultWindowsDpapiUnprotect,
 } = {}) {
@@ -480,6 +481,7 @@ function saveProtectedDatabaseConfig({
     pgPassword,
     jwtSecret,
     internalBootstrapToken: cleanInternalToken,
+    googleMapsApiKey: typeof googleMapsApiKey === 'string' ? googleMapsApiKey.trim() : '',
   };
 
   const plainBuf = Buffer.from(JSON.stringify(secretEnvelope), 'utf8');
@@ -710,6 +712,9 @@ function applyProtectedRuntimeToEnv({
         }
         if (!hasExplicitJwt && typeof secrets.jwtSecret === 'string' && secrets.jwtSecret.trim().length > 0) {
           env.JWT_SECRET = secrets.jwtSecret;
+        }
+        if (!String(env.GOOGLE_MAPS_API_KEY || '').trim() && typeof secrets.googleMapsApiKey === 'string' && secrets.googleMapsApiKey.trim()) {
+          env.GOOGLE_MAPS_API_KEY = secrets.googleMapsApiKey.trim();
         }
         if (
           (!env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN || String(env.AWLAD_INTERNAL_BOOTSTRAP_TOKEN).trim() === '') &&
