@@ -55,6 +55,7 @@ pairingApiRouter.post(
 // Device Connection Heartbeat
 pairingApiRouter.post(
   '/connection/heartbeat',
+  checkPairingRateLimit,
   asyncHandler(async (req, res) => {
     const payload = await recordDeviceHeartbeat(req.body?.deviceId, req.body || {}, req);
     res.json(payload);
@@ -71,12 +72,20 @@ pairingApiRouter.post(
       if (suppliedSecret !== configuredSecret) {
         return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'رمز مشرف النفق غير صالح' });
       }
-    } else if (!isLoopbackIp(req)) {
-      return res.status(403).json({
-        ok: false,
-        code: 'FORBIDDEN_NON_LOOPBACK',
-        error: 'تحديث حالة النفق متاح فقط من الجهاز المحلي (Loopback)',
-      });
+    } else {
+      const forwardedRequest = Boolean(
+        req.get('x-forwarded-for') ||
+        req.get('forwarded') ||
+        req.get('x-forwarded-host') ||
+        req.get('x-forwarded-proto')
+      );
+      if (!isLoopbackIp(req) || forwardedRequest) {
+        return res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_NON_LOOPBACK',
+          error: 'تحديث حالة النفق متاح فقط من اتصال محلي مباشر غير صادر عبر وسيط أو Proxy',
+        });
+      }
     }
     const result = await updateTunnelRuntimeStatus(req.body || {}, null);
     res.json({ ok: true, ...result });
