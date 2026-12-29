@@ -1955,12 +1955,12 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
       // Some invoice cash rows are created before the send-all snapshot is assembled.
       if (transferRow) {
         await client.query(
-          `UPDATE financial_transactions AS ft
+          `UPDATE financial_transactions
            SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-           FROM invoices AS inv
-           WHERE ft.related_doc_id = inv.id
-             AND inv.linked_rep_transfer_id = $1
-             AND (ft.linked_rep_transfer_id IS NULL OR ft.linked_rep_transfer_id = '')`,
+           WHERE related_doc_id IN (
+             SELECT id FROM invoices WHERE linked_rep_transfer_id = $1
+           )
+             AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
           [transferRow.id, transferRow.request_number]
         );
       }
