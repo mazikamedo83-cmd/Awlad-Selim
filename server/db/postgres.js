@@ -4043,32 +4043,41 @@ export async function initializeSchema(customPool = null, options = {}) {
       // injected test adapter uses the same idempotent inserts one row at a time.
       const injectedTestPool = isUsingInjectedPool() || Boolean(customPool);
       if (injectedTestPool) {
-        // pg-mem's multi-row INSERT path mis-evaluates the parent/child foreign-key
-        // checks for this catalog. Seed one row at a time in deterministic order;
-        // production PostgreSQL continues to use compact JSONB batches below.
-        for (const city of GEO_CITIES) {
+        // pg-mem misbinds numbered parameters in multi-row VALUES statements.
+        // These rows come exclusively from the checked-in administrative catalog,
+        // so quote its text fields as SQL literals and keep bounded batches; real
+        // PostgreSQL continues to use parameterized JSONB recordsets below.
+        const seedText = (value) =>
+          value == null ? 'NULL' : `'${String(value).replace(/'/g, "''")}'`;
+        const seedNumber = (value) => {
+          if (value == null || value === '') return 'NULL';
+          const number = Number(value);
+          return Number.isFinite(number) ? String(number) : 'NULL';
+        };
+        const testCityBatchSize = 40;
+        for (let i = 0; i < GEO_CITIES.length; i += testCityBatchSize) {
+          const chunk = GEO_CITIES.slice(i, i + testCityBatchSize);
+          const valuesSql = chunk.map((city) =>
+            `(${seedText(city.id)}, ${seedText(city.governorateId)}, ${seedText(city.name)}, TRUE)`
+          );
           await currentPool.query(
             `INSERT INTO geo_cities (id, governorate_id, name, is_active)
-             VALUES ($1, $2, $3, TRUE) ON CONFLICT (id) DO NOTHING`,
-            [city.id, city.governorateId, city.name]
+             VALUES ${valuesSql.join(', ')} ON CONFLICT (id) DO NOTHING`
           );
         }
-        for (const neighborhood of GEO_NEIGHBORHOODS) {
+        const testNeighborhoodBatchSize = 100;
+        for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += testNeighborhoodBatchSize) {
+          const chunk = GEO_NEIGHBORHOODS.slice(i, i + testNeighborhoodBatchSize);
+          const valuesSql = chunk.map((neighborhood) =>
+            `(${seedText(neighborhood.id)}, ${seedText(neighborhood.cityId)}, ${seedText(neighborhood.governorateId)}, ${seedText(neighborhood.name)}, FALSE, TRUE, ${seedNumber(neighborhood.latitude)}, ${seedNumber(neighborhood.longitude)})`
+          );
           await currentPool.query(
             `INSERT INTO geo_neighborhoods (
                id, city_id, governorate_id, name, is_custom, is_active, latitude, longitude
-             ) VALUES ($1, $2, $3, $4, FALSE, TRUE, $5, $6)
+             ) VALUES ${valuesSql.join(', ')}
              ON CONFLICT (id) DO UPDATE SET
                latitude = COALESCE(geo_neighborhoods.latitude, EXCLUDED.latitude),
-               longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`,
-            [
-              neighborhood.id,
-              neighborhood.cityId,
-              neighborhood.governorateId,
-              neighborhood.name,
-              neighborhood.latitude == null ? null : Number(neighborhood.latitude),
-              neighborhood.longitude == null ? null : Number(neighborhood.longitude),
-            ]
+               longitude = COALESCE(geo_neighborhoods.longitude, EXCLUDED.longitude)`
           );
         }
       } else {
