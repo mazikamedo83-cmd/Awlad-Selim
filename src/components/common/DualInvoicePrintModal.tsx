@@ -80,7 +80,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     customers,
     suppliers,
     settings,
-  } = useData();
+  } = data;
   const { t, language } = usePreferences();
   const lang: 'ar' | 'en' = language === 'en' ? 'en' : 'ar';
   const isElectron = isWindowsDesktopApp();
