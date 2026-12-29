@@ -206,7 +206,10 @@ export async function initializeServerRuntime() {
 
 function resolveTrustProxySetting() {
   const raw = String(process.env.TRUST_PROXY || process.env.TRUSTED_PROXIES || '').trim().toLowerCase();
-  if (raw === 'true' || raw === '*') return true;
+  // Keep the legacy "true" value bounded to one proxy hop. Trusting every
+  // forwarded hop (Express true / wildcard) lets untrusted clients spoof IPs.
+  if (raw === 'true') return 1;
+  if (raw === '*') return false;
   if (/^\d+$/.test(raw)) {
     const hops = Number.parseInt(raw, 10);
     return hops > 0 ? hops : false;
