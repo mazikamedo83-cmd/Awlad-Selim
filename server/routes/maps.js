@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { asyncHandler } from '../middleware/auth.js';
+import { asyncHandler, requireAuth } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
 
 const router = Router();
@@ -109,6 +109,7 @@ router.get(
 
 router.get(
   '/geocode',
+  requireAuth,
   checkMapsRateLimit,
   asyncHandler(async (req, res) => {
     const address = String(req.query.address || '').trim();
@@ -172,6 +173,7 @@ router.get(
 
 router.get(
   '/reverse-geocode',
+  requireAuth,
   checkMapsRateLimit,
   asyncHandler(async (req, res) => {
     const lat = Number(req.query.lat);
