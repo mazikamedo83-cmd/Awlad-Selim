@@ -1939,18 +1939,16 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             financialSourceDocId = custodySource.rows[0]?.related_invoice_id || '';
           }
           const financialSourceDocIds = [...new Set([docId, financialSourceDocId].filter(Boolean).map(String))];
-          if (financialSourceDocIds.length > 0) {
-            // Keep the predicate compatible with both PostgreSQL and pg-mem.
-            // pg-mem can silently miss rows for ANY($n::varchar[]) array predicates.
-            const relatedDocPredicate = financialSourceDocIds
-              .map((_, index) => 'CAST(related_doc_id AS TEXT) = $' + (index + 3) + '::text')
-              .join(' OR ');
+          // Use one plain equality update per source document. This avoids
+          // pg-mem's inconsistent handling of casted/array predicates while
+          // keeping the same parameterized, injection-safe behavior on PostgreSQL.
+          for (const sourceDocId of financialSourceDocIds) {
             await client.query(
               `UPDATE financial_transactions
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-               WHERE (${relatedDocPredicate})
+               WHERE related_doc_id = $3
                  AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-              [transferRow.id, transferRow.request_number, ...financialSourceDocIds]
+              [transferRow.id, transferRow.request_number, sourceDocId]
             );
           }
         }
