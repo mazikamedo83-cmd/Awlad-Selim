@@ -224,7 +224,7 @@ function resolveEnvPgPassword(allowPasswordless = false) {
 
 function resolvePgPoolMax() {
   const raw = String(process.env.PG_POOL_MAX || '').trim();
-  if (/^\\d+$/.test(raw)) {
+  if (/^\d+$/.test(raw)) {
     const parsed = Number.parseInt(raw, 10);
     if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) return parsed;
   }
