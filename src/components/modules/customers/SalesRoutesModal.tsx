@@ -291,6 +291,12 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
       });
       const created = res.neighborhood;
       if (created?.id) {
+        if (created.alreadyExists && created.isCustom && newNbLatitude.trim() && newNbLongitude.trim()) {
+          await updateCustomNeighborhoodCoordinatesApi(created.id, {
+            latitude: Number(newNbLatitude),
+            longitude: Number(newNbLongitude),
+          });
+        }
         const refreshed = await fetchAdminGeoNeighborhoodsApi(selectedCityId, selectedGovId);
         setNeighborhoods(Array.isArray(refreshed.neighborhoods) ? refreshed.neighborhoods : []);
         setSelectedNbIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
@@ -797,7 +803,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                             const boundOther = nb.boundRouteId && nb.boundRouteId !== editingRouteId;
                             const checked = selectedNbIds.includes(nb.id);
                             return (
-                              <label
+                              <div
                                 key={nb.id}
                                 className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors ${
                                   boundOther
@@ -831,7 +837,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                                     {nb.boundRouteName || t('مربوط', 'Bound')}
                                   </span>
                                 )}
-                              </label>
+                              </div>
                             );
                           })}
                           {filteredNeighborhoods.length === 0 && (
