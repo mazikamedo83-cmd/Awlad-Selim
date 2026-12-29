@@ -5,11 +5,15 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
-const dataDir = configuredDataDir
-  ? path.resolve(configuredDataDir)
-  : path.join(__dirname, '..', 'data');
-const jwtSecretFile = path.join(dataDir, '.jwt_secret');
+function resolveJwtSecretPaths() {
+  // Resolve lazily because server/index.js loads optional .env files after
+  // static ES module imports have already evaluated this module.
+  const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
+  const dataDir = configuredDataDir
+    ? path.resolve(configuredDataDir)
+    : path.join(__dirname, '..', 'data');
+  return { dataDir, jwtSecretFile: path.join(dataDir, '.jwt_secret') };
+}
 
 // Legacy frontend static salt - ONLY used on the server to verify and transparently upgrade old migrated hashes.
 const LEGACY_STATIC_SALT = 'awlad_selim_secure_salt_2026';
@@ -22,6 +26,7 @@ export function getJwtSecret() {
   }
   if (cachedJwtSecret) return cachedJwtSecret;
 
+  const { dataDir, jwtSecretFile } = resolveJwtSecretPaths();
   fs.mkdirSync(dataDir, { recursive: true });
   if (fs.existsSync(jwtSecretFile)) {
     const stored = fs.readFileSync(jwtSecretFile, 'utf8').trim();
