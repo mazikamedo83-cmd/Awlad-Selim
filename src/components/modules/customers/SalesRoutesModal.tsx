@@ -1410,7 +1410,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
         initialLng={newNbLongitude.trim() ? Number(newNbLongitude) : undefined}
         initialCity={cities.find((item) => item.id === selectedCityId)?.name}
         initialGovernorate={governorates.find((item) => item.id === selectedGovId)?.name}
-        title={t('تحديد موقع الحي الجديد', 'Pin the new neighborhood')}
+        title={editingNeighborhoodId ? t('تعديل موقع الحي اليدوي', 'Edit custom neighborhood pin') : t('تحديد موقع الحي الجديد', 'Pin the new neighborhood')}
         onConfirm={(picked: PickedCustomerLocation) => {
           setNewNbLatitude(String(picked.latitude));
           setNewNbLongitude(String(picked.longitude));
