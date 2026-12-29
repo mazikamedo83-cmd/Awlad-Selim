@@ -546,7 +546,10 @@ export function findStaticCity(cityIdOrName, govId = '') {
   const expectedGovId = govId ? (findStaticGovernorate(govId)?.id || govId) : '';
   const byId = cityByIdMap.get(clean);
   if (byId && (!expectedGovId || byId.governorateId === expectedGovId)) return byId;
-  return GEO_CITIES.find((c) => c.name === clean && (!expectedGovId || c.governorateId === expectedGovId)) || null;
+  const matches = GEO_CITIES.filter((c) => c.name === clean && (!expectedGovId || c.governorateId === expectedGovId));
+  // A display name is not a stable identifier. Refuse ambiguous legacy names
+  // rather than silently binding a customer to the first matching city.
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function findStaticNeighborhood(nbIdOrName, cityId = '') {
@@ -555,7 +558,8 @@ export function findStaticNeighborhood(nbIdOrName, cityId = '') {
   const expectedCityId = cityId ? (cityByIdMap.get(cityId)?.id || cityId) : '';
   const byId = nbByIdMap.get(clean);
   if (byId && (!expectedCityId || byId.cityId === expectedCityId)) return byId;
-  return GEO_NEIGHBORHOODS.find((n) => n.name === clean && (!expectedCityId || n.cityId === expectedCityId)) || null;
+  const matches = GEO_NEIGHBORHOODS.filter((n) => n.name === clean && (!expectedCityId || n.cityId === expectedCityId));
+  return matches.length === 1 ? matches[0] : null;
 }
 
 
