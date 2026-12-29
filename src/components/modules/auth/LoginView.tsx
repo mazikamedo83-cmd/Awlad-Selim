@@ -1070,7 +1070,7 @@ export const LoginView: React.FC = () => {
                               : t('-- اختر المدينة / المركز --', '-- Select City / Center --')}
                           </option>
                           {geoCities.map((c) => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
+                            <option key={c.id} value={c.id}>{c.displayName || c.name}</option>
                           ))}
                         </select>
                       </div>
