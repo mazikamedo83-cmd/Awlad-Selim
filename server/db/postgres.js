@@ -341,8 +341,19 @@ export function getPostgresConfig() {
   }
 
   const allowPasswordless = String(process.env.PG_ALLOW_PASSWORDLESS || '').trim().toLowerCase() === 'true';
-  const ssl = process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false;
   const rawConnStr = process.env.DATABASE_URL ?? process.env.PG_CONNECTION_STRING;
+  let urlRequiresSsl = false;
+  if (typeof rawConnStr === 'string' && rawConnStr.trim()) {
+    try {
+      const sslMode = new URL(unquoteSimpleEnv(rawConnStr)).searchParams.get('sslmode');
+      urlRequiresSsl = ['require', 'verify-ca', 'verify-full'].includes(String(sslMode || '').toLowerCase());
+    } catch {
+      // The normal connection-string validation below reports malformed URLs.
+    }
+  }
+  const ssl = process.env.PG_SSL === 'true' || urlRequiresSsl
+    ? { rejectUnauthorized: false }
+    : false;
 
   if (rawConnStr !== undefined && rawConnStr !== null && String(rawConnStr).trim() !== '') {
     if (typeof rawConnStr !== 'string') {
