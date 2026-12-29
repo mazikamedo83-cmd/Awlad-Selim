@@ -106,7 +106,7 @@ function createValidFixture() {
   writeFile(
     dir,
     'server/db/postgresSchemaSpec.js',
-    'export const TABLES = ["store_order_settings", "customer_min_order_overrides", "min_order_audit_logs"];\\nexport const CORE_REQUIRED_COLUMNS = { financial_transactions: [\\n  "linked_rep_transfer_id",\\n  "linked_rep_transfer_number",\\n], };\\n'
+    'export const TABLES = ["store_order_settings", "customer_min_order_overrides", "min_order_audit_logs"];\nexport const CORE_REQUIRED_COLUMNS = { financial_transactions: [\n  "linked_rep_transfer_id",\n  "linked_rep_transfer_number",\n], };\n'
   );
   writeFile(dir, 'ios/App/App.xcodeproj/project.pbxproj', 'PRODUCT_BUNDLE_IDENTIFIER = com.tejartystore.app;\\n');
   writeFile(dir, 'ios/App/App/Info.plist', '<?xml version="1.0"?><plist><dict></dict></plist>\\n');
