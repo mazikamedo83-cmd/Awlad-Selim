@@ -100,7 +100,7 @@ jobs:
           if [[ $INITIAL_EXIT -ne 0 || ! -s "$RUNNER_TEMP/gitleaks-initial-report.json" ]]; then exit 2; fi
 
           python3 - "$RUNNER_TEMP/gitleaks-initial-report.json" "$RUNNER_TEMP/gitleaks-reviewed-baseline.json" "$RUNNER_TEMP/gitleaks-unreviewed-count.txt" <<'PY'
-          import json, sys
+          import json, sys, subprocess
           source, baseline_path, count_path = sys.argv[1:4]
           findings = json.load(open(source, encoding="utf-8"))
           # Exact reviewed pairs: rule + repository path + ORIGINAL commit.
@@ -161,6 +161,13 @@ jobs:
                           commit_map[rewritten] = original
           except FileNotFoundError:
               raise SystemExit("git-filter-repo commit map missing; refusing to baseline findings")
+          # Two reviewed app preference constants in one immutable generated bundle.
+          # Validate the exact historical blob/line and identifier before baselining;
+          # a changed line, file, identifier, or any other finding remains blocking.
+          approved_generated_constants = {
+              ("android/app/src/main/assets/public/assets/index-DkwnDz7R.js", 13677): "DIAGNOSTICS_STORAGE_KEY",
+              ("android/app/src/main/assets/public/assets/index-DkwnDz7R.js", 17550): "DASHBOARD_HIDDEN_BALANCES_KEY",
+          }
           approved, unreviewed = [], []
           for item in findings:
               rule = str(item.get("RuleID") or "unknown")
@@ -168,12 +175,28 @@ jobs:
               rewritten = str(item.get("Commit") or "")
               original = commit_map.get(rewritten, "")
               key = f"{rule}|{path}|{original}"
-              if key in approved_pairs and original:
+              line_number = int(item.get("StartLine") or 0)
+              expected_identifier = approved_generated_constants.get((path, line_number))
+              verified_constant = False
+              if rule == "generic-api-key" and expected_identifier and rewritten and line_number > 0:
+                  try:
+                      blob = subprocess.check_output(
+                          ["git", "show", f"{rewritten}:{path}"],
+                          text=True, encoding="utf-8", errors="replace"
+                      )
+                      source_lines = blob.splitlines()
+                      verified_constant = (
+                          len(source_lines) >= line_number
+                          and expected_identifier in source_lines[line_number - 1]
+                      )
+                  except (subprocess.CalledProcessError, OSError):
+                      verified_constant = False
+              if (key in approved_pairs and original) or verified_constant:
                   approved.append(item)
               else:
                   unreviewed.append(item)
                   # Safe diagnostic only: commit IDs and locations, never secret values.
-                  print(f"UNREVIEWED_LOCATION rule={rule} path={path} original_commit={original or 'unmapped'} rewritten_commit={rewritten} line={item.get('StartLine') or 0}")
+                  print(f"UNREVIEWED_LOCATION rule={rule} path={path} original_commit={original or 'unmapped'} rewritten_commit={rewritten} line={line_number}")
           json.dump(approved, open(baseline_path, "w", encoding="utf-8"))
           open(count_path, "w", encoding="utf-8").write(json.dumps({"approved": len(approved), "unreviewed": len(unreviewed)}))
           print(f"Reviewed historical false positives safely baselined: {len(approved)}")
