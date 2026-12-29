@@ -466,6 +466,17 @@ export async function resolveGeoSelectionIds({
       nbRow = neighborhoodMatches.length === 1 ? neighborhoodMatches[0] : null;
     }
 
+    // Validate the complete parent chain even when the caller omitted one
+    // of the IDs. A valid neighborhood ID must never override a conflicting
+    // governorate or city selection.
+    if (cityRow && govRow && cityRow.governorate_id !== govRow.id) {
+      cityRow = null;
+      nbRow = null;
+    }
+    if (nbRow && cityRow && nbRow.city_id !== cityRow.id) nbRow = null;
+    if (nbRow && cityRow && nbRow.governorate_id !== cityRow.governorate_id) nbRow = null;
+    if (nbRow && govRow && nbRow.governorate_id !== govRow.id) nbRow = null;
+
     return {
       governorateId: govRow?.id || null,
       governorateName: govRow?.name || rawGov || '',
@@ -492,6 +503,13 @@ export async function resolveGeoSelectionIds({
       (db.customNeighborhoods || []).find((n) => n && n.cityId === resolvedCity.id && n.name === rawNb) ||
       null;
   }
+  // Keep the JSON fallback's hierarchy checks equivalent to PostgreSQL.
+  if (resolvedCity && resolvedGov && resolvedCity.governorateId !== resolvedGov.id) {
+    resolvedNb = null;
+  }
+  if (resolvedNb && resolvedCity && resolvedNb.cityId !== resolvedCity.id) resolvedNb = null;
+  if (resolvedNb && resolvedGov && resolvedNb.governorateId !== resolvedGov.id) resolvedNb = null;
+
   return {
     governorateId: resolvedGov?.id || null,
     governorateName: resolvedGov?.name || rawGov || '',
