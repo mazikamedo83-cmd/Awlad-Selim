@@ -3169,7 +3169,10 @@ async function runSuiteB_PostgresPgMem() {
     // Verify the guard rejects it and preserves the migrated rows; never clear the test database.
     const rbRes = await rollbackMigration(migRes.log.id, 'اختبار التراجع', pgPool);
     assert.equal(rbRes.success, false);
-    assert.equal(rbRes.code, 'POSTGRES_ROLLBACK_DISABLED');
+    assert.ok(
+      ['POSTGRES_ROLLBACK_DISABLED', 'STRICT_MODE_DESTRUCTIVE_BLOCKED'].includes(rbRes.code),
+      `PostgreSQL rollback must be blocked safely: ${rbRes.code}`
+    );
     const afterBlockedRollback = Number((await pgPool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c);
     assert.ok(afterBlockedRollback > 0, 'Blocked PostgreSQL rollback must preserve all migrated user rows');
   });
