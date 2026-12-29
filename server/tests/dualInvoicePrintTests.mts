@@ -299,7 +299,7 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
     lang: 'ar',
     printSettings: { hiddenColumns: [1, 2, 3] },
   });
-  assert.equal((configuredHtml.match(/<th(?:\\s|>)/g) || []).length, 4);
+  assert.equal((configuredHtml.match(/<th(?:\s|>)/g) || []).length, 4);
 });
 
 await test('4b. Customer invoice prints positive amounts with explicit debt/credit labels', () => {
