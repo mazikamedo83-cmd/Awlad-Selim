@@ -24,6 +24,7 @@ Set these in the hosting dashboard's private environment/secrets settings, never
 - `PG_POOL_MAX=5`
 - `PG_SSL=true` only if required by the provider's PostgreSQL connection instructions; preserve certificate verification whenever the provider supports it.
 - `PORT` is injected by the platform; the server binds to `0.0.0.0` by default. Do not set a conflicting `API_PORT`.
+- For server-side address geocoding, set `GOOGLE_MAPS_API_KEY` as a private server-restricted key. `VITE_GOOGLE_MAPS_API_KEY` is public in the client bundle and must be restricted to the required browser app origins/APIs; it is not used as a server-key fallback.
 
 The platform must inject `PORT`. Do not hardcode a public port unless the platform explicitly requires it.
 
