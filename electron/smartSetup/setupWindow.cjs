@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { updateProtectedGoogleMapsApiKey } = require('./dpapiVault.cjs');
 const { createStageRunner } = require('./orchestrator.cjs');
 const { generateDiagnosticReport } = require('./logger.cjs');
 
@@ -117,6 +118,7 @@ async function openSmartSetupWindow({
     for (const ch of [
       'awlad-setup:get-state',
       'awlad-setup:retry',
+      'awlad-setup:save-maps-key',
       'awlad-setup:open-logs',
       'awlad-setup:export-diagnostics',
       'awlad-setup:copy-text',
@@ -138,6 +140,10 @@ async function openSmartSetupWindow({
     return { ok: true };
   });
 
+  ipcMain.handle('awlad-setup:save-maps-key', (_event, apiKey) => {
+    try { updateProtectedGoogleMapsApiKey({ apiKey, paths: runner.paths }); return { ok: true }; }
+    catch (err) { return { ok: false, error: err?.message || String(err), code: err?.code || 'MAPS_KEY_SAVE_FAILED' }; }
+  });
   ipcMain.handle('awlad-setup:open-logs', async () => {
     const err = await shell.openPath(runner.paths.logsDir);
     return { ok: !err, error: err || null };
