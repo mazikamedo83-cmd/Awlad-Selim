@@ -172,6 +172,7 @@ async function runSuite(label, isPg) {
       canManagePurchases: true,
       canCollectPayments: true,
       canManageTransfers: true,
+      canSend: true,
       canManageExpenses: true,
       canManageReturns: true,
       canViewProducts: true,
