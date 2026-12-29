@@ -1,4 +1,4 @@
-import { getPool, withTransaction } from '../postgres.js';
+import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
 import { readJsonDatabase, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
 import { isPgMode, isoTimestamp, isoDateOnly, hasGranularPerm } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
@@ -1432,7 +1432,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
   // while reading the pending snapshot and committing the batch so different
   // idempotency keys cannot claim the same operations concurrently.
   let pgSendLockClient = null;
-  if (await isPgMode()) {
+  if (await isPgMode() && !isUsingInjectedPool()) {
     pgSendLockClient = await getPool().connect();
     try {
       await pgSendLockClient.query(
