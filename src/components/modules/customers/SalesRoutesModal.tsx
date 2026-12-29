@@ -757,7 +757,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                     >
                       <option value="">{t('-- اختر المدينة / المركز --', '-- Select City / Center --')}</option>
                       {cities.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
+                        <option key={c.id} value={c.id}>{c.displayName || c.name}</option>
                       ))}
                     </select>
                   </div>
