@@ -303,6 +303,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  ios_test_build:
+    name: iOS Simulator Build & Bundle Verification
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'FULL' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: iOS preflight and frozen dependency install
+        run: |
+          test -f bun.lock
+          node scripts/ci-preflight.mjs --target=ios
+          bun install --frozen-lockfile --linker=hoisted
+      - name: Build web app and sync Capacitor iOS
+        env:
+          CAPACITOR_PLATFORM: ios
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+        run: |
+          bun run build
+          test -s dist/index.html
+          test -f dist/tejarty-store-logo.png
+          test ! -e dist/product-images
+          test ! -e dist/assets/aistudio
+          npx cap sync ios
+      - name: Compile unsigned iOS Simulator app
+        run: |
+          set -euo pipefail
+          DERIVED_DIR="$RUNNER_TEMP/TEJARTY-IOS-Debug"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DIR" CODE_SIGNING_ALLOWED=NO build
+          APP_PATH="$DERIVED_DIR/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP_PATH"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")
+          test "$BUNDLE_ID" = "com.tejartystore.app"
+          echo "Unsigned iOS Simulator build verified: $BUNDLE_ID" >> "$GITHUB_STEP_SUMMARY"
+
   release_guard:
     name: Validate Android Signing and Production Release Tag
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
@@ -629,6 +671,7 @@ jobs:
       needs.gitleaks.result == 'success' &&
       (needs.windows_build.result == 'success' || needs.windows_build.result == 'skipped') &&
       (needs.android_test_build.result == 'success' || needs.android_test_build.result == 'skipped') &&
+      (needs.ios_test_build.result == 'success' || needs.ios_test_build.result == 'skipped') &&
       (needs.release_guard.result == 'success' || needs.release_guard.result == 'skipped') &&
       (needs.android_production_release.result == 'success' || needs.android_production_release.result == 'skipped') &&
       (needs.ios_production_release.result == 'success' || needs.ios_production_release.result == 'skipped')
@@ -638,6 +681,7 @@ jobs:
       - gitleaks
       - windows_build
       - android_test_build
+      - ios_test_build
       - release_guard
       - android_production_release
       - ios_production_release
