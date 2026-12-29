@@ -39,6 +39,8 @@ concurrency:
 jobs:
   verify_all:
     name: Lint, Web Build & All Non-PostgreSQL Suites
+    env:
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -119,6 +121,8 @@ jobs:
 
   windows_build:
     name: Windows Installer, Portable EXE & Customer ZIP
+    env:
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -241,6 +245,8 @@ jobs:
 
   android_test_build:
     name: Android Debug APK & Application ID Verification
+    env:
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -339,6 +345,8 @@ jobs:
 
   android_production_release:
     name: Signed Android Production APK & AAB
+    env:
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
     needs: [release_guard]
     runs-on: ubuntu-latest
@@ -442,6 +450,8 @@ jobs:
 
   ios_production_release:
     name: Signed iOS Production IPA
+    env:
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH' }}
     runs-on: macos-latest
     timeout-minutes: 60
