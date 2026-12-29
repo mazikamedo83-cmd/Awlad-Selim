@@ -46,6 +46,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Materialize every remote branch as a local rewrite ref
+        shell: bash
+        run: |
+          while IFS= read -r ref; do
+            branch="${ref#refs/remotes/origin/}"
+            if [[ "$branch" != "HEAD" && -n "$branch" ]]; then
+              git branch "$branch" "$ref"
+            fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
+
       - name: Create pre-rewrite backup bundle
         shell: bash
         run: |
