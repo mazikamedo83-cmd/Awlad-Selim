@@ -190,6 +190,8 @@ export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '
         governorateId: r.governorate_id,
         name: r.name,
         isCustom: Boolean(r.is_custom),
+        latitude: r.latitude == null ? undefined : Number(r.latitude),
+        longitude: r.longitude == null ? undefined : Number(r.longitude),
         hasAssignedRoute: Boolean(b),
         ...(includeRouteInfo
           ? { boundRouteId: b?.routeId || null, boundRouteName: b?.routeName || null }
@@ -255,13 +257,21 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
     if (dupRes.rows[0]) {
       return { id: dupRes.rows[0].id, cityId: cityRow.id, governorateId: resolvedGovId, name: dupRes.rows[0].name, isCustom: true, alreadyExists: true };
     }
+    const latitude = payload.latitude == null || payload.latitude === '' ? null : Number(payload.latitude);
+    const longitude = payload.longitude == null || payload.longitude === '' ? null : Number(payload.longitude);
+    if ((latitude == null) !== (longitude == null) ||
+        (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+        (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
+        (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
+      throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
+    }
     const nbId = makeCustomNeighborhoodId(cityRow.id, name);
     const now = nowIso();
     await pool.query(
-      `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active, created_at)
-       VALUES ($1,$2,$3,$4,TRUE,TRUE,$5)
+      `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active, created_at, latitude, longitude)
+       VALUES ($1,$2,$3,$4,TRUE,TRUE,$5,$6,$7)
        ON CONFLICT (id) DO NOTHING`,
-      [nbId, cityRow.id, resolvedGovId, name, now]
+      [nbId, cityRow.id, resolvedGovId, name, now, latitude, longitude]
     );
     await recordAuditLog({
       userId: actor?.id || null,
@@ -270,7 +280,7 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
       module: 'خطوط السير',
       recordId: nbId,
     }).catch(() => {});
-    return { id: nbId, cityId: cityRow.id, governorateId: resolvedGovId, name, isCustom: true, hasAssignedRoute: false };
+    return { id: nbId, cityId: cityRow.id, governorateId: resolvedGovId, name, isCustom: true, latitude: latitude ?? undefined, longitude: longitude ?? undefined, hasAssignedRoute: false };
   }
 
   return withJsonTransaction(async (db) => {
@@ -286,7 +296,15 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
     );
     if (existingCustom) return { ...existingCustom, alreadyExists: true };
     const nbId = makeCustomNeighborhoodId(city.id, name);
-    const nb = { id: nbId, cityId: city.id, governorateId: city.governorateId, name, isCustom: true, isActive: true, createdAt: nowIso() };
+    const latitude = payload.latitude == null || payload.latitude === '' ? undefined : Number(payload.latitude);
+    const longitude = payload.longitude == null || payload.longitude === '' ? undefined : Number(payload.longitude);
+    if ((latitude == null) !== (longitude == null) ||
+        (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+        (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
+        (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
+      throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
+    }
+    const nb = { id: nbId, cityId: city.id, governorateId: city.governorateId, name, latitude, longitude, isCustom: true, isActive: true, createdAt: nowIso() };
     db.customNeighborhoods.push(nb);
     return { ...nb, hasAssignedRoute: false };
   });
