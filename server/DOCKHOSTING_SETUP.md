@@ -31,7 +31,7 @@ The platform must inject `PORT`. Do not hardcode a public port unless the platfo
 
 ## Proxy and browser origins
 
-- Set only one of `TRUST_PROXY` or `TRUSTED_PROXIES`, and only to the proxy-hop count or trusted-proxy value documented by DockHosting for this service. Leave both unset/blank until the proxy topology is confirmed; do not use `true` or `*` as a shortcut.
+- Set only one of `TRUST_PROXY` or `TRUSTED_PROXIES` to the documented numeric proxy-hop count (1–10). Leave both unset/blank until the proxy topology is confirmed. The legacy value `true` is treated as one hop; wildcard `*` is rejected.
 - Set `ALLOWED_ORIGINS` only if a browser-based client origin must be explicitly allowed. Use exact HTTPS origins, comma-separated; do not use a wildcard with credentialed requests.
 - The API already exposes `/api/health`; it does not reveal credentials or database contents.
 
