@@ -315,10 +315,13 @@ export async function listDispatchRecipients(actor) {
   }
   if (await isPgMode()) {
     const pool = getPool();
+    const recipientRoleFilter = actor.role === 'representative'
+      ? "role IN ('admin', 'manager')"
+      : "role <> 'customer'";
     const res = await pool.query(
       `SELECT id, full_name, role, job_title, is_active, permissions
        FROM users
-       WHERE is_active = TRUE AND role <> 'customer' AND id <> $1
+       WHERE is_active = TRUE AND ${recipientRoleFilter} AND id <> $1
        ORDER BY full_name ASC`,
       [actor.id]
     );
@@ -331,7 +334,12 @@ export async function listDispatchRecipients(actor) {
   }
   const db = readJsonDatabase();
   return (db.users || [])
-    .filter((u) => u && u.isActive !== false && u.role !== 'customer' && u.id !== actor.id)
+    .filter((u) =>
+      u &&
+      u.isActive !== false &&
+      (actor.role === 'representative' ? (u.role === 'admin' || u.role === 'manager') : u.role !== 'customer') &&
+      u.id !== actor.id
+    )
     .sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || ''), 'ar'))
     .map((u) => ({
       id: u.id,
@@ -724,6 +732,9 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   }
   if (recipientUser.role === 'customer') {
     throw new AppError(400, 'لا يجوز توجيه دفعة مزامنة إلى حساب عميل', 'INVALID_DISPATCH_RECIPIENT');
+  }
+  if (user.role === 'representative' && recipientUser.role !== 'admin' && recipientUser.role !== 'manager') {
+    throw new AppError(403, 'يجب توجيه دفعة المندوب إلى حساب إداري مخول بالاستلام والاعتماد', 'DISPATCH_ADMIN_RECIPIENT_REQUIRED');
   }
   if (recipientUser.id === user.id) {
     throw new AppError(403, 'لا يجوز إرسال دفعة المزامنة واستلامها لنفس المستخدم', 'SELF_DISPATCH_FORBIDDEN');
