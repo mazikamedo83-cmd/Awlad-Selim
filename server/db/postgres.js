@@ -2488,19 +2488,19 @@ export async function initializeSchema(customPool = null, options = {}) {
 
       if (retiredTables.size > 0 || hasBasicSalaryCol) {
         const archivedPayrolls = retiredTables.has('payrolls')
-          ? (await txClient.query('SELECT * FROM payrolls')).rows || []
-          : [];
+          ? Number((await txClient.query('SELECT COUNT(*)::bigint AS count FROM payrolls')).rows[0]?.count || 0)
+          : 0;
         const archivedAdvances = retiredTables.has('advances_deductions')
-          ? (await txClient.query('SELECT * FROM advances_deductions')).rows || []
-          : [];
+          ? Number((await txClient.query('SELECT COUNT(*)::bigint AS count FROM advances_deductions')).rows[0]?.count || 0)
+          : 0;
         const archivedAttendance = retiredTables.has('attendance')
-          ? (await txClient.query('SELECT * FROM attendance')).rows || []
-          : [];
+          ? Number((await txClient.query('SELECT COUNT(*)::bigint AS count FROM attendance')).rows[0]?.count || 0)
+          : 0;
         const archivedSalaries = hasBasicSalaryCol
-          ? (await txClient.query(
-              'SELECT id, code, full_name, basic_salary FROM employees WHERE basic_salary IS NOT NULL AND basic_salary <> 0'
-            )).rows || []
-          : [];
+          ? Number((await txClient.query(
+              'SELECT COUNT(*)::bigint AS count FROM employees WHERE basic_salary IS NOT NULL AND basic_salary <> 0'
+            )).rows[0]?.count || 0)
+          : 0;
 
         const existingHrArchive = await txClient.query(
           `SELECT id FROM audit_logs WHERE record_id = $1 AND module = 'الموظفون' LIMIT 1`,
@@ -2508,10 +2508,10 @@ export async function initializeSchema(customPool = null, options = {}) {
         );
         if (
           existingHrArchive.rows.length === 0 &&
-          (archivedPayrolls.length > 0 ||
-            archivedAdvances.length > 0 ||
-            archivedAttendance.length > 0 ||
-            archivedSalaries.length > 0)
+          (archivedPayrolls > 0 ||
+            archivedAdvances > 0 ||
+            archivedAttendance > 0 ||
+            archivedSalaries > 0)
         ) {
           const archiveId = `AUD_V15_HR_ARCHIVE_${Date.now().toString(36).toUpperCase()}`;
           await txClient.query(
@@ -2521,16 +2521,12 @@ export async function initializeSchema(customPool = null, options = {}) {
               archiveId,
               'نسخة أرشيفية إضافية من جداول الحضور والرواتب والسلف القديمة دون حذفها أو تعديلها',
               JSON.stringify({
-                payrollsCount: archivedPayrolls.length,
-                advancesDeductionsCount: archivedAdvances.length,
-                attendanceCount: archivedAttendance.length,
-                employeesWithBasicSalaryCount: archivedSalaries.length,
-                payrolls: archivedPayrolls,
-                advancesDeductions: archivedAdvances,
-                attendance: archivedAttendance,
-                employeeSalaries: archivedSalaries,
+                payrollsCount: archivedPayrolls,
+                advancesDeductionsCount: archivedAdvances,
+                attendanceCount: archivedAttendance,
+                employeesWithBasicSalaryCount: archivedSalaries,
               }),
-              `نسخة أرشيفية v15: رواتب (${archivedPayrolls.length})، سلف/خصومات (${archivedAdvances.length})، حضور (${archivedAttendance.length})، رواتب أساسية (${archivedSalaries.length}). الجداول والعمود الأصلي محفوظة دون حذف.`,
+              `ملخص أرشيفي v15: رواتب (${archivedPayrolls})، سلف/خصومات (${archivedAdvances})، حضور (${archivedAttendance})، رواتب أساسية (${archivedSalaries}). السجلات الأصلية محفوظة داخل جداولها دون حذف أو نسخها بالكامل إلى سجل التدقيق.`,
             ]
           );
         }
