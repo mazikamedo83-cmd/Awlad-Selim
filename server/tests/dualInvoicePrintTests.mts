@@ -6,6 +6,7 @@ import {
   buildDualInvoiceDocuments,
   mapCustomerPriceHistoryToRepPrint,
   buildRepPreparationHtml,
+  DEFAULT_REP_PRINT_SETTINGS,
   type DualInvoiceBuildContext,
 } from '../../src/utils/dualInvoicePrint.ts';
 import {
