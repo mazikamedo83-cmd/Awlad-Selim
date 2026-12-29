@@ -43,6 +43,7 @@ import {
   fetchGeoCitiesApi,
   fetchAdminGeoNeighborhoodsApi,
   createCustomNeighborhoodApi,
+  updateCustomNeighborhoodCoordinatesApi,
   fetchUnmappedAreasApi,
 } from '../../../services/api';
 import { usePreferences } from '../../../context/PreferencesContext';
@@ -84,6 +85,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
   const [newNbName, setNewNbName] = useState('');
   const [newNbLatitude, setNewNbLatitude] = useState('');
   const [newNbLongitude, setNewNbLongitude] = useState('');
+  const [editingNeighborhoodId, setEditingNeighborhoodId] = useState<string | null>(null);
   const [showNeighborhoodMap, setShowNeighborhoodMap] = useState(false);
   const [addingNb, setAddingNb] = useState(false);
 
@@ -211,6 +213,9 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
     setSelectedNbIds([]);
     setNbSearch('');
     setNewNbName('');
+    setNewNbLatitude('');
+    setNewNbLongitude('');
+    setEditingNeighborhoodId(null);
     setSyncExistingCustomers(false);
   };
 
@@ -229,6 +234,43 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
 
   const handleClearNbs = () => {
     setSelectedNbIds([]);
+  };
+
+
+  const handleEditCustomNeighborhood = (neighborhood: GeoNeighborhood) => {
+    setEditingNeighborhoodId(neighborhood.id);
+    setNewNbName(neighborhood.name);
+    setNewNbLatitude(neighborhood.latitude == null ? '' : String(neighborhood.latitude));
+    setNewNbLongitude(neighborhood.longitude == null ? '' : String(neighborhood.longitude));
+    setError('');
+    setNotice('');
+  };
+
+  const handleSaveCustomNeighborhoodCoordinates = async () => {
+    if (!editingNeighborhoodId) return;
+    if (!newNbLatitude.trim() || !newNbLongitude.trim()) {
+      setError(t('حدد خط العرض والطول معًا من الخريطة أو الحقول', 'Enter both latitude and longitude'));
+      return;
+    }
+    setAddingNb(true);
+    setError('');
+    try {
+      await updateCustomNeighborhoodCoordinatesApi(editingNeighborhoodId, {
+        latitude: Number(newNbLatitude),
+        longitude: Number(newNbLongitude),
+      });
+      const refreshed = await fetchAdminGeoNeighborhoodsApi(selectedCityId, selectedGovId);
+      setNeighborhoods(Array.isArray(refreshed.neighborhoods) ? refreshed.neighborhoods : []);
+      setNotice(t('تم تحديث دبوس الحي. لم يتغير معرفه أو ربطه بخط السير أو العملاء الحاليين.', 'Neighborhood pin updated. Its ID, route binding, and existing customers were preserved.'));
+      setEditingNeighborhoodId(null);
+      setNewNbName('');
+      setNewNbLatitude('');
+      setNewNbLongitude('');
+    } catch (err: any) {
+      setError(err?.message || t('تعذر تحديث موقع الحي', 'Failed to update neighborhood pin'));
+    } finally {
+      setAddingNb(false);
+    }
   };
 
   const handleAddCustomNeighborhood = async () => {
@@ -775,6 +817,15 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                                   />
                                   <span className="truncate">{nb.name}</span>
                                 </span>
+                                {nb.isCustom && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditCustomNeighborhood(nb)}
+                                    className="shrink-0 px-1.5 py-0.5 rounded border border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[9px] font-bold hover:bg-sky-50 dark:hover:bg-slate-800"
+                                  >
+                                    {t('تعديل الموقع', 'Edit pin')}
+                                  </button>
+                                )}
                                 {boundOther && (
                                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900 text-amber-900 dark:text-amber-100 shrink-0 max-w-[90px] truncate" title={nb.boundRouteName || ''}>
                                     {nb.boundRouteName || t('مربوط', 'Bound')}
@@ -798,6 +849,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                           value={newNbName}
                           onChange={(e) => setNewNbName(e.target.value)}
                           placeholder={t('اسم الحي/المنطقة الجديدة...', 'New neighborhood name...')}
+                          disabled={Boolean(editingNeighborhoodId)}
+                          
                           className="w-full rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
                         />
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -827,7 +880,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                           onClick={() => setShowNeighborhoodMap(true)}
                           className="px-3 py-1.5 rounded-lg border border-sky-600 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-50 dark:hover:bg-slate-700"
                         >
-                          {t('تحديد النقطة على الخريطة', 'Pick point on map')}
+                          {editingNeighborhoodId ? t('تعديل دبوس الحي على الخريطة', 'Adjust neighborhood pin') : t('تحديد النقطة على الخريطة', 'Pick point on map')}
                         </button>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400">
                           {t('أدخل إحداثيات نقطة داخل الحي ليشارك في اقتراح أقرب حي عبر GPS. يجب إدخال الإحداثيين معًا؛ بدونها يظل الاختيار يدويًا.', 'Enter a point inside the area to enable GPS suggestions. Both coordinates are required; otherwise the area stays manual-only.')}
@@ -835,13 +888,27 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                         <div className="flex justify-end">
                         <button
                           type="button"
-                          disabled={addingNb || newNbName.trim().length < 2}
-                          onClick={() => void handleAddCustomNeighborhood()}
+                          disabled={addingNb || (editingNeighborhoodId ? (!newNbLatitude.trim() || !newNbLongitude.trim()) : newNbName.trim().length < 2)}
+                          onClick={() => void (editingNeighborhoodId ? handleSaveCustomNeighborhoodCoordinates() : handleAddCustomNeighborhood())}
                           className="px-3 py-1.5 rounded-lg border border-[#001868] dark:border-[#FFB800] text-[#001868] dark:text-[#FFB800] text-[11px] font-bold hover:bg-blue-50 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
                         >
-                          {addingNb ? t('جاري الإضافة...', 'Adding...') : t('+ إضافة حي', '+ Add Area')}
+                          {addingNb ? t('جاري الحفظ...', 'Saving...') : (editingNeighborhoodId ? t('حفظ موقع الحي', 'Save neighborhood pin') : t('+ إضافة حي', '+ Add Area'))}
                         </button>
                         </div>
+                        {editingNeighborhoodId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNeighborhoodId(null);
+                              setNewNbName('');
+                              setNewNbLatitude('');
+                              setNewNbLongitude('');
+                            }}
+                            className="text-[10px] text-slate-500 underline"
+                          >
+                            {t('إلغاء تعديل الموقع', 'Cancel pin edit')}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
