@@ -4969,6 +4969,26 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    // Re-apply the non-destructive legacy transit retirement guard on every
+    // initialization, not only when the v35 migration is first recorded. This
+    // also protects restored/imported historical rows without touching balances
+    // or ledger history.
+    try {
+      await currentPool.query(
+        `UPDATE cashboxes
+         SET is_system = TRUE,
+             is_primary = FALSE,
+             is_default = FALSE,
+             status = 'suspended',
+             subtype = 'in_transit'
+         WHERE id = 'cb-in-transit' OR subtype = 'in_transit'`
+      );
+    } catch (err) {
+      if (!isIdempotentDdlError(err, 'retire legacy in-transit cashboxes')) {
+        throw attachPgErrorDiagnostics(err, 'retire legacy in-transit cashboxes', 'runtime_legacy_in_transit_protection');
+      }
+    }
+
     await runTrackedMigrationStep('09o_v36_customer_carts_versioning', 'v36', async () => {
       const ddlStatements = [
         `CREATE TABLE IF NOT EXISTS customer_carts (
