@@ -458,8 +458,8 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
       const txId = generateServerId('FT');
       const txNo = await nextFinTxNoPg(client);
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, 'مبيعات نقدية', $8, $9, 'sales', $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, linked_rep_transfer_id, linked_rep_transfer_number, description, created_by, created_by_user_id, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, 'مبيعات نقدية', $8, $9, 'sales', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
         [
           txId,
           txNo,
@@ -472,6 +472,8 @@ export async function applyConfirmedEffectsPgTx(client, invoice, actor, options 
           invoice.customerName || '',
           invoice.id,
           invoice.invoiceNumber,
+          invoice.linkedRepTransferId || null,
+          invoice.linkedRepTransferNumber || null,
           `تحصيل دفعة مبيعات فاتورة رقم ${invoice.invoiceNumber}`,
           actor.fullName,
           actor.id || null,
