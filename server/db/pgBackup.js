@@ -27,18 +27,8 @@ function resolvePgCliPassword(pgConfig) {
 }
 
 function resolvePgCliSslMode(pgConfig) {
-  if (!pgConfig?.ssl) return 'disable';
-  const rawConnectionString = String(pgConfig?.connectionString || '').trim();
-  if (rawConnectionString) {
-    try {
-      const mode = String(new URL(rawConnectionString).searchParams.get('sslmode') || '').toLowerCase();
-      if (mode === 'verify-ca') return 'verify-ca';
-    } catch {
-      // Use the strict default below for malformed or absent optional URL metadata.
-    }
-  }
-  // Match the application's certificate-verifying TLS configuration.
-  return 'verify-full';
+  // Keep pg_dump at least as strict as the node-postgres TLS client.
+  return pgConfig?.ssl ? 'verify-full' : 'disable';
 }
 
 function findPgBinary(binaryName) {
