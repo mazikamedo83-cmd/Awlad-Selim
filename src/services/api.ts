@@ -2383,6 +2383,28 @@ export async function createCustomNeighborhoodApi(payload: {
   return apiRequest('/api/sales-routes/geo/neighborhoods', { method: 'POST', body: payload });
 }
 
+export async function findNearestNeighborhoodByCoordinatesApi(params: {
+  latitude: number;
+  longitude: number;
+  governorateId: string;
+  cityId: string;
+}): Promise<{
+  ok: boolean;
+  matched: boolean;
+  reason?: string;
+  method?: string;
+  distanceKm?: number | null;
+  neighborhood: import('../utils/egyptLocations').GeoNeighborhood | null;
+}> {
+  const q = new URLSearchParams({
+    latitude: String(params.latitude),
+    longitude: String(params.longitude),
+    governorateId: params.governorateId,
+    cityId: params.cityId,
+  });
+  return apiRequest(`/api/sales-routes/geo/nearest-neighborhood?${q.toString()}`, { method: 'GET', skipAuth: true });
+}
+
 export async function resolveSalesRouteByGeoApi(params: {
   governorateId?: string;
   cityId?: string;
