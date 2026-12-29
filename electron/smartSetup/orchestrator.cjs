@@ -140,6 +140,9 @@ function createStageRunner({
       ? Number(runOptions.suppliedPort)
       : null;
     const suppliedSuperPassword = runOptions.suppliedSuperPassword || '';
+    if (typeof runOptions.googleMapsApiKey === 'string' && runOptions.googleMapsApiKey.trim()) {
+      process.env.GOOGLE_MAPS_API_KEY = runOptions.googleMapsApiKey.trim();
+    }
     state.running = true;
     state.completed = false;
     state.failed = false;
