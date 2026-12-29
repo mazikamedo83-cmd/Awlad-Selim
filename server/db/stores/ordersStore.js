@@ -395,7 +395,404 @@ export async function listOrders(authContext, filters = {}) {
         if (routeIds.length === 0) return [];
         const routeParams = routeIds.map((rid) => {
           params.push(String(rid));
-          return '
+          import { getPool, withTransaction } from '../postgres.js';
+import {
+  withJsonTransaction,
+  nextJsonSequence,
+  readJsonDatabase,
+} from '../jsonLedger.js';
+import { generateServerId } from '../../utils/crypto.js';
+import { AppError, nowIso, todayIso, round2, round3, getUnitSellingPrice, getUnitFactor, canViewCashboxBalances, sanitizeInvoiceForRepresentative, buildPgInPredicate } from '../../utils/errors.js';
+import {
+  buildScopedIdemKey,
+  findPgIdempotency,
+  savePgIdempotency,
+  findJsonIdempotency,
+  saveJsonIdempotency,
+} from '../../utils/idempotency.js';
+import { isPgMode, mapPgOrderRow, mapPgCustomerRow, isoDateOnly, isoTimestamp } from './mode.js';
+import { recordAuditLog } from './authStore.js';
+import { emitCentralNotification } from '../../utils/notificationService.js';
+import {
+  createInvoiceInsidePgTx,
+  createInvoiceInsideJsonTx,
+  addInvoicePaymentPgTx,
+  addInvoicePaymentJsonTx,
+} from './invoicesStore.js';
+import {
+  getRepresentativeByUserId,
+  getSystemSettingsSafe,
+} from './catalogStore.js';
+import { getRepRouteScope, canRepAccessCustomerByRoute } from './routesStore.js';
+import {
+  getPublishedStorefront,
+  resolveActiveStorefrontPromo,
+} from './storefrontStore.js';
+import {
+  getRawPublishedMarketingData,
+  buildMarketingLookup,
+  evaluateCartPricingAndOffers,
+  loadOfferUsageStatsPgTx,
+  loadOfferUsageStatsJson,
+  syncOrderOfferRedemptionsPgTx,
+  syncOrderOfferRedemptionsJsonTx,
+  updateOfferRedemptionsForOrderStatusPgTx,
+  updateOfferRedemptionsForOrderStatusJsonTx,
+} from './marketingStore.js';
+import {
+  resolveActorIdentityPgTx,
+  resolveActorIdentityJsonTx,
+} from '../identityManager.js';
+import {
+  withInventoryLock,
+  aggregateRequestedBaseQtyByProduct,
+  validateSalesAvailabilityPgTx,
+  validateSalesAvailabilityJsonTx,
+} from '../../utils/stockAvailabilityGuard.js';
+import {
+  assertCustomerOrderMeetsMinimumPgTx,
+  assertCustomerOrderMeetsMinimumJsonTx,
+} from './minOrderStore.js';
+
+function collectOrderLockProductIds(baseProductIds = [], marketingLookup = null) {
+  const set = new Set((Array.isArray(baseProductIds) ? baseProductIds : []).filter(Boolean));
+  for (const off of marketingLookup?.offers || []) {
+    if (!off || off.isActive === false || off.isPublished === false) continue;
+    for (const bi of off.bundleItems || []) {
+      if (bi?.productId) set.add(bi.productId);
+    }
+    for (const pid of off.targetProductIds || []) {
+      if (pid) set.add(pid);
+    }
+  }
+  return Array.from(set);
+}
+
+async function loadOrderCandidateProductsPgTx(client, candidateProductIds = []) {
+  const cleanIds = Array.from(new Set((candidateProductIds || []).filter(Boolean)));
+  const productsById = new Map();
+  if (cleanIds.length === 0) return productsById;
+  const pParams = [];
+  const pPred = buildPgInPredicate('id', cleanIds, pParams);
+  const uParams = [];
+  const uPred = buildPgInPredicate('product_id', cleanIds, uParams);
+  const [pRes, uRes] = await Promise.all([
+    client.query(`SELECT * FROM products WHERE ${pPred}`, pParams),
+    client.query(`SELECT * FROM product_units WHERE ${uPred}`, uParams),
+  ]);
+  const unitsByProd = new Map();
+  for (const u of uRes.rows) {
+    const list = unitsByProd.get(u.product_id) || [];
+    list.push({
+      name: u.name,
+      conversionFactor: Number(u.conversion_factor || 1),
+      purchasePrice: Number(u.purchase_price || 0),
+      sellingPrice: Number(u.selling_price || 0),
+      wholesaleSellingPrice:
+        u.wholesale_selling_price !== null && u.wholesale_selling_price !== undefined
+          ? Number(u.wholesale_selling_price)
+          : undefined,
+      retailSellingPrice:
+        u.retail_selling_price !== null && u.retail_selling_price !== undefined
+          ? Number(u.retail_selling_price)
+          : undefined,
+    });
+    unitsByProd.set(u.product_id, list);
+  }
+  for (const prod of pRes.rows) {
+    productsById.set(prod.id, {
+      id: prod.id,
+      code: prod.code,
+      name: prod.name,
+      status: prod.status,
+      brandId: prod.brand_id || undefined,
+      baseUnit: prod.base_unit,
+      purchasePrice: Number(prod.purchase_price || 0),
+      sellingPrice: Number(prod.selling_price || 0),
+      wholesaleSellingPrice:
+        prod.wholesale_selling_price !== null && prod.wholesale_selling_price !== undefined
+          ? Number(prod.wholesale_selling_price)
+          : undefined,
+      retailSellingPrice:
+        prod.retail_selling_price !== null && prod.retail_selling_price !== undefined
+          ? Number(prod.retail_selling_price)
+          : undefined,
+      wholesaleTiers: Array.isArray(prod.wholesale_tiers) ? prod.wholesale_tiers : [],
+      units: unitsByProd.get(prod.id) || [],
+    });
+  }
+  return productsById;
+}
+
+function normalizeStatusFilter(rawStatus) {
+  const s = String(rawStatus || '').trim().toLowerCase();
+  if (!s || s === 'all') return '';
+  if (s === 'new') return 'pending';
+  return s;
+}
+
+function sanitizeAdvancePaymentForViewer(adv, viewer = null) {
+  if (!adv) return adv;
+  if (canViewCashboxBalances(viewer)) return adv;
+  const { cashboxId: _cid, cashbox_id: _cidSnake, cashboxName: _cn, cashbox_name: _cnSnake, ...safe } = adv;
+  return safe;
+}
+
+export function resolveCustomerDisplayOrderMeta(rawStatus, hasInvoice = false) {
+  const s = String(rawStatus || 'pending').trim().toLowerCase();
+  if (s === 'rejected') {
+    return { customerDisplayStatus: 'rejected', customerDisplayLabel: 'تم رفض الطلب' };
+  }
+  if (s === 'cancelled' || s === 'canceled') {
+    return { customerDisplayStatus: 'cancelled', customerDisplayLabel: 'تم إلغاء الطلب' };
+  }
+  if (s === 'delivery_failed') {
+    return { customerDisplayStatus: 'delivery_failed', customerDisplayLabel: 'تعذر تسليم الطلب' };
+  }
+  if (
+    hasInvoice ||
+    ['invoice_approved', 'converted', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'closed', 'completed'].includes(s)
+  ) {
+    return { customerDisplayStatus: 'invoice_approved', customerDisplayLabel: 'تم اعتماد الفاتورة' };
+  }
+  if (['approved', 'reviewed', 'confirmed'].includes(s)) {
+    return { customerDisplayStatus: 'reviewed', customerDisplayLabel: 'تمت المراجعة' };
+  }
+  return { customerDisplayStatus: 'pending_review', customerDisplayLabel: 'طلبك قيد المراجعة' };
+}
+
+export function attachCustomerDisplayOrderMeta(ord) {
+  if (!ord || typeof ord !== 'object') return ord;
+  const meta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
+  return { ...ord, ...meta };
+}
+
+function sanitizeCustomerVisibleOrder(order) {
+  if (!order || typeof order !== 'object') return order;
+  const safeOrder = { ...order };
+  for (const key of [
+    'salesRouteId', 'salesRouteName', 'sales_route_id', 'sales_route_name',
+    'routeId', 'routeName', 'route_id', 'route_name',
+    'routeAssignmentStatus', 'route_assignment_status', 'proposedRouteId', 'proposed_route_id',
+    'representativeId', 'representativeName', 'representativePhone',
+    'representative_id', 'representative_name', 'representative_phone', 'representative',
+    'deliveryRepId', 'deliveryRepName', 'deliveryRepPhone',
+    'delivery_rep_id', 'delivery_rep_name', 'delivery_rep_phone',
+    'assignedRepId', 'assignedRepName', 'assignedRepPhone', 'assignedRep',
+    'assigned_rep_id', 'assigned_rep_name', 'assigned_rep_phone',
+    'driverName', 'driverPhone', 'driver_name', 'driver_phone',
+    'assignedByName', 'assigned_by_name', 'approvedByName', 'approved_by_name',
+    'reviewedBy', 'reviewed_by', 'reviewedByName', 'reviewed_by_name',
+    'linkedRepTransferId', 'linkedRepTransferNumber',
+    'linked_rep_transfer_id', 'linked_rep_transfer_number',
+    'deliveryNotes', 'delivery_notes', 'deliveryNotesInternal', 'delivery_notes_internal',
+    'deliveryProof', 'delivery_proof', 'deliveryRecipientName', 'delivery_recipient_name',
+    'internalNotes', 'internal_notes', 'rejectionReason', 'rejection_reason',
+    'submittedByName',
+  ]) delete safeOrder[key];
+
+  const statusHistory = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const paymentsHistory = Array.isArray(order.paymentsHistory) ? order.paymentsHistory : [];
+  return {
+    ...safeOrder,
+    submittedByName: '',
+    statusHistory: statusHistory.map((event) => ({
+      id: event?.id,
+      fromStatus: event?.fromStatus || null,
+      toStatus: event?.toStatus,
+      changedByName: '',
+      reason: event?.toStatus === 'rejected'
+        ? 'تم رفض الطلب من الإدارة'
+        : event?.toStatus === 'cancelled'
+          ? 'تم إلغاء الطلب'
+          : undefined,
+      changedAt: event?.changedAt,
+    })),
+    paymentsHistory: paymentsHistory.map((payment) => {
+      const safePayment = { ...(payment || {}) };
+      for (const key of [
+        'cashboxId', 'cashbox_id', 'cashboxName', 'cashbox_name',
+        'createdByUserId', 'created_by_user_id', 'createdBy', 'created_by',
+        'linkedRepTransferId', 'linkedRepTransferNumber',
+        'relatedDocType', 'relatedDocId', 'relatedDocNumber',
+        'related_doc_type', 'related_doc_id', 'related_doc_number',
+      ]) delete safePayment[key];
+      return {
+        ...safePayment,
+        cashboxName: '',
+        createdBy: '',
+        notes: payment?.type === 'advance' ? 'دفعة مسجلة على الطلب' : 'دفعة مسجلة على الفاتورة',
+      };
+    }),
+  };
+}
+
+function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = new Map(), viewer = null) {
+  const hideCashboxMeta = Boolean(viewer && !canViewCashboxBalances(viewer));
+  return (orders || []).map((ord) => {
+    const items = (ord.items || []).map(({ productImage: _ignoredImg, ...it }) => ({
+      ...it,
+    }));
+    const computedTotal = items.reduce(
+      (sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 0),
+      0
+    );
+    const hasOfferMetadata =
+      Number(ord.cartOfferDiscount || 0) > 0 || Number(ord.offerDiscountTotal || 0) > 0;
+    const totalAmount =
+      Number(ord.totalAmount || 0) > 0 || hasOfferMetadata
+        ? round2(ord.totalAmount || 0)
+        : round2(computedTotal);
+    const advancePaidAmount = round2(ord.advancePaidAmount || 0);
+    const linkedInv = ord.invoiceId ? invoiceMap.get(ord.invoiceId) : null;
+    const advList = advPaymentsMap.get(ord.id) || [];
+
+    const invoiceTotal = linkedInv ? round2(linkedInv.grandTotal || totalAmount) : totalAmount;
+    const invoicePaidAmount = linkedInv
+      ? round2(linkedInv.paidAmount || 0)
+      : round2(Math.max(advancePaidAmount, Number(ord.collectedAmount || 0)));
+    const invoiceRemainingAmount = linkedInv
+      ? round2(linkedInv.remainingAmount ?? Math.max(0, invoiceTotal - invoicePaidAmount))
+      : Math.max(0, round2(invoiceTotal - invoicePaidAmount));
+    const paymentStatus =
+      invoiceTotal > 0 && invoiceRemainingAmount <= 0.009
+        ? 'paid'
+        : invoicePaidAmount > 0.009
+        ? 'partial'
+        : 'unpaid';
+
+    const paymentsHistory = [
+      ...advList.map((a) => ({
+        id: a.id,
+        type: 'advance',
+        paymentNumber: a.paymentNumber || a.payment_number,
+        amount: round2(a.amount || 0),
+        date: String(a.date || '').split('T')[0],
+        paymentMethod: a.paymentMethod || a.payment_method || 'cash',
+        cashboxName: hideCashboxMeta ? '' : (a.cashboxName || a.cashbox_name || ''),
+        notes: a.notes || 'دفعة مقدمة على الطلب',
+        createdBy: a.createdBy || a.created_by || '',
+        createdAt: a.createdAt || a.created_at || '',
+      })),
+      ...((linkedInv?.payments || []).map((p) => ({
+        id: p.id,
+        type: 'invoice_payment',
+        paymentNumber: p.invoiceNumber || linkedInv.invoiceNumber,
+        amount: round2(p.amount || 0),
+        date: String(p.date || '').split('T')[0],
+        paymentMethod: p.paymentMethod || 'cash',
+        cashboxName: hideCashboxMeta ? '' : (p.cashboxName || ''),
+        notes: p.notes || 'دفعة مسجلة على الفاتورة',
+        createdBy: p.createdBy || '',
+        createdAt: p.createdAt || '',
+      }))),
+    ].sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')));
+
+    const remainingAmount = linkedInv
+      ? invoiceRemainingAmount
+      : Math.max(0, round2(totalAmount - advancePaidAmount));
+    const requesterType =
+      ord.requesterType || (ord.representativeId ? 'representative' : 'customer');
+    const submittedByName =
+      ord.submittedByName || ord.representativeName || ord.customerName || '';
+    const displayMeta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
+    return {
+      ...ord,
+      customerDisplayStatus: displayMeta.customerDisplayStatus,
+      customerDisplayLabel: displayMeta.customerDisplayLabel,
+      requesterType,
+      submittedByName,
+      totalAmount,
+      advancePaidAmount,
+      collectedAmount: round2(ord.collectedAmount || 0),
+      remainingAmount,
+      invoiceTotal,
+      invoicePaidAmount,
+      invoiceRemainingAmount,
+      paymentStatus,
+      paymentsHistory,
+      items,
+    };
+  });
+}
+
+function matchesOrderFilters(ord, filters = {}) {
+  const cleanStatus = normalizeStatusFilter(filters.status);
+  if (cleanStatus && ord.status !== cleanStatus) return false;
+
+  if (filters.requesterType && filters.requesterType !== 'all') {
+    const type = ord.requesterType || (ord.representativeId ? 'representative' : 'customer');
+    if (type !== filters.requesterType) return false;
+  }
+
+  const createdDay = String(ord.createdAt || '').slice(0, 10);
+  if (filters.dateFrom && createdDay && createdDay < filters.dateFrom) return false;
+  if (filters.dateTo && createdDay && createdDay > filters.dateTo) return false;
+
+  if (filters.search && String(filters.search).trim()) {
+    const q = String(filters.search).trim().toLowerCase();
+    const haystack = [
+      ord.requestNumber,
+      ord.customerName,
+      ord.shopName,
+      ord.submittedByName,
+      ord.representativeName,
+      ord.customerPhone,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.includes(q)) return false;
+  }
+
+  return true;
+}
+
+export async function listOrders(authContext, filters = {}) {
+  const actor = authContext.user;
+  const isCustomer = actor.role === 'customer';
+  const isRep = actor.role === 'representative';
+  const isSalesManager = actor.role === 'admin' || Boolean(actor.permissions?.canManageSales);
+
+  if (!isCustomer && !isRep && !isSalesManager) {
+    return [];
+  }
+
+  const targetCustomerId = isCustomer ? authContext.customerProfile?.id || null : filters.customerId || null;
+  if (isCustomer && !targetCustomerId) {
+    return [];
+  }
+
+  let rep = null;
+  let repRouteScope = null;
+  if (isRep) {
+    rep = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
+    if (!rep) return [];
+    repRouteScope = await getRepRouteScope(rep);
+  }
+
+  const cleanStatus = normalizeStatusFilter(filters.status);
+
+  if (await isPgMode()) {
+    const pool = getPool();
+    const params = [];
+    const clauses = [];
+    if (targetCustomerId) {
+      params.push(targetCustomerId);
+      clauses.push(`customer_id = $${params.length}`);
+    }
+    if (isRep) {
+      params.push(actor.id);
+      const userParam = `$${params.length}`;
+      params.push(rep.id);
+      const repParam = `$${params.length}`;
+      clauses.push(`(user_id = ${userParam} OR representative_id = ${repParam} OR delivery_rep_id = ${repParam})`);
+      if (repRouteScope?.active) {
+        const routeIds = Array.from(repRouteScope.allowedRouteIds || []);
+        if (routeIds.length === 0) return [];
+        const routeParams = routeIds.map((rid) => {
+          params.push(String(rid));
+          return `$${params.length}`;
         });
         clauses.push(
           `customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}) AND account_status = 'active')`
@@ -4799,28 +5196,6 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
     };
   });
 }
-
- + params.length;
-        });
-        clauses.push(
-          `customer_id IN (SELECT id FROM customers WHERE sales_route_id IN (${routeParams.join(',')}) AND account_status = 'active')`
-        );
-      } else {
-        // With no configured routes, reps may only see customers not assigned to an orphaned/legacy route.
-        clauses.push(`customer_id IN (SELECT id FROM customers WHERE sales_route_id IS NULL OR BTRIM(sales_route_id) = '')`);
-      }
-    }
-    if (cleanStatus) {
-      params.push(cleanStatus);
-      clauses.push(`status = $${params.length}`);
-    }
-    if (filters.requesterType && filters.requesterType !== 'all') {
-      params.push(filters.requesterType);
-      clauses.push(`requester_type = $${params.length}`);
-    }
-    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const ordRes = await pool.query(`SELECT * FROM customer_item_orders ${whereSql} ORDER BY created_at DESC`, params);
-    if (ordRes.rows.length === 0) return [];
 
     const ordIds = ordRes.rows.map((r) => r.id);
     const invIds = Array.from(new Set(ordRes.rows.map((r) => r.invoice_id).filter(Boolean)));
