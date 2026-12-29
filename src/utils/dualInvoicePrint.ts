@@ -1749,10 +1749,10 @@ export function buildRepPreparationHtml(
   const elsAfterTable = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'after_table');
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
-  // Customer price history belongs on the representative preparation copy only.
-  const lastThreePricesHtml = repPs?.showLastThreePrices
-    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
-    : '';
+  // Historical customer prices are available in the dedicated customer-price
+  // history view only. They must never be embedded in invoice previews or prints,
+  // including when legacy saved print settings still request them.
+  const lastThreePricesHtml = '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
