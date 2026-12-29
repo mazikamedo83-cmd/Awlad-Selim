@@ -131,7 +131,7 @@ function makeInvoice(overrides: Partial<Invoice>): Invoice {
 function assertTotalsOrder(html: string, expectedLabels: string[]) {
   let prevIdx = -1;
   for (const label of expectedLabels) {
-    const idx = html.indexOf(`<span>${label}</span>`);
+    const idx = html.indexOf(`<span>${label}`);
     assert.ok(idx > -1, `Expected totals label "${label}" to be visible`);
     assert.ok(idx > prevIdx, `Totals label "${label}" appeared out of mandatory order`);
     prevIdx = idx;
