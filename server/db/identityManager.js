@@ -11,9 +11,14 @@ import {
 } from './stores/mode.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  : path.join(__dirname, '..', 'data');
+
+function resolveIdentityDataDir() {
+  // Resolve lazily because optional .env files are loaded after ES module imports.
+  const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
+  return configuredDataDir
+    ? path.resolve(configuredDataDir)
+    : path.join(__dirname, '..', 'data');
+}
 
 export const ENTITY_TYPE_TO_TABLE = {
   user: 'users',
@@ -1828,6 +1833,7 @@ export async function runSafeIdentityAuditAndBackfill({ targetPool = null, execu
   let backupFile = null;
   if (createBackup) {
     try {
+      const dataDir = resolveIdentityDataDir();
       const dbFile = path.join(dataDir, 'database.json');
       if (fs.existsSync(dbFile)) {
         fs.mkdirSync(dataDir, { recursive: true });
