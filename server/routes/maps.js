@@ -7,13 +7,30 @@ const SOLUTION_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 
 const MAPS_RATE_WINDOW_MS = 5 * 60 * 1000;
 const MAX_MAPS_REQUESTS_PER_WINDOW = 60;
+const MAX_MAPS_RATE_LIMIT_ENTRIES = 10_000;
 const mapsRateMap = new Map();
+let mapsRateLastPruneAt = 0;
 
 function checkMapsRateLimit(req, res, next) {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 96);
   const now = Date.now();
-  const entry = mapsRateMap.get(ip);
+  let entry = mapsRateMap.get(ip);
   if (!entry || now - entry.windowStart >= MAPS_RATE_WINDOW_MS) {
+    if (!entry && mapsRateMap.size >= MAX_MAPS_RATE_LIMIT_ENTRIES) {
+      if (now - mapsRateLastPruneAt >= 30_000) {
+        mapsRateLastPruneAt = now;
+        for (const [key, value] of mapsRateMap) {
+          if (now - value.windowStart >= MAPS_RATE_WINDOW_MS) mapsRateMap.delete(key);
+        }
+      }
+      if (mapsRateMap.size >= MAX_MAPS_RATE_LIMIT_ENTRIES) {
+        return res.status(503).json({
+          ok: false,
+          code: 'MAPS_RATE_LIMIT_CAPACITY',
+          error: 'خدمة الخرائط مشغولة مؤقتًا. يرجى المحاولة لاحقًا.',
+        });
+      }
+    }
     mapsRateMap.set(ip, { count: 1, windowStart: now });
     return next();
   }
