@@ -1951,6 +1951,20 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
         }
       }
 
+      // Backstop the financial ledger linkage from the authoritative invoice link.
+      // Some invoice cash rows are created before the send-all snapshot is assembled.
+      if (transferRow) {
+        await client.query(
+          `UPDATE financial_transactions AS ft
+           SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+           FROM invoices AS inv
+           WHERE ft.related_doc_id = inv.id
+             AND inv.linked_rep_transfer_id = $1
+             AND (ft.linked_rep_transfer_id IS NULL OR ft.linked_rep_transfer_id = '')`,
+          [transferRow.id, transferRow.request_number]
+        );
+      }
+
       // Settle cash from rep's personal custody cashbox directly to main cashbox ("الدرج")
       let mainCbId = null;
       let mainCbName = '';
@@ -2186,6 +2200,23 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
               transaction.linkedRepTransferNumber = transferObj.requestNumber;
             }
           }
+        }
+      }
+    }
+
+    // Mirror the invoice's authoritative transfer link onto its native cash rows.
+    // This also covers invoice-cash transactions created before the batch snapshot.
+    if (transferObj) {
+      const linkedInvoiceIds = new Map(
+        (db.invoices || [])
+          .filter((invoice) => invoice.linkedRepTransferId === transferObj.id)
+          .map((invoice) => [String(invoice.id), invoice.invoiceNumber || ''])
+      );
+      for (const transaction of db.financialTransactions || []) {
+        const invoiceId = String(transaction.relatedDocId || '');
+        if (linkedInvoiceIds.has(invoiceId) && !transaction.linkedRepTransferId) {
+          transaction.linkedRepTransferId = transferObj.id;
+          transaction.linkedRepTransferNumber = transferObj.requestNumber;
         }
       }
     }
