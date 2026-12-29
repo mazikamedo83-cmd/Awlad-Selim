@@ -58,11 +58,21 @@ const PlacesAutocompleteBox: React.FC<{
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [openList, setOpenList] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const suggestionsCacheRef = useRef<Map<string, any[]>>(new Map());
+  const suggestionsRequestIdRef = useRef(0);
 
   useEffect(() => {
     const clean = query.trim();
-    if (clean.length < 2) {
+    const requestId = ++suggestionsRequestIdRef.current;
+    if (clean.length < 3) {
       setSuggestions([]);
+      return;
+    }
+    const cacheKey = `${language}|${clean.toLocaleLowerCase()}`;
+    const cachedSuggestions = suggestionsCacheRef.current.get(cacheKey);
+    if (cachedSuggestions) {
+      setSuggestions(cachedSuggestions);
+      setOpenList(true);
       return;
     }
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -70,7 +80,7 @@ const PlacesAutocompleteBox: React.FC<{
       try {
         const AutocompleteSuggestion = (placesLib as any)?.AutocompleteSuggestion;
         if (!AutocompleteSuggestion?.fetchAutocompleteSuggestions) {
-          setSuggestions([]);
+          if (requestId === suggestionsRequestIdRef.current) setSuggestions([]);
           return;
         }
         const res = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
@@ -78,12 +88,19 @@ const PlacesAutocompleteBox: React.FC<{
           language,
           region: 'eg',
         });
-        setSuggestions(Array.isArray(res?.suggestions) ? res.suggestions.slice(0, 5) : []);
+        if (requestId !== suggestionsRequestIdRef.current) return;
+        const nextSuggestions = Array.isArray(res?.suggestions) ? res.suggestions.slice(0, 5) : [];
+        suggestionsCacheRef.current.set(cacheKey, nextSuggestions);
+        if (suggestionsCacheRef.current.size > 100) {
+          const oldestKey = suggestionsCacheRef.current.keys().next().value;
+          if (oldestKey) suggestionsCacheRef.current.delete(oldestKey);
+        }
+        setSuggestions(nextSuggestions);
         setOpenList(true);
       } catch {
-        setSuggestions([]);
+        if (requestId === suggestionsRequestIdRef.current) setSuggestions([]);
       }
-    }, 300);
+    }, 500);
 
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
