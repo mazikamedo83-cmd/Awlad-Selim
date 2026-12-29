@@ -194,6 +194,8 @@ jobs:
           source, summary, details, unreviewed_count = sys.argv[1:5]
           findings = json.load(open(source, encoding="utf-8"))
           counts = json.load(open(unreviewed_count, encoding="utf-8"))
+          approved_count = int(counts.get("approved", 0))
+          unreviewed_total = int(counts.get("unreviewed", 0))
           by_rule = collections.Counter()
           by_file = collections.Counter()
           rows = []
@@ -211,7 +213,7 @@ jobs:
               for name, count in sorted(by_rule.items()):
                   f.write(f"{count}  {name}\n")
               for name, count in sorted(by_file.items()):
-                  f.write(f"{count}  {name}\\n")
+                  f.write(f"{count}  {name}\n")
           with open(details, "w", encoding="utf-8") as f:
               f.write("Unreviewed Gitleaks locations only; no secret values or matched text.\n")
               f.write("RuleID\tFile\tCommit\tStartLine\tEndLine\n")
