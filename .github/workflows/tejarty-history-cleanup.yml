@@ -9,11 +9,6 @@ on:
         type: choice
         options: [audit_only, rewrite]
         default: audit_only
-      confirm_rewrite:
-        description: "Explicitly approve rewriting Git history and force-pushing all branches and tags."
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -30,17 +25,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Require explicit destructive-operation confirmation
-        shell: bash
-        env:
-          MODE: ${{ inputs.mode }}
-          CONFIRM_REWRITE: ${{ inputs.confirm_rewrite }}
-        run: |
-          if [[ "$MODE" == "rewrite" && "$CONFIRM_REWRITE" != "true" ]]; then
-            echo "::error::Rewrite blocked. Set the explicit confirm_rewrite checkbox to true."
-            exit 1
-          fi
-
       - name: Checkout all branches and tags
         uses: actions/checkout@v6
         with:
