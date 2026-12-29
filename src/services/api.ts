@@ -2379,6 +2379,8 @@ export async function createCustomNeighborhoodApi(payload: {
   governorateId?: string;
   cityId: string;
   name: string;
+  latitude?: number;
+  longitude?: number;
 }): Promise<{ ok: boolean; neighborhood: import('../utils/egyptLocations').GeoNeighborhood }> {
   return apiRequest('/api/sales-routes/geo/neighborhoods', { method: 'POST', body: payload });
 }
