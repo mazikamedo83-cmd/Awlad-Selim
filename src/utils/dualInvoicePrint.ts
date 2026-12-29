@@ -486,8 +486,8 @@ export function normalizeCopyPrintSettings(
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
-    // This is a required Rep-copy reference, not a customer-facing field.
-    showLastThreePrices: role === 'rep' ? true : false,
+    // Historical customer prices are opt-in on the representative copy only.
+    showLastThreePrices: role === 'rep' ? Boolean(raw?.showLastThreePrices) : false,
     hiddenFields: Array.isArray(raw?.hiddenFields) ? Array.from(new Set(raw.hiddenFields.filter((key): key is InvoiceDesignerBindableDataSource => VALID_DATA_SOURCES.has(String(key))))) : [],
     sectionOffsets: (() => {
       const source = raw?.sectionOffsets && typeof raw.sectionOffsets === 'object' ? raw.sectionOffsets : {};
