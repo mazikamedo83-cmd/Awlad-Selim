@@ -251,7 +251,10 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
     const cRes = await pool.query(`SELECT id, governorate_id, name FROM geo_cities WHERE id = $1 LIMIT 1`, [cityId]);
     const cityRow = cRes.rows[0];
     if (!cityRow) throw new AppError(404, 'المدينة المحددة غير موجودة', 'CITY_NOT_FOUND');
-    const resolvedGovId = governorateId || cityRow.governorate_id;
+    if (governorateId && governorateId !== cityRow.governorate_id) {
+      throw new AppError(400, 'المحافظة المحددة لا تتبع المدينة المختارة', 'CITY_GOVERNORATE_MISMATCH');
+    }
+    const resolvedGovId = cityRow.governorate_id;
     const dupRes = await pool.query(
       `SELECT id, name FROM geo_neighborhoods WHERE city_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
       [cityRow.id, name]
