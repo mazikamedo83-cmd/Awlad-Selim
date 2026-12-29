@@ -8,22 +8,33 @@ import { runSafeIdentityAuditAndBackfill } from './identityManager.js';
 import { resolveProductImageInput } from '../utils/productMedia.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  : path.join(__dirname, '..', 'data');
-const migrationLogsFile = path.join(dataDir, 'migration_logs.json');
-const databaseFile = path.join(dataDir, 'database.json');
+
+function resolveMigrationPaths() {
+  // Resolve lazily because optional .env files are loaded after ES module imports.
+  const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
+  const dataDir = configuredDataDir
+    ? path.resolve(configuredDataDir)
+    : path.join(__dirname, '..', 'data');
+  return {
+    dataDir,
+    migrationLogsFile: path.join(dataDir, 'migration_logs.json'),
+    databaseFile: path.join(dataDir, 'database.json'),
+  };
+}
 
 export function readMigrationLogs() {
+  const { migrationLogsFile } = resolveMigrationPaths();
   if (!fs.existsSync(migrationLogsFile)) return [];
   try {
-    return JSON.parse(fs.readFileSync(migrationLogsFile, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(migrationLogsFile, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 export function saveMigrationLog(entry) {
+  const { dataDir, migrationLogsFile } = resolveMigrationPaths();
   fs.mkdirSync(dataDir, { recursive: true });
   const logs = readMigrationLogs();
   logs.unshift(entry);
@@ -31,6 +42,7 @@ export function saveMigrationLog(entry) {
 }
 
 function createImmutablePreMigrationBackup(sourceData, migrationId) {
+  const { dataDir, databaseFile } = resolveMigrationPaths();
   fs.mkdirSync(dataDir, { recursive: true });
   const backupFile = path.join(dataDir, `database.pre_migration.${migrationId}.readonly.bak.json`);
   const payload = fs.existsSync(databaseFile)
@@ -1858,6 +1870,8 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
       details.settings = sourceData.settings ? 1 : 0;
       details.verification = { countsMatch: true, balancesMatch: true, sourceTotals: srcTotals };
 
+      const { dataDir } = resolveMigrationPaths();
+      fs.mkdirSync(dataDir, { recursive: true });
       const snapshotPath = path.join(dataDir, `migration_snapshot_${migrationId}.json`);
       fs.writeFileSync(snapshotPath, JSON.stringify(sourceData, null, 2), 'utf8');
     }
@@ -1902,54 +1916,109 @@ export async function rollbackMigration(migrationIdOrBackup, executedBy = 'مد�
         'يُمنع التراجع إلى JSON أو مسح جداول PostgreSQL في وضع الإنتاج الصارم (Production Strict Mode) لحماية البيانات ومنع انقسامها.',
     };
   }
+  const { dataDir, migrationLogsFile, databaseFile } = resolveMigrationPaths();
   const logs = readMigrationLogs();
-  let target = migrationIdOrBackup
-    ? logs.find((l) => l.id === migrationIdOrBackup || l.details?.backupFile === migrationIdOrBackup)
-    : logs.find((l) => l.status !== 'rolled_back' && l.details?.backupFile && fs.existsSync(l.details.backupFile));
-  if (!target && migrationIdOrBackup) {
-    target = logs.find((l) => l.status !== 'rolled_back' && l.details?.backupFile && fs.existsSync(l.details.backupFile));
-  }
+  const requested = String(migrationIdOrBackup || '').trim();
+  const target = requested
+    ? logs.find((entry) =>
+        (entry.id === requested || entry.details?.backupFile === requested) &&
+        entry.status !== 'rolled_back' &&
+        typeof entry.details?.backupFile === 'string' &&
+        fs.existsSync(entry.details.backupFile)
+      )
+    : logs.find((entry) =>
+        entry.status !== 'rolled_back' &&
+        typeof entry.details?.backupFile === 'string' &&
+        fs.existsSync(entry.details.backupFile)
+      );
+
   if (!target) {
-    return { success: false, error: 'لا يوجد سجل ترحيل سابق يحتوي على نسخة احتياطية قابلة للاستعادة.' };
+    return {
+      success: false,
+      code: requested ? 'ROLLBACK_BACKUP_NOT_FOUND' : 'ROLLBACK_BACKUP_UNAVAILABLE',
+      error: requested
+        ? 'لم يتم العثور على نسخة احتياطية صالحة مرتبطة بمعرف الترحيل المحدد؛ لم يتم تغيير أي بيانات.'
+        : 'لا يوجد سجل ترحيل سابق يحتوي على نسخة احتياطية قابلة للاستعادة.',
+    };
   }
+
   const migrationId = target.id;
+  const backupFile = path.resolve(target.details.backupFile);
+  const relativeBackupPath = path.relative(path.resolve(dataDir), backupFile);
+  if (relativeBackupPath.startsWith('..') || path.isAbsolute(relativeBackupPath)) {
+    return {
+      success: false,
+      code: 'ROLLBACK_BACKUP_PATH_INVALID',
+      error: 'مسار النسخة الاحتياطية خارج مجلد بيانات النظام؛ تم إلغاء التراجع دون تغيير البيانات.',
+    };
+  }
 
-  const backupFile = target.details?.backupFile;
-  if (backupFile && fs.existsSync(backupFile)) {
-    const raw = fs.readFileSync(backupFile, 'utf8');
-    const tmp = `${databaseFile}.rollback.tmp`;
-    fs.writeFileSync(tmp, raw, 'utf8');
+  let rawBackup;
+  try {
+    const backupStat = fs.lstatSync(backupFile);
+    if (!backupStat.isFile() || backupStat.isSymbolicLink()) {
+      throw new Error('backup is not a regular file');
+    }
+    rawBackup = fs.readFileSync(backupFile, 'utf8');
+    const parsedBackup = JSON.parse(rawBackup);
+    if (!parsedBackup || typeof parsedBackup !== 'object' || Array.isArray(parsedBackup)) {
+      throw new Error('backup payload must be a JSON object');
+    }
+  } catch {
+    return {
+      success: false,
+      code: 'ROLLBACK_BACKUP_INVALID',
+      error: 'النسخة الاحتياطية مفقودة أو تالفة أو ليست ملف JSON صالحًا؛ لم يتم تغيير أي بيانات.',
+    };
+  }
+
+  const tmp = `${databaseFile}.rollback.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(tmp, rawBackup, { encoding: 'utf8', flag: 'wx' });
+    if (customPool || getPool()) {
+      const poolToUse = customPool || getPool();
+      await withTransaction(async (client) => {
+        // This explicit rollback is blocked in production strict mode. Keep the
+        // legacy clear isolated in a single transaction and only after validating
+        // the exact requested, in-directory backup file above.
+        const tables = [
+          'user_sync_states', 'sync_dispatch_batches', 'sync_operation_logs', 'sync_conflicts', 'idempotency_keys',
+          'pairing_tokens', 'paired_devices',
+          'owner_transactions', 'owner_accounts',
+          'stock_count_items', 'stock_counts',
+          'stock_transfer_request_items', 'stock_transfer_requests',
+          'order_advance_payments', 'order_status_history', 'customer_item_order_items', 'customer_item_orders',
+          'purchase_return_request_items', 'purchase_return_requests',
+          'sales_return_request_items', 'sales_return_requests',
+          'rep_custody_return_request_items', 'rep_custody_return_requests',
+          'invoice_return_items', 'invoice_returns', 'invoice_payments', 'invoice_items', 'invoices',
+          'rep_custody_operations', 'rep_item_transfer_items', 'rep_item_transfers', 'rep_transfers',
+          'stock_movements', 'financial_transactions', 'cheques', 'installments',
+          'expenses_incomes',
+          'product_units', 'product_units_catalog', 'products', 'product_categories', 'product_groups', 'customers', 'suppliers',
+          'representatives', 'warehouses', 'cashboxes', 'employees', 'identity_conflicts', 'identity_roles', 'identities', 'user_sessions', 'users', 'system_settings',
+        ];
+        for (const tbl of tables) {
+          await client.query(`DELETE FROM ${tbl}`);
+        }
+      }, poolToUse);
+    }
     fs.renameSync(tmp, databaseFile);
+  } catch (error) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* best effort cleanup */ }
+    return {
+      success: false,
+      code: 'ROLLBACK_FAILED',
+      error: `فشل التراجع؛ لم يتم اعتماد ملف الاستعادة: ${error?.message || error}`,
+    };
   }
 
-  if (customPool || getPool()) {
-    const poolToUse = customPool || getPool();
-    await withTransaction(async (client) => {
-      // Truncate/clear operational PostgreSQL tables only if explicitly rolling back to pre-migration JSON snapshot
-      const tables = [
-        'user_sync_states', 'sync_dispatch_batches', 'sync_operation_logs', 'sync_conflicts', 'idempotency_keys',
-        'pairing_tokens', 'paired_devices',
-        'owner_transactions', 'owner_accounts',
-        'stock_count_items', 'stock_counts',
-        'stock_transfer_request_items', 'stock_transfer_requests',
-        'order_advance_payments', 'order_status_history', 'customer_item_order_items', 'customer_item_orders',
-        'purchase_return_request_items', 'purchase_return_requests',
-        'sales_return_request_items', 'sales_return_requests',
-        'rep_custody_return_request_items', 'rep_custody_return_requests',
-        'invoice_return_items', 'invoice_returns', 'invoice_payments', 'invoice_items', 'invoices',
-        'rep_custody_operations', 'rep_item_transfer_items', 'rep_item_transfers', 'rep_transfers',
-        'stock_movements', 'financial_transactions', 'cheques', 'installments',
-        'expenses_incomes',
-        'product_units', 'product_units_catalog', 'products', 'product_categories', 'product_groups', 'customers', 'suppliers',
-        'representatives', 'warehouses', 'cashboxes', 'employees', 'identity_conflicts', 'identity_roles', 'identities', 'user_sessions', 'users', 'system_settings',
-      ];
-      for (const tbl of tables) {
-        await client.query(`DELETE FROM ${tbl}`);
-      }
-    }, poolToUse);
-  }
-
-  const updated = logs.map((l) => (l.id === migrationId ? { ...l, status: 'rolled_back', notes: `${l.notes || ''} [تم التراجع بواسطة ${executedBy}]` } : l));
+  const updated = logs.map((entry) =>
+    entry.id === migrationId
+      ? { ...entry, status: 'rolled_back', notes: `${entry.notes || ''} [تم التراجع بواسطة ${executedBy}]` }
+      : entry
+  );
   fs.writeFileSync(migrationLogsFile, JSON.stringify(updated, null, 2), 'utf8');
   return { success: true, message: 'تم تنفيذ التراجع واستعادة النسخة المحمية بنجاح.' };
 }
