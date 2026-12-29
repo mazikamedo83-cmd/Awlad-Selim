@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { newDb } from 'pg-mem';
+import { newDb, DataType } from 'pg-mem';
 
 import {
   inspectPgTableSnapshotOrder,
@@ -33,6 +33,11 @@ const postgresProvisioner = require(path.join(projectRoot, 'electron', 'smartSet
 
 function createMockPgPool() {
   const mem = newDb({ autoCreateForeignKeyIndices: true });
+  mem.public.registerFunction({
+    name: 'current_database',
+    returns: DataType.text,
+    implementation: () => 'tejarty_test',
+  });
   const pg = mem.adapters.createPg();
   const pool = new pg.Pool();
   return pool;
