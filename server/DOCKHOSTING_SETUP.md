@@ -26,6 +26,7 @@ Set these in the hosting dashboard's private environment/secrets settings, never
 - `JWT_SECRET`: recommended as a stable, randomly generated secret of at least 32 characters, stored only in the private secrets panel. If omitted, the server creates `.jwt_secret` under `TEJARTY_DATA_DIR` (or the legacy data directory), so that directory must be persistent to keep sessions valid across restarts.
 - `PORT` is injected by the platform; the server binds to `0.0.0.0` by default. Do not set a conflicting `API_PORT`.
 - For server-side address geocoding, set `GOOGLE_MAPS_API_KEY` as a private server-restricted key. `VITE_GOOGLE_MAPS_API_KEY` is public in the client bundle and must be restricted to the required browser app origins/APIs; it is not used as a server-key fallback.
+- `VITE_API_BASE_URL` and `VITE_GOOGLE_MAPS_API_KEY` are build-time values, not runtime server settings. Leave `VITE_API_BASE_URL` blank when the web UI and API share this Express origin; set it only when deliberately building a separate native/client bundle, using the public HTTPS API URL.
 
 The platform must inject `PORT`. Do not hardcode a public port unless the platform explicitly requires it.
 
