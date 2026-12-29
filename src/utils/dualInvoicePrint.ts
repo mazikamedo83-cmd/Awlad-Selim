@@ -284,8 +284,8 @@ export const DEFAULT_REP_PRINT_SETTINGS: InvoiceCopyPrintSettings = {
   wrapText: true,
   logoSizePx: 38,
   showTotalPieces: true,
-  // Rep preparation copy must show the customer's last three actual selling prices by default.
-  showLastThreePrices: true,
+  // Historical customer prices are opt-in on the representative preparation copy.
+  showLastThreePrices: false,
 };
 
 export interface InvoicePrintFinancials {
@@ -1751,7 +1751,9 @@ export function buildRepPreparationHtml(
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
   // Customer price history is intentionally printed on the representative
   // preparation copy only; the customer-consolidated copy never receives it.
-  const lastThreePricesHtml = renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel);
+  const lastThreePricesHtml = repPs?.showLastThreePrices === true
+    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
