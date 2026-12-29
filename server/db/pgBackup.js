@@ -10,6 +10,22 @@ function quoteIdent(ident) {
   return `"${String(ident || '').replace(/"/g, '""')}"`;
 }
 
+function resolvePgCliPassword(pgConfig) {
+  if (typeof pgConfig?.password === 'string' && pgConfig.password.length > 0) {
+    return pgConfig.password;
+  }
+  const rawConnectionString = String(pgConfig?.connectionString || '').trim();
+  if (rawConnectionString) {
+    try {
+      const parsed = new URL(rawConnectionString);
+      if (parsed.password) return decodeURIComponent(parsed.password);
+    } catch {
+      // Fall through to environment credentials; never log the connection string.
+    }
+  }
+  return String(process.env.PGPASSWORD || process.env.DB_PASSWORD || '');
+}
+
 function findPgBinary(binaryName) {
   const candidates = [];
   if (process.platform === 'win32') {
@@ -281,7 +297,7 @@ export async function createPostgreSqlBackup({
         dumpPath,
       ];
       const dumpRes = spawnSync(pgDumpBin, dumpArgs, {
-        env: { ...process.env, PGPASSWORD: String(pgConfig.password || '') },
+        env: { ...process.env, PGPASSWORD: resolvePgCliPassword(pgConfig) },
         encoding: 'utf8',
         windowsHide: true,
         timeout: 120000,
