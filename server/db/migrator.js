@@ -1916,6 +1916,13 @@ export async function rollbackMigration(migrationIdOrBackup, executedBy = 'مد�
         'يُمنع التراجع إلى JSON أو مسح جداول PostgreSQL في وضع الإنتاج الصارم (Production Strict Mode) لحماية البيانات ومنع انقسامها.',
     };
   }
+  if (customPool || getPool()) {
+    return {
+      success: false,
+      code: 'POSTGRES_ROLLBACK_DISABLED',
+      error: 'تم تعطيل التراجع الذي يمسح بيانات PostgreSQL. لا تُحذف أي سجلات أو جداول؛ يلزم إجراء استعادة PostgreSQL مستقل ومراجعته يدويًا.',
+    };
+  }
   const { dataDir, migrationLogsFile, databaseFile } = resolveMigrationPaths();
   const logs = readMigrationLogs();
   const requested = String(migrationIdOrBackup || '').trim();
@@ -1976,34 +1983,6 @@ export async function rollbackMigration(migrationIdOrBackup, executedBy = 'مد�
   try {
     fs.mkdirSync(dataDir, { recursive: true });
     fs.writeFileSync(tmp, rawBackup, { encoding: 'utf8', flag: 'wx' });
-    if (customPool || getPool()) {
-      const poolToUse = customPool || getPool();
-      await withTransaction(async (client) => {
-        // This explicit rollback is blocked in production strict mode. Keep the
-        // legacy clear isolated in a single transaction and only after validating
-        // the exact requested, in-directory backup file above.
-        const tables = [
-          'user_sync_states', 'sync_dispatch_batches', 'sync_operation_logs', 'sync_conflicts', 'idempotency_keys',
-          'pairing_tokens', 'paired_devices',
-          'owner_transactions', 'owner_accounts',
-          'stock_count_items', 'stock_counts',
-          'stock_transfer_request_items', 'stock_transfer_requests',
-          'order_advance_payments', 'order_status_history', 'customer_item_order_items', 'customer_item_orders',
-          'purchase_return_request_items', 'purchase_return_requests',
-          'sales_return_request_items', 'sales_return_requests',
-          'rep_custody_return_request_items', 'rep_custody_return_requests',
-          'invoice_return_items', 'invoice_returns', 'invoice_payments', 'invoice_items', 'invoices',
-          'rep_custody_operations', 'rep_item_transfer_items', 'rep_item_transfers', 'rep_transfers',
-          'stock_movements', 'financial_transactions', 'cheques', 'installments',
-          'expenses_incomes',
-          'product_units', 'product_units_catalog', 'products', 'product_categories', 'product_groups', 'customers', 'suppliers',
-          'representatives', 'warehouses', 'cashboxes', 'employees', 'identity_conflicts', 'identity_roles', 'identities', 'user_sessions', 'users', 'system_settings',
-        ];
-        for (const tbl of tables) {
-          await client.query(`DELETE FROM ${tbl}`);
-        }
-      }, poolToUse);
-    }
     fs.renameSync(tmp, databaseFile);
   } catch (error) {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* best effort cleanup */ }
