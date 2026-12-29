@@ -242,7 +242,9 @@ try {
       await initializeSchema();
       resetAllRateLimitsForTests();
 
-      const srv = await startSocketSimServer(createApiApp());
+      const api = createApiApp();
+      api.set('trust proxy', 1);
+      const srv = await startSocketSimServer(api);
       const baseUrl = `http://127.0.0.1:${srv.address().port}`;
       try {
         // Public/WAN IP in production MUST fail 403 HTTPS_REQUIRED / BOOTSTRAP_FORBIDDEN
@@ -257,6 +259,7 @@ try {
           headers: {
             'X-Test-Sim-Socket-Ip': '::ffff:192.168.1.50',
             'X-Forwarded-For': '203.0.113.10',
+            'X-Forwarded-Proto': 'https',
             Origin: 'https://localhost',
             'X-Requested-With': 'tejarty-store-spa',
           },
