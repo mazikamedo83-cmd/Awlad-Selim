@@ -208,8 +208,8 @@ jobs:
                            str(item.get("StartLine") or 0), str(item.get("EndLine") or 0)))
           with open(summary, "w", encoding="utf-8") as f:
               f.write(f"Unreviewed findings: {len(findings)}\n")
-              f.write(f"Previously reviewed false positives safely baselined: {counts[\"approved\"]}\n")
-              f.write(f"Unreviewed findings before baseline: {counts[\"unreviewed\"]}\n\n")
+              f.write(f"Previously reviewed false positives safely baselined: {approved_count}\n")
+              f.write(f"Unreviewed findings before baseline: {unreviewed_total}\n\n")
               for name, count in sorted(by_rule.items()):
                   f.write(f"{count}  {name}\n")
               for name, count in sorted(by_file.items()):
