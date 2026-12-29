@@ -37,7 +37,7 @@ try {
     getMyPaymentPlans,
   } = await import('../db/stores/paymentPlansStore.js');
 
-  console.log('▶ 1) Last 3 prices completely absent from BOTH print copies...');
+  console.log('▶ 1) Last 3 prices are hidden by default on BOTH print copies...');
   const sampleInvoice = {
     id: 'inv-test-1',
     invoiceNumber: 'INV-TEST-1001',
