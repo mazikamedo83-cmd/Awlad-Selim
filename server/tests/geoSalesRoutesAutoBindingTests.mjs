@@ -12,7 +12,7 @@ process.env.JWT_SECRET = 'geo_sales_routes_test_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { EGYPT_GOVERNORATES, GEO_GOVERNORATES, GEO_CITIES, GEO_NEIGHBORHOODS, findStaticGovernorate, findStaticCity, findStaticNeighborhood, getDistrictsForGovernorate } = await import('../utils/egyptLocations.js');
+const { EGYPT_GOVERNORATES, GEO_GOVERNORATES, GEO_CITIES, GEO_NEIGHBORHOODS, findStaticGovernorate, findStaticCity, findStaticNeighborhood, getDistrictsForGovernorate, findNearestNeighborhoodByCoordinates } = await import('../utils/egyptLocations.js');
 
 let passed = 0;
 
@@ -123,6 +123,25 @@ async function runSuite(modeName, setupFn) {
       const sourceShiyakha = findStaticNeighborhood('EG120918');
       assert.equal(sourceShiyakha?.name, 'الجزيره', 'Source shiyakha ID must resolve');
       assert.equal(findStaticNeighborhood('EG120918', 'EG1209')?.id, sourceShiyakha?.id, 'Source district ID must scope shiyakha lookup');
+
+      const coordinateBacked = GEO_NEIGHBORHOODS.find((item) => item.latitude != null && item.longitude != null && item.source === 'open-admin-data');
+      assert.ok(coordinateBacked, 'At least one source neighborhood must have coordinates');
+      const nearest = findNearestNeighborhoodByCoordinates({
+        latitude: coordinateBacked.latitude,
+        longitude: coordinateBacked.longitude,
+        governorateId: coordinateBacked.governorateId,
+        cityId: coordinateBacked.cityId,
+      });
+      assert.equal(nearest.matched, true, 'Exact source centroid must resolve');
+      assert.equal(nearest.neighborhood?.id, coordinateBacked.id, 'Nearest lookup must preserve the stable neighborhood ID');
+      assert.equal(nearest.distanceKm, 0, 'Exact centroid should have zero distance');
+      const tooFar = findNearestNeighborhoodByCoordinates({
+        latitude: 0,
+        longitude: 0,
+        governorateId: coordinateBacked.governorateId,
+        cityId: coordinateBacked.cityId,
+      });
+      assert.equal(tooFar.matched, false, 'Coordinates far from the selected city must not be auto-assigned');
 
       const geoCitiesResponse = await req(baseUrl, 'GET', `/api/sales-routes/geo/cities?governorateId=${findStaticGovernorate('EG12').id}`);
       assert.equal(geoCitiesResponse.status, 200);
