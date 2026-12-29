@@ -172,6 +172,8 @@ jobs:
                   approved.append(item)
               else:
                   unreviewed.append(item)
+                  # Safe diagnostic only: commit IDs and locations, never secret values.
+                  print(f"UNREVIEWED_LOCATION rule={rule} path={path} original_commit={original or 'unmapped'} rewritten_commit={rewritten} line={item.get('StartLine') or 0}")
           json.dump(approved, open(baseline_path, "w", encoding="utf-8"))
           open(count_path, "w", encoding="utf-8").write(json.dumps({"approved": len(approved), "unreviewed": len(unreviewed)}))
           print(f"Reviewed historical false positives safely baselined: {len(approved)}")
