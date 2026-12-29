@@ -389,6 +389,16 @@
     </div>
 
     <div class="content">
+      <div class="progress-card" style="padding:12px 14px;">
+        <div style="font-size:13px;font-weight:800;color:#001868;margin-bottom:6px;">إعداد مفتاح Google Maps للسيرفر (اختياري)</div>
+        <p class="modal-desc" style="margin-bottom:8px;">يُحفظ المفتاح مشفرًا داخل خزنة Windows DPAPI ولا يُرسل إلى المتصفح.</p>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="mapsApiKeyInput" class="input-field" style="margin:0;flex:1;" type="password" autocomplete="off" placeholder="Google Maps server API key" />
+          <button id="saveMapsKeyBtn" type="button" class="btn-secondary">حفظ مشفر</button>
+        </div>
+        <p id="mapsKeyStatus" class="modal-desc" style="margin:7px 0 0;"></p>
+      </div>
+
       <div class="progress-card">
         <div class="progress-top">
           <span id="progressLabel" class="progress-label">جارٍ بدء التهيئة التلقائية...</span>
@@ -519,6 +529,25 @@
     const pgPassCancel = document.getElementById('pgPassCancel');
     const diagChecklistCard = document.getElementById('diagChecklistCard');
     const diagChecklistGrid = document.getElementById('diagChecklistGrid');
+    const mapsApiKeyInput = document.getElementById('mapsApiKeyInput');
+    const saveMapsKeyBtn = document.getElementById('saveMapsKeyBtn');
+    const mapsKeyStatus = document.getElementById('mapsKeyStatus');
+    saveMapsKeyBtn.addEventListener('click', async () => {
+      const key = mapsApiKeyInput.value.trim();
+      saveMapsKeyBtn.disabled = true;
+      mapsKeyStatus.textContent = 'جارٍ الحفظ المشفر...';
+      try {
+        const result = await window.awladSetup.saveGoogleMapsApiKey(key);
+        if (!result?.ok) throw new Error(result?.error || 'تعذر حفظ المفتاح');
+        mapsApiKeyInput.value = '';
+        mapsKeyStatus.textContent = key ? 'تم حفظ المفتاح مشفرًا. أعد تشغيل خدمة السيرفر لتطبيقه.' : 'تم مسح مفتاح الخرائط من الخزنة.';
+        mapsKeyStatus.style.color = '#166534';
+      } catch (err) {
+        mapsKeyStatus.textContent = err?.message || String(err);
+        mapsKeyStatus.style.color = '#b91c1c';
+      } finally { saveMapsKeyBtn.disabled = false; }
+    });
+
 
     let autoLaunchScheduled = false;
     let submittedPgPassOnce = false;
