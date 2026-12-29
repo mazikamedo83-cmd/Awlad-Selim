@@ -21,6 +21,7 @@ export interface GeoCity {
   id: string;
   governorateId: string;
   name: string;
+  displayName?: string;
   sourceId?: string;
   latitude?: number;
   longitude?: number;
