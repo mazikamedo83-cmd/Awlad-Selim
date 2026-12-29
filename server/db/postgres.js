@@ -243,6 +243,7 @@ function buildPoolConfigSignature(config) {
     user: config.user || '',
     database: config.database || '',
     ssl: Boolean(config.ssl),
+    schema: resolveConfiguredPgSchema(),
     passwordValid: Boolean(config.passwordValid),
     secretHash,
   });
@@ -502,6 +503,9 @@ export function getPool() {
     idleTimeoutMillis: config.idleTimeoutMillis || 30000,
     connectionTimeoutMillis: config.connectionTimeoutMillis || 5000,
     ssl: config.ssl ?? false,
+    // Apply search_path during PostgreSQL startup, before a pooled client can
+    // be checked out. A connect-event query races with the first borrower.
+    options: `-c search_path=${resolveConfiguredPgSchema()}`,
   };
   if (config.connectionString) {
     poolOpts.connectionString = config.connectionString;
@@ -517,13 +521,7 @@ export function getPool() {
 
   try {
     const createdPool = new Pool(poolOpts);
-    const activeSchema = resolveConfiguredPgSchema();
     if (typeof createdPool.on === 'function') {
-      createdPool.on('connect', (client) => {
-        if (client && typeof client.query === 'function') {
-          client.query(`SET search_path TO "${activeSchema}"`).catch(() => {});
-        }
-      });
       createdPool.on('error', (err) => {
         notifyPgConnectionFailure(err?.code || 'pool_error');
         console.error('[PostgreSQL Pool Error]:', sanitizePgErrorMessage(err?.message));
