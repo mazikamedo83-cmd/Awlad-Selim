@@ -251,6 +251,13 @@ export const LoginView: React.FC = () => {
         return;
       }
 
+      // A fresh GPS capture must not leave a previously selected neighborhood
+      // attached if this coordinate cannot be matched confidently.
+      setNeighborhoodId('');
+      setNeighborhoodName('');
+      setArea('');
+      setResolvedRouteInfo(null);
+
       // Resolve the nearest coordinate-backed shiyakha on our own catalog.
       // This step does not call Google Maps and does not expose route/rep data.
       const nearest = await findNearestNeighborhoodByCoordinatesApi({
