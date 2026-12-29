@@ -103,24 +103,24 @@ jobs:
           rows = []
           for item in findings:
               rule = str(item.get("RuleID") or "unknown")
-              path = str(item.get("File") or "unknown").replace("\\\\", "/")
+              path = str(item.get("File") or "unknown").replace("\\", "/")
               by_rule[rule] += 1
               by_file[path] += 1
               # Metadata only: never emit Match, Secret, or Description.
               rows.append((rule, path, str(item.get("Commit") or "unknown"),
                            str(item.get("StartLine") or 0), str(item.get("EndLine") or 0)))
           with open(summary, "w", encoding="utf-8") as f:
-              f.write(f"Total findings: {len(findings)}\\n\\nBy detection rule:\\n")
+              f.write(f"Total findings: {len(findings)}\n\nBy detection rule:\n")
               for name, count in sorted(by_rule.items()):
-                  f.write(f"{count}  {name}\\n")
-              f.write("\\nBy file path (no secret values, matches, fingerprints, or commit hashes):\\n")
+                  f.write(f"{count}  {name}\n")
+              f.write("\nBy file path (no secret values, matches, fingerprints, or commit hashes):\n")
               for name, count in sorted(by_file.items()):
-                  f.write(f"{count}  {name}\\n")
+                  f.write(f"{count}  {name}\n")
           with open(details, "w", encoding="utf-8") as f:
-              f.write("Sanitized Gitleaks locations; metadata only, no secret values or matched text.\\n")
-              f.write("RuleID\\tFile\\tCommit\\tStartLine\\tEndLine\\n")
+              f.write("Sanitized Gitleaks locations; metadata only, no secret values or matched text.\n")
+              f.write("RuleID\tFile\tCommit\tStartLine\tEndLine\n")
               for row in sorted(rows):
-                  f.write("\\t".join(row) + "\\n")
+                  f.write("\t".join(row) + "\n")
           print(open(summary, encoding="utf-8").read())
           print(f"Sanitized location report created with {len(rows)} metadata rows.")
           PY
