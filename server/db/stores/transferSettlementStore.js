@@ -1943,7 +1943,641 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
             // Keep the predicate compatible with both PostgreSQL and pg-mem.
             // pg-mem can silently miss rows for ANY($n::varchar[]) array predicates.
             const relatedDocPredicate = financialSourceDocIds
-              .map((_, index) => `related_doc_id = ${index + 3}`)
+              .map((_, index) => `CAST(related_doc_id AS TEXT) = $ ${index + 3}::text`.replace('$ ', '
+            await client.query(
+              `UPDATE financial_transactions
+               SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+               WHERE (${relatedDocPredicate})
+                 AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+              [transferRow.id, transferRow.request_number, ...financialSourceDocIds]
+            );
+          }
+        }
+      }
+
+      // Backstop the financial ledger linkage from the authoritative invoice link.
+      // Some invoice cash rows are created before the send-all snapshot is assembled.
+      if (transferRow) {
+        await client.query(
+          `UPDATE financial_transactions
+           SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+           WHERE related_doc_id IN (
+             SELECT id FROM invoices WHERE linked_rep_transfer_id = $1
+           )
+             AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+          [transferRow.id, transferRow.request_number]
+        );
+      }
+
+      // Settle cash from rep's personal custody cashbox directly to main cashbox ("الدرج")
+      let mainCbId = null;
+      let mainCbName = '';
+      let cashSettledAmount = 0;
+
+      if (settleCashToMain) {
+        const repCb = await ensureRepCustodyCashboxPg(client, batch.representativeId, batch.representativeName);
+        const repCbLocked = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [repCb.id])).rows[0];
+        const repBal = round2(Number(repCbLocked.current_balance || 0));
+        const targetAmount = rawCashAmount !== null ? round2(rawCashAmount) : round2(Math.max(0, repBal));
+
+        if (targetAmount > 0) {
+          if (!allowOverdraft && targetAmount > Math.max(0, repBal) + 0.01) {
+            throw new AppError(
+              409,
+              `المبلغ المطلوب تسويته (${targetAmount}) يتجاوز رصيد خزنة عهدة المندوب الحالي (${repBal})`,
+              'INSUFFICIENT_REP_CUSTODY_CASH'
+            );
+          }
+          const mainCb = await resolveMainDrawerCashboxPg(client, preferredCashboxId);
+          const mainCbLocked = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [mainCb.id])).rows[0];
+          mainCbId = mainCbLocked.id;
+          mainCbName = mainCbLocked.name;
+
+          const nextRepCbBal = round2(repBal - targetAmount);
+          const nextMainBal = round2(Number(mainCbLocked.current_balance || 0) + targetAmount);
+          await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextRepCbBal, repCbLocked.id]);
+          await client.query(`UPDATE cashboxes SET current_balance = $1 WHERE id = $2`, [nextMainBal, mainCbLocked.id]);
+
+          const repRes = await client.query(`SELECT id, current_balance FROM representatives WHERE id = $1 FOR UPDATE`, [batch.representativeId]);
+          if (repRes.rows[0]) {
+            const nextRepBal = round2(Number(repRes.rows[0].current_balance || 0) - targetAmount);
+            await client.query(`UPDATE representatives SET current_balance = $1 WHERE id = $2`, [nextRepBal, batch.representativeId]);
+          }
+
+          await appendRepCustodyLedgerPgTx(client, {
+            sourceKey: `settlement_batch:${batch.id}:deposit_out`,
+            representativeId: batch.representativeId,
+            representativeName: batch.representativeName,
+            custodyCashboxId: repCbLocked.id,
+            entryType: 'deposit_out',
+            direction: 'out',
+            amount: targetAmount,
+            balanceAfter: nextRepCbBal,
+            relatedTransferId: batch.id,
+            relatedTransferNumber: batch.batchNumber,
+            linkedRepTransferId: transferRow?.id || null,
+            linkedRepTransferNumber: transferRow?.request_number || '',
+            entryDate: dateStr,
+            notes: settlementNotes || `تسوية واستلام نقدية العهدة لكشف ${batch.batchNumber}`,
+            actor,
+          });
+
+          const txId = generateServerId('FT');
+          let ftSeq = 1;
+          try {
+            const r = await client.query(`SELECT nextval('seq_fin_tx_no') AS n`);
+            ftSeq = Number(r.rows[0]?.n || 1);
+          } catch {
+            const r = await client.query(`SELECT COUNT(*)::int AS cnt FROM financial_transactions`);
+            ftSeq = Number(r.rows[0]?.cnt || 0) + 1;
+          }
+          await client.query(
+            `INSERT INTO financial_transactions (
+              id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
+              category, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number,
+              linked_rep_transfer_id, linked_rep_transfer_number,
+              description, notes, created_by_user_id, created_by, created_at
+            ) VALUES ($1,$2,$3,'rep_transfer',$4,$5,$6,$7,$8,$9,$10,'rep_settlement_batch',$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+            [
+              txId,
+              `TRX-${String(ftSeq).padStart(6, '0')}`,
+              dateStr,
+              targetAmount,
+              mainCbLocked.id,
+              mainCbLocked.name,
+              nextMainBal,
+              'توريد تسوية عهدة مندوب',
+              batch.representativeId,
+              batch.representativeName,
+              batch.id,
+              batch.batchNumber,
+              transferRow?.id || null,
+              transferRow?.request_number || null,
+              `استلام وتسوية كشف المندوب ${batch.batchNumber}${transferRow ? ` (تحويل ${transferRow.request_number})` : ''}`,
+              settlementNotes || '',
+              actor.id,
+              actorName,
+              now,
+            ]
+          );
+
+          cashSettledAmount = targetAmount;
+        }
+      }
+
+      const finalSummary = {
+        ...batch.summary,
+        linkedDocsCount,
+        cashSettledAmount,
+        settledByName: actorName,
+        settledAt: now,
+      };
+
+      await client.query(
+        `UPDATE rep_settlement_batches
+         SET lifecycle_status = 'settled',
+             cash_settled_amount = $1,
+             main_cashbox_id = COALESCE($2, main_cashbox_id),
+             main_cashbox_name = CASE WHEN $3 <> '' THEN $3 ELSE main_cashbox_name END,
+             summary_json = $4::jsonb,
+             rep_copy_retained = FALSE,
+             settlement_notes = CASE WHEN $5 <> '' THEN $5 ELSE settlement_notes END,
+             received_by_user_id = COALESCE(received_by_user_id, $6),
+             received_by_name = CASE WHEN COALESCE(received_by_name, '') = '' THEN $7 ELSE received_by_name END,
+             received_at = COALESCE(received_at, $8::timestamptz),
+             settled_by_user_id = $6,
+             settled_by_name = $7,
+             settled_at = $8::timestamptz,
+             updated_at = $8::timestamptz
+         WHERE id = $9`,
+        [
+          cashSettledAmount,
+          mainCbId,
+          mainCbName,
+          JSON.stringify(finalSummary),
+          settlementNotes,
+          actor.id,
+          actorName,
+          now,
+          batch.id,
+        ]
+      );
+
+      if (transferRow) {
+        await client.query(
+          `UPDATE rep_item_transfers
+           SET lifecycle_status = 'settled',
+               settlement_batch_id = $1,
+               settlement_batch_number = $2,
+               settled_by = $3,
+               settled_by_user_id = $4,
+               settled_at = $5::timestamptz,
+               settlement_summary = $6::jsonb
+           WHERE id = $7`,
+          [batch.id, batch.batchNumber, actorName, actor.id, now, JSON.stringify(finalSummary), transferRow.id]
+        );
+      }
+
+      const refreshed = (await client.query(`SELECT * FROM rep_settlement_batches WHERE id = $1`, [batch.id])).rows[0];
+      const resPayload = {
+        batch: mapPgSettlementBatch(refreshed),
+        cashSettledAmount,
+        linkedDocsCount,
+      };
+      if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, endpoint, resPayload);
+      return { deduplicated: false, ...resPayload };
+    });
+
+    if (!out.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actorName,
+        action: `استلام وتسوية كشف المندوب (${out.batch.batchNumber}) — نقدية مسوّاة: ${out.cashSettledAmount}`,
+        module: 'أوامر التحويل والتسويات',
+        recordId: out.batch.id,
+        notes: settlementNotes,
+      });
+    }
+    return out;
+  }
+
+  const out = await withJsonTransaction((db) => {
+    if (scopedIdem) {
+      const dup = findJsonIdempotency(scopedIdem);
+      if (dup) return { deduplicated: true, ...dup };
+    }
+    if (!Array.isArray(db.repSettlementBatches)) db.repSettlementBatches = [];
+    const batch = db.repSettlementBatches.find((b) => b.id === cleanId || b.batchNumber === cleanId);
+    if (!batch) throw new AppError(404, 'كشف التسوية غير موجود', 'SETTLEMENT_BATCH_NOT_FOUND');
+
+    if (batch.lifecycleStatus === 'settled') {
+      return { deduplicated: true, batch, cashSettledAmount: batch.cashSettledAmount || 0 };
+    }
+    if (batch.lifecycleStatus === 'rejected') {
+      throw new AppError(409, 'لا يمكن تسوية كشف مرفوض', 'SETTLEMENT_BATCH_REJECTED');
+    }
+
+    const transferId = batch.transferOrderId || cleanStr(payload?.transferOrderId, 64) || null;
+    const transferObj = transferId
+      ? (db.repItemTransfers || []).find((r) => r.id === transferId) || null
+      : null;
+
+    let linkedDocsCount = 0;
+    if (transferObj) {
+      for (const op of batch.operationsSnapshot || []) {
+        const docId = cleanStr(op?.id, 64);
+        if (!docId) continue;
+        let arr = null;
+        if (op.kind === 'sales_invoice' || op.kind === 'purchase_invoice') arr = db.invoices;
+        else if (op.kind === 'collection' && String(op.key || '').startsWith('invoice_payment:')) arr = db.invoicePayments;
+        else if (op.kind === 'collection' && String(op.key || '').startsWith('custody_collection:')) arr = db.repCustodyLedger;
+        else if (op.kind === 'return') arr = db.invoiceReturns;
+        else if (op.kind === 'expense' && String(op.key || '').startsWith('custody_expense:')) arr = db.repCustodyExpenses;
+        else if (op.kind === 'expense' && String(op.key || '').startsWith('expense_income:')) arr = db.expenseIncomes;
+        else if (op.kind === 'transfer') arr = db.repTransfers;
+        const rec = Array.isArray(arr) ? arr.find((x) => x.id === docId) : null;
+        if (rec && !rec.linkedRepTransferId) {
+          rec.linkedRepTransferId = transferObj.id;
+          rec.linkedRepTransferNumber = transferObj.requestNumber;
+          linkedDocsCount++;
+        }
+
+        // Keep financial transaction rows linked to the same source document.
+        // Invoice payment rows point back to their invoice; custody collections
+        // may carry an explicit relatedInvoiceId.
+        let financialSourceDocId = docId;
+        if (op.kind === 'collection' && String(op.key || '').startsWith('invoice_payment:')) {
+          const paymentSource = (db.invoicePayments || []).find((x) => x.id === docId);
+          financialSourceDocId = paymentSource?.invoiceId || '';
+        } else if (op.kind === 'collection' && String(op.key || '').startsWith('custody_collection:')) {
+          const custodySource = (db.repCustodyLedger || []).find((x) => x.id === docId);
+          financialSourceDocId = custodySource?.relatedInvoiceId || '';
+        }
+        const financialSourceDocIds = new Set([docId, financialSourceDocId].filter(Boolean).map(String));
+        if (financialSourceDocIds.size > 0) {
+          for (const transaction of db.financialTransactions || []) {
+            if (
+              financialSourceDocIds.has(String(transaction.relatedDocId || '')) &&
+              !transaction.linkedRepTransferId
+            ) {
+              transaction.linkedRepTransferId = transferObj.id;
+              transaction.linkedRepTransferNumber = transferObj.requestNumber;
+            }
+          }
+        }
+      }
+    }
+
+    // Mirror the invoice's authoritative transfer link onto its native cash rows.
+    // This also covers invoice-cash transactions created before the batch snapshot.
+    if (transferObj) {
+      const linkedInvoiceIds = new Map(
+        (db.invoices || [])
+          .filter((invoice) => invoice.linkedRepTransferId === transferObj.id)
+          .map((invoice) => [String(invoice.id), invoice.invoiceNumber || ''])
+      );
+      for (const transaction of db.financialTransactions || []) {
+        const invoiceId = String(transaction.relatedDocId || '');
+        if (linkedInvoiceIds.has(invoiceId) && !transaction.linkedRepTransferId) {
+          transaction.linkedRepTransferId = transferObj.id;
+          transaction.linkedRepTransferNumber = transferObj.requestNumber;
+        }
+      }
+    }
+
+    let cashSettledAmount = 0;
+    let mainCbId = undefined;
+    let mainCbName = '';
+    if (settleCashToMain) {
+      const repCb = ensureRepCustodyCashboxJson(db, batch.representativeId);
+      const repBal = round2(Number(repCb.currentBalance || 0));
+      const targetAmount = rawCashAmount !== null ? round2(rawCashAmount) : round2(Math.max(0, repBal));
+      if (targetAmount > 0) {
+        if (!allowOverdraft && targetAmount > Math.max(0, repBal) + 0.01) {
+          throw new AppError(
+            409,
+            `المبلغ المطلوب تسويته (${targetAmount}) يتجاوز رصيد خزنة عهدة المندوب الحالي (${repBal})`,
+            'INSUFFICIENT_REP_CUSTODY_CASH'
+          );
+        }
+        const mainCb = resolveMainDrawerCashboxJson(db, preferredCashboxId);
+        mainCbId = mainCb.id;
+        mainCbName = mainCb.name;
+        repCb.currentBalance = round2(repBal - targetAmount);
+        mainCb.currentBalance = round2(Number(mainCb.currentBalance || 0) + targetAmount);
+
+        const rep = (db.representatives || []).find((r) => r.id === batch.representativeId);
+        if (rep) rep.currentBalance = round2(Number(rep.currentBalance || 0) - targetAmount);
+
+        appendRepCustodyLedgerJsonTx(db, {
+          sourceKey: `settlement_batch:${batch.id}:deposit_out`,
+          representativeId: batch.representativeId,
+          representativeName: batch.representativeName,
+          custodyCashboxId: repCb.id,
+          entryType: 'deposit_out',
+          direction: 'out',
+          amount: targetAmount,
+          balanceAfter: repCb.currentBalance,
+          relatedTransferId: batch.id,
+          relatedTransferNumber: batch.batchNumber,
+          linkedRepTransferId: transferObj?.id || null,
+          linkedRepTransferNumber: transferObj?.requestNumber || '',
+          entryDate: dateStr,
+          notes: settlementNotes || `تسوية واستلام نقدية العهدة لكشف ${batch.batchNumber}`,
+          actor,
+        });
+
+        if (!Array.isArray(db.financialTransactions)) db.financialTransactions = [];
+        const ftSeq = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
+        db.financialTransactions.unshift({
+          id: generateServerId('FT'),
+          transactionNumber: `TRX-${String(ftSeq).padStart(6, '0')}`,
+          date: dateStr,
+          type: 'rep_transfer',
+          cashboxId: mainCb.id,
+          cashboxName: mainCb.name,
+          balanceAfter: mainCb.currentBalance,
+          amount: targetAmount,
+          category: 'توريد تسوية عهدة مندوب',
+          relatedDocType: 'rep_settlement_batch',
+          relatedDocId: batch.id,
+          relatedDocNumber: batch.batchNumber,
+          relatedEntityId: batch.representativeId,
+          partyId: batch.representativeId,
+          partyName: batch.representativeName,
+          linkedRepTransferId: transferObj?.id || undefined,
+          linkedRepTransferNumber: transferObj?.requestNumber || undefined,
+          description: `استلام وتسوية كشف المندوب ${batch.batchNumber}${transferObj ? ` (تحويل ${transferObj.requestNumber})` : ''}`,
+          notes: settlementNotes || '',
+          createdByUserId: actor.id,
+          createdBy: actorName,
+          createdAt: now,
+        });
+
+        cashSettledAmount = targetAmount;
+      }
+    }
+
+    const finalSummary = {
+      ...(batch.summary || {}),
+      linkedDocsCount,
+      cashSettledAmount,
+      settledByName: actorName,
+      settledAt: now,
+    };
+
+    batch.lifecycleStatus = 'settled';
+    batch.cashSettledAmount = cashSettledAmount;
+    if (mainCbId) {
+      batch.mainCashboxId = mainCbId;
+      batch.targetCashboxId = mainCbId;
+    }
+    if (mainCbName) {
+      batch.mainCashboxName = mainCbName;
+      batch.targetCashboxName = mainCbName;
+    }
+    batch.summary = finalSummary;
+    batch.repCopyRetained = false;
+    if (settlementNotes) batch.settlementNotes = settlementNotes;
+    if (!batch.receivedByUserId) batch.receivedByUserId = actor.id;
+    if (!batch.receivedByName) batch.receivedByName = actorName;
+    if (!batch.receivedAt) batch.receivedAt = now;
+    batch.settledByUserId = actor.id;
+    batch.settledByName = actorName;
+    batch.settledAt = now;
+    batch.updatedAt = now;
+
+    if (transferObj) {
+      transferObj.lifecycleStatus = 'settled';
+      transferObj.settlementBatchId = batch.id;
+      transferObj.settlementBatchNumber = batch.batchNumber;
+      transferObj.settledBy = actorName;
+      transferObj.settledByUserId = actor.id;
+      transferObj.settledAt = now;
+      transferObj.settlementSummary = finalSummary;
+    }
+
+    const normalizedBatch = normalizeJsonSettlementBatch(batch);
+    const resPayload = { batch: normalizedBatch, cashSettledAmount, linkedDocsCount };
+    if (scopedIdem) saveJsonIdempotency(scopedIdem, resPayload);
+    return { deduplicated: false, ...resPayload };
+  });
+
+  if (!out.deduplicated) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actorName,
+      action: `استلام وتسوية كشف المندوب (${out.batch.batchNumber}) — نقدية مسوّاة: ${out.cashSettledAmount}`,
+      module: 'أوامر التحويل والتسويات',
+      recordId: out.batch.id,
+      notes: settlementNotes,
+    });
+  }
+  return out;
+}
+
+/**
+ * Integrated Transfer Log & Report (`GET /api/inventory/rep-item-transfers/report`)
+ * Returns all 12 required columns + search/filter by rep, date range, and status/lifecycleStatus.
+ */
+export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح للعملاء بعرض تقرير أوامر التحويل', 'FORBIDDEN');
+  }
+  const isRep = actor.role === 'representative';
+  const repProfile = isRep ? await getRepresentativeByUserId(actor.id) : null;
+  if (isRep && !repProfile) return { rows: [], totals: {} };
+
+  const repFilter = cleanStr(filters.representativeId, 64);
+  const statusFilter = cleanStr(filters.status || filters.lifecycleStatus, 32);
+  const dateFrom = cleanStr(filters.dateFrom, 16);
+  const dateTo = cleanStr(filters.dateTo, 16);
+  const search = cleanStr(filters.search, 128).toLowerCase();
+
+  let transfers = [];
+  let itemsByTransfer = new Map();
+  let collectionsByTransfer = new Map();
+  let expensesByTransfer = new Map();
+  let returnsByTransfer = new Map();
+
+  let cashReturnsByTransfer = new Map();
+
+  if (await isPgMode()) {
+    const pool = getPool();
+    const [trRes, itRes, payRes, clRes, expRes, ceRes, retRes] = await Promise.all([
+      pool.query(`SELECT * FROM rep_item_transfers ORDER BY created_at DESC`),
+      pool.query(`SELECT * FROM rep_item_transfer_items`),
+      pool.query(`SELECT linked_rep_transfer_id, amount FROM invoice_payments WHERE linked_rep_transfer_id IS NOT NULL`),
+      pool.query(`SELECT linked_rep_transfer_id, amount FROM rep_custody_ledger WHERE linked_rep_transfer_id IS NOT NULL AND entry_type = 'collection_in'`),
+      pool.query(`SELECT id, linked_rep_transfer_id, amount FROM expenses_incomes WHERE linked_rep_transfer_id IS NOT NULL AND type = 'expense'`),
+      pool.query(`SELECT linked_rep_transfer_id, linked_expense_income_id, amount FROM rep_custody_expenses WHERE status NOT IN ('rejected', 'cancelled')`),
+      pool.query(`SELECT linked_rep_transfer_id, grand_total, refund_type FROM invoice_returns WHERE linked_rep_transfer_id IS NOT NULL AND type = 'sales_return'`),
+    ]);
+
+    const linkedExpIdsPg = new Set();
+    for (const r of ceRes.rows) {
+      if (r.linked_expense_income_id) linkedExpIdsPg.add(String(r.linked_expense_income_id));
+    }
+
+    for (const it of itRes.rows) {
+      const list = itemsByTransfer.get(it.transfer_id) || [];
+      list.push({
+        productId: it.product_id,
+        productName: it.product_name,
+        unit: it.unit,
+        requestedQty: Number(it.requested_qty || 0),
+        executedQty: it.executed_qty != null ? Number(it.executed_qty) : null,
+        receivedQty: it.received_qty != null ? Number(it.received_qty) : null,
+        referencePrice: round2(it.reference_price || 0),
+        lineTotal: round2(it.line_total || 0),
+      });
+      itemsByTransfer.set(it.transfer_id, list);
+    }
+    const addSum = (map, id, val) => {
+      if (!id) return;
+      map.set(id, round2((map.get(id) || 0) + Number(val || 0)));
+    };
+    for (const r of payRes.rows) addSum(collectionsByTransfer, r.linked_rep_transfer_id, r.amount);
+    for (const r of clRes.rows) addSum(collectionsByTransfer, r.linked_rep_transfer_id, r.amount);
+    for (const r of expRes.rows) {
+      if (linkedExpIdsPg.has(String(r.id))) continue;
+      addSum(expensesByTransfer, r.linked_rep_transfer_id, r.amount);
+    }
+    for (const r of ceRes.rows) {
+      if (r.linked_rep_transfer_id) addSum(expensesByTransfer, r.linked_rep_transfer_id, r.amount);
+    }
+    for (const r of retRes.rows) {
+      addSum(returnsByTransfer, r.linked_rep_transfer_id, r.grand_total);
+      if (String(r.refund_type || '') === 'cash') addSum(cashReturnsByTransfer, r.linked_rep_transfer_id, r.grand_total);
+    }
+
+    transfers = trRes.rows.map((r) => ({
+      id: r.id,
+      requestNumber: r.request_number,
+      date: isoDateOnly(r.date),
+      representativeId: r.representative_id,
+      representativeName: r.representative_name || '',
+      senderRepresentativeId: r.sender_representative_id || undefined,
+      sourceWarehouseName: r.source_warehouse_name || '',
+      targetWarehouseName: r.target_warehouse_name || '',
+      status: r.status,
+      lifecycleStatus: deriveTransferLifecycleStatus(r.status, r.lifecycle_status),
+      goodsTransferInvoiceNumber: r.goods_transfer_invoice_number || undefined,
+      financialVoucherNumber: r.financial_voucher_number || undefined,
+      goodsTotalValue: round2(r.goods_total_value || 0),
+      attachedCashAmount: round2(r.attached_cash_amount || 0),
+      settlementBatchNumber: r.settlement_batch_number || undefined,
+      createdBy: r.created_by || '',
+      sentBy: r.sent_by || r.dispatched_by || '',
+      receivedBy: r.received_by || '',
+      settledBy: r.settled_by || '',
+      createdAt: isoTimestamp(r.created_at),
+      sentAt: r.sent_at ? isoTimestamp(r.sent_at) : (r.dispatched_at ? isoTimestamp(r.dispatched_at) : undefined),
+      receivedAt: r.received_at ? isoTimestamp(r.received_at) : undefined,
+      settledAt: r.settled_at ? isoTimestamp(r.settled_at) : undefined,
+      items: itemsByTransfer.get(r.id) || [],
+    }));
+  } else {
+    const db = readJsonDatabase();
+    const addSum = (map, id, val) => {
+      if (!id) return;
+      map.set(id, round2((map.get(id) || 0) + Number(val || 0)));
+    };
+    const linkedExpIdsJson = new Set();
+    for (const ce of db.repCustodyExpenses || []) {
+      if (ce.status !== 'rejected' && ce.status !== 'cancelled' && ce.linkedExpenseIncomeId) {
+        linkedExpIdsJson.add(String(ce.linkedExpenseIncomeId));
+      }
+    }
+    for (const p of db.invoicePayments || []) addSum(collectionsByTransfer, p.linkedRepTransferId, p.amount);
+    for (const cl of db.repCustodyLedger || []) {
+      if (cl.entryType === 'collection_in') addSum(collectionsByTransfer, cl.linkedRepTransferId, cl.amount);
+    }
+    for (const e of db.expenseIncomes || []) {
+      if (e.type === 'expense' && !linkedExpIdsJson.has(String(e.id))) addSum(expensesByTransfer, e.linkedRepTransferId, e.amount);
+    }
+    for (const ce of db.repCustodyExpenses || []) {
+      if (ce.status !== 'rejected' && ce.status !== 'cancelled') addSum(expensesByTransfer, ce.linkedRepTransferId, ce.amount);
+    }
+    for (const ret of db.invoiceReturns || []) {
+      if (ret.type === 'sales_return') {
+        addSum(returnsByTransfer, ret.linkedRepTransferId, ret.grandTotal);
+        if (String(ret.refundType || '') === 'cash') addSum(cashReturnsByTransfer, ret.linkedRepTransferId, ret.grandTotal);
+      }
+    }
+
+    transfers = [...(db.repItemTransfers || [])]
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .map((r) => ({
+        id: r.id,
+        requestNumber: r.requestNumber,
+        date: isoDateOnly(r.date),
+        representativeId: r.representativeId,
+        representativeName: r.representativeName || '',
+        senderRepresentativeId: r.senderRepresentativeId || undefined,
+        sourceWarehouseName: r.sourceWarehouseName || '',
+        targetWarehouseName: r.targetWarehouseName || '',
+        status: r.status,
+        lifecycleStatus: deriveTransferLifecycleStatus(r.status, r.lifecycleStatus),
+        goodsTransferInvoiceNumber: r.goodsTransferInvoiceNumber || undefined,
+        financialVoucherNumber: r.financialVoucherNumber || undefined,
+        goodsTotalValue: round2(r.goodsTotalValue || 0),
+        attachedCashAmount: round2(r.attachedCashAmount || 0),
+        settlementBatchNumber: r.settlementBatchNumber || undefined,
+        createdBy: r.createdBy || '',
+        sentBy: r.sentBy || r.dispatchedBy || '',
+        receivedBy: r.receivedBy || '',
+        settledBy: r.settledBy || '',
+        createdAt: r.createdAt,
+        sentAt: r.sentAt || r.dispatchedAt || undefined,
+        receivedAt: r.receivedAt || undefined,
+        settledAt: r.settledAt || undefined,
+        items: (r.items || []).map((it) => ({
+          productId: it.productId,
+          productName: it.productName,
+          unit: it.unit,
+          requestedQty: Number(it.requestedQty || 0),
+          executedQty: it.executedQty != null ? Number(it.executedQty) : null,
+          receivedQty: it.receivedQty != null ? Number(it.receivedQty) : null,
+          referencePrice: round2(it.referencePrice || 0),
+          lineTotal: round2(it.lineTotal || 0),
+        })),
+      }));
+  }
+
+  const rows = transfers
+    .filter((t) => {
+      if (isRep && t.representativeId !== repProfile.id && t.senderRepresentativeId !== repProfile.id) return false;
+      if (repFilter && repFilter !== 'all' && t.representativeId !== repFilter) return false;
+      if (statusFilter && statusFilter !== 'all' && t.lifecycleStatus !== statusFilter && t.status !== statusFilter) return false;
+      const d = t.date || String(t.createdAt || '').split('T')[0];
+      if (dateFrom && d && d < dateFrom) return false;
+      if (dateTo && d && d > dateTo) return false;
+      if (search) {
+        const itemsStr = t.items.map((i) => i.productName).join(' ');
+        const hay = `${t.requestNumber} ${t.representativeName} ${t.goodsTransferInvoiceNumber || ''} ${t.financialVoucherNumber || ''} ${t.settlementBatchNumber || ''} ${itemsStr}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+    .map((t) => {
+      const collectionsTotal = round2(collectionsByTransfer.get(t.id) || 0);
+      const expensesTotal = round2(expensesByTransfer.get(t.id) || 0);
+      const returnsTotal = round2(returnsByTransfer.get(t.id) || 0);
+      const cashReturnsTotal = round2(cashReturnsByTransfer.get(t.id) || 0);
+      const totalRequestedQty = round3(t.items.reduce((s, i) => s + Number(i.requestedQty || 0), 0));
+      const totalReceivedQty = round3(t.items.reduce((s, i) => s + Number(i.receivedQty ?? 0), 0));
+      const computedGoodsValue =
+        t.goodsTotalValue > 0
+          ? t.goodsTotalValue
+          : round2(t.items.reduce((s, i) => s + Number(i.lineTotal || 0), 0));
+      const netSettlementAmount = round2(t.attachedCashAmount + collectionsTotal - expensesTotal - cashReturnsTotal);
+      return {
+        ...t,
+        goodsTotalValue: computedGoodsValue,
+        totalRequestedQty,
+        totalReceivedQty,
+        collectionsTotal,
+        expensesTotal,
+        returnsTotal,
+        cashReturnsTotal,
+        netSettlementAmount,
+      };
+    });
+
+  const totals = {
+    count: rows.length,
+    totalGoodsValue: round2(rows.reduce((s, r) => s + r.goodsTotalValue, 0)),
+    totalAttachedCash: round2(rows.reduce((s, r) => s + r.attachedCashAmount, 0)),
+    totalCollections: round2(rows.reduce((s, r) => s + r.collectionsTotal, 0)),
+    totalExpenses: round2(rows.reduce((s, r) => s + r.expensesTotal, 0)),
+    totalReturns: round2(rows.reduce((s, r) => s + r.returnsTotal, 0)),
+    totalNetSettlement: round2(rows.reduce((s, r) => s + r.netSettlementAmount, 0)),
+  };
+
+  return { rows, totals };
+}
+))
               .join(' OR ');
             await client.query(
               `UPDATE financial_transactions
