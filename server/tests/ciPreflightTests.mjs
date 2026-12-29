@@ -73,6 +73,8 @@ function createValidFixture() {
     'scripts/generate-win-icon.mjs',
     'scripts/package-windows-customer-zip.mjs',
     'scripts/run-all-server-tests.mjs',
+    'ios/App/App.xcodeproj/project.pbxproj',
+    'ios/App/App/Info.plist',
   ]) {
     writeFile(dir, f, '// fixture\n');
   }
@@ -91,18 +93,23 @@ function createValidFixture() {
       "-- table_name = 'product_categories' AND column_name = 'updated_at'",
       '-- fk_products_brand_id',
       '-- idx_products_brand',
+      'CREATE TABLE IF NOT EXISTS financial_transactions (id VARCHAR(64) PRIMARY KEY, linked_rep_transfer_id VARCHAR(64), linked_rep_transfer_number VARCHAR(64));',
+      'ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_id VARCHAR(64);',
+      'ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS linked_rep_transfer_number VARCHAR(64);',
     ].join('\n')
   );
   writeFile(
     dir,
     'server/db/postgres.js',
-    '// fixture\n'
+    "// fixture\\n// 09s_v42_financial_transaction_transfer_linkage\\n// linked_rep_transfer_id linked_rep_transfer_number\\n"
   );
   writeFile(
     dir,
     'server/db/postgresSchemaSpec.js',
-    'export const TABLES = ["store_order_settings", "customer_min_order_overrides", "min_order_audit_logs"];\n'
+    'export const TABLES = ["store_order_settings", "customer_min_order_overrides", "min_order_audit_logs"];\\nexport const CORE_REQUIRED_COLUMNS = { financial_transactions: ["linked_rep_transfer_id", "linked_rep_transfer_number"] };\\n'
   );
+  writeFile(dir, 'ios/App/App.xcodeproj/project.pbxproj', 'PRODUCT_BUNDLE_IDENTIFIER = com.tejartystore.app;\\n');
+  writeFile(dir, 'ios/App/App/Info.plist', '<?xml version="1.0"?><plist><dict></dict></plist>\\n');
 
   writeFile(
     dir,
