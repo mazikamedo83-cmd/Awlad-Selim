@@ -352,7 +352,7 @@ export function getPostgresConfig() {
     }
   }
   const ssl = process.env.PG_SSL === 'true'
-    ? { rejectUnauthorized: false }
+    ? {}
     : ['verify-ca', 'verify-full'].includes(urlSslMode)
       ? {}
       : urlSslMode === 'require'
