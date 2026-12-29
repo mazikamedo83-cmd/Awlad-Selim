@@ -26,6 +26,21 @@ function resolvePgCliPassword(pgConfig) {
   return String(process.env.PGPASSWORD || process.env.DB_PASSWORD || '');
 }
 
+function resolvePgCliSslMode(pgConfig) {
+  if (!pgConfig?.ssl) return 'disable';
+  const rawConnectionString = String(pgConfig?.connectionString || '').trim();
+  if (rawConnectionString) {
+    try {
+      const mode = String(new URL(rawConnectionString).searchParams.get('sslmode') || '').toLowerCase();
+      if (mode === 'verify-ca') return 'verify-ca';
+    } catch {
+      // Use the strict default below for malformed or absent optional URL metadata.
+    }
+  }
+  // Match the application's certificate-verifying TLS configuration.
+  return 'verify-full';
+}
+
 function findPgBinary(binaryName) {
   const candidates = [];
   if (process.platform === 'win32') {
@@ -297,7 +312,11 @@ export async function createPostgreSqlBackup({
         dumpPath,
       ];
       const dumpRes = spawnSync(pgDumpBin, dumpArgs, {
-        env: { ...process.env, PGPASSWORD: resolvePgCliPassword(pgConfig) },
+        env: {
+          ...process.env,
+          PGPASSWORD: resolvePgCliPassword(pgConfig),
+          PGSSLMODE: resolvePgCliSslMode(pgConfig),
+        },
         encoding: 'utf8',
         windowsHide: true,
         timeout: 120000,
