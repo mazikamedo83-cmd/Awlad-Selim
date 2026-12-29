@@ -257,7 +257,21 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
       [cityRow.id, name]
     );
     if (dupRes.rows[0]) {
-      return { id: dupRes.rows[0].id, cityId: cityRow.id, governorateId: resolvedGovId, name: dupRes.rows[0].name, isCustom: true, alreadyExists: true };
+      const existing = await pool.query(
+        `SELECT is_custom, latitude, longitude FROM geo_neighborhoods WHERE id = $1 LIMIT 1`,
+        [dupRes.rows[0].id]
+      );
+      const row = existing.rows[0] || {};
+      return {
+        id: dupRes.rows[0].id,
+        cityId: cityRow.id,
+        governorateId: resolvedGovId,
+        name: dupRes.rows[0].name,
+        isCustom: Boolean(row.is_custom),
+        latitude: row.latitude == null ? undefined : Number(row.latitude),
+        longitude: row.longitude == null ? undefined : Number(row.longitude),
+        alreadyExists: true,
+      };
     }
     const latitude = payload.latitude == null || payload.latitude === '' ? null : Number(payload.latitude);
     const longitude = payload.longitude == null || payload.longitude === '' ? null : Number(payload.longitude);
