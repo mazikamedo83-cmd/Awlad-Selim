@@ -8,7 +8,7 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "node server/index.js",
     "server:start": "node server/index.js",
     "build": "vite build",
     "preview": "vite preview",
