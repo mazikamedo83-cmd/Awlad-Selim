@@ -209,9 +209,10 @@ export const LoginView: React.FC = () => {
         if (!active) return;
         setResolvedRouteInfo({
           loading: false,
-          assigned: Boolean(res.assigned && res.route),
-          routeName: res.route?.name || '',
-          message: res.message || (res.assigned ? '' : 'لم يتم تحديد خط سير لهذه المنطقة حاليًا'),
+          // Public resolver intentionally hides route and representative identities.
+          assigned: Boolean(res.assigned),
+          routeName: '',
+          message: res.message || (res.assigned ? 'تم تحديد التغطية الجغرافية بنجاح' : 'لم يتم تحديد خط سير لهذه المنطقة حاليًا'),
         });
       })
       .catch(() => {
@@ -273,7 +274,11 @@ export const LoginView: React.FC = () => {
       }
 
       const selectedGov = geoGovernorates.find((g) => g.id === governorateId);
-      const selectedCity = geoCities.find((c) => c.id === cityId);
+      let selectedCity = geoCities.find((c) => c.id === cityId);
+      if (!selectedCity) {
+        const cityRes = await fetchGeoCitiesApi(governorateId);
+        selectedCity = (cityRes.cities || []).find((c) => c.id === cityId);
+      }
       if (
         nearest.neighborhood.governorateId !== governorateId ||
         nearest.neighborhood.cityId !== cityId ||
