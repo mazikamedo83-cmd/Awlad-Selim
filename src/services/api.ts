@@ -2381,7 +2381,7 @@ export async function createCustomNeighborhoodApi(payload: {
   name: string;
   latitude?: number;
   longitude?: number;
-}): Promise<{ ok: boolean; neighborhood: import('../utils/egyptLocations').GeoNeighborhood }> {
+}): Promise<{ ok: boolean; neighborhood: import('../utils/egyptLocations').GeoNeighborhood & { alreadyExists?: boolean } }> {
   return apiRequest('/api/sales-routes/geo/neighborhoods', { method: 'POST', body: payload });
 }
 
