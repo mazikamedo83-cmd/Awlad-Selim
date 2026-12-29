@@ -81,6 +81,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
   const [loadingGeo, setLoadingGeo] = useState(false);
   const [nbSearch, setNbSearch] = useState('');
   const [newNbName, setNewNbName] = useState('');
+  const [newNbLatitude, setNewNbLatitude] = useState('');
+  const [newNbLongitude, setNewNbLongitude] = useState('');
   const [addingNb, setAddingNb] = useState(false);
 
   // Create/Edit route form
@@ -240,6 +242,8 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
         governorateId: selectedGovId || undefined,
         cityId: selectedCityId,
         name: clean,
+        latitude: newNbLatitude.trim() ? Number(newNbLatitude) : undefined,
+        longitude: newNbLongitude.trim() ? Number(newNbLongitude) : undefined,
       });
       const created = res.neighborhood;
       if (created?.id) {
@@ -247,7 +251,16 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
         setNeighborhoods(Array.isArray(refreshed.neighborhoods) ? refreshed.neighborhoods : []);
         setSelectedNbIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
         setNewNbName('');
-        setNotice(t(`تم إضافة الحي "${created.name}" وتحديده`, `Added neighborhood "${created.name}"`));
+        setNewNbLatitude('');
+        setNewNbLongitude('');
+        setNotice(t(
+          created.latitude != null && created.longitude != null
+            ? `تم إضافة الحي "${created.name}" وحفظ موقعه ليشارك في مطابقة GPS`
+            : `تم إضافة الحي "${created.name}" بدون إحداثيات؛ سيظل متاحًا للاختيار اليدوي حتى تحديد موقعه`,
+          created.latitude != null && created.longitude != null
+            ? `Added "${created.name}" with coordinates for GPS matching`
+            : `Added "${created.name}" without coordinates; manual selection remains available`
+        ));
       }
     } catch (err: any) {
       setError(err?.message || t('تعذر إضافة الحي الجديد', 'Failed to add neighborhood'));
@@ -777,14 +790,40 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       )}
 
                       {/* Inline custom neighborhood */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="space-y-2 pt-1">
                         <input
                           type="text"
                           value={newNbName}
                           onChange={(e) => setNewNbName(e.target.value)}
-                          placeholder={t('إضافة حي/منطقة غير موجودة بالقائمة...', 'Add custom neighborhood...')}
-                          className="flex-1 min-w-[180px] rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
+                          placeholder={t('اسم الحي/المنطقة الجديدة...', 'New neighborhood name...')}
+                          className="w-full rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
                         />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            step="any"
+                            min="-90"
+                            max="90"
+                            value={newNbLatitude}
+                            onChange={(e) => setNewNbLatitude(e.target.value)}
+                            placeholder={t('خط العرض Latitude (اختياري)', 'Latitude (optional)')}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
+                          />
+                          <input
+                            type="number"
+                            step="any"
+                            min="-180"
+                            max="180"
+                            value={newNbLongitude}
+                            onChange={(e) => setNewNbLongitude(e.target.value)}
+                            placeholder={t('خط الطول Longitude (اختياري)', 'Longitude (optional)')}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
+                          />
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {t('أدخل إحداثيات نقطة داخل الحي ليشارك في اقتراح أقرب حي عبر GPS. يجب إدخال الإحداثيين معًا؛ بدونها يظل الاختيار يدويًا.', 'Enter a point inside the area to enable GPS suggestions. Both coordinates are required; otherwise the area stays manual-only.')}
+                        </p>
+                        <div className="flex justify-end">
                         <button
                           type="button"
                           disabled={addingNb || newNbName.trim().length < 2}
@@ -793,6 +832,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                         >
                           {addingNb ? t('جاري الإضافة...', 'Adding...') : t('+ إضافة حي', '+ Add Area')}
                         </button>
+                        </div>
                       </div>
                     </div>
                   )}
