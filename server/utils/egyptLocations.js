@@ -360,6 +360,22 @@ export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
   const sourceDistrictNames = SOURCE_DISTRICTS
     .filter((row) => row[3] === sourceGov?.[0])
     .map((row) => row[1]);
+  // Keep legacy city IDs intact, but flag generic legacy labels that overlap
+  // more specific source administrative divisions (e.g. Zagazig vs its center
+  // and first/second districts, or Qanayat vs Qanayat district).
+  const legacyDistrictWarnings = {};
+  for (const legacyName of legacyGov.districts) {
+    const normalizedLegacy = normalizeGeoName(legacyName);
+    if (normalizedLegacy.length < 4) continue;
+    const moreSpecificMatches = sourceDistrictNames.filter((sourceName) => {
+      const normalizedSource = normalizeGeoName(sourceName);
+      return normalizedSource !== normalizedLegacy &&
+        (normalizedSource.includes(normalizedLegacy) || normalizedLegacy.includes(normalizedSource));
+    });
+    if (moreSpecificMatches.length) {
+      legacyDistrictWarnings[legacyName] = `${legacyName} — اختيار عام؛ التقسيمات الإدارية المحددة متاحة بشكل منفصل`;
+    }
+  }
   const seen = new Set();
   const districts = [...legacyGov.districts, ...sourceDistrictNames].filter((name) => {
     const normalized = normalizeGeoName(name);
@@ -370,6 +386,7 @@ export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
   return {
     ...legacyGov,
     sourceId: sourceGov?.[0] || null,
+    legacyDistrictWarnings,
     latitude: sourceGov?.[3] ?? null,
     longitude: sourceGov?.[4] ?? null,
     districts,
@@ -423,6 +440,7 @@ for (const g of EGYPT_GOVERNORATES) {
       sourceId: sourceDistrict?.[0] || undefined,
       governorateId: govId,
       name: distName,
+      displayName: g.legacyDistrictWarnings?.[distName] || distName,
       latitude: sourceDistrict?.[4] ?? undefined,
       longitude: sourceDistrict?.[5] ?? undefined,
     };
