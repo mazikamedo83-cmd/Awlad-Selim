@@ -708,6 +708,14 @@ function applyProtectedRuntimeToEnv({
 
   const hasExplicitJwt = typeof env.JWT_SECRET === 'string' && env.JWT_SECRET.trim().length > 0;
 
+  // Maps server credentials are independent from PostgreSQL credential precedence.
+  if (!String(env.GOOGLE_MAPS_API_KEY || '').trim() && isVaultReadable(paths.credentialsVaultPath)) {
+    const mapsVault = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
+    if (typeof mapsVault?.googleMapsApiKey === 'string' && mapsVault.googleMapsApiKey.trim()) {
+      env.GOOGLE_MAPS_API_KEY = mapsVault.googleMapsApiKey.trim();
+    }
+  }
+
   if (!hasExplicitConn && (!hasExplicitPass || !hasExplicitJwt)) {
     if (isVaultReadable(paths.credentialsVaultPath)) {
       const secrets = readProtectedDatabaseSecrets({ paths, dpapiUnprotect });
