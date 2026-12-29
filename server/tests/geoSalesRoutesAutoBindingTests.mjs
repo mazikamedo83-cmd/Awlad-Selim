@@ -136,8 +136,8 @@ async function runSuite(modeName, setupFn) {
       assert.equal(nearest.neighborhood?.id, coordinateBacked.id, 'Nearest lookup must preserve the stable neighborhood ID');
       assert.equal(nearest.distanceKm, 0, 'Exact centroid should have zero distance');
       const tooFar = findNearestNeighborhoodByCoordinates({
-        latitude: 0,
-        longitude: 0,
+        latitude: 0.5,
+        longitude: 0.5,
         governorateId: coordinateBacked.governorateId,
         cityId: coordinateBacked.cityId,
       });
