@@ -2630,11 +2630,6 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
       const trf = mapPgTransfer(tRes.rows[0]);
-      if (trf.status === 'completed') return trf; // Idempotent return
-      if (trf.status !== 'sent' && trf.status !== 'pending_receipt') {
-        throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
-      }
-
       const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
       const ids = (isLegacyInTransit ? [trf.sourceCashboxId, trf.targetCashboxId, IN_TRANSIT_ACCOUNT_ID] : [trf.sourceCashboxId, trf.targetCashboxId]).sort();
       const map = new Map();
@@ -2647,6 +2642,12 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       if (!targetCb || !sourceCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
       const repProfile = await resolveRepProfilePg(client, actor);
       assertAccountAccessible(targetCb, actor, repProfile?.id || null);
+      // Authorization must be checked before the idempotent completed return;
+      // otherwise a representative could probe/confirm another rep's completed receipt.
+      if (trf.status === 'completed') return trf;
+      if (trf.status !== 'sent' && trf.status !== 'pending_receipt') {
+        throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
+      }
 
       if (isLegacyInTransit) {
         // Settle pre-retirement historical transfer cleanly out of cb-in-transit
@@ -2777,15 +2778,16 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
     ensureJsonTreasuryState(db);
     const trf = db.treasuryTransfers.find((t) => t.id === transferId);
     if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    if (trf.status === 'completed') return trf;
-    if (trf.status !== 'sent' && trf.status !== 'pending_receipt') {
-      throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
-    }
     const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
     const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
     if (!sourceCb || !targetCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
     assertAccountAccessible(targetCb, actor, repProfileId);
+    // Keep idempotent retries behind the same target-cashbox authorization gate.
+    if (trf.status === 'completed') return trf;
+    if (trf.status !== 'sent' && trf.status !== 'pending_receipt') {
+      throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
+    }
 
     const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
     if (isLegacyInTransit) {
@@ -2922,14 +2924,15 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
       const trf = mapPgTransfer(tRes.rows[0]);
-      if (trf.status === 'completed') {
-        throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
-      }
-      if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
       const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [trf.targetCashboxId]);
       if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة المستهدفة غير موجودة', 'NOT_FOUND');
       const repProfile = await resolveRepProfilePg(client, actor);
       assertAccountAccessible(mapPgCashbox(targetRes.rows[0]), actor, repProfile?.id || null);
+      // Never let an unauthorized actor use terminal-state responses to probe another rep's transfer.
+      if (trf.status === 'completed') {
+        throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
+      }
+      if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
 
       if (trf.inTransitAmount > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
         const ids = [trf.sourceCashboxId, IN_TRANSIT_ACCOUNT_ID].sort();
@@ -2980,12 +2983,13 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
     ensureJsonTreasuryState(db);
     const trf = db.treasuryTransfers.find((t) => t.id === transferId);
     if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    if (trf.status === 'completed') throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
-    if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
     const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
     if (!targetCb) throw new AppError(404, 'الخزينة المستهدفة غير موجودة', 'NOT_FOUND');
     const repProfileId = resolveRepIdForActor(actor, db.representatives);
     assertAccountAccessible(targetCb, actor, repProfileId);
+    // Authorization precedes all terminal-state/idempotency responses.
+    if (trf.status === 'completed') throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
+    if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
     if (trf.inTransitAmount > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
       const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
       const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
