@@ -3963,6 +3963,8 @@ export async function initializeSchema(customPool = null, options = {}) {
           is_active BOOLEAN NOT NULL DEFAULT TRUE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )`,
+        `ALTER TABLE geo_neighborhoods ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION`,
+        `ALTER TABLE geo_neighborhoods ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION`,
         `CREATE TABLE IF NOT EXISTS sales_route_neighborhoods (
           id VARCHAR(64) PRIMARY KEY,
           route_id VARCHAR(64) NOT NULL REFERENCES sales_routes(id) ON DELETE CASCADE,
