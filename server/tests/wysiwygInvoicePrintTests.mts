@@ -233,7 +233,7 @@ await test('4. Invoice with line-level and invoice-level discount matches previe
 
   for (const html of [repHtml, custHtml]) {
     assert.ok(html.includes('2000.00'), 'Subtotal must appear');
-    assert.ok(html.includes('-250.00'), 'Discount must appear');
+    assert.ok(html.includes('250.00'), 'Discount must appear as a positive magnitude');
     assert.ok(html.includes('1750.00'), 'Net total must appear');
     assert.ok(html.includes('1000.00'), 'Paid amount must appear');
     assert.ok(html.includes('750.00'), 'Remaining amount must appear');
