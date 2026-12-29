@@ -156,18 +156,24 @@ export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '
     if (governorateIdOrName) {
       const cleanGov = String(governorateIdOrName).trim();
       const gRes = await pool.query(
-        `SELECT id FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1 LIMIT 1`,
+        `SELECT id FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1`,
         [cleanGov, cleanGov.toLowerCase()]
       );
-      govId = gRes.rows[0]?.id || findStaticGovernorate(cleanGov)?.id || '';
+      const staticGov = findStaticGovernorate(cleanGov);
+      govId = gRes.rows.length === 1
+        ? gRes.rows[0].id
+        : (gRes.rows.length === 0 ? staticGov?.id || '' : '');
+      if (!govId) return [];
     }
     const cRes = govId
       ? await pool.query(
-          `SELECT id, governorate_id FROM geo_cities WHERE (id = $1 OR name = $1) AND governorate_id = $2 LIMIT 1`,
+          `SELECT id, governorate_id FROM geo_cities WHERE (id = $1 OR name = $1) AND governorate_id = $2`,
           [cleanCity, govId]
         )
-      : await pool.query(`SELECT id, governorate_id FROM geo_cities WHERE id = $1 OR name = $1 LIMIT 1`, [cleanCity]);
-    const resolvedCity = cRes.rows[0];
+      : await pool.query(`SELECT id, governorate_id FROM geo_cities WHERE id = $1 OR name = $1`, [cleanCity]);
+    // Names are labels, not identifiers. Never choose an arbitrary city when
+    // legacy/source catalog entries share the same display name.
+    const resolvedCity = cRes.rows.length === 1 ? cRes.rows[0] : null;
     if (!resolvedCity) return [];
 
     const nRes = await pool.query(
