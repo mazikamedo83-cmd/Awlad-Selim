@@ -1940,12 +1940,17 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
           }
           const financialSourceDocIds = [...new Set([docId, financialSourceDocId].filter(Boolean).map(String))];
           if (financialSourceDocIds.length > 0) {
+            // Keep the predicate compatible with both PostgreSQL and pg-mem.
+            // pg-mem can silently miss rows for ANY($n::varchar[]) array predicates.
+            const relatedDocPredicate = financialSourceDocIds
+              .map((_, index) => `related_doc_id = ${index + 3}`)
+              .join(' OR ');
             await client.query(
               `UPDATE financial_transactions
                SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-               WHERE related_doc_id = ANY($3::varchar[])
+               WHERE (${relatedDocPredicate})
                  AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-              [transferRow.id, transferRow.request_number, financialSourceDocIds]
+              [transferRow.id, transferRow.request_number, ...financialSourceDocIds]
             );
           }
         }
