@@ -289,13 +289,14 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
         latitude: newNbLatitude.trim() ? Number(newNbLatitude) : undefined,
         longitude: newNbLongitude.trim() ? Number(newNbLongitude) : undefined,
       });
-      const created = res.neighborhood;
+      let created = res.neighborhood;
       if (created?.id) {
         if (created.alreadyExists && created.isCustom && newNbLatitude.trim() && newNbLongitude.trim()) {
-          await updateCustomNeighborhoodCoordinatesApi(created.id, {
+          const updated = await updateCustomNeighborhoodCoordinatesApi(created.id, {
             latitude: Number(newNbLatitude),
             longitude: Number(newNbLongitude),
           });
+          created = updated.neighborhood;
         }
         const refreshed = await fetchAdminGeoNeighborhoodsApi(selectedCityId, selectedGovId);
         setNeighborhoods(Array.isArray(refreshed.neighborhoods) ? refreshed.neighborhoods : []);
