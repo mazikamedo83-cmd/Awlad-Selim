@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           # Google API keys commonly use AIza + 35 URL-safe characters (39 total).
-          printf '%s\\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
+          printf '%s\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
           git filter-repo --force --replace-text "$RUNNER_TEMP/tejarty-replacements.txt"
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
 
@@ -105,12 +105,12 @@ jobs:
               path = str(item.get("File") or "unknown").replace("\\", "/")
               by_file[path] += 1
           with open(output, "w", encoding="utf-8") as f:
-              f.write(f"Total findings: {len(findings)}\\n\\nBy detection rule:\\n")
+              f.write(f"Total findings: {len(findings)}\n\nBy detection rule:\n")
               for name, count in sorted(by_rule.items()):
-                  f.write(f"{count}  {name}\\n")
-              f.write("\\nBy file path (no secret values, matches, fingerprints, or commit hashes):\\n")
+                  f.write(f"{count}  {name}\n")
+              f.write("\nBy file path (no secret values, matches, fingerprints, or commit hashes):\n")
               for name, count in sorted(by_file.items()):
-                  f.write(f"{count}  {name}\\n")
+                  f.write(f"{count}  {name}\n")
           print(open(output, encoding="utf-8").read())
           PY
           SUMMARY_EXIT=$?
