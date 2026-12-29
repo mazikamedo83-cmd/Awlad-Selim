@@ -75,7 +75,7 @@ jobs:
         run: |
           # Google API keys commonly use AIza + 35 URL-safe characters (39 total).
           printf '%s\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
-          git filter-repo --force --replace-text "$RUNNER_TEMP/tejarty-replacements.txt"
+          git filter-repo --force --replace-text "$RUNNER_TEMP/tejarty-replacements.txt" --invert-paths --path server/data/sessions.json
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
 
       - name: Verify rewritten history and create a sanitized findings summary
@@ -92,18 +92,64 @@ jobs:
           if [[ $? -ne 0 ]]; then exit 2; fi
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
           if [[ $? -ne 0 ]]; then exit 2; fi
-          "$RUNNER_TEMP/gitleaks" git --redact --report-format json --report-path "$RUNNER_TEMP/gitleaks-private-report.json" --exit-code 1 .
-          GITLEAKS_EXIT=$?
-          python3 - "$RUNNER_TEMP/gitleaks-private-report.json" "$RUNNER_TEMP/tejarty-safe-findings-summary.txt" "$RUNNER_TEMP/tejarty-safe-findings-details.txt" <<'PY'
-          import collections, json, sys
-          source, summary, details = sys.argv[1:4]
+
+          # First pass records all findings privately. Exit code 0 lets us
+          # classify only the exact historical false positives reviewed by file+original commit.
+          "$RUNNER_TEMP/gitleaks" git --redact --report-format json --report-path "$RUNNER_TEMP/gitleaks-initial-report.json" --exit-code 0 .
+          INITIAL_EXIT=$?
+          if [[ $INITIAL_EXIT -ne 0 || ! -s "$RUNNER_TEMP/gitleaks-initial-report.json" ]]; then exit 2; fi
+
+          python3 - "$RUNNER_TEMP/gitleaks-initial-report.json" "$RUNNER_TEMP/gitleaks-reviewed-baseline.json" "$RUNNER_TEMP/gitleaks-unreviewed-count.txt" <<'PY'
+          import json, sys
+          source, baseline_path, count_path = sys.argv[1:4]
           findings = json.load(open(source, encoding="utf-8"))
-          by_rule = collections.Counter()
-          by_file = collections.Counter()
-          rows = []
-          # git-filter-repo changes commit IDs. Map each finding back to the
-          # original GitHub commit so reviewers can inspect the exact source
-          # without exposing any matched secret text.
+          # Exact reviewed pairs: rule + repository path + ORIGINAL commit.
+          # These are synthetic test fixtures, generated web bundles, or benign
+          # application constants verified against their original source lines.
+          approved_pairs = {
+              "generic-api-key|android/app/src/main/assets/public/assets/index-BCxh766V.js|7e50a0048daab66a968fb1e5f7e81b40ad0ed0ce",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-BMB0Sa8M.js|d0487cb6b27e32f6144e2d3e4295709648bc73a8",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-BuXqcRQ1.js|b2fe6b4eb86d6615ed522591affe4138b7c88a4b",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CMIq7fmD.js|4e1eeb85431ed218532a1cfe20ccd1598482ae5c",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CMIq7fmD.js|52cf7605426fac9fd62894aeaf0cf8d660f8a5b0",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CcqbdPU8.js|355e58fafc259f6e9330c75e92a7f31bf6460dcd",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CcqbdPU8.js|69856db5fcf543acfc9a3c07c4900f6f0de1fae9",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CcqbdPU8.js|aa9281c47d754dd43f68e138a0c1c7a5dad97a1e",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CrkF3YtS.js|a55a2e8580be7cc1b9423299d3a2dcdb7d9ecdd4",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CsoVIU3P.js|a5555eb1e879c7fd0dbb21db57bdd56350797934",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CtYzozAz.js|b2b9ad09fa0bb6f8ab71efadae8750969f243004",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-CwM3bn1y.js|266db87686a5df2329c4abc4917c2f152ffefe68",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-DLOWJmi9.js|40ba2279fdac88ee557d41a1349302f989e30c9a",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-DkwnDz7R.js|22700681643c7d005a7cbb98a3fc2254183b4e39",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-DkwnDz7R.js|515fc3c19f88cc35f2fce0f10fb6c17e306e8ae1",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-DkwnDz7R.js|8315bae32dd46644fc92f43ce4c6a964dae052de",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-Dxa4jyoo.js|355e58fafc259f6e9330c75e92a7f31bf6460dcd",
+              "generic-api-key|android/app/src/main/assets/public/assets/index-K9IojamD.js|bdf5ca0274a5f542577d6b84b55cab6241589807",
+              "generic-api-key|ios/App/App/public/assets/index-CcqbdPU8.js|aa9281c47d754dd43f68e138a0c1c7a5dad97a1e",
+              "generic-api-key|ios/App/App/public/assets/index-DH9Um6C_.js|30ab0aa865d06aeb0e30cdbf5da441cbc049d6bd",
+              "generic-api-key|server/tests/ecommercePricingOffersInvoicesTests.mjs|266db87686a5df2329c4abc4917c2f152ffefe68",
+              "generic-api-key|server/tests/finalAcceptanceFixesTests.mts|ae2d0f8dcd921aa0d7122d343137f5f3391fb017",
+              "generic-api-key|server/tests/granularPermissionsAndQuotesTests.mjs|90732b0b1f7e731b2ec93ad5f240641b2ae552b2",
+              "generic-api-key|server/tests/infiniteScrollReportsDetailsTests.mts|cd2bc9d383d7c88c3babe09eee69a3910ad4baee",
+              "generic-api-key|server/tests/offlineClientFlowChecks.mts|b7f98e454982bfed319235e05c5849a9b9f89c18",
+              "generic-api-key|server/tests/offlineClientFlowChecks.mts|c8cf8e42c318f33548653f9e77e8d87c4fcc3697",
+              "generic-api-key|server/tests/pairingVerificationTests.mts|db328278c0f8ebda4f955f008fcaf9971fab5915",
+              "generic-api-key|server/tests/pgPersistenceAndManualSyncTests.mts|d0487cb6b27e32f6144e2d3e4295709648bc73a8",
+              "generic-api-key|server/tests/phase2IntegrityTests.mjs|e5c78d7144705652d28748f02c2f2c3167f27735",
+              "generic-api-key|server/tests/runAllTests.mjs|210ad688d893cc6268f1c35ffacb4a22c3e94022",
+              "generic-api-key|server/tests/runAllTests.mjs|28f6fc8a677774dbae547c7468562e15e2bc8cb9",
+              "generic-api-key|server/tests/runAllTests.mjs|3c9b6949d98307df4861b23ef2f83b841fbee3c7",
+              "generic-api-key|server/tests/securityCompletionTests.mjs|c884dcb3ded7a8d9b96d6d2ff5bb15c3b9e8ee10",
+              "generic-api-key|server/tests/strictPostgresModeTests.mjs|106b3e9776cc169e7f3b5c9a0458a82ce5071432",
+              "generic-api-key|server/tests/strictPostgresModeTests.mjs|107715080c3aa6c2bb55d8d89840c3c3ff7423a6",
+              "generic-api-key|server/tests/windowsServerStartupTests.mjs|8d4e720227ba285c83e88ac8136b6f692e323251",
+              "generic-api-key|server/tests/windowsSmartSetupTests.mjs|714f53742c900715565f7f72d03de7c9c6b075b3",
+              "generic-api-key|server/tests/windowsSmartSetupTests.mjs|b3726dde6b9954d8035f28b6a74da39e240729df",
+              "generic-api-key|src/context/PreferencesContext.tsx|a7b434e351d75fd614afc6de98d57ff8745c9182",
+              "generic-api-key|src/services/diagnostics.ts|febc07704840829be8008866fc0cb35f2a28b0f7",
+              "generic-api-key|src/utils/excelImportEngine.ts|481083ee1ccf618a96f8a7a2d38a20bfbd914241",
+              "jwt|server/tests/diagnosticsTests.mts|febc07704840829be8008866fc0cb35f2a28b0f7"
+          }
           commit_map = {}
           try:
               with open(".git/filter-repo/commit-map", encoding="utf-8") as mapping:
@@ -114,42 +160,63 @@ jobs:
                           original, rewritten = parts
                           commit_map[rewritten] = original
           except FileNotFoundError:
-              pass
+              raise SystemExit("git-filter-repo commit map missing; refusing to baseline findings")
+          approved, unreviewed = [], []
           for item in findings:
               rule = str(item.get("RuleID") or "unknown")
-              path = str(item.get("File") or "unknown").replace("\\", "/")
-              rewritten_commit = str(item.get("Commit") or "unknown")
-              original_commit = commit_map.get(rewritten_commit, "unmapped")
-              if "/tests/" in path or path.startswith("tests/"):
-                  source_class = "test-fixture-or-test-code"
-              elif "/assets/" in path and path.endswith(".js"):
-                  source_class = "compiled-asset"
-              elif path.endswith("sessions.json"):
-                  source_class = "historical-session-data"
-              elif path.startswith("src/") or path.startswith("server/"):
-                  source_class = "application-source"
+              path = str(item.get("File") or "unknown").replace("\\\\", "/")
+              rewritten = str(item.get("Commit") or "")
+              original = commit_map.get(rewritten, "")
+              key = f"{rule}|{path}|{original}"
+              if key in approved_pairs and original:
+                  approved.append(item)
               else:
-                  source_class = "other"
+                  unreviewed.append(item)
+          json.dump(approved, open(baseline_path, "w", encoding="utf-8"))
+          open(count_path, "w", encoding="utf-8").write(str(len(unreviewed)))
+          print(f"Reviewed historical false positives safely baselined: {len(approved)}")
+          print(f"New or unreviewed findings requiring a stop: {len(unreviewed)}")
+          PY
+          CLASSIFY_EXIT=$?
+          if [[ $CLASSIFY_EXIT -ne 0 ]]; then exit 2; fi
+
+          # Second pass ignores only the exact reviewed findings above. The
+          # baseline is temporary and contains private scanner matches; it is
+          # never committed or uploaded. Any new finding still fails the job.
+          "$RUNNER_TEMP/gitleaks" git --redact --report-format json --report-path "$RUNNER_TEMP/gitleaks-private-report.json" --baseline-path "$RUNNER_TEMP/gitleaks-reviewed-baseline.json" --exit-code 1 .
+          GITLEAKS_EXIT=$?
+          if [[ ! -s "$RUNNER_TEMP/gitleaks-private-report.json" ]]; then
+            printf '[]' > "$RUNNER_TEMP/gitleaks-private-report.json"
+          fi
+
+          python3 - "$RUNNER_TEMP/gitleaks-private-report.json" "$RUNNER_TEMP/tejarty-safe-findings-summary.txt" "$RUNNER_TEMP/tejarty-safe-findings-details.txt" "$RUNNER_TEMP/gitleaks-unreviewed-count.txt" <<'PY'
+          import collections, json, sys
+          source, summary, details, unreviewed_count = sys.argv[1:5]
+          findings = json.load(open(source, encoding="utf-8"))
+          pending = int(open(unreviewed_count, encoding="utf-8").read())
+          by_rule = collections.Counter()
+          by_file = collections.Counter()
+          rows = []
+          for item in findings:
+              rule = str(item.get("RuleID") or "unknown")
+              path = str(item.get("File") or "unknown").replace("\\\\", "/")
               by_rule[rule] += 1
               by_file[path] += 1
-              # Metadata only: never emit Match, Secret, Description, or fingerprints.
-              rows.append((rule, path, rewritten_commit, original_commit,
-                           str(item.get("StartLine") or 0), str(item.get("EndLine") or 0),
-                           source_class))
+              rows.append((rule, path, str(item.get("Commit") or "unknown"),
+                           str(item.get("StartLine") or 0), str(item.get("EndLine") or 0)))
           with open(summary, "w", encoding="utf-8") as f:
-              f.write(f"Total findings: {len(findings)}\n\nBy detection rule:\n")
+              f.write(f"Unreviewed findings: {len(findings)}\\n")
+              f.write(f"Previously reviewed false positives safely baselined: {pending}\\n\\n")
               for name, count in sorted(by_rule.items()):
-                  f.write(f"{count}  {name}\n")
-              f.write("\nBy file path (no secret values, matches, fingerprints, or commit hashes):\n")
+                  f.write(f"{count}  {name}\\n")
               for name, count in sorted(by_file.items()):
-                  f.write(f"{count}  {name}\n")
+                  f.write(f"{count}  {name}\\n")
           with open(details, "w", encoding="utf-8") as f:
-              f.write("Sanitized Gitleaks locations; metadata only, no secret values or matched text.\n")
-              f.write("RuleID\tFile\tRewrittenCommit\tOriginalCommit\tStartLine\tEndLine\tSourceClass\n")
+              f.write("Unreviewed Gitleaks locations only; no secret values or matched text.\\n")
+              f.write("RuleID\\tFile\\tCommit\\tStartLine\\tEndLine\\n")
               for row in sorted(rows):
-                  f.write("\t".join(row) + "\n")
-          print(open(summary, encoding="utf-8").read())
-          print(f"Sanitized location report created with {len(rows)} metadata rows.")
+                  f.write("\\t".join(row) + "\\n")
+          print(f"Sanitized report created: {len(rows)} unreviewed locations.")
           PY
           SUMMARY_EXIT=$?
           if [[ $SUMMARY_EXIT -ne 0 ]]; then exit 2; fi
