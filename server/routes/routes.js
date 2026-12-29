@@ -78,7 +78,8 @@ router.get(
     const longitude = Number(req.query.longitude);
     const governorateId = typeof req.query.governorateId === 'string' ? req.query.governorateId : '';
     const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : '';
-    const result = findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId, cityId });
+    const neighborhoods = cityId ? await listGeoNeighborhoods(cityId, governorateId, { includeRouteInfo: false }) : [];
+    const result = findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId, cityId, neighborhoods });
     res.json({ ok: true, ...result });
   })
 );
