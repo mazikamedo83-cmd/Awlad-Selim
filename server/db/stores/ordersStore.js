@@ -394,7 +394,7 @@ export async function listOrders(authContext, filters = {}) {
         const routeIds = Array.from(repRouteScope.allowedRouteIds || []);
         if (routeIds.length === 0) return [];
         const routeParams = routeIds.map((rid) => {
-          params.push(rid);
+          params.push(String(rid));
           return `${params.length}`;
         });
         clauses.push(
