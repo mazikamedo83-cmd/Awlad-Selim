@@ -3165,15 +3165,13 @@ async function runSuiteB_PostgresPgMem() {
     assert.ok(migRes.log.details.warnings.length >= 1, 'Ambiguous duplicate phone should emit warning rather than cross-linking');
     assert.ok(migRes.log.details.backupFile && fs.existsSync(migRes.log.details.backupFile), 'Pre-migration immutable backup created');
 
-    // Test rollback cleanly restores JSON snapshot & clears PG target, then re-migrate clean Suite A dataset for Test 16
+    // Destructive rollback against a PostgreSQL target pool is intentionally disabled.
+    // Verify the guard rejects it and preserves the migrated rows; never clear the test database.
     const rbRes = await rollbackMigration(migRes.log.id, 'اختبار التراجع', pgPool);
-    assert.equal(rbRes.success, true);
-    const afterRbCount = Number((await pgPool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c);
-    assert.equal(afterRbCount, 0);
-
-    const cleanData = readJsonDatabase();
-    const reMig = await runDataMigration(cleanData, 'إعادة الترحيل للاختبار الحي', { targetPool: pgPool });
-    assert.equal(reMig.success, true, `Clean re-migration failed: ${reMig.error}`);
+    assert.equal(rbRes.success, false);
+    assert.equal(rbRes.code, 'POSTGRES_ROLLBACK_DISABLED');
+    const afterBlockedRollback = Number((await pgPool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c);
+    assert.ok(afterBlockedRollback > 0, 'Blocked PostgreSQL rollback must preserve all migrated user rows');
   });
 
   // Switch live runtime mode to PostgreSQL via injected pg-mem pool and run HTTP API checks!
