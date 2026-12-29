@@ -215,7 +215,7 @@ await test('Scenario 20: Representative settlement sends are serialized across P
   assert.ok(retryCheckAt > lockAt && retryCheckAt < snapshotAt, 'Recheck same-key retries after waiting for the representative lock');
   assert.ok(settlementStore.includes('pgSendLockClient.release(releaseError || undefined)'), 'A session whose lock cleanup fails must be discarded instead of returned to the pool');
   assert.match(settlementStore, /\['tejarty-rep-send-all', String\(actor\.id\)\]/);
-  assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(\)/);
+  assert.match(settlementStore, /finally \{[\s\S]*pgSendLockClient\.release\(releaseError \|\| undefined\)/);
 });
 
 await test('Scenario 21: Dispatch UUID collisions are rejected before applying operations and locked across workers', async () => {
