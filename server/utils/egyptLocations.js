@@ -545,7 +545,7 @@ export function findStaticNeighborhood(nbIdOrName, cityId = '') {
  * Finds the nearest coordinate-backed shiyakha centroid within the selected city.
  * This is an approximate suggestion, not a legal/admin boundary lookup.
  */
-export function findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId = '', cityId = '', maxDistanceKm = 5 } = {}) {
+export function findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId = '', cityId = '', maxDistanceKm = 5, neighborhoods = null } = {}) {
   const lat = Number(latitude);
   const lng = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)) {
@@ -568,7 +568,10 @@ export function findNearestNeighborhoodByCoordinates({ latitude, longitude, gove
   };
 
   let nearest = null;
-  for (const item of GEO_NEIGHBORHOODS) {
+  const candidates = Array.isArray(neighborhoods)
+    ? neighborhoods
+    : GEO_NEIGHBORHOODS;
+  for (const item of candidates) {
     if (item.cityId !== city.id || item.latitude == null || item.longitude == null || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) continue;
     const km = distanceKm(Number(item.latitude), Number(item.longitude));
     if (!nearest || km < nearest.distanceKm) nearest = { item, distanceKm: km };
@@ -581,7 +584,7 @@ export function findNearestNeighborhoodByCoordinates({ latitude, longitude, gove
 
   return {
     matched: true,
-    method: 'nearest_shiyakha_centroid',
+    method: nearest.item.isCustom ? 'nearest_custom_neighborhood_pin' : 'nearest_shiyakha_centroid',
     neighborhood: {
       id: nearest.item.id,
       name: nearest.item.name,
