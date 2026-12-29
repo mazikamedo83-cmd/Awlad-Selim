@@ -5100,13 +5100,10 @@ export async function initializeSchema(customPool = null, options = {}) {
         tblErr.failedTable = missingTables[0];
         throw tblErr;
       }
-      const retiredFound = ['advances_deductions', 'attendance', 'payrolls'].filter((t) => tableSet.has(t));
-      if (retiredFound.length > 0) {
-        const retErr = new Error(`تعارض في المخطط: الجداول الملغاة ما زالت موجودة (${retiredFound.join(', ')}).`);
-        retErr.code = 'DB_SCHEMA_RETIRED_TABLE_PRESENT';
-        retErr.failedTable = retiredFound[0];
-        throw retErr;
-      }
+      // Legacy HR tables may legitimately remain in upgraded databases.
+      // Their historical rows must be preserved; only fresh schemas are expected
+      // not to create these retired tables. Do not reject a valid upgrade because
+      // pre-existing payrolls/attendance/advances_deductions tables still exist.
       const colsRes = await currentPool.query(
         `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1`,
         [activeSchema]
