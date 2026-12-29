@@ -218,7 +218,7 @@ jobs:
               f.write("Unreviewed Gitleaks locations only; no secret values or matched text.\n")
               f.write("RuleID\tFile\tCommit\tStartLine\tEndLine\n")
               for row in sorted(rows):
-                  f.write("\\t".join(row) + "\\n")
+                  f.write("\t".join(row) + "\n")
           print(f"Sanitized report created: {len(rows)} unreviewed locations.")
           PY
           SUMMARY_EXIT=$?
