@@ -438,7 +438,11 @@ export async function resolveGeoSelectionIds({
       }
     }
     if (!cityRow && rawCity && govRow) {
-      cityRow = (await q.query(`SELECT id, governorate_id, name FROM geo_cities WHERE governorate_id = $1 AND name = $2 LIMIT 1`, [govRow.id, rawCity])).rows[0] || null;
+      const cityMatches = (await q.query(
+        `SELECT id, governorate_id, name FROM geo_cities WHERE governorate_id = $1 AND name = $2`,
+        [govRow.id, rawCity]
+      )).rows;
+      cityRow = cityMatches.length === 1 ? cityMatches[0] : null;
     }
 
     let nbRow = null;
@@ -455,7 +459,11 @@ export async function resolveGeoSelectionIds({
       }
     }
     if (!nbRow && rawNb && cityRow) {
-      nbRow = (await q.query(`SELECT id, city_id, governorate_id, name FROM geo_neighborhoods WHERE city_id = $1 AND name = $2 LIMIT 1`, [cityRow.id, rawNb])).rows[0] || null;
+      const neighborhoodMatches = (await q.query(
+        `SELECT id, city_id, governorate_id, name FROM geo_neighborhoods WHERE city_id = $1 AND name = $2`,
+        [cityRow.id, rawNb]
+      )).rows;
+      nbRow = neighborhoodMatches.length === 1 ? neighborhoodMatches[0] : null;
     }
 
     return {
