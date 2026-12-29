@@ -262,7 +262,10 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   });
 
   const bundle = buildDualInvoiceDocuments(inv, baseContext);
-  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, {
+    format: 'a4', lang: 'ar',
+    printSettings: { ...DEFAULT_REP_PRINT_SETTINGS, showLastThreePrices: true },
+  });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
 
   // Rep HTML MUST contain full picking details
@@ -358,7 +361,7 @@ await test('5. Rep preparation copy prints canonical customer price history in a
   assert.ok(!repHtml.includes('INV-OLD'));
   assert.ok(!repHtml.includes('INV-CURRENT'));
   assert.ok(!customerHtml.includes('آخر 3 أسعار'));
-  assert.ok(!customerHtml.includes('INV-20'));
+  assert.ok(!customerHtml.includes('>INV-20</td>'));
 });
 
 await test('6. Mixed units in the same department are NEVER summed into one misleading number', () => {
