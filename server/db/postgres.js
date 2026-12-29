@@ -2471,7 +2471,8 @@ export async function initializeSchema(customPool = null, options = {}) {
 
       // Product images are persisted under data/media/products via /api/products/:id/image?v=...; do not clear them on startup.
 
-      // Ensure v15 safe non-destructive archival & removal of retired employee HR systems (advances_deductions, attendance, payrolls, employees.basic_salary)
+      // Preserve legacy HR tables and employees.basic_salary in place. The audit copy is
+      // supplemental only: this migration must never drop historical business tables/columns.
       const retiredTablesRes = await txClient.query(
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = $1 AND table_name IN ('payrolls', 'attendance', 'advances_deductions')`,
@@ -2501,11 +2502,16 @@ export async function initializeSchema(customPool = null, options = {}) {
             )).rows || []
           : [];
 
+        const existingHrArchive = await txClient.query(
+          `SELECT id FROM audit_logs WHERE record_id = $1 AND module = 'الموظفون' LIMIT 1`,
+          ['schema-v15-hr-cleanup']
+        );
         if (
-          archivedPayrolls.length > 0 ||
-          archivedAdvances.length > 0 ||
-          archivedAttendance.length > 0 ||
-          archivedSalaries.length > 0
+          existingHrArchive.rows.length === 0 &&
+          (archivedPayrolls.length > 0 ||
+            archivedAdvances.length > 0 ||
+            archivedAttendance.length > 0 ||
+            archivedSalaries.length > 0)
         ) {
           const archiveId = `AUD_V15_HR_ARCHIVE_${Date.now().toString(36).toUpperCase()}`;
           await txClient.query(
@@ -2513,7 +2519,7 @@ export async function initializeSchema(customPool = null, options = {}) {
              VALUES ($1, NOW(), NULL, 'النظام (ترقية المخطط)', $2, 'الموظفون', 'schema-v15-hr-cleanup', $3::jsonb, $4)`,
             [
               archiveId,
-              'أرشفة وإزالة جداول الحضور والرواتب والسلف القديمة مع الحفاظ الكامل على الحركات المالية التاريخية والموظفين',
+              'نسخة أرشيفية إضافية من جداول الحضور والرواتب والسلف القديمة دون حذفها أو تعديلها',
               JSON.stringify({
                 payrollsCount: archivedPayrolls.length,
                 advancesDeductionsCount: archivedAdvances.length,
@@ -2524,24 +2530,12 @@ export async function initializeSchema(customPool = null, options = {}) {
                 attendance: archivedAttendance,
                 employeeSalaries: archivedSalaries,
               }),
-              `أرشفة v15: رواتب (${archivedPayrolls.length})، سلف/خصومات (${archivedAdvances.length})، حضور (${archivedAttendance.length})، رواتب أساسية (${archivedSalaries.length}). لم يتم تعديل أو حذف أي قيود في financial_transactions أو cashboxes أو order_advance_payments.`,
+              `نسخة أرشيفية v15: رواتب (${archivedPayrolls.length})، سلف/خصومات (${archivedAdvances.length})، حضور (${archivedAttendance.length})، رواتب أساسية (${archivedSalaries.length}). الجداول والعمود الأصلي محفوظة دون حذف.`,
             ]
           );
         }
-
-        // Drop in FK-safe order without touching financial_transactions, cashboxes, employees, or customer order_advance_payments
-        if (retiredTables.has('payrolls')) {
-          await txClient.query('DROP TABLE payrolls');
-        }
-        if (retiredTables.has('attendance')) {
-          await txClient.query('DROP TABLE attendance');
-        }
-        if (retiredTables.has('advances_deductions')) {
-          await txClient.query('DROP TABLE advances_deductions');
-        }
-        if (hasBasicSalaryCol) {
-          await txClient.query('ALTER TABLE employees DROP COLUMN basic_salary');
-        }
+        // Intentionally retain payrolls, attendance, advances_deductions and
+        // employees.basic_salary. Their historical rows remain available in place.
       }
 
       // Query existing tables and columns first so pg-mem and PostgreSQL skip already-applied v16/v17 DDL cleanly inside txClient
