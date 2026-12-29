@@ -5,17 +5,27 @@ import { isStrictPostgresMode } from './postgres.js';
 import { AppError } from '../utils/errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-  : path.join(__dirname, '..', 'data');
-const databaseFile = path.join(dataDir, 'database.json');
-const sessionsFile = path.join(dataDir, 'sessions.json');
-const auditLogsFile = path.join(dataDir, 'audit_logs.json');
-const idempotencyFile = path.join(dataDir, 'idempotency.json');
+let dataDir = '';
+let databaseFile = '';
+let sessionsFile = '';
+let auditLogsFile = '';
+let idempotencyFile = '';
 
-if (!isStrictPostgresMode()) {
-  fs.mkdirSync(dataDir, { recursive: true });
+export function refreshDataPathsFromEnv() {
+  const configuredDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
+  dataDir = configuredDir
+    ? path.resolve(configuredDir)
+    : path.join(__dirname, '..', 'data');
+  databaseFile = path.join(dataDir, 'database.json');
+  sessionsFile = path.join(dataDir, 'sessions.json');
+  auditLogsFile = path.join(dataDir, 'audit_logs.json');
+  idempotencyFile = path.join(dataDir, 'idempotency.json');
+  if (!isStrictPostgresMode()) fs.mkdirSync(dataDir, { recursive: true });
+  return { dataDir, databaseFile, sessionsFile, auditLogsFile, idempotencyFile };
 }
+
+// Initialize defaults for entry points that do not load an environment file.
+refreshDataPathsFromEnv();
 
 export function assertJsonLedgerAllowed(operation = 'json_ledger_access') {
   if (isStrictPostgresMode()) {
