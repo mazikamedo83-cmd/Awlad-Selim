@@ -1856,7 +1856,7 @@ export async function geocodeAddressViaServerApi(address: string): Promise<{
   city?: string;
   governorate?: string;
 }> {
-  return apiRequest(`/api/maps/geocode?address=${encodeURIComponent(address)}`, { skipAuth: true });
+  return apiRequest(`/api/maps/geocode?address=${encodeURIComponent(address)}`);
 }
 
 export async function fetchDispatchBatchDetails(batchId: string): Promise<{
