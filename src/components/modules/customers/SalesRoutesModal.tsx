@@ -738,6 +738,11 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                         setSelectedGovId(e.target.value);
                         setSelectedCityId('');
                         setSelectedNbIds([]);
+                        setEditingNeighborhoodId(null);
+                        setNewNbName('');
+                        setNewNbLatitude('');
+                        setNewNbLongitude('');
+                        setShowNeighborhoodMap(false);
                       }}
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs focus:border-[#001868] dark:focus:border-[#FFB800] focus:outline-none"
                     >
@@ -751,6 +756,11 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                       onChange={(e) => {
                         setSelectedCityId(e.target.value);
                         setSelectedNbIds([]);
+                        setEditingNeighborhoodId(null);
+                        setNewNbName('');
+                        setNewNbLatitude('');
+                        setNewNbLongitude('');
+                        setShowNeighborhoodMap(false);
                       }}
                       disabled={!selectedGovId}
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs focus:border-[#001868] dark:focus:border-[#FFB800] focus:outline-none disabled:opacity-50"
