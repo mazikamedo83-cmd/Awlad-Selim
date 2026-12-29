@@ -6,9 +6,10 @@ This is a deployment preparation guide for the Node.js API service only. It does
 
 - Repository: `mazikamedo83-cmd/Awlad-Selim`
 - Branch: `main`
-- Runtime: Node.js 22 LTS (confirm the platform-supported runtime before creating the service).
-- Build command: `npm install` (use the platform's supported lockfile/package-manager workflow if it detects one).
-- Start command: `npm start` (runs `node server/index.js`).
+- Runtime: Node.js 24 (the DockHosting build log supplied for this project used Node 24.24.0; confirm the selected runtime remains available on the plan).
+- Package manager: Bun 1.4.5, matching `packageManager` and `bun.lock` in the repository.
+- Build command: `bun install --frozen-lockfile --linker=hoisted && bun run build`.
+- Start command: `node server/index.js` (equivalent to the repository's `npm start` script).
 - Health-check path: `/api/health`
 - Bind address: `0.0.0.0`; the application reads the platform-provided `PORT`.
 
@@ -17,11 +18,12 @@ This is a deployment preparation guide for the Node.js API service only. It does
 Set these in the hosting dashboard's private environment/secrets settings, never in Git:
 
 - `NODE_ENV=production`
-- `TEJARTY_REQUIRE_POSTGRES=true`
-- `DATABASE_URL`: the private connection URL supplied by the attached PostgreSQL service.
+- Set exactly one database URL variable: `DATABASE_URL` or `PG_CONNECTION_STRING` (both are supported; use the private connection URL supplied by the attached PostgreSQL service).
+- Set one strict-mode variable: `TEJARTY_REQUIRE_POSTGRES=true` or `AWLAD_REQUIRE_POSTGRES=true` (both are supported).
 - `PGAPPNAME=TEJARTY STORE`
 - `PG_POOL_MAX=5`
-- `HOST=0.0.0.0`
+- `PG_SSL=true` only if required by the provider's PostgreSQL connection instructions; preserve certificate verification whenever the provider supports it.
+- `PORT` is injected by the platform; the server binds to `0.0.0.0` by default. Do not set a conflicting `API_PORT`.
 
 The platform must inject `PORT`. Do not hardcode a public port unless the platform explicitly requires it.
 
@@ -30,6 +32,17 @@ The platform must inject `PORT`. Do not hardcode a public port unless the platfo
 - Set `TRUSTED_PROXIES` only to the proxy-hop count or trusted-proxy value documented by DockHosting for this service. Do not guess it.
 - Set `ALLOWED_ORIGINS` only if a browser-based client origin must be explicitly allowed. Use exact HTTPS origins, comma-separated; do not use a wildcard with credentialed requests.
 - The API already exposes `/api/health`; it does not reveal credentials or database contents.
+
+## Optional first administrator bootstrap
+
+If you choose environment-based first-admin creation, configure all of these together in the private environment/secrets panel:
+
+- `ADMIN_INITIAL_USERNAME`
+- `ADMIN_INITIAL_PASSWORD`
+- `ADMIN_INITIAL_FULL_NAME` (optional; defaults to `المدير العام`)
+- `BOOTSTRAP_ADMIN_SECRET` (a strong, unique secret)
+
+The server attempts this only while the database has no users. Once an administrator exists, these variables do not replace or reset that account. Do not paste their values into chat, commit them, or include them in logs. If you prefer the first-run setup screen, leave all four unset.
 
 ## Persistent files and backups — deployment blocker until verified
 
