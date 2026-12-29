@@ -222,6 +222,16 @@ function resolveEnvPgPassword(allowPasswordless = false) {
   return normalizePgPassword(process.env.PGPASSWORD, { allowPasswordless });
 }
 
+function resolvePgPoolMax() {
+  const raw = String(process.env.PG_POOL_MAX || '').trim();
+  if (/^\\d+$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) return parsed;
+  }
+  // Keep hosted/production deployments lightweight; allow explicit dashboard override.
+  return process.env.NODE_ENV === 'production' ? 5 : 20;
+}
+
 function buildPoolConfigSignature(config) {
   if (!config || config.injected) return '';
   const secretMaterial = config.connectionString || config.password || '';
@@ -363,7 +373,7 @@ export function getPostgresConfig() {
           database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : 'tejarty_store',
           ssl,
           application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
-          max: 20,
+          max: resolvePgPoolMax(),
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: 5000,
           passwordValid: false,
@@ -385,7 +395,7 @@ export function getPostgresConfig() {
         database: parsedUrl.pathname ? parsedUrl.pathname.replace(/^\/+/, '') : undefined,
         ssl,
         application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
-        max: 20,
+        max: resolvePgPoolMax(),
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 5000,
         passwordValid: true,
@@ -421,7 +431,7 @@ export function getPostgresConfig() {
       database,
       ssl,
       application_name: process.env.PGAPPNAME || 'TEJARTY STORE',
-      max: 20,
+      max: resolvePgPoolMax(),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
       passwordValid: passCheck.valid,
