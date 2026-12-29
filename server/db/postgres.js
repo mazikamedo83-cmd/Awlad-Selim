@@ -4015,52 +4015,45 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
 
       // Idempotent seed of Egypt governorates, cities, and neighborhoods (preserves custom admin entries)
-      const govCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_governorates');
-      if (Number(govCountRes.rows[0]?.c || 0) < GEO_GOVERNORATES.length) {
-        for (const g of GEO_GOVERNORATES) {
-          await currentPool.query(
-            `INSERT INTO geo_governorates (id, code, name, sort_order, is_active) VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (id) DO NOTHING`,
-            [g.id, g.code, g.name, g.sortOrder]
-          );
-        }
+      // Always upsert missing source rows by stable ID. Count-based guards can skip
+      // valid catalog rows when a database contains custom/legacy entries.
+      for (const g of GEO_GOVERNORATES) {
+        await currentPool.query(
+          `INSERT INTO geo_governorates (id, code, name, sort_order, is_active) VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (id) DO NOTHING`,
+          [g.id, g.code, g.name, g.sortOrder]
+        );
       }
-      const cityCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_cities');
-      if (Number(cityCountRes.rows[0]?.c || 0) < GEO_CITIES.length) {
-        const batchSize = 50;
-        for (let i = 0; i < GEO_CITIES.length; i += batchSize) {
-          const chunk = GEO_CITIES.slice(i, i + batchSize);
-          const vals = [];
-          const placeholders = chunk
-            .map((c, idx) => {
-              const b = idx * 3;
-              vals.push(c.id, c.governorateId, c.name);
-              return `($${b + 1},$${b + 2},$${b + 3},TRUE)`;
-            })
-            .join(',');
-          await currentPool.query(
-            `INSERT INTO geo_cities (id, governorate_id, name, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
-            vals
-          );
-        }
+      const cityBatchSize = 50;
+      for (let i = 0; i < GEO_CITIES.length; i += cityBatchSize) {
+        const chunk = GEO_CITIES.slice(i, i + cityBatchSize);
+        const vals = [];
+        const placeholders = chunk
+          .map((c, idx) => {
+            const b = idx * 3;
+            vals.push(c.id, c.governorateId, c.name);
+            return `(${b + 1},${b + 2},${b + 3},TRUE)`;
+          })
+          .join(',');
+        await currentPool.query(
+          `INSERT INTO geo_cities (id, governorate_id, name, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
+          vals
+        );
       }
-      const nbCountRes = await currentPool.query('SELECT COUNT(*)::int AS c FROM geo_neighborhoods');
-      if (Number(nbCountRes.rows[0]?.c || 0) < GEO_NEIGHBORHOODS.length) {
-        const batchSize = 100;
-        for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += batchSize) {
-          const chunk = GEO_NEIGHBORHOODS.slice(i, i + batchSize);
-          const vals = [];
-          const placeholders = chunk
-            .map((n, idx) => {
-              const b = idx * 4;
-              vals.push(n.id, n.cityId, n.governorateId, n.name);
-              return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},FALSE,TRUE)`;
-            })
-            .join(',');
-          await currentPool.query(
-            `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
-            vals
-          );
-        }
+      const neighborhoodBatchSize = 100;
+      for (let i = 0; i < GEO_NEIGHBORHOODS.length; i += neighborhoodBatchSize) {
+        const chunk = GEO_NEIGHBORHOODS.slice(i, i + neighborhoodBatchSize);
+        const vals = [];
+        const placeholders = chunk
+          .map((n, idx) => {
+            const b = idx * 4;
+            vals.push(n.id, n.cityId, n.governorateId, n.name);
+            return `(${b + 1},${b + 2},${b + 3},${b + 4},FALSE,TRUE)`;
+          })
+          .join(',');
+        await currentPool.query(
+          `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active) VALUES ${placeholders} ON CONFLICT (id) DO NOTHING`,
+          vals
+        );
       }
 
       // Preserve existing customer route assignments cleanly without modifying addresses or financial records
