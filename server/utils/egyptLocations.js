@@ -446,3 +446,56 @@ export function findStaticNeighborhood(nbIdOrName, cityId = '') {
   if (byId && (!expectedCityId || byId.cityId === expectedCityId)) return byId;
   return GEO_NEIGHBORHOODS.find((n) => n.name === clean && (!expectedCityId || n.cityId === expectedCityId)) || null;
 }
+
+
+/**
+ * Finds the nearest coordinate-backed shiyakha centroid within the selected city.
+ * This is an approximate suggestion, not a legal/admin boundary lookup.
+ */
+export function findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId = '', cityId = '', maxDistanceKm = 5 } = {}) {
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)) {
+    return { matched: false, reason: 'INVALID_COORDINATES', neighborhood: null, distanceKm: null };
+  }
+  const cleanCityId = String(cityId || '').trim();
+  const cleanGovId = String(governorateId || '').trim();
+  if (!cleanCityId) return { matched: false, reason: 'CITY_REQUIRED', neighborhood: null, distanceKm: null };
+
+  const city = findStaticCity(cleanCityId, cleanGovId);
+  if (!city) return { matched: false, reason: 'CITY_NOT_FOUND', neighborhood: null, distanceKm: null };
+
+  const toRad = (value) => (value * Math.PI) / 180;
+  const distanceKm = (aLat, aLng) => {
+    const dLat = toRad(aLat - lat);
+    const dLng = toRad(aLng - lng);
+    const h = Math.sin(dLat / 2) ** 2
+      + Math.cos(toRad(lat)) * Math.cos(toRad(aLat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+  };
+
+  let nearest = null;
+  for (const item of GEO_NEIGHBORHOODS) {
+    if (item.cityId !== city.id || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) continue;
+    const km = distanceKm(Number(item.latitude), Number(item.longitude));
+    if (!nearest || km < nearest.distanceKm) nearest = { item, distanceKm: km };
+  }
+
+  if (!nearest) return { matched: false, reason: 'NO_COORDINATE_DATA', neighborhood: null, distanceKm: null };
+  if (nearest.distanceKm > maxDistanceKm) {
+    return { matched: false, reason: 'TOO_FAR_FROM_KNOWN_AREA', neighborhood: null, distanceKm: Number(nearest.distanceKm.toFixed(2)) };
+  }
+
+  return {
+    matched: true,
+    method: 'nearest_shiyakha_centroid',
+    neighborhood: {
+      id: nearest.item.id,
+      name: nearest.item.name,
+      cityId: nearest.item.cityId,
+      governorateId: nearest.item.governorateId,
+      source: nearest.item.source || 'curated',
+    },
+    distanceKm: Number(nearest.distanceKm.toFixed(2)),
+  };
+}
