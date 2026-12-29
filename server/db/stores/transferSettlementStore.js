@@ -1955,17 +1955,23 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
       }
 
       // Backstop the financial ledger linkage from the authoritative invoice link.
-      // Some invoice cash rows are created before the send-all snapshot is assembled.
+      // Read linked invoice IDs first, then update each cash row with a plain,
+      // parameterized equality predicate. This avoids relying on UPDATE ... IN
+      // (SELECT ...) behavior in lightweight PostgreSQL-compatible test pools.
       if (transferRow) {
-        await client.query(
-          `UPDATE financial_transactions
-           SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
-           WHERE related_doc_id IN (
-             SELECT id FROM invoices WHERE linked_rep_transfer_id = $1
-           )
-             AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
-          [transferRow.id, transferRow.request_number]
+        const linkedInvoices = await client.query(
+          `SELECT id FROM invoices WHERE linked_rep_transfer_id = $1`,
+          [transferRow.id]
         );
+        for (const linkedInvoice of linkedInvoices.rows || []) {
+          await client.query(
+            `UPDATE financial_transactions
+             SET linked_rep_transfer_id = $1, linked_rep_transfer_number = $2
+             WHERE related_doc_id = $3
+               AND (linked_rep_transfer_id IS NULL OR linked_rep_transfer_id = '')`,
+            [transferRow.id, transferRow.request_number, linkedInvoice.id]
+          );
+        }
       }
 
       // Settle cash from rep's personal custody cashbox directly to main cashbox ("الدرج")
