@@ -2108,6 +2108,20 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
             null,
             db
           );
+
+          // Apply the same canonical-ID consistency checks in JSON fallback
+          // as PostgreSQL mode; never recover a stale ID by display-name match.
+          if (
+            (governorateIdInput && geoResolvedJson.governorateId !== governorateIdInput) ||
+            (cityIdInput && geoResolvedJson.cityId !== cityIdInput) ||
+            (neighborhoodIdInput && geoResolvedJson.neighborhoodId !== neighborhoodIdInput)
+          ) {
+            throw new AppError(
+              400,
+              'بيانات الموقع الجغرافي غير متطابقة. حدّث المحافظة والمدينة والحي ثم حاول التسجيل مرة أخرى.',
+              'INVALID_GEO_SELECTION'
+            );
+          }
         }
 
         if (geoResolvedJson.neighborhoodId) {
