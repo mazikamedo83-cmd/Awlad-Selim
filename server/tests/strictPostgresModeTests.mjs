@@ -1027,6 +1027,14 @@ await saveAndRestoreEnv(async () => {
       assert.equal(archiveAudit.rows[0].old_values.attendanceCount, 1);
       assert.equal(archiveAudit.rows[0].old_values.employeesWithBasicSalaryCount, 1);
 
+      const repeatedUpgrade = await initializeSchema(legacyPool);
+      assert.equal(repeatedUpgrade.success, true, repeatedUpgrade.error);
+      const archiveCountAfterRepeat = await legacyPool.query(
+        `SELECT COUNT(*)::int AS cnt FROM audit_logs WHERE record_id = 'schema-v15-hr-cleanup'`
+      );
+      assert.equal(Number(archiveCountAfterRepeat.rows[0].cnt), 1, 'Repeated schema initialization must not duplicate the supplemental HR archive');
+      assert.equal((await legacyPool.query(`SELECT id FROM payrolls WHERE id = 'pay-1'`)).rows.length, 1);
+
       // 14c: Legacy JSON->PG migration via runDataMigration archives HR arrays without creating retired tables
       const migDb = newDb({ autoCreateForeignKeyIndices: true });
       const migPool = new (migDb.adapters.createPg().Pool)();
