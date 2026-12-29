@@ -1830,6 +1830,19 @@ async function runSuiteA_JsonLedgerHttp() {
       try {
         process.env.ALLOWED_ORIGINS = 'https://office.awladselim.com';
         process.env.NODE_ENV = 'production';
+
+        // DockHosting's internal readiness probe has no forwarded HTTPS header.
+        // Permit only the safe GET health endpoint; ordinary API traffic stays HTTPS-only.
+        const readinessProbe = await req(baseUrl, 'GET', '/api/health', {
+          headers: { 'X-Forwarded-For': '203.0.113.10' },
+        });
+        assert.equal(readinessProbe.status, 200);
+        const unencryptedApiRequest = await req(baseUrl, 'GET', '/api/auth/status', {
+          headers: { 'X-Forwarded-For': '203.0.113.10' },
+        });
+        assert.equal(unencryptedApiRequest.status, 403);
+        assert.equal(unencryptedApiRequest.json.code, 'HTTPS_REQUIRED');
+
         delete process.env.ALLOW_CLOUDFLARE_QUICK_TUNNEL;
         delete process.env.ALLOW_MOBILE_LAN_HTTP;
 
