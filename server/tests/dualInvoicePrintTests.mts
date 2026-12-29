@@ -351,7 +351,7 @@ await test('5. Rep preparation copy prints canonical customer price history in a
     grandTotal: 30,
   });
   const bundle = buildDualInvoiceDocuments(inv, { ...baseContext, lastThreePricesByProduct: priceHistory });
-  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, { ...settings, showLastThreePrices: true }, { format: 'a4', lang: 'ar' });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
   assert.ok(repHtml.includes('آخر 3 أسعار بيع فعلية'));
   assert.ok(repHtml.includes('INV-20'));
