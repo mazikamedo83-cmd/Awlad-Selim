@@ -101,14 +101,41 @@ jobs:
           by_rule = collections.Counter()
           by_file = collections.Counter()
           rows = []
+          # git-filter-repo changes commit IDs. Map each finding back to the
+          # original GitHub commit so reviewers can inspect the exact source
+          # without exposing any matched secret text.
+          commit_map = {}
+          try:
+              with open(".git/filter-repo/commit-map", encoding="utf-8") as mapping:
+                  next(mapping, None)
+                  for line in mapping:
+                      parts = line.split()
+                      if len(parts) == 2:
+                          original, rewritten = parts
+                          commit_map[rewritten] = original
+          except FileNotFoundError:
+              pass
           for item in findings:
               rule = str(item.get("RuleID") or "unknown")
               path = str(item.get("File") or "unknown").replace("\\", "/")
+              rewritten_commit = str(item.get("Commit") or "unknown")
+              original_commit = commit_map.get(rewritten_commit, "unmapped")
+              if "/tests/" in path or path.startswith("tests/"):
+                  source_class = "test-fixture-or-test-code"
+              elif "/assets/" in path and path.endswith(".js"):
+                  source_class = "compiled-asset"
+              elif path.endswith("sessions.json"):
+                  source_class = "historical-session-data"
+              elif path.startswith("src/") or path.startswith("server/"):
+                  source_class = "application-source"
+              else:
+                  source_class = "other"
               by_rule[rule] += 1
               by_file[path] += 1
-              # Metadata only: never emit Match, Secret, or Description.
-              rows.append((rule, path, str(item.get("Commit") or "unknown"),
-                           str(item.get("StartLine") or 0), str(item.get("EndLine") or 0)))
+              # Metadata only: never emit Match, Secret, Description, or fingerprints.
+              rows.append((rule, path, rewritten_commit, original_commit,
+                           str(item.get("StartLine") or 0), str(item.get("EndLine") or 0),
+                           source_class))
           with open(summary, "w", encoding="utf-8") as f:
               f.write(f"Total findings: {len(findings)}\n\nBy detection rule:\n")
               for name, count in sorted(by_rule.items()):
@@ -118,7 +145,7 @@ jobs:
                   f.write(f"{count}  {name}\n")
           with open(details, "w", encoding="utf-8") as f:
               f.write("Sanitized Gitleaks locations; metadata only, no secret values or matched text.\n")
-              f.write("RuleID\tFile\tCommit\tStartLine\tEndLine\n")
+              f.write("RuleID\tFile\tRewrittenCommit\tOriginalCommit\tStartLine\tEndLine\tSourceClass\n")
               for row in sorted(rows):
                   f.write("\t".join(row) + "\n")
           print(open(summary, encoding="utf-8").read())
