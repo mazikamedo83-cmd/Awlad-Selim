@@ -212,7 +212,7 @@ function resolveTrustProxySetting() {
   if (raw === '*') return false;
   if (/^\d+$/.test(raw)) {
     const hops = Number.parseInt(raw, 10);
-    return hops > 0 ? hops : false;
+    return hops >= 1 && hops <= 10 ? hops : false;
   }
   return false;
 }
