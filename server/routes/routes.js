@@ -16,7 +16,7 @@ import {
   moveNeighborhoodBetweenRoutes,
   rebindExistingCustomersByGeo,
 } from '../db/stores/routesStore.js';
-import { EGYPT_GOVERNORATES } from '../utils/egyptLocations.js';
+import { EGYPT_GOVERNORATES, findNearestNeighborhoodByCoordinates } from '../utils/egyptLocations.js';
 import {
   requireAuth,
   requireStaff,
@@ -67,6 +67,19 @@ router.get(
     // Public never leaks bound route IDs/names across all neighborhoods
     const neighborhoods = await listGeoNeighborhoods(cityId, govId, { includeRouteInfo: false });
     res.json({ ok: true, neighborhoods });
+  })
+);
+
+// Public nearest-area suggestion. It returns a neighborhood only, never route or representative details.
+router.get(
+  '/geo/nearest-neighborhood',
+  asyncHandler(async (req, res) => {
+    const latitude = Number(req.query.latitude);
+    const longitude = Number(req.query.longitude);
+    const governorateId = typeof req.query.governorateId === 'string' ? req.query.governorateId : '';
+    const cityId = typeof req.query.cityId === 'string' ? req.query.cityId : '';
+    const result = findNearestNeighborhoodByCoordinates({ latitude, longitude, governorateId, cityId });
+    res.json({ ok: true, ...result });
   })
 );
 
