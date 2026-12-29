@@ -205,8 +205,8 @@ export async function initializeServerRuntime() {
 }
 
 function resolveTrustProxySetting() {
-  const raw = String(process.env.TRUST_PROXY || '').trim().toLowerCase();
-  if (raw === 'true') return 1;
+  const raw = String(process.env.TRUST_PROXY || process.env.TRUSTED_PROXIES || '').trim().toLowerCase();
+  if (raw === 'true' || raw === '*') return true;
   if (/^\d+$/.test(raw)) {
     const hops = Number.parseInt(raw, 10);
     return hops > 0 ? hops : false;
