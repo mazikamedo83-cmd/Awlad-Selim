@@ -356,7 +356,7 @@ export function getPostgresConfig() {
     : ['verify-ca', 'verify-full'].includes(urlSslMode)
       ? {}
       : urlSslMode === 'require'
-        ? { rejectUnauthorized: false }
+        ? {}
         : false;
 
   if (rawConnStr !== undefined && rawConnStr !== null && String(rawConnStr).trim() !== '') {
