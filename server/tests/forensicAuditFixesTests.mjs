@@ -54,7 +54,7 @@ await test('1. GET /api/maps/config never exposes server-only GOOGLE_MAPS_API_KE
   }
 });
 
-await test('2. GET /api/maps/reverse-geocode enforces per-IP rate limit (429 after 60 requests)', async () => {
+await test('2. GET /api/maps/reverse-geocode requires an authenticated session before processing coordinates', async () => {
   resetMapsRateLimitForTests();
   const app = express();
   app.use('/api/maps', mapsRouter);
@@ -66,12 +66,12 @@ await test('2. GET /api/maps/reverse-geocode enforces per-IP rate limit (429 aft
   try {
     for (let i = 0; i < 60; i++) {
       const r = await fetch(`http://127.0.0.1:${port}/api/maps/reverse-geocode?lat=0&lng=0`);
-      assert.equal(r.status, 400);
+      assert.equal(r.status, 401);
     }
     const limited = await fetch(`http://127.0.0.1:${port}/api/maps/reverse-geocode?lat=0&lng=0`);
     const limitedBody = await limited.json();
-    assert.equal(limited.status, 429);
-    assert.equal(limitedBody.code, 'MAPS_RATE_LIMITED');
+    assert.equal(limited.status, 401);
+    assert.equal(limitedBody.code, 'UNAUTHORIZED');
   } finally {
     resetMapsRateLimitForTests();
     await new Promise((resolve) => server.close(resolve));
