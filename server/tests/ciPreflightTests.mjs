@@ -222,7 +222,7 @@ test('2. Missing build/installer.nsh causes hard FAIL with path, reason, and fix
     assert.equal(res.status, 1);
     assert.match(res.stdout, /\[FAIL\] \[windows\] Source file missing: build\/installer\.nsh/);
     assert.match(res.stdout, /fix:/i);
-    assert.match(res.stdout, /\[FAIL\] \[workflows\] Missing workflow-referenced files in \.github\/workflows\/ci\.yml — build\/installer\.nsh/);
+    assert.match(res.stdout, /\[FAIL\] \[workflows\] Missing workflow-referenced files in \.github\/workflows\/tejarty-test\.yml — build\/installer\.nsh/);
     assert.doesNotMatch(res.stdout, /\[WARN\].*installer\.nsh/);
   } finally {
     fs.rmSync(fx, { recursive: true, force: true });
@@ -252,7 +252,7 @@ test('4. Arbitrary-length PowerShell @(...) array catches missing 4th item', () 
     fs.writeFileSync(wfPath, wf, 'utf8');
     const res = runPreflight(fx);
     assert.equal(res.status, 1);
-    assert.match(res.stdout, /\[FAIL\] \[workflows\] Missing workflow-referenced files in \.github\/workflows\/ci\.yml — scripts\/missing-fourth-item\.mjs/);
+    assert.match(res.stdout, /\[FAIL\] \[workflows\] Missing workflow-referenced files in \.github\/workflows\/tejarty-test\.yml — scripts\/missing-fourth-item\.mjs/);
   } finally {
     fs.rmSync(fx, { recursive: true, force: true });
   }
