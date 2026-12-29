@@ -49,11 +49,18 @@ jobs:
       - name: Materialize every remote branch as a local rewrite ref
         shell: bash
         run: |
+          current_branch="$(git branch --show-current)"
           while IFS= read -r ref; do
             branch="${ref#refs/remotes/origin/}"
-            if [[ "$branch" != "HEAD" && -n "$branch" ]]; then
-              git branch "$branch" "$ref"
+            if [[ "$branch" == "HEAD" || -z "$branch" ]]; then
+              continue
             fi
+            # actions/checkout already creates the checked-out branch (normally main).
+            # Keep it in place; create/update all other local branch refs for filter-repo.
+            if [[ "$branch" == "$current_branch" ]]; then
+              continue
+            fi
+            git branch --force "$branch" "$ref"
           done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
 
       - name: Create pre-rewrite backup bundle
@@ -82,7 +89,8 @@ jobs:
         if: ${{ inputs.mode == 'rewrite' }}
         shell: bash
         run: |
-          printf '%s\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
+          # Google API keys commonly use AIza + 35 URL-safe characters (39 total).
+          printf '%s\\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
           git filter-repo --force --replace-text "$RUNNER_TEMP/tejarty-replacements.txt"
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
 
@@ -93,7 +101,7 @@ jobs:
           curl --fail --silent --show-error https://api.github.com/repos/gitleaks/gitleaks/releases/latest -o "$RUNNER_TEMP/gitleaks-release.json"
           GITLEAKS_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/gitleaks-release.json")"
           GITLEAKS_VERSION_NUM="$(echo "$GITLEAKS_VERSION" | sed 's/^v//')"
-          curl --fail --silent --show-error -L "https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_$GITLEAKS_VERSION_NUM_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error -L "https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION_NUM}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tar.gz"
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --exit-code 1 .
 
