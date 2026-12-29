@@ -46,6 +46,7 @@ import {
   fetchUnmappedAreasApi,
 } from '../../../services/api';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { CustomerLocationPickerModal, PickedCustomerLocation } from '../../common/CustomerLocationPickerModal';
 
 interface SalesRoutesModalProps {
   isOpen: boolean;
@@ -83,6 +84,7 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
   const [newNbName, setNewNbName] = useState('');
   const [newNbLatitude, setNewNbLatitude] = useState('');
   const [newNbLongitude, setNewNbLongitude] = useState('');
+  const [showNeighborhoodMap, setShowNeighborhoodMap] = useState(false);
   const [addingNb, setAddingNb] = useState(false);
 
   // Create/Edit route form
@@ -820,6 +822,13 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-[11px] focus:outline-none"
                           />
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowNeighborhoodMap(true)}
+                          className="px-3 py-1.5 rounded-lg border border-sky-600 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-50 dark:hover:bg-slate-700"
+                        >
+                          {t('تحديد النقطة على الخريطة', 'Pick point on map')}
+                        </button>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400">
                           {t('أدخل إحداثيات نقطة داخل الحي ليشارك في اقتراح أقرب حي عبر GPS. يجب إدخال الإحداثيين معًا؛ بدونها يظل الاختيار يدويًا.', 'Enter a point inside the area to enable GPS suggestions. Both coordinates are required; otherwise the area stays manual-only.')}
                         </p>
@@ -1321,5 +1330,19 @@ export const SalesRoutesModal: React.FC<SalesRoutesModalProps> = ({
         </div>
       </div>
     </div>
+      <CustomerLocationPickerModal
+        isOpen={showNeighborhoodMap}
+        onClose={() => setShowNeighborhoodMap(false)}
+        initialLat={newNbLatitude.trim() ? Number(newNbLatitude) : undefined}
+        initialLng={newNbLongitude.trim() ? Number(newNbLongitude) : undefined}
+        initialCity={cities.find((item) => item.id === selectedCityId)?.name}
+        initialGovernorate={governorates.find((item) => item.id === selectedGovId)?.name}
+        title={t('تحديد موقع الحي الجديد', 'Pin the new neighborhood')}
+        onConfirm={(picked: PickedCustomerLocation) => {
+          setNewNbLatitude(String(picked.latitude));
+          setNewNbLongitude(String(picked.longitude));
+          setShowNeighborhoodMap(false);
+        }}
+      />
   );
 };
