@@ -28,6 +28,42 @@ function stableGeoId(prefix, ...parts) {
  * administrators can still add locally verified custom neighborhoods.
  */
 const CITY_NEIGHBORHOODS_SEED = {
+  'الشرقية::قسم اول الزقازيق': [
+    // Locally used areas listed for Zagazig First District in the governorate's
+    // published district classifications. These are selectable route areas;
+    // no centroid is fabricated for street/neighborhood labels without source coordinates.
+    'القومية',
+    'حي الزهور',
+    'الزهور',
+    'فلل الجامعة',
+    'المستشارين',
+    'الغشام شرق',
+    'الغشام غرب',
+    'تقسيم المعلمين',
+    'تقسيم الإدارة المحلية بالزند',
+    'المساكن التعاونية',
+    'شارع سعد زغلول',
+    'شارع الجلاء',
+    'شارع طلعت حرب',
+    'الصاغة',
+    'شارع طلبة عويضة',
+    'طريق الرملية',
+    'شارع العشرين',
+    'حي السلام',
+  ],
+  'الشرقية::قسم ثان الزقازيق': [
+    // Local street/area labels documented within Zagazig Second District.
+    // They remain non-coordinate-backed and therefore require manual selection.
+    'شارع وادي النيل',
+    'وادي النيل',
+    'شارع فاروق',
+    'شارع ترعة المسلمية',
+    'شارع عز الدين حافظ',
+    'شارع المعهد الديني',
+    'طريق موقف المنصورة',
+    'شارع التجنيد',
+    'تقسيم الحناوي',
+  ],
   'الشرقية::الزقازيق': [
     // Main neighborhoods and locally used area names across both city districts.
     'القومية',
