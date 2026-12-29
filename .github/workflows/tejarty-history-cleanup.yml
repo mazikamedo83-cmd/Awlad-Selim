@@ -1,0 +1,101 @@
+name: TEJARTY - Secure Git History Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit_only verifies without changing GitHub; rewrite performs the approved history cleanup."
+        required: true
+        type: choice
+        options: [audit_only, rewrite]
+        default: audit_only
+      confirm:
+        description: "For rewrite only, enter exactly REWRITE_ALL_GIT_HISTORY"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tejarty-history-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Back up, scrub Google API keys, verify, and optionally force-push refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Require explicit destructive-operation confirmation
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [[ "$MODE" == "rewrite" && "$CONFIRM" != "REWRITE_ALL_GIT_HISTORY" ]]; then
+            echo "::error::Rewrite blocked. Exact confirmation string was not supplied."
+            exit 1
+          fi
+
+      - name: Checkout all branches and tags
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Create pre-rewrite backup bundle
+        shell: bash
+        run: |
+          git bundle create "$RUNNER_TEMP/tejarty-pre-rewrite.bundle" --all
+          test -s "$RUNNER_TEMP/tejarty-pre-rewrite.bundle"
+          sha256sum "$RUNNER_TEMP/tejarty-pre-rewrite.bundle" | tee "$RUNNER_TEMP/tejarty-pre-rewrite.bundle.sha256"
+
+      - name: Upload recoverable Git history backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: tejarty-git-history-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/tejarty-pre-rewrite.bundle
+            ${{ runner.temp }}/tejarty-pre-rewrite.bundle.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Install git-filter-repo
+        run: |
+          python3 -m pip install --user git-filter-repo
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Rewrite fetched history to redact Google API key-shaped values
+        if: ${{ inputs.mode == 'rewrite' }}
+        shell: bash
+        run: |
+          printf '%s\n' 'regex:AIza[0-9A-Za-z_-]{35}==>[REDACTED_GOOGLE_API_KEY]' > "$RUNNER_TEMP/tejarty-replacements.txt"
+          git filter-repo --force --replace-text "$RUNNER_TEMP/tejarty-replacements.txt"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+
+      - name: Verify rewritten history has no detectable secrets
+        if: ${{ inputs.mode == 'rewrite' }}
+        shell: bash
+        run: |
+          curl --fail --silent --show-error https://api.github.com/repos/gitleaks/gitleaks/releases/latest -o "$RUNNER_TEMP/gitleaks-release.json"
+          GITLEAKS_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RUNNER_TEMP/gitleaks-release.json")"
+          GITLEAKS_VERSION_NUM="$(echo "$GITLEAKS_VERSION" | sed 's/^v//')"
+          curl --fail --silent --show-error -L "https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_$GITLEAKS_VERSION_NUM_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --exit-code 1 .
+
+      - name: Force-push cleaned branches and tags
+        if: ${{ inputs.mode == 'rewrite' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push --force origin 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
+
+      - name: Report safe audit-only result
+        if: ${{ inputs.mode == 'audit_only' }}
+        run: |
+          echo "Audit-only mode completed. A pre-operation Git bundle was uploaded. No refs were rewritten and nothing was pushed."
