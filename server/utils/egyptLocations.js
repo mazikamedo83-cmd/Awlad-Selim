@@ -476,7 +476,7 @@ export function findNearestNeighborhoodByCoordinates({ latitude, longitude, gove
 
   let nearest = null;
   for (const item of GEO_NEIGHBORHOODS) {
-    if (item.cityId !== city.id || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) continue;
+    if (item.cityId !== city.id || item.latitude == null || item.longitude == null || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) continue;
     const km = distanceKm(Number(item.latitude), Number(item.longitude));
     if (!nearest || km < nearest.distanceKm) nearest = { item, distanceKm: km };
   }
