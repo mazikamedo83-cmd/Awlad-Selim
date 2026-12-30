@@ -443,6 +443,7 @@ function registerIpcHandlers() {
       electronInternalBootstrapToken = readDesktopBootstrapTokenFile({ paths: programDataPaths }) || '';
     }
     const baseUrl =
+      (desktopState.remoteClient && desktopState.remoteServerUrl) ||
       (activeMainOriginUrl && activeMainOriginUrl.replace(/\/+$/, '')) ||
       `http://127.0.0.1:${desktopState.port || 3000}`;
     const headers = {
@@ -1460,6 +1461,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       desktopState.distDir = distDir;
       desktopState.uiEntry = distIndexPath;
       desktopState.remoteClient = true;
+      desktopState.remoteServerUrl = startupPlan.remoteServerUrl;
       desktopState.attachedToService = false;
       desktopState.offlineMode = false;
       desktopState.port = 0;
