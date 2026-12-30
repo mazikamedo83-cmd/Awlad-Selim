@@ -361,8 +361,20 @@ function resolveWindowsPackagedStartupPlan({
   hasRuntimeEnv = false,
   hasInstallManifest = false,
   hasExplicitPgConfig = false,
+  remoteServerUrl = '',
 } = {}) {
   const payload = existingHealth?.payload || null;
+  const remoteUrl = String(remoteServerUrl || '').trim();
+  if (isPackaged && platform === 'win32' && remoteUrl) {
+    try {
+      const parsedRemoteUrl = new URL(remoteUrl);
+      if (parsedRemoteUrl.protocol === 'https:' && !parsedRemoteUrl.username && !parsedRemoteUrl.password) {
+        return { action: 'remote_client', reason: 'central_remote_client', remoteServerUrl: parsedRemoteUrl.origin };
+      }
+    } catch {
+      // Ignore invalid remote URL and preserve the existing local startup decision.
+    }
+  }
   const isKnownService =
     payload?.service === 'TEJARTY STORE Enterprise Server' ||
     payload?.service === 'AWLAD SELIM Enterprise Server';
