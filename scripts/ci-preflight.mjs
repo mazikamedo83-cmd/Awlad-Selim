@@ -228,11 +228,10 @@ if (runTarget('windows')) {
     }
 
     const requiredMarkers = [
-      '--smart-setup --installer',
+      'central DockHosting API',
       'TEJARTY STORE.exe',
       'TEJARTY_STORE_Central_Server',
       'AWLAD_SELIM_Central_Server',
-      'TEJARTY STORE Central Server (TCP 3000)',
     ];
     for (const marker of requiredMarkers) {
       if (nsh.includes(marker)) pass(cat, `NSIS marker present: ${marker}`);
