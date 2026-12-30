@@ -37,6 +37,7 @@ const {
   exportProductMediaBundle,
   restoreProductMediaBundle,
 } = await import('../utils/productMedia.js');
+const { resolveMarketingImageInput, exportMarketingMediaBundle, restoreMarketingMediaBundle, findStoredMarketingMediaFile } = await import('../utils/marketingMedia.js');
 const {
   verifyDownloadedPgInstaller,
   verifyPeExecutableHeader,
@@ -709,6 +710,33 @@ try {
     assert.equal(legacyRestore.ok, true);
     assert.equal(legacyRestore.mediaRestore.compatibleLegacyBackup, true);
     assert.ok(legacyRestore.mediaRestore.missingCount >= 1, 'Legacy restore without media files must report missing local images');
+
+    // Marketing collection, offer, and banner images must be included independently in full backups.
+    const collectionImage = resolveMarketingImageInput(ONE_BY_ONE_PNG_DATA_URL, { scope: 'col', entityKey: 'TEST-COL' });
+    const offerImage = resolveMarketingImageInput(ONE_BY_ONE_PNG_DATA_URL, { scope: 'offer', entityKey: 'TEST-OFFER' });
+    const bannerImage = resolveMarketingImageInput(ONE_BY_ONE_PNG_DATA_URL, { scope: 'banner', entityKey: 'TEST-BANNER' });
+    const marketingState = {
+      collections: [{ id: 'TEST-COL', imageUrl: collectionImage }],
+      offers: [{ id: 'TEST-OFFER', images: [{ imageUrl: offerImage }] }],
+      banners: [{ id: 'TEST-BANNER', imageUrl: bannerImage }],
+    };
+    const marketingBundle = exportMarketingMediaBundle(marketingState);
+    assert.equal(marketingBundle.items.length, 3, 'Collection, offer, and banner media should be independently captured');
+    const marketingFileNames = marketingBundle.items.map((item) => item.fileName);
+    for (const fileName of marketingFileNames) fs.unlinkSync(findStoredMarketingMediaFile(fileName).filePath);
+    const marketingRestore = restoreMarketingMediaBundle(marketingBundle);
+    assert.equal(marketingRestore.restoredCount, 3);
+    for (const fileName of marketingFileNames) assert.ok(findStoredMarketingMediaFile(fileName), 'Marketing media should be restored');
+
+    const unsafeMarketing = restoreMarketingMediaBundle({ items: [{
+      fileName: '../../outside.png',
+      ext: 'png',
+      sizeBytes: ONE_BY_ONE_PNG_BUFFER.length,
+      sha256: crypto.createHash('sha256').update(ONE_BY_ONE_PNG_BUFFER).digest('hex'),
+      base64: ONE_BY_ONE_PNG_BUFFER.toString('base64'),
+    }] });
+    assert.equal(unsafeMarketing.rejectedUnsafePathCount, 1, 'Marketing bundle must reject path traversal');
+    assert.equal(restoreMarketingMediaBundle(undefined).compatibleLegacyBackup, true, 'Old backups without marketing media remain supported');
 
     // Clean up extra test images
     assert.ok(imgUrl1 && imgUrl2 && imgUrl3);
