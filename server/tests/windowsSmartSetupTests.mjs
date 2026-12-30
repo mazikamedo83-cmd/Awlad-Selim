@@ -1318,7 +1318,26 @@ try {
   assert.equal(hasExplicitPgCredentials({ env: { DATABASE_URL: 'postgresql://u:secret@127.0.0.1:5432/awlad_selim' } }), true);
   console.log('  [PASS] 24. hasExplicitPgCredentials strictly requires password alongside PGHOST/DATABASE_URL');
 
-  // 25. Translation of SCRAM client-password error & runDatabaseMigrations / testPgCredentialsConnection safety guards
+  // 25. Packaged Windows remote-client mode selects the central HTTPS API without local service startup.
+  const remotePlan = resolveWindowsPackagedStartupPlan({
+    isPackaged: true, platform: 'win32',
+    remoteServerUrl: 'https://tejarty-store.dockhosting.cloud/path-is-ignored',
+    existingHealth: null, hasCredentialsVault: false, hasRuntimeEnv: false,
+    hasInstallManifest: false, hasExplicitPgConfig: false,
+  });
+  assert.equal(remotePlan.action, 'remote_client');
+  assert.equal(remotePlan.remoteServerUrl, 'https://tejarty-store.dockhosting.cloud');
+  const localOverridePlan = resolveWindowsPackagedStartupPlan({
+    isPackaged: true, platform: 'win32', remoteServerUrl: '', hasInstallManifest: true,
+  });
+  assert.equal(localOverridePlan.action, 'service_stopped_needs_admin');
+  const unsafeRemotePlan = resolveWindowsPackagedStartupPlan({
+    isPackaged: true, platform: 'win32', remoteServerUrl: 'http://insecure.example',
+  });
+  assert.equal(unsafeRemotePlan.action, 'open_smart_setup');
+  console.log('  [PASS] 25. Windows remote-client HTTPS routing, safe fallback, and local override verified');
+
+  // 26. Translation of SCRAM client-password error & runDatabaseMigrations / testPgCredentialsConnection safety guards
   await withIsolatedPgEnv(async () => {
     setInjectedPool({
       async connect() {
