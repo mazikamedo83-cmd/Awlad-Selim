@@ -631,6 +631,7 @@ try {
     // Export full backup -> must include productMedia with valid SHA-256
     const backup = await exportFullBackup(adminUser);
     assert.ok(backup.productMedia && Array.isArray(backup.productMedia.items), 'exportFullBackup must include productMedia bundle');
+    assert.ok(backup.marketingMedia && Array.isArray(backup.marketingMedia.items), 'exportFullBackup must include marketingMedia bundle');
     const backedUpProdItem = backup.productMedia.items.find((i) => i.productId === createdProdId);
     assert.ok(backedUpProdItem && /^[a-f0-9]{64}$/.test(backedUpProdItem.sha256));
 
