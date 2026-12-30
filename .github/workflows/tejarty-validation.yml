@@ -45,6 +45,11 @@ jobs:
           test -f dist/tejarty-store-logo.png
           test ! -e dist/product-images
           test ! -e dist/assets/aistudio
+      - name: Generate Windows icon assets required by cross-platform audit tests
+        run: |
+          bun run electron:icons
+          test -s build/icon.ico
+          test -s build/icon.png
       - name: Complete server, client, sync and regression suites
         run: node scripts/run-all-server-tests.mjs
       - name: Upload web build evidence
