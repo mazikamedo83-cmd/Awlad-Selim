@@ -400,9 +400,11 @@ try {
   assert.ok(nshSrc.includes('!macro preInit'), 'build/installer.nsh must define !macro preInit');
   assert.ok(nshSrc.includes('!macro customInstall'), 'build/installer.nsh must define !macro customInstall');
   assert.ok(nshSrc.includes('!macro customUnInstall'), 'build/installer.nsh must define !macro customUnInstall');
-  assert.ok(nshSrc.includes('--smart-setup'));
-  assert.ok(nshSrc.includes('TEJARTY_STORE_Central_Server'));
-  assert.ok(nshSrc.includes('TEJARTY STORE Central Server (TCP 3000)'));
+  assert.ok(nshSrc.includes('central DockHosting API'), 'Windows installer must identify this release as a DockHosting cloud client');
+  assert.ok(!nshSrc.includes('--smart-setup'), 'Cloud-client installer must not launch the local PostgreSQL Smart Setup wizard');
+  assert.ok(nshSrc.includes('TEJARTY_STORE_Central_Server'), 'Installer must clean up only legacy app-owned local-server tasks');
+  assert.ok(nshSrc.includes('TEJARTY STORE Central Server (TCP 3000)'), 'Installer must remove the legacy app-owned LAN firewall rule');
+  assert.ok(!/firewall add rule/i.test(nshSrc), 'Cloud-client installer must not open a local backend firewall port');
   assert.equal(/\$COMMONAPPDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $COMMONAPPDATA (warning 6000)');
   assert.equal(/\$PROGRAMDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $PROGRAMDATA (warning 6000)');
   assert.equal(/\$COMMONPROGRAMDATA\b/i.test(nshSrc), false, 'NSIS 3.04 bundled by electron-builder MUST NOT use unsupported constant $COMMONPROGRAMDATA (warning 6000)');
