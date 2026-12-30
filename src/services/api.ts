@@ -758,24 +758,44 @@ export function saveStoredTokens(tokens: StoredTokens | null): void {
 
 export function getConfiguredApiBaseUrl(): string {
   const nativeCap = isNativeCapacitor();
+  const envBase = (import.meta as any).env?.VITE_API_BASE_URL;
+  const normalizedEnv =
+    typeof envBase === 'string' && envBase.trim()
+      ? normalizeServerUrl(envBase)
+      : '';
+
+  let normalizedCustom = '';
   try {
     const custom = localStorage.getItem(SERVER_URL_KEY)?.trim() || '';
-    if (custom) {
-      const normalized = normalizeServerUrl(custom);
-      if (!nativeCap || !isLoopbackServerHost(normalized)) {
-        return normalized;
-      }
-    }
+    if (custom) normalizedCustom = normalizeServerUrl(custom);
   } catch {
     // ignore
   }
-  const envBase = (import.meta as any).env?.VITE_API_BASE_URL;
-  if (typeof envBase === 'string' && envBase.trim()) {
-    const normalizedEnv = normalizeServerUrl(envBase);
-    if (!nativeCap || !isLoopbackServerHost(normalizedEnv)) {
-      return normalizedEnv;
-    }
+
+  // A native build deployed for the cloud must not keep using a previously paired
+  // private LAN address (for example 172.16/12 or 192.168/16). That address only
+  // works on the original Wi-Fi and masks the public HTTPS API baked into the build.
+  // Keep explicitly configured public endpoints, but prefer the deployment endpoint
+  // over stale private/loopback values on Android.
+  if (
+    nativeCap &&
+    normalizedEnv &&
+    /^https:\/\//i.test(normalizedEnv) &&
+    !isLocalOrIpHost(normalizedEnv) &&
+    normalizedCustom &&
+    isLocalOrIpHost(normalizedCustom)
+  ) {
+    return normalizedEnv;
   }
+
+  if (normalizedCustom && (!nativeCap || !isLoopbackServerHost(normalizedCustom))) {
+    return normalizedCustom;
+  }
+
+  if (normalizedEnv && (!nativeCap || !isLoopbackServerHost(normalizedEnv))) {
+    return normalizedEnv;
+  }
+
   // Inside native Capacitor shell there is no same-origin Express backend on capacitor://localhost
   if (nativeCap) {
     return '';
