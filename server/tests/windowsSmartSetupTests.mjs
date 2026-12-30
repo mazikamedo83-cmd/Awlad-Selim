@@ -1151,6 +1151,8 @@ try {
   assert.ok(mainSrc.includes('readRuntimePortOnly'), 'electron/main.cjs must read only PORT before explicit PG check');
   assert.ok(mainSrc.includes('hasExternalProcessPgEnv'), 'electron/main.cjs must capture external PG env before loading runtime.env');
   assert.ok(mainSrc.includes('promptPostgresRecoveryDialog'), 'electron/main.cjs must offer interactive Smart Setup / Retry recovery on PG failures');
+  assert.ok(mainSrc.includes('TEJARTY_ALLOW_LOCAL_SERVER'), 'Packaged Windows must require explicit opt-in before local-server mode can override DockHosting');
+  assert.ok(mainSrc.includes('https://tejarty-store.dockhosting.cloud'), 'Packaged Windows cloud-client default must target the configured DockHosting API');
   const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
   assert.ok(serviceHostSrc.includes('ensureLocalPostgresRunning'), 'electron/serviceHost.cjs must attempt starting local PG Windows service before timing out');
   console.log('  [PASS] 18. PostgreSQL discovery helpers, auto.conf override, BOM/noise PS JSON parsing, and startup recovery wiring verified');
