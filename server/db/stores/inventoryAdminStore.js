@@ -289,6 +289,8 @@ const MAX_INT4_MS = 2147483647;
 import { recordAuditLog, listAuditLogs, revokeAllUserSessions } from './authStore.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
 import { exportProductMediaBundle, restoreProductMediaBundle } from '../../utils/productMedia.js';
+import { exportMarketingMediaBundle, restoreMarketingMediaBundle } from '../../utils/marketingMedia.js';
+import { getAdminMarketingSnapshot } from './marketingStore.js';
 import {
   listCustomers,
   listProductGroups,
@@ -9609,6 +9611,7 @@ export async function exportFullBackup(actor) {
     const uRes = await pool.query('SELECT * FROM users ORDER BY created_at ASC');
     full.users = uRes.rows.map(mapPgUserRow);
     full.productMedia = exportProductMediaBundle(full.products || []);
+    full.marketingMedia = exportMarketingMediaBundle(await getAdminMarketingSnapshot());
     full.exportedAt = nowIso();
     full.version = '3.0.0';
     return full;
@@ -9618,6 +9621,7 @@ export async function exportFullBackup(actor) {
     ...db,
     auditLogs: await listAuditLogs(2000),
     productMedia: exportProductMediaBundle(db.products || []),
+    marketingMedia: exportMarketingMediaBundle(db),
     exportedAt: nowIso(),
     version: '3.0.0',
   };
@@ -9643,8 +9647,9 @@ export async function restoreFullBackup(backupData, actor) {
       throw new AppError(500, `فشل استعادة النسخة الاحتياطية: ${res.error}`, 'RESTORE_FAILED');
     }
     const mediaRestore = restoreProductMediaBundle(backupData.productMedia, backupData.products || []);
+    const marketingMediaRestore = restoreMarketingMediaBundle(backupData.marketingMedia);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'استعادة نسخة احتياطية كاملة في PostgreSQL', module: 'النسخ الاحتياطي' });
-    return { ok: true, safetyBackup: safetyFile, log: res.log, mediaRestore };
+    return { ok: true, safetyBackup: safetyFile, log: res.log, mediaRestore, marketingMediaRestore };
   }
 
   let restoredProducts = [];
@@ -9658,8 +9663,9 @@ export async function restoreFullBackup(backupData, actor) {
     commit();
   });
   const mediaRestore = restoreProductMediaBundle(backupData.productMedia, restoredProducts);
+  const marketingMediaRestore = restoreMarketingMediaBundle(backupData.marketingMedia);
   await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'استعادة نسخة احتياطية كاملة', module: 'النسخ الاحتياطي' });
-  return { ok: true, safetyBackup: safetyFile, mediaRestore };
+  return { ok: true, safetyBackup: safetyFile, mediaRestore, marketingMediaRestore };
 }
 
 // ==============================================================================
