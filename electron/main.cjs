@@ -346,12 +346,18 @@ const MIME_TYPES_BY_EXT = {
   '.ico': 'image/x-icon',
 };
 
-function startOfflineUiShell(distDir) {
+function startOfflineUiShell(distDir, { remoteApiBaseUrl = '' } = {}) {
+  const remoteBase = String(remoteApiBaseUrl || '').trim().replace(/\/+$/, '');
+  if (remoteBase) {
+    let parsed;
+    try { parsed = new URL(remoteBase); } catch { throw new Error('Invalid remote API URL'); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('Remote Windows client requires a valid HTTPS API URL');
+  }
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const urlPath = decodeURIComponent(String((req.url || '/').split('?')[0] || '/'));
-      if (urlPath.startsWith('/api/')) {
-        // Central server is offline; abort /api/* immediately so client network layer triggers local SQLite Offline Mode
+      if (urlPath.startsWith('/api/') && !remoteBase) {
+        // Offline-only shell aborts API requests so the existing SQLite fallback is used.
         req.socket.destroy();
         return;
       }
@@ -369,6 +375,12 @@ function startOfflineUiShell(distDir) {
       res.setHeader('Content-Type', MIME_TYPES_BY_EXT[ext] || 'application/octet-stream');
       if (ext === '.html') {
         res.setHeader('Cache-Control', 'no-store');
+      }
+      if (ext === '.html' && remoteBase) {
+        const html = fs.readFileSync(fullPath, 'utf8');
+        const bootstrap = `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});}catch(e){}</script>`;
+        res.end(html.includes('</head>') ? html.replace('</head>', `${bootstrap}</head>`) : `${bootstrap}${html}`);
+        return;
       }
       fs.createReadStream(fullPath).pipe(res);
     });
@@ -1432,7 +1444,34 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       hasRuntimeEnv: fs.existsSync(programDataPaths.runtimeEnvPath),
       hasInstallManifest: fs.existsSync(programDataPaths.installManifestPath),
       hasExplicitPgConfig: hasExplicitPgEnvOrFile(prepResult.envFilePath, hasExternalProcessPgEnv),
+      remoteServerUrl: process.env.TEJARTY_WINDOWS_MODE === 'local_server'
+        ? ''
+        : (process.env.TEJARTY_REMOTE_SERVER_URL || 'https://tejarty-store.dockhosting.cloud'),
     });
+
+    if (startupPlan.action === 'remote_client') {
+      const distDir = path.join(appRoot, 'dist');
+      const distIndexPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(distIndexPath)) {
+        dialog.showErrorBox('ملفات الواجهة مفقودة - تجارتي ستور', `تعذر العثور على ملف الواجهة: ${distIndexPath}`);
+        app.exit(1);
+        return;
+      }
+      desktopState.distDir = distDir;
+      desktopState.uiEntry = distIndexPath;
+      desktopState.remoteClient = true;
+      desktopState.attachedToService = false;
+      desktopState.offlineMode = false;
+      desktopState.port = 0;
+      const shellSrv = await startOfflineUiShell(distDir, { remoteApiBaseUrl: startupPlan.remoteServerUrl });
+      offlineUiServer = shellSrv.server;
+      startUrl = shellSrv.localUrl;
+      activeMainOriginUrl = startUrl;
+      registerIpcHandlers();
+      buildApplicationMenu();
+      await createMainWindow(startUrl, appRoot, { isFreshDatabase: false });
+      return;
+    }
 
     if (startupPlan.action === 'service_db_unavailable') {
       await promptPostgresRecoveryDialog({
