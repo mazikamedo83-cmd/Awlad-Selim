@@ -252,6 +252,7 @@ jobs:
     name: Android Debug APK & Application ID Verification
     env:
       VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+      VITE_API_BASE_URL: https://tejarty-store.dockhosting.cloud
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -398,6 +399,7 @@ jobs:
     name: Signed Android Production APK & AAB
     env:
       VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+      VITE_API_BASE_URL: https://tejarty-store.dockhosting.cloud
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH' }}
     needs: [release_guard]
     runs-on: ubuntu-latest
