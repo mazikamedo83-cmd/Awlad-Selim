@@ -425,6 +425,12 @@ const MainAppContent: React.FC = () => {
       runReconnect(false).catch(() => {});
     });
 
+    // Verify the configured central endpoint as soon as the app opens.
+    // This is connection-only: business queues remain manual Send/Receive.
+    if (isNativeCapacitor() && hasConfiguredServerUrl()) {
+      runReconnect(true).catch(() => {});
+    }
+
     const retryTimer =
       networkStatus === 'disconnected'
         ? window.setInterval(() => {
