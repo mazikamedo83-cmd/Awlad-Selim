@@ -1704,7 +1704,7 @@ async function promptPostgresRecoveryDialog({
     title,
     message: title,
     detail: canLaunchOfflineMode
-      ? `${detail}\n\nملاحظة: توجد نسخة محفوظة محليًا في SQLite، ويمكنك الضغط على "العمل محليًا دون اتصال (Offline Mode)" للمتابعة والبيع والحفظ محليًا ثم المزامنة تلقائيًا عند استعادة السيرفر.`
+      ? `${detail}\n\nملاحظة: توجد نسخة محفوظة محليًا في SQLite، ويمكنك الضغط على "العمل محليًا دون اتصال (Offline Mode)" للمتابعة والبيع والحفظ محليًا ثم إرسال واستلام البيانات يدويًا بعد استعادة الاتصال بالسيرفر.`
       : detail,
     buttons,
     defaultId: canLaunchOfflineMode ? 0 : 1,
