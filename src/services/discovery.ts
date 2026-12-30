@@ -582,9 +582,12 @@ export async function discoverServerCandidates(
     }
   };
 
-  // Run native dual-channel discovery (UDP broadcast 41234 + mDNS _awladselim._tcp.)
+  // Cellular networks cannot reach private LAN addresses. Probe the public HTTPS
+  // endpoint first there; retain UDP/mDNS/subnet discovery for Wi-Fi and Ethernet.
   let extraPrefixes: string[] = [];
-  if (nativeCap) {
+  const nativeDiagnostics = nativeCap ? await getNativeNetworkDiagnostics() : null;
+  const cellularOnly = Boolean(nativeDiagnostics?.isCellular && !nativeDiagnostics?.isWifi && !nativeDiagnostics?.isEthernet);
+  if (nativeCap && !cellularOnly) {
     const nativeRes = await discoverNativeLanServers(options.timeoutMs || 2200);
     if (nativeRes.diagnostics?.subnetPrefix) {
       extraPrefixes.push(nativeRes.diagnostics.subnetPrefix);
@@ -598,13 +601,20 @@ export async function discoverServerCandidates(
   if (currentConfigured) addCandidate(currentConfigured, 'saved_profile');
 
   const storedProfiles = getStoredConnectionProfiles();
-  const modeUrls: ConnectionMode[] = ['local_network', 'pro_remote', 'cloud_vps', 'free_remote'];
+  const modeUrls: ConnectionMode[] = cellularOnly
+    ? ['pro_remote', 'cloud_vps', 'free_remote', 'local_network']
+    : ['local_network', 'pro_remote', 'cloud_vps', 'free_remote'];
   for (const mode of modeUrls) {
     const resolved = resolveModeEndpointUrl(mode, storedProfiles);
     if (resolved) addCandidate(resolved, 'saved_profile');
   }
 
-  for (const fb of getFallbackEndpoints()) {
+  const fallbackEndpoints = getFallbackEndpoints().slice().sort((a, b) => {
+    const aRemote = /^https:\/\//i.test(String(a?.url || '')) ? 0 : 1;
+    const bRemote = /^https:\/\//i.test(String(b?.url || '')) ? 0 : 1;
+    return aRemote - bRemote;
+  });
+  for (const fb of fallbackEndpoints) {
     if (fb?.url) addCandidate(fb.url, 'saved_profile');
   }
 
@@ -626,7 +636,11 @@ export async function discoverServerCandidates(
   ).filter((u) => !candidates.has(u));
 
   const settled = await Promise.all([
-    ...primaryEntries.map(([u, src]) => probeDiscoveryEndpoint(u, 2200, src)),
+    ...primaryEntries.map(([u, src]) => probeDiscoveryEndpoint(
+      u,
+      cellularOnly && /^https:\/\//i.test(u) ? Math.max(options.timeoutMs || 8000, 8000) : (options.timeoutMs || 2200),
+      src
+    )),
     ...subnetSweepUrls.map((u) => probeDiscoveryEndpoint(u, 1100, 'subnet_scan')),
   ]);
 
@@ -1016,7 +1030,7 @@ export async function attemptAutoReconnect(options: {
   if (currentConfigured) {
     const verifyCurrent = await verifyServerHealthAndApi(currentConfigured, {
       expectedServerId: expectedInstallationId,
-      timeoutMs: 2400,
+      timeoutMs: /^https:\/\//i.test(currentConfigured) ? 8000 : 4000,
     });
     if (verifyCurrent.ok) {
       await syncConnectionConfigFromServer({
@@ -1042,7 +1056,10 @@ export async function attemptAutoReconnect(options: {
     }
   }
   const storedProfiles = getStoredConnectionProfiles();
-  for (const mode of ['local_network', 'pro_remote', 'cloud_vps', 'free_remote'] as ConnectionMode[]) {
+  const reconnectModes: ConnectionMode[] = isNativeCapacitor()
+    ? ['pro_remote', 'cloud_vps', 'free_remote', 'local_network']
+    : ['local_network', 'pro_remote', 'cloud_vps', 'free_remote'];
+  for (const mode of reconnectModes) {
     const clean = resolveModeEndpointUrl(mode, storedProfiles);
     if (clean && clean !== currentConfigured && (!isNativeCapacitor() || !isLoopbackServerHost(clean))) {
       if (!candidatesToTry.includes(clean)) candidatesToTry.push(clean);
@@ -1052,7 +1069,7 @@ export async function attemptAutoReconnect(options: {
   for (const candidateUrl of candidatesToTry) {
     const healthRes = await verifyServerHealthAndApi(candidateUrl, {
       expectedServerId: expectedInstallationId,
-      timeoutMs: 2200,
+      timeoutMs: /^https:\/\//i.test(candidateUrl) ? 6500 : 3000,
     });
     if (healthRes.ok) {
       await setConfiguredApiBaseUrlAsync(healthRes.url);
