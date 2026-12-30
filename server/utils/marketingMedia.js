@@ -214,3 +214,119 @@ export function deleteStoredMarketingMediaUrlIfUnused(imageUrl, allActiveUrls = 
     // best-effort cleanup
   }
 }
+
+
+const MAX_MARKETING_BUNDLE_ITEMS = 500;
+const MAX_MARKETING_BUNDLE_BYTES = 100 * 1024 * 1024;
+
+function collectMarketingMediaUrls(state = {}) {
+  const urls = [];
+  for (const row of state.collections || state.marketingCollections || []) if (row?.imageUrl) urls.push(row.imageUrl);
+  for (const row of state.brands || state.marketingBrands || []) if (row?.logoUrl) urls.push(row.logoUrl);
+  for (const row of state.banners || state.marketingBanners || []) if (row?.imageUrl) urls.push(row.imageUrl);
+  const offers = state.offers || state.marketingOffers || [];
+  const images = state.marketingOfferImages || [];
+  for (const offer of offers) {
+    for (const img of offer?.images || []) if (img?.imageUrl) urls.push(img.imageUrl);
+  }
+  for (const img of images) if (img?.imageUrl) urls.push(img.imageUrl);
+  return [...new Set(urls.map((v) => String(v || '').trim()).filter(Boolean))];
+}
+
+function marketingFileNameFromUrl(rawUrl) {
+  const match = String(rawUrl || '').match(/^\/api\/marketing\/media\/([^/?#]+)/i);
+  if (!match) return '';
+  try { return decodeURIComponent(match[1]); } catch { return ''; }
+}
+
+export function exportMarketingMediaBundle(marketingState = {}) {
+  const items = [];
+  const missingImages = [];
+  let totalBytes = 0;
+  const names = new Set();
+  for (const url of collectMarketingMediaUrls(marketingState)) {
+    const fileName = marketingFileNameFromUrl(url);
+    if (!fileName) continue; // External HTTPS and non-managed references remain untouched.
+    if (names.has(fileName)) continue;
+    names.add(fileName);
+    const found = findStoredMarketingMediaFile(fileName);
+    if (!found) { missingImages.push({ fileName }); continue; }
+    try {
+      const buffer = fs.readFileSync(found.filePath);
+      const ext = path.extname(fileName).slice(1).toLowerCase();
+      if (!buffer.length || buffer.length > MAX_MARKETING_IMAGE_BYTES || !validateImageMagicBytes(buffer, ext)) {
+        missingImages.push({ fileName, reason: 'corrupt_file' });
+        continue;
+      }
+      const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      totalBytes += buffer.length;
+      items.push({ fileName, ext, mimeType: found.mimeType, sizeBytes: buffer.length, sha256, base64: buffer.toString('base64') });
+    } catch {
+      missingImages.push({ fileName, reason: 'read_failed' });
+    }
+  }
+  return { schemaVersion: 1, exportedAt: new Date().toISOString(), itemCount: items.length, totalBytes, missingImages, items };
+}
+
+export function restoreMarketingMediaBundle(bundle) {
+  const report = { compatibleLegacyBackup: !bundle || !Array.isArray(bundle.items), restoredCount: 0, preservedExistingCount: 0, rejectedCorruptCount: 0, rejectedUnsafePathCount: 0, totalBytes: 0, warnings: [] };
+  if (!bundle || !Array.isArray(bundle.items)) return report;
+  if (bundle.items.length > MAX_MARKETING_BUNDLE_ITEMS) {
+    report.rejectedCorruptCount += bundle.items.length;
+    report.warnings.push('تم رفض حزمة صور التسويق لتجاوز عدد الملفات المسموح.');
+    return report;
+  }
+  const dir = ensureMarketingMediaDir();
+  for (const item of bundle.items) {
+    const fileName = String(item?.fileName || '');
+    if (!fileName || hasUnsafePathToken(fileName) || path.basename(fileName) !== fileName || !/^mkt_[a-z0-9_-]+\.[a-z0-9]+$/i.test(fileName)) {
+      report.rejectedUnsafePathCount++;
+      continue;
+    }
+    const ext = path.extname(fileName).slice(1).toLowerCase();
+    const normalizedExt = ext === 'jpeg' ? 'jpg' : ext;
+    const raw = String(item?.base64 || '').replace(/\s+/g, '');
+    if (!['jpg', 'png', 'webp'].includes(normalizedExt) || raw.length > Math.ceil(MAX_MARKETING_IMAGE_BYTES * 4 / 3) + 8) {
+      report.rejectedCorruptCount++;
+      continue;
+    }
+    const buffer = Buffer.from(raw, 'base64');
+    const digest = crypto.createHash('sha256').update(buffer).digest('hex');
+    if (!buffer.length || buffer.length > MAX_MARKETING_IMAGE_BYTES || !validateImageMagicBytes(buffer, normalizedExt) ||
+        Number(item.sizeBytes) !== buffer.length || !/^[a-f0-9]{64}$/i.test(String(item.sha256 || '')) ||
+        digest !== String(item.sha256).toLowerCase()) {
+      report.rejectedCorruptCount++;
+      continue;
+    }
+    if (report.totalBytes + buffer.length > MAX_MARKETING_BUNDLE_BYTES) {
+      report.rejectedCorruptCount++;
+      report.warnings.push('تم إيقاف استعادة الصور عند بلوغ الحد الإجمالي المسموح.');
+      break;
+    }
+    let target;
+    try { target = resolveContainedMarketingFilePath(fileName); } catch { report.rejectedUnsafePathCount++; continue; }
+    try {
+      if (fs.existsSync(target)) {
+        const st = fs.lstatSync(target);
+        if (!st.isFile() || st.isSymbolicLink()) { report.rejectedUnsafePathCount++; continue; }
+        const current = fs.readFileSync(target);
+        if (crypto.createHash('sha256').update(current).digest('hex') === digest) {
+          report.preservedExistingCount++;
+          report.totalBytes += buffer.length;
+          continue;
+        }
+        report.warnings.push(`تم الحفاظ على ملف موجود مختلف ولم تتم الكتابة فوقه: ${fileName}`);
+        report.rejectedCorruptCount++;
+        continue;
+      }
+      const temp = path.join(dir, `.restore-${crypto.randomUUID()}.tmp`);
+      fs.writeFileSync(temp, buffer, { flag: 'wx', mode: 0o600 });
+      fs.renameSync(temp, target);
+      report.restoredCount++;
+      report.totalBytes += buffer.length;
+    } catch {
+      report.rejectedCorruptCount++;
+    }
+  }
+  return report;
+}
