@@ -7,6 +7,7 @@ import '@fontsource/cairo/700.css';
 import '@fontsource/cairo/800.css';
 import '@fontsource/cairo/900.css';
 import App from './App.tsx';
+import { StartupErrorBoundary } from './components/StartupErrorBoundary';
 import './index.css';
 import { initDeepLinkCapture } from './services/native';
 import { LANGUAGE_PREF_KEY, setActiveLanguageRuntime } from './i18n/translator';
@@ -56,4 +57,13 @@ if (typeof window !== 'undefined') {
 
 initDeepLinkCapture();
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootElement = document.getElementById('root');
+if (!rootElement) {
+  throw new Error('TEJARTY root mount element is missing');
+}
+
+createRoot(rootElement).render(
+  <StartupErrorBoundary>
+    <App />
+  </StartupErrorBoundary>
+);
