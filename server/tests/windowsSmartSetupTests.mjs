@@ -1374,7 +1374,7 @@ try {
   });
   console.log('  [PASS] 25. SCRAM error translation, credential guard in testPgCredentialsConnection & runDatabaseMigrations verified');
 
-  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (25/25)');
+  console.log('WINDOWS SMART SETUP VERIFICATION PASSED (26/26)');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
