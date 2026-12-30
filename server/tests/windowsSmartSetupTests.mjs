@@ -533,6 +533,19 @@ try {
   }
   console.log('  [PASS] 7. Packaging config, NSIS safety, Electron main probe, and PostgreSQL strict health verification passed');
 
+  // Cloud-client release must select the DockHosting API before inspecting local PostgreSQL state.
+  const cloudClientPlan = resolveWindowsPackagedStartupPlan({
+    isPackaged: true,
+    platform: 'win32',
+    existingHealth: { ok: false, status: 0, payload: null },
+    hasCredentialsVault: false,
+    hasRuntimeEnv: false,
+    hasInstallManifest: false,
+    remoteServerUrl: 'https://tejarty-store.dockhosting.cloud',
+  });
+  assert.equal(cloudClientPlan.action, 'remote_client');
+  assert.equal(cloudClientPlan.remoteServerUrl, 'https://tejarty-store.dockhosting.cloud');
+
   // 8. All 6 Windows startup scenarios (Admin/Standard User, Service Up/Down/DB Down, Fresh Install)
   assert.equal(
     resolveWindowsPackagedStartupPlan({
