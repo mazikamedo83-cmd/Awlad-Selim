@@ -1836,7 +1836,12 @@ async function runSuiteA_JsonLedgerHttp() {
         const readinessProbe = await req(baseUrl, 'GET', '/api/health', {
           headers: { 'X-Forwarded-For': '203.0.113.10' },
         });
-        assert.equal(readinessProbe.status, 200);
+        // The production HTTPS gate must allow the health route through.
+        // This JSON-ledger test intentionally has no live PostgreSQL, so strict
+        // production mode correctly reports database unavailability (503), not
+        // HTTPS_REQUIRED (403). Do not weaken the production health contract.
+        assert.equal(readinessProbe.status, 503);
+        assert.equal(readinessProbe.json.code, 'DATABASE_UNAVAILABLE');
         const unencryptedApiRequest = await req(baseUrl, 'GET', '/api/auth/status', {
           headers: { 'X-Forwarded-For': '203.0.113.10' },
         });
