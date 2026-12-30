@@ -1445,9 +1445,14 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
       hasRuntimeEnv: fs.existsSync(programDataPaths.runtimeEnvPath),
       hasInstallManifest: fs.existsSync(programDataPaths.installManifestPath),
       hasExplicitPgConfig: hasExplicitPgEnvOrFile(prepResult.envFilePath, hasExternalProcessPgEnv),
-      remoteServerUrl: process.env.TEJARTY_WINDOWS_MODE === 'local_server'
-        ? ''
-        : (process.env.TEJARTY_REMOTE_SERVER_URL || 'https://tejarty-store.dockhosting.cloud'),
+      // Packaged Windows builds are cloud clients by default. A local backend is
+      // an explicit opt-in only, so stale local-server settings cannot trigger
+      // PostgreSQL provisioning on a client workstation.
+      remoteServerUrl:
+        process.env.TEJARTY_WINDOWS_MODE === 'local_server' &&
+        process.env.TEJARTY_ALLOW_LOCAL_SERVER === 'true'
+          ? ''
+          : (process.env.TEJARTY_REMOTE_SERVER_URL || 'https://tejarty-store.dockhosting.cloud'),
     });
 
     if (startupPlan.action === 'remote_client') {
