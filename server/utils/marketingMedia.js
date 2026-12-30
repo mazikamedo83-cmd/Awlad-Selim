@@ -183,8 +183,8 @@ export function findStoredMarketingMediaFile(fileName) {
   try {
     const filePath = resolveContainedMarketingFilePath(fileName);
     if (!fs.existsSync(filePath)) return null;
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile()) return null;
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) return null;
     return {
       filePath,
       mimeType,
