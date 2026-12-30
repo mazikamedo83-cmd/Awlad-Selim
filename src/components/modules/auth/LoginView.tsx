@@ -38,6 +38,30 @@ import {
   resolveSalesRouteByGeoApi,
 } from '../../../services/api';
 
+function normalizeEgyptGeoLabel(value: unknown): string {
+  return String(value || '')
+    .trim()
+    .toLocaleLowerCase('ar-EG')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/محافظه|محافظة|مركز|قسم|مدينه|مدينة|قريه|قرية/g, '')
+    .replace(/[،,؛;\s_-]+/g, '');
+}
+
+function findGeoLabelMatch<T extends { name: string; displayName?: string }>(
+  items: T[],
+  labels: Array<string | undefined>
+): T | undefined {
+  const wanted = labels.map(normalizeEgyptGeoLabel).filter(Boolean);
+  if (!wanted.length) return undefined;
+  return items.find((item) => {
+    const names = [item.name, item.displayName].map(normalizeEgyptGeoLabel).filter(Boolean);
+    return names.some((name) => wanted.includes(name));
+  });
+}
+
 function getRoleBadgeText(role: string, t: (ar: string, en?: string) => string): string {
   switch (role) {
     case 'admin':
@@ -230,10 +254,6 @@ export const LoginView: React.FC = () => {
   }, [authMode, governorateId, cityId, neighborhoodId, t]);
 
   const handleCaptureRegistrationLocation = async () => {
-    if (!governorateId || !cityId) {
-      setError(t('اختار المحافظة والمدينة الأول، وبعدها اضغط تحديد موقعي.', 'Choose the governorate and city first, then capture your location.'));
-      return;
-    }
     setIsCapturingRegistrationLocation(true);
     setError(null);
     setInfoNotice(null);
@@ -251,69 +271,105 @@ export const LoginView: React.FC = () => {
         return;
       }
 
-      // A fresh GPS capture must not leave a previously selected neighborhood
-      // attached if this coordinate cannot be matched confidently.
+      setLatitude(lat);
+      setLongitude(lng);
+      setLocationCapturedAt(new Date().toISOString());
       setNeighborhoodId('');
       setNeighborhoodName('');
       setArea('');
       setResolvedRouteInfo(null);
 
-      // Resolve the nearest coordinate-backed shiyakha on our own catalog.
-      // This step does not call Google Maps and does not expose route/rep data.
-      const nearest = await findNearestNeighborhoodByCoordinatesApi({
-        latitude: lat,
-        longitude: lng,
-        governorateId,
-        cityId,
-      });
-      if (!nearest?.matched || !nearest.neighborhood?.id) {
-        setLatitude(lat);
-        setLongitude(lng);
-        setLocationCapturedAt(new Date().toISOString());
-        const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
-        if (reverse.ok && reverse.address) setAddress(reverse.address);
-        setError(
-          nearest?.reason === 'NO_COORDINATE_DATA'
-            ? t('تم حفظ موقعك، لكن لا توجد إحداثيات معتمدة للأحياء في المدينة المختارة. اختار الحي يدويًا.', 'Your location was saved, but the selected city has no coordinate-backed neighborhoods. Choose the neighborhood manually.')
-            : t('لم نتمكن من مطابقة موقعك مع حي قريب بدرجة موثوقة داخل المدينة المختارة. راجع المحافظة والمدينة أو اختار الحي يدويًا.', 'We could not confidently match your location to a nearby neighborhood in the selected city. Review the governorate and city or choose the neighborhood manually.')
-        );
-        return;
-      }
-
-      const selectedGov = geoGovernorates.find((g) => g.id === governorateId);
-      let selectedCity = geoCities.find((c) => c.id === cityId);
-      if (!selectedCity) {
-        const cityRes = await fetchGeoCitiesApi(governorateId);
-        selectedCity = (cityRes.cities || []).find((c) => c.id === cityId);
-      }
-      if (
-        nearest.neighborhood.governorateId !== governorateId ||
-        nearest.neighborhood.cityId !== cityId ||
-        !selectedGov ||
-        !selectedCity
-      ) {
-        setError(t('نتيجة تحديد الحي لا تطابق المحافظة والمدينة المختارتين. اختار الحي يدويًا أو راجع موقعك.', 'The suggested neighborhood does not match the selected governorate and city. Choose manually or review your location.'));
-        return;
-      }
-
+      // Resolve administrative names from the actual GPS address before asking
+      // the customer to choose anything. Never infer a division from a vague label.
       const reverse = await reverseGeocodeCoords(lat, lng, getConfiguredApiBaseUrl());
-      setLatitude(lat);
-      setLongitude(lng);
-      setLocationCapturedAt(new Date().toISOString());
       if (reverse.ok && reverse.address) setAddress(reverse.address);
+
+      let selectedGov = geoGovernorates.find((g) => g.id === governorateId);
+      let selectedCity = geoCities.find((c) => c.id === cityId);
+
+      if (reverse.ok) {
+        const govRes = geoGovernorates.length
+          ? { governorates: geoGovernorates }
+          : await fetchGeoGovernoratesApi();
+        const detectedGov = findGeoLabelMatch(govRes.governorates || [], [
+          reverse.governorate,
+        ]);
+        if (detectedGov) {
+          selectedGov = detectedGov;
+          const cityRes = await fetchGeoCitiesApi(detectedGov.id);
+          const detectedCity = findGeoLabelMatch(cityRes.cities || [], [
+            reverse.city,
+            reverse.area,
+          ]);
+          if (detectedCity) selectedCity = detectedCity;
+        }
+      }
+
+      if (!selectedGov || !selectedCity || selectedCity.governorateId !== selectedGov.id) {
+        setError(t(
+          'تم حفظ موقعك وعنوانك، لكن لم نتمكن من مطابقة المحافظة والمركز بدقة من الخرائط. راجع العنوان وحدد المنطقة يدويًا للتأكيد.',
+          'Your GPS location and address were saved, but the map result could not be matched confidently to a governorate and center. Review the address and confirm the area manually.'
+        ));
+        return;
+      }
+
+      const [cityRes, neighborhoodRes] = await Promise.all([
+        fetchGeoCitiesApi(selectedGov.id),
+        fetchGeoNeighborhoodsApi(selectedCity.id, selectedGov.id),
+      ]);
+      selectedCity = (cityRes.cities || []).find((c) => c.id === selectedCity!.id) || selectedCity;
+      const exactNeighborhood = findGeoLabelMatch(neighborhoodRes.neighborhoods || [], [
+        reverse.ok ? reverse.area : undefined,
+      ]);
+      let selectedNeighborhood = exactNeighborhood;
+
+      // If the map does not name a shiyakha exactly, use the catalog's
+      // coordinate-backed nearest centroid only as a suggestion within its limit.
+      let nearestDistance: number | null = null;
+      if (!selectedNeighborhood) {
+        const nearest = await findNearestNeighborhoodByCoordinatesApi({
+          latitude: lat,
+          longitude: lng,
+          governorateId: selectedGov.id,
+          cityId: selectedCity.id,
+        });
+        if (nearest?.matched && nearest.neighborhood?.id) {
+          selectedNeighborhood = nearest.neighborhood;
+          nearestDistance = nearest.distanceKm ?? null;
+        }
+      }
+
       setGovernorate(selectedGov.name);
+      setGovernorateId(selectedGov.id);
       setCity(selectedCity.name);
-      setArea(nearest.neighborhood.name);
-      setNeighborhoodId(nearest.neighborhood.id);
-      setNeighborhoodName(nearest.neighborhood.name);
+      setCityId(selectedCity.id);
+      setGeoCities(cityRes.cities || []);
+      setGeoNeighborhoods(neighborhoodRes.neighborhoods || []);
+
+      if (!selectedNeighborhood?.id) {
+        setError(t(
+          'تم تحديد المحافظة والمركز وحفظ الإحداثيات، لكن لم يتوفر تطابق موثوق للقرية أو الحي. أكد المنطقة على الخريطة أو اخترها يدويًا.',
+          'Governorate and center were detected and coordinates saved, but no reliable village/neighbourhood match was available. Confirm on the map or choose it manually.'
+        ));
+        return;
+      }
+
+      setArea(selectedNeighborhood.name);
+      setNeighborhoodId(selectedNeighborhood.id);
+      setNeighborhoodName(selectedNeighborhood.name);
       setInfoNotice(
-        t(
-          `تم اقتراح حي «${nearest.neighborhood.name}» باعتباره الأقرب لموقعك (حوالي ${nearest.distanceKm ?? '—'} كم). راجعه قبل إكمال التسجيل.`,
-          `Suggested “${nearest.neighborhood.name}” as the nearest area (about ${nearest.distanceKm ?? '—'} km). Review it before completing registration.`
-        )
+        exactNeighborhood
+          ? t(
+              `تم تحديد عنوانك تلقائيًا: ${selectedGov.name}، ${selectedCity.name}، ${selectedNeighborhood.name}.`,
+              `Your address was detected automatically: ${selectedGov.name}, ${selectedCity.name}, ${selectedNeighborhood.name}.`
+            )
+          : t(
+              `تم تحديد المحافظة والمركز، واقتراح «${selectedNeighborhood.name}» كأقرب تقسيم مسجل (${nearestDistance ?? '—'} كم). راجعه قبل إكمال التسجيل.`,
+              `Governorate and center detected. “${selectedNeighborhood.name}” is the nearest catalog division (${nearestDistance ?? '—'} km); review it before registration.`
+            )
       );
     } catch (err: any) {
-      setError(err?.message || t('تعذر تحديد أقرب حي تلقائيًا. يمكنك اختيار الحي يدويًا.', 'Could not determine the nearest neighborhood automatically. You can choose it manually.'));
+      setError(err?.message || t('تعذر تحديد التقسيم الإداري تلقائيًا. تم الاحتفاظ بإحداثيات الموقع ويمكنك تأكيد المنطقة على الخريطة.', 'Could not resolve administrative divisions automatically. GPS coordinates were retained; confirm the area on the map.'));
     } finally {
       setIsCapturingRegistrationLocation(false);
     }
@@ -511,7 +567,7 @@ export const LoginView: React.FC = () => {
         return;
       }
       if (!governorateId || !cityId || !neighborhoodId) {
-        setError(t('يرجى تحديد المحافظة والمدينة والحي قبل إكمال التسجيل.', 'Please select the governorate, city, and neighborhood before registration.'));
+        setError(t('يرجى تأكيد المحافظة والمركز والقرية أو الحي المحدد من موقعك قبل إكمال التسجيل.', 'Please select the governorate, city, and neighborhood before registration.'));
         return;
       }
       if (
