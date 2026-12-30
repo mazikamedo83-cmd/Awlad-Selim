@@ -678,7 +678,8 @@ if (!isMobileTestTarget) {
     assert.ok(nshContent.includes('!macro preInit'));
     assert.ok(nshContent.includes('!macro customInstall'));
     assert.ok(nshContent.includes('!macro customUnInstall'));
-    assert.ok(nshContent.includes('--smart-setup --installer'));
+    assert.ok(nshContent.includes('central DockHosting API'));
+    assert.equal(nshContent.includes('--smart-setup --installer'), false, 'Cloud-client installer must not launch local PostgreSQL setup');
     assert.equal(/(^|[^$])\$_(?:\.|[A-Za-z0-9_]*)/.test(nshContent), false);
     assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nshContent));
     assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nshContent));
