@@ -449,8 +449,9 @@ test('Customer consolidated invoice stays strictly 4 columns with zero item/flav
   assert.ok(html.includes('إجمالي الكمية'));
   assert.ok(html.includes('الوحدة'));
   assert.ok(html.includes('إجمالي القيمة'));
-  assert.ok(html.includes('data-label="المجموعة"'), 'Customer thermal rows must retain readable field labels');
-  assert.ok(html.includes('table.invoice-table tbody td:nth-child(2) { display: block;'), 'Thermal invoice rows must render as stacked cards instead of squeezed columns');
+  assert.ok(html.includes('data-label="المجموعة"'), 'Customer rows keep semantic labels for accessibility');
+  assert.ok(!html.includes('table.invoice-table thead { display: none; }'), 'Thermal invoices must keep visible horizontal column headers');
+  assert.ok(!html.includes('table.invoice-table tbody tr { display: block;'), 'Thermal invoice rows must remain horizontal table rows');
   assert.ok(!html.includes('شطة وليمون'), 'Flavor leaked to customer invoice!');
   assert.ok(!html.includes('جبنة متبلة'), 'Flavor leaked to customer invoice!');
   assert.ok(!html.includes('فلامنكو شطة وليمون'), 'Product name leaked to customer invoice!');

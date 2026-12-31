@@ -1558,23 +1558,8 @@ function basePrintCss(
     .total-row .num, .dept-title .num { white-space: nowrap !important; word-break: keep-all !important; }
     table.invoice-table td.num, table.invoice-table th.num { ${isThermal ? 'padding-left: 1.5px; padding-right: 1.5px; white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; word-break: keep-all; overflow-wrap: normal;'} }
     table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px;` : ''} }
-    ${isThermal ? `
-      /* Narrow thermal rolls cannot legibly fit four or seven tabular columns.
-         Render each item as a readable stacked card with its original column label. */
-      table.invoice-table { display: block; width: 100%; table-layout: auto; border: 0; }
-      table.invoice-table thead { display: none; }
-      table.invoice-table tbody { display: block; width: 100%; }
-      table.invoice-table tbody tr { display: block; width: 100%; margin: 0 0 5px; padding: 3px 0; border-bottom: 1px dashed #64748b; break-inside: avoid; page-break-inside: avoid; }
-      table.invoice-table tbody td { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100% !important; min-width: 0; padding: 2px 1px; border: 0; text-align: ${textAlign}; white-space: normal; overflow-wrap: anywhere; }
-      table.invoice-table tbody td::before { content: attr(data-label); flex: 0 0 auto; max-width: 42%; color: #475569; font-size: ${Math.max(7, basePx * 0.78)}px; font-weight: 700; }
-      table.rep-invoice-table tbody td.row-index-cell { display: none; }
-      table.rep-invoice-table tbody td.product-name-cell,
-      table.customer-invoice-table tbody td.group-name-cell { display: block; font-size: ${Math.max(9, basePx * 1.02)}px; font-weight: 900; padding-bottom: 3px; }
-      table.rep-invoice-table tbody td.product-name-cell::before,
-      table.customer-invoice-table tbody td.group-name-cell::before { content: ''; display: none; }
-      table.invoice-table tbody td.num { white-space: normal; overflow-wrap: anywhere; }
-      table.invoice-table tbody td.num strong { white-space: normal; }
-    ` : ''}
+    /* Thermal invoices retain the normal horizontal table layout and visible column headers. */
+
     .prod-cell { display: flex; align-items: center; gap: 5px; }
     .prod-thumb { width: 24px; height: 24px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; flex-shrink: 0; }
     .sub-detail { display: block; font-size: ${Math.max(6.5, Math.round(basePx * 0.82 * fontScale * 10) / 10)}px; color: #475569; margin-top: 1px; }
