@@ -954,7 +954,17 @@ async function runTests() {
       assert.ok(setupMain.includes('sandbox: true'));
       console.log('  [PASS] 44. Desktop and setup renderers retain context isolation, disabled Node integration, and Chromium sandbox (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (44 groups; execution pending)!');
+    // 45. Electron main-window navigation and popups must stay on the trusted origin.
+    {
+      const desktopMain = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
+      assert.ok(desktopMain.includes('const isTrustedMainOrigin = (candidateUrl) =>'));
+      assert.ok(desktopMain.includes('new URL(candidateUrl).origin === new URL(startUrl).origin'));
+      assert.ok(desktopMain.includes("webContents.on('will-navigate'"));
+      assert.ok(desktopMain.includes("webContents.setWindowOpenHandler"));
+      assert.ok(!desktopMain.includes('url.startsWith(startUrl)'));
+      console.log('  [PASS] 45. Electron navigation rejects origin-prefix spoofing and unsafe external protocols (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (45 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
