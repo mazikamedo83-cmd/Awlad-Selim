@@ -760,7 +760,7 @@ const MainAppContent: React.FC = () => {
         return <SettingsView initialTab="invoice-design" />;
 
       case 'mobile-settings':
-        return <SettingsView initialTab="mobile-config" />;
+        return <SettingsView initialTab="mobile-config" onNavigate={(page) => setCurrentPage(page)} />;
 
       case 'online-sync-settings':
         return <SettingsView initialTab="online-sync" />;
@@ -775,7 +775,7 @@ const MainAppContent: React.FC = () => {
         return <SettingsView initialTab="diagnostics" />;
 
       case 'storefront-manager':
-        return <StorefrontManagerView />;
+        return <StorefrontManagerView initialShowMobilePreview />;
 
       case 'min-order-settings':
         return <MinOrderSettingsView />;
