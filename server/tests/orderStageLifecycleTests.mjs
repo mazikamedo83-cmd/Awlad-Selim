@@ -147,6 +147,7 @@ await test('Representative order access denies customers assigned to orphaned ro
 await test('Customer order approval automatically creates a retryable credit invoice and delivery collection stays in rep custody', () => {
   const routeSource = fs.readFileSync(path.join(process.cwd(), 'server/routes/orders.js'), 'utf8');
   const invoiceSource = fs.readFileSync(path.join(process.cwd(), 'server/db/stores/invoicesStore.js'), 'utf8');
+  const ordersStoreSource = fs.readFileSync(path.join(process.cwd(), 'server/db/stores/ordersStore.js'), 'utf8');
   const stageSource = ordersStoreSource.slice(
     ordersStoreSource.indexOf('export async function advanceOrderStage('),
     ordersStoreSource.indexOf('export async function updateOrderDeliveryStatus(')
