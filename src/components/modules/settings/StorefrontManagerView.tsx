@@ -222,6 +222,7 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
   const [previewCart, setPreviewCart] = useState<CustomerCartItem[]>([]);
   const [previewSelectedUnits, setPreviewSelectedUnits] = useState<Record<string, string>>({});
   const [previewActiveTab, setPreviewActiveTab] = useState<'home' | 'categories' | 'offers' | 'favorites' | 'more' | 'cart' | 'orders' | 'account'>('home');
+  const [previewSelectedCategoryId, setPreviewSelectedCategoryId] = useState<string | null>(null);
   const handlePreviewSelectUnit = (productId: string, unitName: string) => {
     setPreviewSelectedUnits((prev) => ({ ...prev, [productId]: unitName }));
   };
@@ -1870,23 +1871,88 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
                   <span>{t('وضع المعاينة', 'Preview mode')}: {t(({ home: 'الرئيسية', categories: 'الأقسام', offers: 'العروض', favorites: 'المفضلة', more: 'المزيد', cart: 'السلة', orders: 'الطلبات', account: 'الحساب' } as const)[previewActiveTab], previewActiveTab)}</span>
                   <span>{t('السلة التجريبية', 'Demo cart')}: {previewCart.reduce((sum, item) => sum + item.quantity, 0)}</span>
                 </div>
-                <CustomerStorefrontHome
-                  storefront={draft}
-                  marketingCatalog={previewMarketingCatalog}
-                  products={activeProducts}
-                  categories={categories}
-                  currency={t(settings.currency || 'ج.م')}
-                  allowPriceView={true}
-                  favoriteIds={previewFavorites}
-                  cartItems={previewCart}
-                  selectedUnitsByProd={previewSelectedUnits}
-                  onSelectUnit={handlePreviewSelectUnit}
-                  onAddToCart={(product, unitName, qty) => handlePreviewAddToCart(product, unitName, qty)}
-                  onUpdateCartItemQty={handlePreviewCartQty}
-                  onToggleFavorite={handlePreviewFavorite}
-                  onNavigateTab={setPreviewActiveTab}
-                  onOpenCategory={() => setPreviewActiveTab('categories')}
-                />
+                {previewActiveTab === 'home' ? (
+                  <CustomerStorefrontHome
+                    storefront={draft}
+                    marketingCatalog={previewMarketingCatalog}
+                    products={activeProducts}
+                    categories={categories}
+                    currency={t(settings.currency || 'ج.م')}
+                    allowPriceView={true}
+                    favoriteIds={previewFavorites}
+                    cartItems={previewCart}
+                    selectedUnitsByProd={previewSelectedUnits}
+                    onSelectUnit={handlePreviewSelectUnit}
+                    onAddToCart={(product, unitName, qty) => handlePreviewAddToCart(product, unitName, qty)}
+                    onUpdateCartItemQty={handlePreviewCartQty}
+                    onToggleFavorite={handlePreviewFavorite}
+                    onNavigateTab={setPreviewActiveTab}
+                    onOpenCategory={() => setPreviewActiveTab('categories')}
+                  />
+                ) : (
+                  <div className="min-h-[420px] rounded-xl bg-white p-3 text-slate-800" dir="rtl">
+                    <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+                      <h3 className="text-sm font-black">
+                        {t(({ categories: 'الأقسام', offers: 'العروض', favorites: 'المفضلة', more: 'المزيد', cart: 'سلة التسوق', orders: 'طلباتي', account: 'حسابي' } as const)[previewActiveTab], previewActiveTab)}
+                      </h3>
+                      <button type="button" onClick={() => setPreviewActiveTab('home')} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold">{t('الرئيسية', 'Home')}</button>
+                    </div>
+                    {previewActiveTab === 'categories' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          {categories.map((category) => (
+                            <button key={category.id} type="button" onClick={() => setPreviewSelectedCategoryId(category.id)} className={`rounded-xl border p-3 text-right text-xs font-bold ${previewSelectedCategoryId === category.id ? 'border-blue-700 bg-blue-50' : 'border-slate-200 bg-slate-50'}`}>
+                              {category.name}
+                            </button>
+                          ))}
+                        </div>
+                        {previewSelectedCategoryId && (
+                          <div className="mt-3 border-t border-slate-100 pt-3">
+                            <p className="mb-2 text-xs font-black">{t('أصناف القسم', 'Category products')}</p>
+                            {activeProducts.filter((product) => product.categoryId === previewSelectedCategoryId).map((product) => (
+                              <div key={product.id} className="flex items-center justify-between border-b border-slate-100 py-2 text-xs">
+                                <span>{product.name}</span>
+                                <button type="button" onClick={() => handlePreviewAddToCart(product)} className="rounded-lg bg-blue-900 px-3 py-1.5 font-bold text-white">{t('أضف للسلة', 'Add')}</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {previewActiveTab === 'offers' && (
+                      <div className="space-y-2">
+                        {[...draft.offers.map((offer) => ({ id: offer.id, title: offer.title, productId: offer.productId, price: offer.promoPrice })), ...previewMarketingCatalog.offers.map((offer) => ({ id: offer.id, title: offer.title, productId: offer.productId, price: undefined }))].map((offer) => {
+                          const product = activeProducts.find((item) => item.id === offer.productId);
+                          return <div key={offer.id} className="rounded-xl border border-slate-200 p-3 text-xs"><p className="font-black">{offer.title || product?.name || t('عرض', 'Offer')}</p>{product && <p className="mt-1 text-slate-500">{product.name}</p>}{typeof offer.price === 'number' && <p className="mt-1 font-bold text-blue-900">{formatLocaleNumber(offer.price, language)} {t(settings.currency || 'ج.م')}</p>}{product && <button type="button" onClick={() => handlePreviewAddToCart(product)} className="mt-2 rounded-lg bg-blue-900 px-3 py-1.5 font-bold text-white">{t('أضف للسلة', 'Add to cart')}</button>}</div>;
+                        })}
+                      </div>
+                    )}
+                    {previewActiveTab === 'favorites' && (
+                      <div className="space-y-2">
+                        {activeProducts.filter((product) => previewFavorites.includes(product.id)).map((product) => <div key={product.id} className="flex items-center justify-between border-b border-slate-100 py-2 text-xs"><span>{product.name}</span><button type="button" onClick={() => handlePreviewFavorite(product.id)} className="font-bold text-red-600">{t('إزالة', 'Remove')}</button></div>)}
+                        {previewFavorites.length === 0 && <p className="py-12 text-center text-xs text-slate-400">{t('لا توجد أصناف في المفضلة التجريبية بعد.', 'No demo favorites yet.')}</p>}
+                      </div>
+                    )}
+                    {previewActiveTab === 'cart' && (
+                      <div className="space-y-2">
+                        {previewCart.map((item) => <div key={item.product.id + item.unitName} className="flex items-center justify-between border-b border-slate-100 py-2 text-xs"><div><p className="font-bold">{item.product.name}</p><p className="text-slate-500">{item.quantity} {item.unitName}</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => handlePreviewCartQty(item.product.id, item.unitName, -1)} className="rounded bg-slate-100 px-2 py-1">−</button><button type="button" onClick={() => handlePreviewCartQty(item.product.id, item.unitName, 1)} className="rounded bg-slate-100 px-2 py-1">+</button></div></div>)}
+                        {previewCart.length === 0 && <p className="py-12 text-center text-xs text-slate-400">{t('السلة التجريبية فارغة.', 'The demo cart is empty.')}</p>}
+                      </div>
+                    )}
+                    {previewActiveTab === 'more' && (
+                      <div className="space-y-2">
+                        {(draft.shortcuts || []).filter((shortcut) => shortcut.isActive !== false).map((shortcut) => <button key={shortcut.id} type="button" onClick={() => setPreviewActiveTab(shortcut.targetType === 'offers' ? 'offers' : shortcut.targetType === 'category' ? 'categories' : shortcut.targetType === 'internal_page' && ['favorites','orders','cart','more'].includes(shortcut.targetId) ? shortcut.targetId as 'favorites' | 'orders' | 'cart' | 'more' : 'home')} className="block w-full rounded-xl border border-slate-200 p-3 text-right text-xs font-bold">{shortcut.label}</button>)}
+                        {!(draft.shortcuts || []).some((shortcut) => shortcut.isActive !== false) && <p className="py-12 text-center text-xs text-slate-400">{t('لا توجد اختصارات مفعّلة.', 'No active shortcuts.')}</p>}
+                      </div>
+                    )}
+                    {(previewActiveTab === 'orders' || previewActiveTab === 'account') && (
+                      <div className="py-14 text-center">
+                        <p className="text-sm font-bold">{previewActiveTab === 'orders' ? t('معاينة الطلبات', 'Orders preview') : t('معاينة الحساب', 'Account preview')}</p>
+                        <p className="mt-2 text-xs text-slate-400">{t('هذه شاشة تجريبية معزولة؛ لا يتم تحميل طلبات أو بيانات حسابات حقيقية.', 'This is an isolated demo screen. Real orders and account data are never loaded.')}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
