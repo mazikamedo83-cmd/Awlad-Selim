@@ -410,6 +410,11 @@ await test('16. Windows Electron bridge supports Get-Printer metadata, winspool 
   assert.ok(mainCjs.includes('javascript: false'));
   assert.ok(mainCjs.includes('sandbox: true'));
   assert.ok(preloadCjs.includes('printRawEscPos'));
+  const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
+  assert.ok(dispatcher.includes("Capacitor.getPlatform() === 'android'"), 'Android thermal80 must enter the direct USB ESC/POS path');
+  assert.ok(dispatcher.includes('NativePrint.printRawEscPos'), 'Android thermal80 must dispatch ESC/POS bytes directly');
+  assert.ok(dispatcher.includes('widthDots: 576'), 'Android XP-Q808K/80mm raster must use 576 dots');
+  assert.ok(dispatcher.includes('NativePrint.requestUsbPermission'), 'Android must request USB permission before direct printing');
 });
 
 // 17. Android Capacitor USB OTG + PrintManager structural checks
@@ -424,6 +429,8 @@ await test('17. Android manifest & NativePrintPlugin support optional USB host, 
   assert.ok(java.includes('FLAG_IMMUTABLE'));
   assert.ok(java.includes('RECEIVER_NOT_EXPORTED'));
   assert.ok(java.includes('bulkTransfer'));
+  assert.ok(java.includes('chunkOffset += written'), 'Android USB transfer must finish partial writes before advancing');
+  assert.ok(java.includes('written <= 0 || written > remaining'), 'Android USB transfer must reject incomplete or invalid writes');
   assert.ok(java.includes('contentHeightMm'));
   assert.ok(java.includes('? 1000 : 297'), 'Android thermal jobs must not default to A4 height');
 });
