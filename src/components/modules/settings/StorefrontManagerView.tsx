@@ -167,7 +167,11 @@ function cloneStorefront(src?: StorefrontConfig | null): StorefrontConfig {
   };
 }
 
-export const StorefrontManagerView: React.FC = () => {
+export interface StorefrontManagerViewProps {
+  initialShowMobilePreview?: boolean;
+}
+
+export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ initialShowMobilePreview = false }) => {
   const { t, language } = usePreferences();
   const { currentUser, hasPermission } = useAuth();
   const canManageMinOrderLimits =
@@ -211,7 +215,7 @@ export const StorefrontManagerView: React.FC = () => {
   const [isLoadingCms, setIsLoadingCms] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [showMobilePreview, setShowMobilePreview] = useState(true);
+  const [showMobilePreview, setShowMobilePreview] = useState(initialShowMobilePreview);
   const [previewIncludeDrafts, setPreviewIncludeDrafts] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
