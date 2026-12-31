@@ -488,7 +488,7 @@ async function runTests() {
       assert.ok(listBlock.includes('if (sqlite) {'));
       assert.ok(!listBlock.includes('catch {'));
       assert.ok(listBlock.includes('await saveOutboxOperationsSqlite(userId, legacy);'));
-      assert.ok(listBlock.includes('await clearMigratedKvCopies('sync_queue', userId);'));
+      assert.ok(listBlock.includes("await clearMigratedKvCopies('sync_queue', userId);"));
       const legacyQueueCleanup = localDb.slice(localDb.indexOf('async function clearMigratedKvCopies'), localDb.indexOf('export async function listSyncQueue'));
       assert.ok(legacyQueueCleanup.includes('await sqlite.kvRemove(namespace, userId);'));
       assert.ok(legacyQueueCleanup.includes('await electronDb.remove(namespace, userId);'));
@@ -550,14 +550,26 @@ async function runTests() {
       assert.ok(conflicts.includes("await clearMigratedKvCopies('conflicts', userId);"));
       assert.ok(dispatches.includes("await clearMigratedKvCopies('dispatch_batches', userId);"));
       assert.ok(history.includes("await clearMigratedKvCopies('send_receive_history', userId);"));
-      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
-      const historyMigration = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveSendReceiveHistorySqlite'), sqliteRepo.indexOf('export async function appendSendReceiveHistorySqlite'));
+      const sqliteHistoryRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const historyMigration = sqliteHistoryRepo.slice(sqliteHistoryRepo.indexOf('export async function saveSendReceiveHistorySqlite'), sqliteHistoryRepo.indexOf('export async function appendSendReceiveHistorySqlite'));
       assert.ok(historyMigration.includes('await driver.runTransaction(steps);'));
       assert.ok(historyMigration.includes('INSERT OR IGNORE INTO send_receive_history'));
       console.log('  [PASS] 10. Conflict, dispatch-batch and sync-history writes use authoritative SQLite and atomic legacy migration (source guard)');
     }
 
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (10 groups; execution pending)!');
+    // 11. Storefront preview navigation renders isolated tabs rather than changing only its caption.
+    {
+      const preview = fs.readFileSync(path.join(projectRoot, 'src', 'components', 'modules', 'settings', 'StorefrontManagerView.tsx'), 'utf8');
+      assert.ok(preview.includes("previewActiveTab === 'home' ? ("));
+      for (const tab of ['categories', 'offers', 'favorites', 'cart', 'more', 'orders', 'account']) {
+        assert.ok(preview.includes("previewActiveTab === '" + tab + "'"), 'Preview must render the ' + tab + ' tab');
+      }
+      assert.ok(preview.includes('setPreviewSelectedCategoryId(category.id)'));
+      assert.ok(preview.includes('handlePreviewCartQty(item.product.id, item.unitName, 1)'));
+      assert.ok(preview.includes('Real orders and account data are never loaded'));
+      console.log('  [PASS] 11. Storefront preview navigation renders local-only tab content (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (11 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
