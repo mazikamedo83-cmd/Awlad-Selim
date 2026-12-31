@@ -1265,6 +1265,60 @@ export async function dispatchStandaloneHtmlPrint(params: {
       return { ok: false, confirmationLevel: 'failed', error: error?.message || String(error) };
     }
   }
+  // Android 80mm USB Xprinter: use the same 576-dot ESC/POS raster path as
+  // Windows instead of routing through Android PrintManager/PDF. Permission is
+  // requested only as part of the user's explicit print action.
+  if (params.format === 'thermal80' && isNativeCapacitor() &&
+      Capacitor.getPlatform() === 'android' &&
+      Capacitor.isPluginAvailable('NativePrint') &&
+      typeof NativePrint.listPrinters === 'function' &&
+      typeof NativePrint.printRawEscPos === 'function') {
+    try {
+      const discovery = await NativePrint.listPrinters();
+      const printers = Array.isArray(discovery?.printers) ? discovery.printers : [];
+      const normalize = (value: unknown) => String(value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
+      const selected = params.deviceName
+        ? printers.find((printer: any) => normalize(printer.name) === normalize(params.deviceName))
+        : printers.find((printer: any) => /xprinter|xp[- ]?q?808|xp[- ]?q?805/i.test(String(printer.displayName || printer.name || ''))) || printers[0];
+      if (params.deviceName && !selected) {
+        return { ok: false, confirmationLevel: 'failed', error: 'الطابعة المحددة غير متصلة عبر USB OTG. وصل الطابعة ثم أعد المحاولة.' };
+      }
+      if (selected) {
+        if (!selected.hasPermission) {
+          if (typeof NativePrint.requestUsbPermission !== 'function') {
+            return { ok: false, confirmationLevel: 'failed', error: 'إذن USB للطابعة غير متاح في هذا الإصدار من التطبيق.' };
+          }
+          const permission = await NativePrint.requestUsbPermission({ deviceName: String(selected.name) });
+          if (!permission?.granted) {
+            return { ok: false, confirmationLevel: 'failed', error: permission?.error || 'لم يتم منح إذن USB للطابعة.' };
+          }
+        }
+        const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, {
+          printableWidthMm: 72,
+          quality: 0.98,
+        });
+        const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
+          widthDots: 576,
+          autoCut: params.autoCut !== false,
+        });
+        const payload = bytesToBase64(rasterBytes);
+        for (let copy = 0; copy < copies; copy++) {
+          const rawResult = await NativePrint.printRawEscPos({
+            deviceName: String(selected.name),
+            bytesBase64: payload,
+          });
+          if (!rawResult?.ok) {
+            return { ok: false, confirmationLevel: 'failed', error: rawResult?.error || 'فشل إرسال بيانات ESC/POS إلى الطابعة.' };
+          }
+        }
+        return { ok: true, confirmationLevel: 'raw_usb_sent' };
+      }
+      // No USB printer attached: retain the Android PDF/PrintManager route.
+    } catch (error: any) {
+      return { ok: false, confirmationLevel: 'failed', error: error?.message || String(error) };
+    }
+  }
+
   // Thermal receipts use the exact measured roll height in a single-page PDF.
   // A4 remains on the native HTML print path until paginated PDF generation is
   // available; sending one very tall PDF page to an A4 driver can scale or clip it.
