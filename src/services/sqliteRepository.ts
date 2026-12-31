@@ -48,29 +48,14 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
 export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionStep {
   return {
     kind: 'execute',
-    sql: `INSERT INTO sync_outbox (
+    // INSERT OR REPLACE is supported by older Android SQLite engines; the newer
+    // ON CONFLICT ... DO UPDATE syntax fails on devices without UPSERT support.
+    sql: `INSERT OR REPLACE INTO sync_outbox (
         operation_id, user_id, device_id, operation_type, entity_type, entity_id, local_id,
         summary_ar, payload_json, status, hold_for_dispatch_batch, dispatch_batch_id,
         dispatch_stage, attempts, last_error, conflict_id, next_retry_at, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(operation_id) DO UPDATE SET
-        user_id = excluded.user_id,
-        device_id = excluded.device_id,
-        operation_type = excluded.operation_type,
-        entity_type = excluded.entity_type,
-        entity_id = excluded.entity_id,
-        local_id = excluded.local_id,
-        summary_ar = excluded.summary_ar,
-        payload_json = excluded.payload_json,
-        status = excluded.status,
-        hold_for_dispatch_batch = excluded.hold_for_dispatch_batch,
-        dispatch_batch_id = excluded.dispatch_batch_id,
-        dispatch_stage = excluded.dispatch_stage,
-        attempts = excluded.attempts,
-        last_error = excluded.last_error,
-        conflict_id = excluded.conflict_id,
-        next_retry_at = excluded.next_retry_at,
-        updated_at = excluded.updated_at`,
+`,
     params: [
       item.operationId,
       item.userId,
