@@ -154,7 +154,30 @@ export interface SyncCycleOutcome {
 }
 
 // A single per-account mutex protects every writer of the shared local sync queue.
-const accountSyncLocks = new Map<string, Promise<any>>();
+const accountSyncLocks = new Map<string, Promise<void>>();
+const accountSyncCycleJobs = new Map<string, Promise<SyncCycleOutcome>>();
+const availabilitySyncJobs = new Map<string, Promise<AvailabilitySyncOutcome>>();
+
+async function withAccountSyncLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const key = String(userId);
+  const previous = accountSyncLocks.get(key) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.catch(() => undefined).then(() => current);
+  accountSyncLocks.set(key, tail);
+
+  await previous.catch(() => undefined);
+  try {
+    return await task();
+  } finally {
+    release();
+    if (accountSyncLocks.get(key) === tail) {
+      accountSyncLocks.delete(key);
+    }
+  }
+}
 
 function buildOperationId(): string {
   const rand =
@@ -782,15 +805,14 @@ export function runSyncCycle(params: {
   silent?: boolean;
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<SyncCycleOutcome> {
-  // One sync cycle per account at a time: mode/silent-specific locks allowed overlapping writes to the same local queue.
-  const lockKey = String(params.userId);
-  const existing = accountSyncLocks.get(lockKey);
+  const key = String(params.userId);
+  const existing = accountSyncCycleJobs.get(key);
   if (existing) return existing;
 
-  const job = executeSyncCycle(params).finally(() => {
-    accountSyncLocks.delete(lockKey);
+  const job = withAccountSyncLock(key, () => executeSyncCycle(params)).finally(() => {
+    if (accountSyncCycleJobs.get(key) === job) accountSyncCycleJobs.delete(key);
   });
-  accountSyncLocks.set(lockKey, job);
+  accountSyncCycleJobs.set(key, job);
   return job;
 }
 
@@ -998,13 +1020,14 @@ export function flushAvailabilitySyncQueue(params: {
   userId: string;
   ignoreBackoff?: boolean;
 }): Promise<AvailabilitySyncOutcome> {
-  const existing = accountSyncLocks.get(String(params.userId));
+  const key = String(params.userId);
+  const existing = availabilitySyncJobs.get(key);
   if (existing) return existing;
 
-  const job = executeAvailabilitySyncFlush(params).finally(() => {
-    accountSyncLocks.delete(String(params.userId));
+  const job = withAccountSyncLock(key, () => executeAvailabilitySyncFlush(params)).finally(() => {
+    if (availabilitySyncJobs.get(key) === job) availabilitySyncJobs.delete(key);
   });
-  accountSyncLocks.set(String(params.userId), job);
+  availabilitySyncJobs.set(key, job);
   return job;
 }
 
