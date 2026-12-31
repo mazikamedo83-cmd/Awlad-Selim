@@ -226,6 +226,13 @@ await test('2. Multiple items in the same department consolidate into ONE custom
   assert.equal(bundle.repInvoice.sections[0].items.length, 2);
   assert.equal(bundle.customerInvoice.rows.length, 1);
   assert.equal(bundle.customerInvoice.rows[0].netTotal, 270);
+  assert.deepEqual(bundle.customerInvoice.rows[0].itemDetails.map((item) => item.productName), [
+    'لمبة ليد 12 وات سيكريت ألفا',
+    'كابل نحاس 2مم براند بيتا',
+  ]);
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.equal(bundle.customerInvoice.isReconciled, true);
 });
 
