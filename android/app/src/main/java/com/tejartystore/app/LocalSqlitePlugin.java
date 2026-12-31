@@ -291,15 +291,24 @@ public class LocalSqlitePlugin extends Plugin {
     @PluginMethod
     public void runTransaction(PluginCall call) {
         JSArray steps = getArrayArg(call, "steps");
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.optJSONObject(i);
+            String kind = step == null ? "" : step.optString("kind", "execute");
+            String sql = step == null ? "" : step.optString("sql", "").trim();
+            if (step == null || sql.isEmpty()
+                || !("execute".equals(kind) || "query".equals(kind) || "queryOne".equals(kind))) {
+                call.reject("Invalid SQLite transaction step at index " + i);
+                return;
+            }
+        }
         SQLiteDatabase db = getHelper().getWritableDatabase();
         JSArray results = new JSArray();
         db.beginTransactionNonExclusive();
         try {
             for (int i = 0; i < steps.length(); i++) {
                 JSONObject step = steps.optJSONObject(i);
-                if (step == null) continue;
                 String kind = step.optString("kind", "execute");
-                String sql = step.optString("sql", "");
+                String sql = step.optString("sql", "").trim();
                 JSONArray params = step.optJSONArray("params");
                 if ("query".equals(kind)) {
                     results.put(runQuery(db, sql, params));
