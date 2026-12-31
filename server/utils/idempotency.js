@@ -26,11 +26,11 @@ export async function findPgIdempotency(client, scopedKey) {
     [scopedKey]
   );
   const dup = await client.query(
-    'SELECT response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE',
+    'SELECT endpoint, response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE',
     [scopedKey]
   );
-  const response = dup.rows[0]?.response_json || null;
-  return response && Object.keys(response).length > 0 ? response : null;
+  const row = dup.rows[0];
+  return !row || row.endpoint === 'pending' ? null : (row.response_json ?? {});
 }
 
 export async function savePgIdempotency(client, scopedKey, actor, endpoint, responseJson) {
