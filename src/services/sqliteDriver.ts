@@ -30,6 +30,66 @@ export interface SqliteDriverAdapter {
   getDiagnostics: () => Promise<SqliteDiagnostics>;
 }
 
+
+/**
+ * Android's platform SQLite on older OS releases predates UPSERT (3.24.0).
+ * Expand the simple INSERT ... ON CONFLICT(id) DO UPDATE forms into UPDATE
+ * followed by INSERT OR IGNORE. Both statements remain in the caller's native
+ * transaction, preserving atomicity without REPLACE's delete/insert side effects.
+ */
+function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransactionStep[] {
+  const sql = String(step.sql || '').trim();
+  const match = sql.match(/^INSERT\\s+INTO\\s+([A-Za-z_][\\w]*)\\s*\\(([^)]+)\\)\\s*VALUES\\s*\\(([^)]+)\\)\\s*ON\\s+CONFLICT\\s*\\(\\s*([A-Za-z_][\\w]*)\\s*\\)\\s+DO\\s+UPDATE\\s+SET\\s+([\\s\\S]+)$/i);
+  if (!match) return [step];
+
+  const [, table, rawColumns, rawValues, conflictColumn, rawAssignments] = match;
+  const columns = rawColumns.split(',').map((v) => v.trim().replace(/^[`"\\[]|[`"\\]]$/g, ''));
+  const values = rawValues.split(',').map((v) => v.trim());
+  const params = step.params || [];
+  if (columns.length !== values.length) {
+    throw new Error(`Unsupported SQLite UPSERT shape for ${table}: column/value count mismatch`);
+  }
+
+  const parameterByColumn = new Map<string, any>();
+  let parameterIndex = 0;
+  for (let i = 0; i < columns.length; i += 1) {
+    if (values[i] === '?') parameterByColumn.set(columns[i].toLowerCase(), params[parameterIndex++]);
+  }
+  const conflictValue = parameterByColumn.get(conflictColumn.toLowerCase());
+  if (conflictValue === undefined || !columns.some((column) => column.toLowerCase() === conflictColumn.toLowerCase())) {
+    throw new Error(`Unsupported SQLite UPSERT shape for ${table}: missing conflict key value`);
+  }
+
+  const assignments = rawAssignments.split(',').map((part) => {
+    const assignment = part.trim().match(/^([A-Za-z_][\\w]*)\\s*=\\s*excluded\\.([A-Za-z_][\\w]*)$/i);
+    if (!assignment) throw new Error(`Unsupported SQLite UPSERT assignment for ${table}: ${part}`);
+    const [, target, source] = assignment;
+    const sourceValue = parameterByColumn.get(source.toLowerCase());
+    if (sourceValue === undefined && !columns.some((column) => column.toLowerCase() === source.toLowerCase())) {
+      throw new Error(`Unsupported SQLite UPSERT source column for ${table}: ${source}`);
+    }
+    return { target, source, value: sourceValue };
+  });
+
+  const updateSql = `UPDATE ${table} SET ${assignments.map(({ target }) => `${target} = ?`).join(', ')} WHERE ${conflictColumn} = ?`;
+  const updateParams = assignments.map(({ source }) => {
+    const index = columns.findIndex((column) => column.toLowerCase() === source.toLowerCase());
+    if (index < 0) throw new Error(`Unsupported SQLite UPSERT source column for ${table}: ${source}`);
+    const valueSql = values[index];
+    if (valueSql !== '?') throw new Error(`Unsupported SQLite UPSERT literal source for ${table}: ${source}`);
+    let priorParams = 0;
+    for (let i = 0; i < index; i += 1) if (values[i] === '?') priorParams += 1;
+    return params[priorParams];
+  });
+  updateParams.push(conflictValue);
+
+  const insertSql = sql.replace(/^INSERT\\s+INTO/i, 'INSERT OR IGNORE INTO').replace(/\\s+ON\\s+CONFLICT[\\s\\S]*$/i, '');
+  return [
+    { kind: 'execute', sql: updateSql, params: updateParams },
+    { kind: 'execute', sql: insertSql, params },
+  ];
+}
+
 let customDriverAdapter: SqliteDriverAdapter | null = null;
 
 export function registerCustomSqliteDriver(adapter: SqliteDriverAdapter | null): void {
@@ -145,7 +205,8 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
         return { changes };
       },
       async runTransaction(steps: SqliteTransactionStep[]) {
-        const res = await androidPlugin.runTransaction({ steps });
+        const compatibleSteps = steps.flatMap(expandAndroidSqliteUpsert);
+        const res = await androidPlugin.runTransaction({ steps: compatibleSteps });
         if (!res?.ok) throw new Error('Android SQLite transaction failed');
         if (!Array.isArray(res.results)) {
           throw new Error('Android SQLite transaction returned an invalid result');
