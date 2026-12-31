@@ -217,30 +217,25 @@ function isolateRasterDocument(doc: Document): void {
 
   // SVG data URLs may contain nested remote resources, so do not embed them
   // in the export canvas even though their outer URL uses the data: scheme.
-  // A canvas already present in the invoice preview may itself be tainted
-  // (for example a third-party QR/logo renderer). Importing it into the SVG
-  // foreignObject propagates that taint to the final JPEG canvas. Snapshot
-  // only origin-clean canvases; replace unsafe/empty canvases with a pixel.
+  // Snapshot only origin-clean canvases. A tainted preview canvas cannot be
+  // exported safely; fail explicitly rather than silently replacing invoice
+  // content (such as a QR code or logo) with a transparent pixel.
   doc.querySelectorAll('canvas').forEach((node) => {
     const canvas = node as HTMLCanvasElement;
+    let snapshot: string;
     try {
-      const snapshot = canvas.toDataURL('image/png');
-      if (snapshot.startsWith('data:image/png;base64,')) {
-        const img = doc.createElement('img');
-        img.setAttribute('src', snapshot);
-        img.setAttribute('width', String(canvas.width || 1));
-        img.setAttribute('height', String(canvas.height || 1));
-        canvas.replaceWith(img);
-      } else {
-        canvas.replaceWith(doc.createElement('span'));
-      }
+      snapshot = canvas.toDataURL('image/png');
     } catch {
-      const img = doc.createElement('img');
-      img.setAttribute('src', transparentPixel);
-      img.setAttribute('width', String(canvas.width || 1));
-      img.setAttribute('height', String(canvas.height || 1));
-      canvas.replaceWith(img);
+      throw new Error('Invoice image export blocked: a preview canvas contains cross-origin content. Reload the invoice and check image access/CORS before exporting.');
     }
+    if (!snapshot.startsWith('data:image/png;base64,')) {
+      throw new Error('Invoice image export blocked: a preview canvas could not be captured safely.');
+    }
+    const img = doc.createElement('img');
+    img.setAttribute('src', snapshot);
+    img.setAttribute('width', String(canvas.width || 1));
+    img.setAttribute('height', String(canvas.height || 1));
+    canvas.replaceWith(img);
   });
 
   doc.querySelectorAll('img').forEach((node) => {
