@@ -737,7 +737,16 @@ async function runTests() {
       assert.ok(!parser.includes('return fallback;\\n  }'));
       console.log('  [PASS] 26. Normalized SQLite parsing surfaces malformed persisted JSON (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (26 groups; execution pending)!');
+    // 27. Android SQLite execute bridge must support INSERT as well as UPDATE/DELETE.
+    {
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const runExecute = androidSqlite.slice(androidSqlite.indexOf('private int runExecute'), androidSqlite.indexOf('private static JSArray getArrayArg'));
+      assert.ok(runExecute.includes('stmt.execute();'));
+      assert.ok(runExecute.includes('SELECT changes()'));
+      assert.ok(!runExecute.includes('executeUpdateDelete()'));
+      console.log('  [PASS] 27. Android SQLite bridge executes INSERT/UPDATE/DELETE statements (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (27 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
