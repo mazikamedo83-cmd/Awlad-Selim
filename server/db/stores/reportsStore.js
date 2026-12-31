@@ -264,7 +264,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
     }
     if (hintCashboxId && !isRep) {
       retParams.push(hintCashboxId);
-      retClauses.push(`cashbox_id = $${retParams.length}`);
+      retClauses.push(`COALESCE(cashbox_id, (SELECT cashbox_id FROM invoices WHERE id = original_invoice_id)) = $${retParams.length}`);
     }
     if (hintInvoiceNumber) {
       retParams.push(`%${hintInvoiceNumber}%`);
@@ -1511,7 +1511,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
     }
     if (cashboxId && !isRep) {
       retParams.push(cashboxId);
-      retClauses.push(`r.cashbox_id = $${retParams.length}`);
+      retClauses.push(`COALESCE(r.cashbox_id, (SELECT cashbox_id FROM invoices WHERE id = r.original_invoice_id)) = $${retParams.length}`);
     }
     if (isSales && customerId) {
       retParams.push(customerId);
@@ -2272,7 +2272,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
     }
     if (cashboxId && !isRep) {
       retParams.push(cashboxId);
-      retClauses.push(`r.cashbox_id = $${retParams.length}`);
+      retClauses.push(`COALESCE(r.cashbox_id, (SELECT cashbox_id FROM invoices WHERE id = r.original_invoice_id)) = $${retParams.length}`);
     }
     if (representativeId) {
       retParams.push(representativeId);
