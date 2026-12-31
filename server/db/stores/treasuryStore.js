@@ -2248,7 +2248,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       if (status === 'completed') {
         await recordTransferCustodyEffectPg(client, transfer, sourceCb, targetCb, actor);
         const ftxId = generateServerId('FTX');
-        const ftxNo = entry.entryNumber;
+        const ftxNo = formatYearDocNo('FTX', await nextPgSeq(client, 'seq_fin_tx_no'));
         await client.query(
           `INSERT INTO financial_transactions (
             id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
@@ -3501,7 +3501,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       });
 
       const ftxId = generateServerId('FTX');
-      const ftxNo = formatYearDocNo('FTX', await nextPgSeq(client, 'seq_fin_tx_no'));
+      const ftxNo = entry.entryNumber;
       await client.query(
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
