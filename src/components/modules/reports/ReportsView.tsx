@@ -111,6 +111,8 @@ type SortColumnKey =
   | 'warehouseName'
   | 'userName'
   | 'quantity'
+  | 'returnedQuantity'
+  | 'netQuantity'
   | 'unit'
   | 'priceOrTotal'
   | 'valueOrPaid'
@@ -145,6 +147,8 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'partyName', label: 'العميل / المورد', labelEn: 'Customer / Supplier', align: 'right' },
   { key: 'movementType', label: 'نوع الحركة', labelEn: 'Movement Type', align: 'right' },
   { key: 'quantity', label: 'الكمية', labelEn: 'Qty', align: 'center' },
+  { key: 'returnedQuantity', label: 'المرتجع', labelEn: 'Returned', align: 'center' },
+  { key: 'netQuantity', label: 'الصافي', labelEn: 'Net Qty', align: 'center' },
   { key: 'unit', label: 'الوحدة', labelEn: 'Unit', align: 'center' },
   { key: 'priceOrTotal', label: 'السعر', labelEn: 'Price', align: 'center' },
   { key: 'valueOrPaid', label: 'القيمة', labelEn: 'Value', align: 'center' },
@@ -979,6 +983,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           partyName: r.partyName || '-',
           movementType: formatReportMovementType(r.docType, t),
           quantity: fmtNum(r.quantity),
+          returnedQuantity: r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity),
+          netQuantity: r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity),
           unit: t(r.unit || ''),
           priceOrTotal: fmtMoney(r.priceOrTotal),
           valueOrPaid: fmtMoney(r.valueOrPaid),
@@ -1019,6 +1025,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         partyName: '',
         movementType: '',
         quantity: fmtNum(sec.totals.quantity),
+        returnedQuantity: '',
+        netQuantity: '',
         unit: '',
         priceOrTotal: sec.totals.priceOrTotal === null ? '' : fmtMoney(sec.totals.priceOrTotal),
         valueOrPaid: fmtMoney(sec.totals.valueOrPaid),
@@ -2058,6 +2066,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   {fmtMoney(r.profit)}
                                 </td>
                               )}
+                              {/* Returned and net quantities are populated only for original invoice item rows. */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity)}</td>
                               {/* 12. الباركود */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.barcode || '-'}
