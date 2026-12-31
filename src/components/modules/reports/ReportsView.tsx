@@ -954,7 +954,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       for (const r of sec.rows) {
         const values: Record<SortColumnKey, string | number> = {
           operationLabel: t(r.operationLabel),
-          productName: t(r.productName || (r.productId ? r.operationLabel : '-') || '-'),
+          productName: t(r.productName || '-'),
           groupName: t(r.groupName || r.categoryName || '-'),
           partyName: r.partyName || '-',
           movementType: formatReportMovementType(r.docType, t),
@@ -2005,7 +2005,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 </span>
                               </td>
                               {/* 2. الصنف */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.productName || (r.productId ? r.operationLabel : '') || '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.productName || '-'}</td>
                               {/* 3. المجموعة */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.groupName || r.categoryName || '-'}</td>
                               {/* 3. العميل / المورد */}
