@@ -258,7 +258,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const visibleColumns = useMemo(
     () =>
       isRepRole
-        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'profitMarginPercent' && c.key !== 'cashboxName')
+        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'profitMarginPercent' && c.key !== 'cashboxName' && c.key !== 'unitCost' && c.key !== 'totalCost')
         : TABLE_COLUMNS,
     [isRepRole]
   );
@@ -884,8 +884,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
           ...(isRepRole ? [] : [getReportProfitMarginPercent(r) === null ? '' : `${getReportProfitMarginPercent(r)}%`]),
           r.discount,
-          r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '',
-          r.costValue ?? '', r.paidAmount ?? '', r.remainingAmount ?? '', r.paymentStatus || '', r.invoiceStatus || '',
+          ...(!isRepRole ? [r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '', r.costValue ?? ''] : []),
+          r.paidAmount ?? '', r.remainingAmount ?? '', r.paymentStatus || '', r.invoiceStatus || '',
           Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
         ];
         rows.push(baseRow);
@@ -2084,8 +2084,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap text-amber-800">
                                 {r.discount ? fmtMoney(r.discount) : '0'}
                               </td>
+                              {!isRepRole && <>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.baseQuantity || r.quantity ? fmtMoney(Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0))) : '-'}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.costValue === undefined ? '-' : fmtMoney(r.costValue)}</td>
+                              </>}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.paidAmount === undefined ? '-' : fmtMoney(r.paidAmount)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.remainingAmount === undefined ? '-' : fmtMoney(r.remainingAmount)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{r.paymentStatus || '-'}</td>
