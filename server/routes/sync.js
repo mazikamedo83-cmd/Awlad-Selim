@@ -3215,66 +3215,6 @@ router.get(
   })
 );
 
-router.post(
-  '/operations/in-progress/:userId/:operationId/release-for-retry',
-  asyncHandler(async (req, res) => {
-    if (req.auth.user?.role !== 'admin') {
-      throw new AppError(403, 'تحرير عملية معلقة لإعادة المحاولة مخصص لمدير النظام', 'FORBIDDEN');
-    }
-    if (req.body?.confirmedNotApplied !== true) {
-      throw new AppError(400, 'يجب تأكيد مراجعة المستندات وأن أثر العملية لم يُنفذ قبل تحريرها', 'SYNC_RECONCILIATION_CONFIRMATION_REQUIRED');
-    }
-    const { userId, operationId } = req.params;
-    if (!userId || !operationId) throw new AppError(400, 'معرف المستخدم والعملية مطلوبان', 'INVALID_SYNC_OPERATION');
-    let released = false;
-    if (await isPgMode()) {
-      await withTransaction(async (client) => {
-        const locked = await client.query(
-          `SELECT status, created_at FROM sync_operation_logs
-           WHERE user_id = $1 AND operation_id = $2 FOR UPDATE`,
-          [userId, operationId]
-        );
-        const row = locked.rows[0];
-        if (!row || row.status !== 'processing') {
-          throw new AppError(409, 'العملية ليست معلقة أو تم حسمها بالفعل', 'SYNC_OPERATION_NOT_PENDING');
-        }
-        const age = Date.now() - new Date(row.created_at).getTime();
-        if (!Number.isFinite(age) || age < 120000) {
-          throw new AppError(409, 'يجب انتظار دقيقتين على الأقل قبل تسوية عملية معلقة', 'SYNC_OPERATION_TOO_RECENT');
-        }
-        await client.query(
-          `UPDATE sync_operation_logs SET status = 'failed',
-           response_json = $3, created_at = NOW()
-           WHERE user_id = $1 AND operation_id = $2`,
-          [userId, operationId, JSON.stringify({ releasedForRetryBy: req.auth.user.id, confirmedNotApplied: true })]
-        );
-        released = true;
-      });
-    } else {
-      await withJsonTransaction((db) => {
-        const row = (db.syncOperationLogs || []).find((entry) => entry.userId === userId && entry.operationId === operationId);
-        if (!row || row.status !== 'processing') throw new AppError(409, 'العملية ليست معلقة أو تم حسمها بالفعل', 'SYNC_OPERATION_NOT_PENDING');
-        const age = Date.now() - new Date(row.createdAt).getTime();
-        if (!Number.isFinite(age) || age < 120000) throw new AppError(409, 'يجب انتظار دقيقتين على الأقل قبل تسوية عملية معلقة', 'SYNC_OPERATION_TOO_RECENT');
-        row.status = 'failed';
-        row.responseJson = { releasedForRetryBy: req.auth.user.id, confirmedNotApplied: true };
-        row.createdAt = nowIso();
-        released = true;
-      });
-    }
-    if (released) {
-      await recordAuditLog({
-        userId: req.auth.user.id,
-        userName: req.auth.user.fullName || req.auth.user.username,
-        action: 'تحرير عملية مزامنة معلقة لإعادة المحاولة بعد التحقق اليدوي',
-        module: 'الإرسال والاستلام',
-        notes: JSON.stringify({ targetUserId: userId, operationId }),
-      });
-    }
-    res.json({ ok: true, released });
-  })
-);
-
 router.get(
   '/source-document',
   asyncHandler(async (req, res) => {
