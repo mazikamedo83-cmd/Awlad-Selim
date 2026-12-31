@@ -73,7 +73,8 @@ const { registerCustomSqliteDriver } = await import('../../src/services/sqliteDr
 const { buildOutboxUpsertStep } = await import('../../src/services/sqliteRepository.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
 const { enqueueSyncOperation, runTechnicalOutboxSync, executeManualSendSync } = await import('../../src/services/syncEngine.ts');
-const { setConfiguredApiBaseUrl, saveStoredTokens } = await import('../../src/services/api.ts');
+const { setConfiguredApiBaseUrl, saveStoredTokens, getConfiguredApiBaseUrl } = await import('../../src/services/api.ts');
+const { normalizeServerOrigin } = await import('../../src/services/offlineAuth.ts');
 const { getEmptyClientDatabaseState } = await import('../../src/services/storage.ts');
 
 const { createApiApp } = await import('../app.js');
@@ -112,6 +113,15 @@ const compatibilityOutboxStep = buildOutboxUpsertStep({
 } as any);
 assert.match(compatibilityOutboxStep.sql, /^INSERT OR REPLACE INTO sync_outbox/i);
 assert.equal(/ON CONFLICT\s*\(/i.test(compatibilityOutboxStep.sql), false, 'Outbox SQL must support older Android SQLite engines');
+
+// Packaged Windows offline fallback must keep API calls local while validating
+// cached credentials against the same central server identity used online.
+localStorageMock.setItem('awlad_selim_force_offline_mode', '1');
+localStorageMock.setItem('awlad_selim_offline_server_identity', 'https://tejarty-store.dockhosting.cloud');
+assert.equal(getConfiguredApiBaseUrl(), '', 'Offline mode must not route API requests back to the unreachable central host');
+assert.equal(normalizeServerOrigin(''), 'https://tejarty-store.dockhosting.cloud', 'Offline login must still match credentials cached for the central API origin');
+localStorageMock.removeItem('awlad_selim_force_offline_mode');
+localStorageMock.removeItem('awlad_selim_offline_server_identity');
 
 function createAdapterForEngine(engine: any) {
   return {
