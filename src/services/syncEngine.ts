@@ -1935,7 +1935,6 @@ export interface TechnicalOutboxSyncOutcome {
 }
 
 const TECHNICAL_RETRY_BACKOFF_MS = [3000, 10000, 30000, 60000, 180000, 300000];
-const technicalSyncLocks = new Map<string, Promise<TechnicalOutboxSyncOutcome>>();
 
 const CHAINED_REF_FIELDS = [
   'customerId',
@@ -2383,13 +2382,16 @@ export function runTechnicalOutboxSync(params: {
   syncChannel?: 'technical_delta' | 'retry_technical';
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<TechnicalOutboxSyncOutcome> {
-  const existing = technicalSyncLocks.get(params.userId);
-  if (existing) return existing;
+  // Technical outbox and commercial sync both read/write the same local
+  // SQLite/KV outbox. Share the account mutex to prevent cross-channel races.
+  const lockKey = String(params.userId);
+  const existing = accountSyncLocks.get(lockKey);
+  if (existing) return existing as Promise<TechnicalOutboxSyncOutcome>;
 
   const job = executeTechnicalOutboxSync(params).finally(() => {
-    technicalSyncLocks.delete(params.userId);
+    accountSyncLocks.delete(lockKey);
   });
-  technicalSyncLocks.set(params.userId, job);
+  accountSyncLocks.set(lockKey, job);
   return job;
 }
 
