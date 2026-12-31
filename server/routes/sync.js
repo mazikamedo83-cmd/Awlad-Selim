@@ -314,6 +314,30 @@ async function recordSyncOpLog(entry) {
   });
 }
 
+async function executeClaimedSyncOperation({ op, user, authContext, deviceId, responseJson }) {
+  const execute = async () => {
+    const claim = await claimSyncOperation(op, user, deviceId);
+    if (claim.state !== 'claimed') return { claim, result: null };
+    const result = await applySingleOperation(op, authContext);
+    await recordSyncOpLog({
+      operationId: op.operationId,
+      userId: user.id,
+      deviceId,
+      operationType: op.operationType,
+      entityType: op.entityType || 'unknown',
+      entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id ||
+        result?.transfer?.id || result?.request?.id || result?.operation?.id,
+      status: 'synced',
+      responseJson: typeof responseJson === 'function' ? responseJson(result) : (responseJson || result || {}),
+    });
+    return { claim, result };
+  };
+
+  // PostgreSQL claim, all nested store writes, and completion ledger share one
+  // connection/transaction. JSON mode retains its existing serialized ledger path.
+  return (await isPgMode()) ? withTransaction(execute) : execute();
+}
+
 async function createConflictRecord({ op, user, conflictReason, serverSnapshot }) {
   const redactCosts = user?.role === 'representative';
   const safeLocalPayload = sanitizeSyncPayload(op.payload || {}, { redactCosts });
@@ -1765,45 +1789,26 @@ router.post(
         continue;
       }
 
-      const claim = await claimSyncOperation(op, user, op.deviceId || req.auth.deviceId);
-      if (claim.state === 'deduplicated') {
-        const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
-        registerCreatedLocalIdMapping(op, existingResult, localIdMap);
-        results.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: existingResult });
-        continue;
-      }
-      if (claim.state !== 'claimed') {
-        results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
-        continue;
-      }
-
       let businessEffectApplied = false;
       try {
-        const result = await applySingleOperation(op, req.auth);
+        const outcome = await executeClaimedSyncOperation({
+          op, user, authContext: req.auth, deviceId: op.deviceId || req.auth.deviceId,
+          responseJson: (result) => result || {},
+        });
+        const { claim, result } = outcome;
+        if (claim.state === 'deduplicated') {
+          const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
+          registerCreatedLocalIdMapping(op, existingResult, localIdMap);
+          results.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: existingResult });
+          continue;
+        }
+        if (claim.state !== 'claimed') {
+          results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
+          continue;
+        }
         businessEffectApplied = true;
         registerCreatedLocalIdMapping(op, result, localIdMap);
-        await recordSyncOpLog({
-          operationId: op.operationId,
-          userId: user.id,
-          deviceId: op.deviceId || req.auth.deviceId,
-          operationType: op.operationType,
-          entityType: op.entityType || 'unknown',
-          entityId:
-            op.entityId ||
-            result?.id ||
-            result?.order?.id ||
-            result?.invoice?.id ||
-            result?.transfer?.id ||
-            result?.request?.id ||
-            result?.operation?.id,
-          status: 'synced',
-          responseJson: result || {},
-        });
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          result,
-        });
+        results.push({ operationId: op.operationId, status: 'synced', result });
       } catch (err) {
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_push_connection_error');
@@ -2280,38 +2285,26 @@ router.post(
       }
 
       const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-      const claim = await claimSyncOperation(op, user, op.deviceId || req.auth.deviceId);
-      if (claim.state === 'deduplicated') {
-        const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
-        registerCreatedLocalIdMapping(op, existingResult, localIdMap);
-        results.push({ operationId: op.operationId, status: 'synced', deduplicated: true });
-        continue;
-      }
-      if (claim.state !== 'claimed') {
-        results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
-        continue;
-      }
-
       let businessEffectApplied = false;
       try {
-        const result = await applySingleOperation(op, req.auth);
+        const outcome = await executeClaimedSyncOperation({
+          op, user, authContext: req.auth, deviceId: op.deviceId || req.auth.deviceId,
+          responseJson: (result) => ({ ...(result || {}), sentAt }),
+        });
+        const { claim, result } = outcome;
+        if (claim.state === 'deduplicated') {
+          const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
+          registerCreatedLocalIdMapping(op, existingResult, localIdMap);
+          results.push({ operationId: op.operationId, status: 'synced', deduplicated: true });
+          continue;
+        }
+        if (claim.state !== 'claimed') {
+          results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
+          continue;
+        }
         businessEffectApplied = true;
         registerCreatedLocalIdMapping(op, result, localIdMap);
-        await recordSyncOpLog({
-          operationId: op.operationId,
-          userId: user.id,
-          deviceId: op.deviceId || req.auth.deviceId,
-          operationType: op.operationType,
-          entityType: op.entityType || 'unknown',
-          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
-          status: 'synced',
-          responseJson: { ...(result || {}), sentAt },
-        });
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          result,
-        });
+        results.push({ operationId: op.operationId, status: 'synced', result });
       } catch (err) {
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_send_connection_error');
