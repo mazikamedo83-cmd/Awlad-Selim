@@ -30,11 +30,36 @@ export function getMarketingMediaDir() {
   return path.join(dataDir, 'media', 'marketing');
 }
 
+
+function assertSafeMediaDirectory(dir, code, create = false) {
+  const { dataDir } = getDataPaths();
+  const mediaRoot = path.join(dataDir, 'media');
+  const targetDir = path.resolve(dir);
+  const expectedParent = path.resolve(mediaRoot);
+  if (path.dirname(targetDir) !== expectedParent) {
+    throw new AppError(500, 'مجلد الوسائط خارج المسار المخصص.', code);
+  }
+  for (const candidate of [mediaRoot, targetDir]) {
+    try {
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تم رفض مجلد وسائط غير آمن.', code);
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      if (!create) return false;
+      fs.mkdirSync(candidate, { recursive: false, mode: 0o700 });
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تعذر إنشاء مجلد وسائط آمن.', code);
+      }
+    }
+  }
+  return true;
+}
 function ensureMarketingMediaDir() {
   const dir = getMarketingMediaDir();
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
+  assertSafeMediaDirectory(dir, 'UNSAFE_MARKETING_MEDIA_DIRECTORY', true);
   return dir;
 }
 
@@ -44,6 +69,7 @@ export function resolveContainedMarketingFilePath(fileName) {
     throw new AppError(400, 'مسار ملف الصورة التسويقية غير آمن.', 'UNSAFE_MARKETING_IMAGE_PATH');
   }
   const dir = getMarketingMediaDir();
+  assertSafeMediaDirectory(dir, 'UNSAFE_MARKETING_MEDIA_DIRECTORY');
   const resolvedDir = path.resolve(dir);
   const resolvedFile = path.resolve(resolvedDir, clean);
   if (!resolvedFile.startsWith(resolvedDir + path.sep)) {
@@ -178,6 +204,7 @@ export function resolveMarketingImageInput(rawInput, { scope = 'general', entity
 }
 
 export function findStoredMarketingMediaFile(fileName) {
+  try { assertSafeMediaDirectory(getMarketingMediaDir(), 'UNSAFE_MARKETING_MEDIA_DIRECTORY'); } catch { return null; }
   const mimeType = getMarketingMimeForFilename(fileName);
   if (!mimeType) return null;
   try {
