@@ -3566,25 +3566,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         linkedRepTransferId = explicitLink.id;
         linkedRepTransferNumber = explicitLink.requestNumber;
       }
-      inv.paidAmount = round2(Number(inv.paidAmount || 0) + amount);
-      inv.remainingAmount = round2(Math.max(0, Number(inv.grandTotal || 0) - inv.paidAmount));
-      if (!Array.isArray(inv.payments)) inv.payments = [];
-      inv.payments.push({
-        id: generateServerId('PAY'),
-        invoiceId,
-        invoiceNumber,
-        amount,
-        date: entryDate,
-        paymentMethod: 'cash',
-        cashboxId: repCb.id,
-        cashboxName: repCb.name,
-        notes: notes || 'تحصيل بعهدة المندوب',
-        collectionLocation: 'rep',
-        linkedRepTransferId,
-        linkedRepTransferNumber,
-        createdBy: actorName,
-        createdAt: nowIso(),
-      });
+      // Optional invoice reference only. Keep the invoice and its payment history unchanged.
     } else {
       const explicitLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
       if (explicitLink.id) {
@@ -3660,7 +3642,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       cashboxName: repCb.name,
       customerId: customer.id,
       customerName: customer.name,
-      paymentMethod: 'cash',
+      paymentMethod,
       referenceId: entry.id,
       referenceType: 'rep_custody_collection',
       relatedDocType: sourceDocType,
