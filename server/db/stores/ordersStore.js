@@ -1578,6 +1578,9 @@ export async function updateOwnPendingOrder(orderId, payload = {}, authContext) 
 
 export async function cancelOwnPendingOrder(orderId, { reason = '' } = {}, authContext) {
   const actor = authContext.user;
+  if (actor.role === 'representative') {
+    throw new AppError(403, 'لا يملك المندوب صلاحية إلغاء طلبات العملاء؛ يرجى الرجوع إلى الإدارة', 'FORBIDDEN_REP_ORDER_CANCEL');
+  }
   const isStaffCanceller = actor.role === 'admin' || Boolean(actor.permissions?.canManageSales);
   const now = nowIso();
   const cleanReason =
