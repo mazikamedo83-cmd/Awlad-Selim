@@ -212,6 +212,25 @@ jobs:
           foreach ($marker in @("!macro preInit", "!macro customInstall", "!macro customUnInstall", "central DockHosting API")) {
             if (-not $nshContent.Contains($marker)) { Write-Error "Missing NSIS marker: $marker"; exit 1 }
           }
+      - name: Prepare trusted Windows code-signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)
+          if ($hasCertificate -ne $hasPassword) { throw "Both Windows signing secrets must be configured together." }
+          if (-not $hasCertificate) {
+            if ("${{ inputs.task }}" -eq "PUBLISH_WINDOWS_ANDROID") { throw "A trusted Authenticode certificate is required for Windows production publication." }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "Windows signing: unsigned CI artifact (not suitable for customer distribution)."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "TEJARTY-STORE-CodeSigning.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_SIGNING_CERTIFICATE_BASE64 -replace '\\s','')))
+          if ((Get-Item $pfxPath).Length -lt 1024) { throw "Windows signing certificate file is unexpectedly small." }
+          "CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CSC_KEY_PASSWORD=$env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build Windows Release EXEs
         shell: pwsh
         run: |
@@ -247,12 +266,25 @@ jobs:
           $version = "${{ steps.meta.outputs.version }}"
           $expectedInstaller = "dist-electron/TEJARTY-STORE-Setup-$version.exe"
           $expectedPortable = "dist-electron/TEJARTY-STORE-Portable-$version.exe"
+          $releaseRequested = "${{ inputs.task }}" -eq "PUBLISH_WINDOWS_ANDROID"
           foreach ($targetExe in @($expectedInstaller, $expectedPortable)) {
             if (-not (Test-Path $targetExe) -or (Get-Item $targetExe).Length -le 0) { Write-Error "Missing or empty EXE: $targetExe"; exit 1 }
             $file = Get-Item $targetExe
             $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             $sizeMb = [Math]::Round($file.Length / 1MB, 2)
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash |"
+            $signature = Get-AuthenticodeSignature -FilePath $file.FullName
+            if ($signature.Status -eq "Valid") {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash | Authenticode: Valid ($($signature.SignerCertificate.Subject)) |"
+            } elseif ($releaseRequested) {
+              throw "Production Windows executable is not Authenticode-signed and valid: $($file.Name) ($($signature.Status))"
+            } else {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash | Authenticode: $($signature.Status) — CI only, do not distribute |"
+            }
+          }
+          if ($releaseRequested) {
+            $installerSignature = Get-AuthenticodeSignature -FilePath $expectedInstaller
+            $portableSignature = Get-AuthenticodeSignature -FilePath $expectedPortable
+            if ($installerSignature.Status -ne "Valid" -or $portableSignature.Status -ne "Valid") { throw "Both Windows EXEs must have valid Authenticode signatures before publication." }
           }
           $resources = "dist-electron/win-unpacked/resources"
           $unpackedApp = Join-Path $resources "app"
@@ -419,6 +451,8 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -431,6 +465,12 @@ jobs:
           for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!name}" ]; then echo "::error::Missing Android signing secret: $name"; exit 1; fi
           done
+          for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing trusted Windows Authenticode signing secret: $name"; exit 1; fi
+          done
+          printf '%s' "$WINDOWS_CERTIFICATE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/tejarty-windows-signing-check.pfx"
+          test -s "$RUNNER_TEMP/tejarty-windows-signing-check.pfx"
+          rm -f "$RUNNER_TEMP/tejarty-windows-signing-check.pfx"
           TAG="v$VERSION"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists; increase both app versions and Android versionCode."
