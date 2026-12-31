@@ -433,6 +433,10 @@ async function runTests() {
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
       assert.ok(syncRoute.includes("if (updated.rowCount !== 1)"));
       assert.ok(syncRoute.includes("SYNC_OPERATION_CLAIM_LOST"));
+      assert.equal((syncRoute.match(/status: 'needs_review',[\s\S]{0,260}responseJson: \{ conflictId: conflict.id \}/g) || []).length, 2);
+      assert.ok(syncRoute.includes("&& !isConflictError(err)"));
+      assert.ok(dispatchStore.includes("&& !deps.isConflictError(err)"));
+      assert.ok(dispatchStore.includes("status: 'needs_review',\n          responseJson: { conflictId: conflict.id }"));
       assert.ok(syncRoute.includes("if (!row || row.status !== 'processing')"));
       assert.equal((syncRoute.match(/let businessEffectApplied = false;/g) || []).length, 2);
       assert.equal((syncRoute.match(/businessEffectApplied = true;/g) || []).length, 2);
