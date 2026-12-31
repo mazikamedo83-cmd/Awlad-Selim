@@ -193,8 +193,10 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
       if (val !== undefined && val !== null) {
         return val;
       }
-    } catch {
-      // fall through
+    } catch (error) {
+      // An available SQLite driver is authoritative; do not hide read failures
+      // by falling through to a potentially stale legacy copy.
+      throw error;
     }
   }
   const electronDb = getElectronOfflineBridge();
@@ -214,7 +216,9 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    await sqlite.kvSet(namespace, key, value).catch(() => {});
+    // SQLite is authoritative when available. Surface write failures instead of
+    // reporting success after only a legacy mirror or browser fallback write.
+    await sqlite.kvSet(namespace, key, value);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
@@ -228,7 +232,8 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
 export async function removeKV(namespace: string, key: string): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    await sqlite.kvRemove(namespace, key).catch(() => {});
+    // Do not let a failed authoritative delete leave a stale value readable.
+    await sqlite.kvRemove(namespace, key);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
