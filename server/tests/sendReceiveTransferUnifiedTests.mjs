@@ -572,7 +572,7 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       // Rep A confirms receipt -> Van A now has 10 units
       const confDisp = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispReq.id}/status`, {
         token: repAToken,
-        body: { status: 'received' },
+        body: { status: 'received', receivedItems: [{ productId: product1.id, unit: 'قطعة', actualReceivedQty: 10 }] },
       });
       assert.equal(confDisp.status, 200);
 
