@@ -63,7 +63,10 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       async runTransaction(steps: SqliteTransactionStep[]) {
         const res = await bridge.runTransaction(steps);
         if (!res?.ok) throw new Error(res?.error || 'Electron SQLite transaction failed');
-        return Array.isArray(res.results) ? res.results : [];
+        if (!Array.isArray(res.results)) {
+          throw new Error('Electron SQLite transaction returned an invalid result');
+        }
+        return res.results;
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await bridge.kvGet(namespace, key);
