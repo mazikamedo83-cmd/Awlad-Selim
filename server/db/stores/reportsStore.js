@@ -3300,6 +3300,9 @@ export async function getComprehensiveReport(filters = {}, actor) {
           quantity: 0,
           returnedQuantity: 0,
           netQuantity: 0,
+          returnedBaseQuantity: 0,
+          netBaseQuantity: 0,
+          baseQuantity: 0,
           valueOrPaid: 0,
           costValue: 0,
           profit: 0,
@@ -3315,6 +3318,9 @@ export async function getComprehensiveReport(filters = {}, actor) {
       const netToAdd = byUnit ? Number(r.netQuantity ?? r.quantity ?? 0) : Number(r.netBaseQuantity ?? r.baseQuantity ?? r.quantity ?? 0);
       agg.returnedQuantity = round3(agg.returnedQuantity + returnedToAdd);
       agg.netQuantity = round3(agg.netQuantity + netToAdd);
+      agg.baseQuantity = round3(agg.baseQuantity + Number(r.baseQuantity ?? r.quantity ?? 0));
+      agg.returnedBaseQuantity = round3(agg.returnedBaseQuantity + Number(r.returnedBaseQuantity ?? r.returnedQuantity ?? 0));
+      agg.netBaseQuantity = round3(agg.netBaseQuantity + Number(r.netBaseQuantity ?? r.netQuantity ?? r.baseQuantity ?? r.quantity ?? 0));
       agg.valueOrPaid = round2(agg.valueOrPaid + Number(r.valueOrPaid || 0));
       agg.costValue = round2(agg.costValue + Number(r.costValue || 0));
       agg.profit = round2(agg.profit + Number(r.profit || 0));
