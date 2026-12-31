@@ -460,4 +460,17 @@ await test('20. Invoice raster sanitizer applies the resource allow-list to the 
     'Raster output must retain the final pre-serialization resource isolation pass');
 });
 
+// 21. XP-Q808K model names classify as physical Xprinter devices even without brand text
+await test('21. XP-Q808K model descriptor is recognized by the shared printer classifier', () => {
+  const detected = classifyPrinterInfo({
+    name: 'USB Printing Support',
+    displayName: 'XP-Q808K',
+    connectionType: 'usb_otg',
+    vendorId: 0x1234,
+    productId: 0x5678,
+  }, 'android');
+  assert.equal(detected.isXprinter, true, 'XP-Q808K must be classified as an Xprinter thermal device');
+  assert.equal(detected.isUsb, true);
+});
+
 console.log(`\nALL ${passed} XPRINTER XP-Q805K THERMAL PRINTING TESTS PASSED!`);
