@@ -476,7 +476,13 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       (() => {
         const clauses = ["entry_type = 'collection_in'", "status = 'posted'"];
         const params = [];
-        if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push('entry_date >= 
+        if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push('entry_date >= $' + params.length); }
+        if (!hintProd && hintDateTo) { params.push(hintDateTo); clauses.push('entry_date <= $' + params.length); }
+        if (hintCustomerId) { params.push(hintCustomerId); clauses.push('related_customer_id = $' + params.length); }
+        if (hintCashboxId) { params.push(hintCashboxId); clauses.push('custody_cashbox_id = $' + params.length); }
+        if (isRep && repProfile?.id) { params.push(repProfile.id); clauses.push('representative_id = $' + params.length); }
+        else if (isRep) clauses.push('1 = 0');
+        else if (hintRepId) { params.push(hintRepId); clauses.push('representative_id = $' + params.length); }
         return pool.query(`SELECT rep_custody_ledger.*, (SELECT cb.name FROM cashboxes cb WHERE cb.id = rep_custody_ledger.custody_cashbox_id) AS custody_cashbox_name FROM rep_custody_ledger WHERE ${clauses.join(' AND ')} ORDER BY entry_date DESC, created_at DESC`, params);
       })(),
       pool.query(`SELECT * FROM stock_movements ${smWhereSql} ORDER BY date DESC, created_at DESC`, smParams),
