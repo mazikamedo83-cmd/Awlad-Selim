@@ -742,7 +742,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         },
       };
     });
-  }, [reportData?.sections, reportData?.pagination?.enabled, inlineTableSearch, sortCol, sortDir]);
+  }, [reportData?.sections, reportData?.pagination?.enabled, inlineTableSearch, sortCol, sortDir, language]);
 
   const activeReportOption =
     REPORT_TYPE_OPTIONS.find((opt) => opt.key === reportType) || REPORT_TYPE_OPTIONS[0];
