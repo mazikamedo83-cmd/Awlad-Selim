@@ -3565,10 +3565,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (String(inv.customerId || '') !== String(customer.id)) {
         throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
       }
-      const invoiceRemaining = round2(Math.max(0, Number(inv.remainingAmount ?? (Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0)))));
-      if (amount > invoiceRemaining) {
-        throw new AppError(400, 'مبلغ التحصيل يتجاوز المتبقي على الفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
-      }
+      // Optional document reference only; customer receipts are not capped or allocated to invoice balance.
       invoiceNumber = inv.invoiceNumber;
       if (inv.linkedRepTransferId) {
         linkedRepTransferId = inv.linkedRepTransferId;
