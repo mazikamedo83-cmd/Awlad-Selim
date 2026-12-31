@@ -328,7 +328,7 @@ async function runAuditLifecycleSuite(label) {
       // Rep confirms receipt
       const recRes = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferId}/status`, {
         token: repToken,
-        body: { status: 'received', notes: 'تم استلام الكرتونة كاملة' },
+        body: { status: 'received', receivedItems: [{ productId, unit: 'قطعة', actualReceivedQty: 12 }], notes: 'تم استلام الكرتونة كاملة' },
       });
       assert.equal(recRes.status, 200);
 
