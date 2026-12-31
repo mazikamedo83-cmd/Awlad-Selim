@@ -123,6 +123,7 @@ type SortColumnKey =
   | 'invoiceNumber'
   | 'branchName'
   | 'cashboxName'
+  | 'paymentMethod'
   | 'notes'
   | 'profitPercent'
   | 'profitMarginPercent'
@@ -132,24 +133,25 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'operationLabel', label: 'الصنف / المستند', labelEn: 'Item / Document', align: 'right' },
   { key: 'partyName', label: 'العميل / المورد', labelEn: 'Customer / Supplier', align: 'right' },
   { key: 'movementType', label: 'نوع الحركة', labelEn: 'Movement Type', align: 'right' },
-  { key: 'representativeName', label: 'المندوب', labelEn: 'Representative', align: 'right' },
-  { key: 'warehouseName', label: 'المخزن', labelEn: 'Warehouse', align: 'right' },
-  { key: 'userName', label: 'اسم المستخدم', labelEn: 'Username', align: 'right' },
   { key: 'quantity', label: 'الكمية', labelEn: 'Qty', align: 'center' },
   { key: 'unit', label: 'الوحدة', labelEn: 'Unit', align: 'center' },
   { key: 'priceOrTotal', label: 'السعر', labelEn: 'Price', align: 'center' },
   { key: 'valueOrPaid', label: 'القيمة', labelEn: 'Value', align: 'center' },
-  { key: 'movementOrRemaining', label: 'الحركة', labelEn: 'Movement', align: 'right' },
+  { key: 'movementOrRemaining', label: 'الحركة / المتبقي', labelEn: 'Movement / Remaining', align: 'right' },
   { key: 'employeeName', label: 'الموظف', labelEn: 'Employee', align: 'center' },
+  { key: 'representativeName', label: 'المندوب', labelEn: 'Representative', align: 'right' },
+  { key: 'warehouseName', label: 'المخزن', labelEn: 'Warehouse', align: 'right' },
+  { key: 'userName', label: 'اسم المستخدم', labelEn: 'Username', align: 'right' },
   { key: 'businessDate', label: 'اليومية', labelEn: 'Business Date', align: 'center' },
   { key: 'rawCreatedAt', label: 'التاريخ الفعلي', labelEn: 'Actual Date/Time', align: 'center' },
   { key: 'entryDate', label: 'التاريخ', labelEn: 'Date', align: 'center' },
   { key: 'profit', label: 'الربح', labelEn: 'Profit', align: 'center' },
   { key: 'barcode', label: 'الباركود', labelEn: 'Barcode', align: 'center' },
   { key: 'displayId', label: 'ID', labelEn: 'ID', align: 'center' },
-  { key: 'invoiceNumber', label: 'رقم الفاتورة', labelEn: 'Invoice #', align: 'center' },
+  { key: 'invoiceNumber', label: 'رقم الفاتورة / الإيصال', labelEn: 'Invoice / Receipt #', align: 'center' },
   { key: 'branchName', label: 'الفرع', labelEn: 'Branch', align: 'center' },
   { key: 'cashboxName', label: 'الخزنة', labelEn: 'Cashbox', align: 'center' },
+  { key: 'paymentMethod', label: 'طريقة الدفع', labelEn: 'Payment Method', align: 'center' },
   { key: 'notes', label: 'ملاحظات', labelEn: 'Notes', align: 'right' },
   { key: 'profitPercent', label: 'نسبة الربح من التكلفة', labelEn: 'Profit on Cost %', align: 'center' },
   { key: 'profitMarginPercent', label: 'هامش الربح', labelEn: 'Profit Margin %', align: 'center' },
@@ -200,6 +202,11 @@ function formatReportMovementType(docType: string, t: (ar: string, en?: string) 
   };
   const label = labels[String(docType || '').toLowerCase()];
   return label ? t(label[0], label[1]) : (docType || '-');
+}
+
+function formatReportPaymentMethod(method?: string): string {
+  const labels: Record<string, string> = { cash: 'نقدي', bank: 'تحويل بنكي', cheque: 'شيك' };
+  return labels[String(method || '').toLowerCase()] || '-';
 }
 
 const fmtNum = (v: number | null | undefined) => {
@@ -849,6 +856,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           r.invoiceNumber,
           t(r.branchName),
           ...(isRepRole ? [] : [t(r.cashboxName)]),
+          t(formatReportPaymentMethod(r.paymentMethod)),
           r.notes,
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
           ...(isRepRole ? [] : [getReportProfitMarginPercent(r) === null ? '' : `${getReportProfitMarginPercent(r)}%`]),
@@ -951,6 +959,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           r.invoiceNumber,
           t(r.branchName),
           ...(isRepRole ? [] : [t(r.cashboxName)]),
+          t(formatReportPaymentMethod(r.paymentMethod)),
           r.notes,
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
           fmtMoney(r.discount),
@@ -1987,7 +1996,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   {r.cashboxName ? t(r.cashboxName) : '-'}
                                 </td>
                               )}
-                              {/* 17. ملاحظات */}
+                              {/* طريقة الدفع */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
+                                {formatReportPaymentMethod(r.paymentMethod)}
+                              </td>
+                              {/* ملاحظات */}
                               <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-600">
                                 {r.notes ? t(r.notes) : ''}
                               </td>
