@@ -906,7 +906,7 @@ export interface CustomerConsolidatedRow {
   netTotal: number;
   /**
    * Separate quantities per unit — NEVER sums mismatched units into one number.
-   * Deliberately excludes unitPrice and per-item details per approved specification.
+   * Individual product names, quantities, and units are retained in itemDetails; unit prices stay hidden.
    */
   unitQuantities: CustomerConsolidatedUnitQty[];
   hasMixedUnits: boolean;
@@ -1169,8 +1169,8 @@ function resolveCustomerGroupBucket(
  * Pure builder producing BOTH linked documents from ONE single sales invoice:
  * 1) repInvoice (Representative Preparation Invoice) — full item details (name, flavor, brand, unit, qty, price, total).
  * 2) customerInvoice (Customer Consolidated Invoice) — strictly grouped by product group (المجموعة)
- *    showing ONLY: group name | total quantity | unit | total value.
- *    Zero individual item names, zero flavors/types, zero unit prices, zero company-grouping mode.
+ *    showing group totals plus every original product name, quantity, and unit.
+ *    Per-item selling prices remain hidden on the customer copy; no company-price override.
  */
 export function buildDualInvoiceDocuments(
   invoice: Invoice,
