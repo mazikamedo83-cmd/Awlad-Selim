@@ -1704,7 +1704,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       }
       const whereSql = `WHERE ${retClauses.join(' AND ')}`;
       const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(iri.quantity),0) AS sum_qty, COALESCE(SUM(iri.total),0) AS sum_val
+        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(iri.quantity),0) AS sum_qty,
+                COALESCE(SUM(iri.quantity),0) AS sum_returned_qty, 0::numeric AS sum_net_qty,
+                COALESCE(SUM(iri.total),0) AS sum_val
          FROM invoice_return_items iri
          JOIN invoice_returns r ON r.id = iri.return_id
          ${whereSql}`,
@@ -1781,9 +1783,12 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           class1: normalizeClassification1(prod),
           class2: normalizeClassification2(prod),
           operationLabel: r.product_name || prod?.name || '',
-          // A return row's quantity already represents the returned movement.
-          // Returned/net quantity columns belong to the original invoice item row only.
+          // A return report row is itself the returned movement; net quantity is zero.
           quantity: qty,
+          returnedQuantity: qty,
+          netQuantity: 0,
+          returnedBaseQuantity: baseQty,
+          netBaseQuantity: 0,
           baseQuantity: baseQty,
           unit: r.unit || prod?.baseUnit || 'قطعة',
           priceOrTotal: unitPrice,
@@ -2908,6 +2913,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
         class2: normalizeClassification2(prod),
         operationLabel: it.productName || prod?.name || '',
         quantity: qty,
+        returnedQuantity: qty,
+        netQuantity: 0,
+        returnedBaseQuantity: baseQty,
+        netBaseQuantity: 0,
         baseQuantity: baseQty,
         unit: it.unit || prod?.baseUnit || 'قطعة',
         priceOrTotal: unitPrice,
