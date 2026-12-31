@@ -1798,7 +1798,7 @@ router.post(
           markPgUnavailable('sync_push_connection_error');
           throw createDatabaseUnavailableError('sync_push_connection_error');
         }
-        if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+        if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !isConflictError(err)) {
           await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
@@ -2284,7 +2284,7 @@ router.post(
           markPgUnavailable('sync_send_connection_error');
           throw createDatabaseUnavailableError('sync_send_connection_error');
         }
-        if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+        if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !isConflictError(err)) {
           await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
