@@ -778,9 +778,12 @@ export async function renderStandaloneHtmlToJpeg(
       throw new Error('Invoice is too long to share as one image; use print or PDF instead');
     }
     const styles = Array.from(frameDoc.querySelectorAll('style')).map((node) => node.textContent || '').join('\n');
+    const targetClass = String(target.className || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const targetDir = String(target.getAttribute('dir') || 'rtl').replace(/"/g, '&quot;');
+    const targetStyle = String(target.getAttribute('style') || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="' + measuredWidth + '" height="' + measuredHeight + '" viewBox="0 0 ' + measuredWidth + ' ' + measuredHeight + '">' +
       '<foreignObject x="0" y="0" width="100%" height="100%">' +
-      '<xhtml:div style="width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden">' +
+      '<xhtml:div class="' + targetClass + '" dir="' + targetDir + '" style="' + targetStyle + ';width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden">' +
       '<xhtml:style>' + styles + '</xhtml:style>' + target.innerHTML +
       '</xhtml:div></foreignObject></svg>';
     const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
