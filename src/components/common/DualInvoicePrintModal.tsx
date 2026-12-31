@@ -287,8 +287,12 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const hasInvoiceItems = Array.isArray(invoice?.items) &&
     invoice.items.length > 0 &&
     invoice.items.every((item) => {
+      // A stable productId is enough to preserve the invoice line even when its
+      // catalog record was deleted or its denormalized name was not saved by the app.
+      // The document builder prints a clear fallback label instead of dropping the line.
       const hasProductIdentity =
         Boolean(String(item.productName || '').trim()) ||
+        Boolean(String(item.productId || '').trim()) ||
         products.some((product) => product.id === item.productId);
       const quantity = Number(item.quantity);
       return hasProductIdentity && Number.isFinite(quantity) && quantity > 0;
