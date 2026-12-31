@@ -5166,21 +5166,26 @@ export async function initializeSchema(customPool = null, options = {}) {
         }
       }
 
-      // Restore representative custody links from the existing personal cashbox
-      // relationship where older rows predate custody_cashbox_id.
+      // Backfill through portable SELECT + parameterized UPDATE statements.
+      // pg-mem does not correctly resolve UPDATE ... FROM target-table aliases,
+      // while PostgreSQL supports both forms. Keeping this path portable lets
+      // packaged-install tests exercise the same migration without weakening it.
+      const cashboxesResult = await currentPool.query(
+        `SELECT id, representative_id FROM cashboxes
+         WHERE subtype = 'rep_cashbox' AND representative_id IS NOT NULL`
+      );
+      const cashboxesByRepresentative = new Map();
+      for (const cashbox of cashboxesResult.rows || []) {
+        if (!cashboxesByRepresentative.has(cashbox.representative_id)) {
+          cashboxesByRepresentative.set(cashbox.representative_id, cashbox.id);
+        }
+      }
       for (const table of ['rep_custody_ledger', 'rep_custody_expenses', 'rep_custody_settlements']) {
-        const backfill = `UPDATE ${table} AS custody
-          SET custody_cashbox_id = cb.id
-          FROM cashboxes AS cb
-          WHERE custody.custody_cashbox_id IS NULL
-            AND cb.representative_id = custody.representative_id
-            AND cb.subtype = 'rep_cashbox'`;
-        try {
-          await currentPool.query(backfill);
-        } catch (err) {
-          if (!isIdempotentDdlError(err, backfill)) {
-            throw attachPgErrorDiagnostics(err, backfill, '09t_v43_legacy_financial_schema_reconciliation');
-          }
+        for (const [representativeId, cashboxId] of cashboxesByRepresentative) {
+          const backfill = `UPDATE ${table}
+            SET custody_cashbox_id = $1
+            WHERE custody_cashbox_id IS NULL AND representative_id = $2`;
+          await currentPool.query(backfill, [cashboxId, representativeId]);
         }
       }
     });
