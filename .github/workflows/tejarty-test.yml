@@ -243,6 +243,7 @@ jobs:
           if (-not $isCodeSigning) { throw "Certificate does not include the Authenticode Code Signing EKU." }
           "CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CSC_KEY_PASSWORD=$env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "WINDOWS_SIGNING_CONFIGURED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build Windows Release EXEs
         shell: pwsh
         run: |
@@ -279,6 +280,7 @@ jobs:
           $expectedInstaller = "dist-electron/TEJARTY-STORE-Setup-$version.exe"
           $expectedPortable = "dist-electron/TEJARTY-STORE-Portable-$version.exe"
           $releaseRequested = "${{ inputs.task }}" -eq "PUBLISH_WINDOWS_ANDROID"
+          $signingConfigured = $env:WINDOWS_SIGNING_CONFIGURED -eq "true"
           foreach ($targetExe in @($expectedInstaller, $expectedPortable)) {
             if (-not (Test-Path $targetExe) -or (Get-Item $targetExe).Length -le 0) { Write-Error "Missing or empty EXE: $targetExe"; exit 1 }
             $file = Get-Item $targetExe
@@ -287,8 +289,8 @@ jobs:
             $signature = Get-AuthenticodeSignature -FilePath $file.FullName
             if ($signature.Status -eq "Valid") {
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash | Authenticode: Valid ($($signature.SignerCertificate.Subject)) |"
-            } elseif ($releaseRequested) {
-              throw "Production Windows executable is not Authenticode-signed and valid: $($file.Name) ($($signature.Status))"
+            } elseif ($releaseRequested -or $signingConfigured) {
+              throw "Windows executable is not Authenticode-signed and valid although trusted signing was required: $($file.Name) ($($signature.Status))"
             } else {
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash | Authenticode: $($signature.Status) — CI only, do not distribute |"
             }
