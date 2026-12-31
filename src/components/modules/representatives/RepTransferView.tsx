@@ -1022,7 +1022,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         if (raw === '' || !Number.isFinite(actualReceivedQty) || actualReceivedQty < 0 || actualReceivedQty > sentQty) {
           throw new Error(t(`أدخل كمية مستلمة صحيحة للصنف ${item.productName} من 0 إلى ${sentQty}.`, `Enter a valid received quantity for ${item.productName}, from 0 to ${sentQty}.`));
         }
-        return { productId: item.productId, unit: item.unit, actualReceivedQty };
+        return { id: item.id, productId: item.productId, unit: item.unit, actualReceivedQty };
       });
       const res = await updateRepItemTransferStatus(receiptRequest.id, 'received', undefined, undefined, receivedItems);
       if (!res.success) {
