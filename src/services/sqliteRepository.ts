@@ -44,7 +44,7 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
   // form one logical record. Never split that group across SQLite commits.
   const groups: SqliteTransactionStep[][] = [];
   for (let i = 0; i < steps.length;) {
-    const isInvoiceHeader = /^INSERT\\s+INTO\\s+invoices\\b/i.test(String(steps[i]?.sql || '').trim());
+    const isInvoiceHeader = /^INSERT\s+INTO\s+invoices\b/i.test(String(steps[i]?.sql || '').trim());
     if (!isInvoiceHeader) {
       groups.push([steps[i]]);
       i += 1;
@@ -52,7 +52,7 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
     }
 
     const group: SqliteTransactionStep[] = [steps[i++]];
-    while (i < steps.length && !/^INSERT\\s+INTO\\s+invoices\\b/i.test(String(steps[i]?.sql || '').trim())) {
+    while (i < steps.length && !/^INSERT\s+INTO\s+invoices\b/i.test(String(steps[i]?.sql || '').trim())) {
       group.push(steps[i++]);
     }
     if (group.length > TX_CHUNK_SIZE) {
