@@ -429,8 +429,6 @@ test('Admin, rep, and customer share central print geometry without sharing thei
   const customer = resolveGlobalPrintConfig(settings, 'customer');
   const rep = resolveGlobalPrintConfig(settings, 'rep');
   const admin = resolveGlobalPrintConfig(settings, 'admin');
-  const resolvedRepCopy = resolveEffectiveCopyPrintSettings('rep', settings);
-  const resolvedCustomerCopy = resolveEffectiveCopyPrintSettings('customer', settings);
 
   for (const roleConfig of [rep, admin]) {
     assert.equal(roleConfig.marginTopMm, customer.marginTopMm);
@@ -509,6 +507,8 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
   const customer = resolveGlobalPrintConfig(settings, 'customer');
   const rep = resolveGlobalPrintConfig(settings, 'rep');
   const admin = resolveGlobalPrintConfig(settings, 'admin');
+  const resolvedRepCopy = resolveEffectiveCopyPrintSettings('rep', settings);
+  const resolvedCustomerCopy = resolveEffectiveCopyPrintSettings('customer', settings);
   for (const cfg of [rep, admin]) {
     assert.equal(cfg.marginTopMm, customer.marginTopMm);
     assert.equal(cfg.marginBottomMm, customer.marginBottomMm);
