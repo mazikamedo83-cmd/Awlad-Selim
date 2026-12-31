@@ -495,7 +495,11 @@ async function runTests() {
       assert.ok(!deleteBlock.includes('catch {'));
       assert.ok(outboxSave.includes('await driver.runTransaction(steps);'));
       assert.ok(!outboxSave.includes('await runChunkedSteps(steps);'));
-      console.log('  [PASS] 8. SQLite outbox persistence is authoritative and snapshot replacement is atomic (source guard)');
+      assert.ok(outboxSave.includes("WHERE user_id = ? AND status = 'synced'"));
+      assert.ok(outboxSave.includes('COALESCE(hold_for_dispatch_batch, 0) = 0'));
+      assert.ok(outboxSave.includes('AND dispatch_batch_id IS NULL'));
+      assert.ok(outboxSave.includes('Preserve all non-synced/held rows not'));
+      console.log('  [PASS] 8. SQLite outbox snapshot pruning is atomic and cannot delete active/held operations (source guard)');
     }
 
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (8 groups; execution pending)!');
