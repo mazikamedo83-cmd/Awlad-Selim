@@ -29,6 +29,6 @@ assert.match(upgrade, /ALTER TABLE/, 'Upgrade must add missing columns to existi
 assert.match(upgrade, /existingColumns\.contains/, 'Upgrade must skip columns that already exist');
 assert.match(upgrade, /CREATE INDEX/, 'Upgrade must recreate indexes after column migration');
 assert.doesNotMatch(upgrade, /DROP TABLE|DELETE FROM|VACUUM INTO/i, 'Upgrade must not discard offline tables or rows');
-assert.match(upgrade, /sync_outbox/, 'Current native schema must continue to include the pending sync outbox');
+assert.match(source, /CREATE TABLE IF NOT EXISTS sync_outbox/, 'Current native schema must continue to include the pending sync outbox');
 
 console.log('✔ Android native SQLite additive migration source guards passed.');
