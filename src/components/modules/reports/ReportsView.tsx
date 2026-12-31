@@ -1852,7 +1852,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="truncate">{t('عرض', 'View')} — {t(activeReportOption.label, REPORT_TYPE_EN_LABELS[activeReportOption.key] || activeReportOption.label)}</span>
               <span className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums shrink-0">
-                {formatLocaleNumber(processedSections.reduce((s, sec) => s + sec.rows.length, 0))} {t('حركة', 'entries')}
+                {formatLocaleNumber(
+                  reportData?.pagination?.enabled && !inlineTableSearch.trim()
+                    ? reportData.pagination.totalRows
+                    : processedSections.reduce((s, sec) => s + sec.rows.length, 0)
+                )} {t('حركة', 'entries')}
               </span>
               {isLoading && <span className="text-[11px] opacity-90 shrink-0">{t('جاري التحديث...', 'Updating...')}</span>}
             </div>
