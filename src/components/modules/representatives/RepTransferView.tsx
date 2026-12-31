@@ -1001,7 +1001,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   const handleConfirmCustodyReceipt = (req: RepItemTransferRequest) => {
     const initial: Record<string, string> = {};
     (req.items || []).forEach((item, index) => {
-      const key = item.id || `${item.productId}-${index}`;
+      const key = `${item.productId}-${item.unit}-${index}`;
       initial[key] = '';
     });
     setReceiptQuantities(initial);
@@ -1015,14 +1015,14 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
     setReceiptError(null);
     try {
       const receivedItems = (receiptRequest.items || []).map((item, index) => {
-        const key = item.id || `${item.productId}-${index}`;
+        const key = `${item.productId}-${item.unit}-${index}`;
         const raw = receiptQuantities[key];
         const actualReceivedQty = Number(raw);
         const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
         if (raw === '' || !Number.isFinite(actualReceivedQty) || actualReceivedQty < 0 || actualReceivedQty > sentQty) {
           throw new Error(t(`أدخل كمية مستلمة صحيحة للصنف ${item.productName} من 0 إلى ${sentQty}.`, `Enter a valid received quantity for ${item.productName}, from 0 to ${sentQty}.`));
         }
-        return { id: item.id, productId: item.productId, unit: item.unit, actualReceivedQty };
+        return { productId: item.productId, unit: item.unit, actualReceivedQty };
       });
       const res = await updateRepItemTransferStatus(receiptRequest.id, 'received', undefined, undefined, receivedItems);
       if (!res.success) {
@@ -3480,7 +3480,7 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
           <div className="space-y-3 text-xs">
             <p className="text-slate-600">{t('سجّل الكمية التي وصلت فعلياً لكل صنف. الصفر يعني أن الصنف لم يصل. الفرق عن الكمية المصروفة سيُسجّل كعجز/فرق استلام، ولن يُضاف إلى عهدة السيارة.', 'Enter the quantity physically received for each item. Zero means the item did not arrive. Any difference from the dispatched quantity is recorded as a receipt discrepancy and is not added to van custody.')}</p>
             {(receiptRequest.items || []).map((item, index) => {
-              const key = item.id || `${item.productId}-${index}`;
+              const key = `${item.productId}-${item.unit}-${index}`;
               const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
               return (
                 <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto_112px] items-center gap-2 p-2 rounded-lg border border-slate-200">
