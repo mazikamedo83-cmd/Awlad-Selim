@@ -11,7 +11,6 @@ import {
   Undo2,
   Redo2,
   RotateCcw,
-  GripVertical,
   Type,
   Square,
   Minus as DividerIcon,
@@ -156,8 +155,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [past, setPast] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
   const [future, setFuture] = useState<Array<{ rep: CopyDraftStrings; customer: CopyDraftStrings }>>([]);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [canvasDrag, setCanvasDrag] = useState<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; offsetX: number; offsetY: number; deltaX: number; deltaY: number; startWidthPct?: number; startHeightPx?: number } | null>(null);
 
   const lastResetRef = useRef<number>(resetSignal);
   const lastSigRef = useRef<string>(JSON.stringify({ repValue, customerValue }));
@@ -406,14 +403,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
 
   const deleteDesignerElement = (id: string) => {
     updateActive({ customElements: activeDraft.customElements.filter((e) => e.id !== id) });
-  };
-
-  const reorderDesignerElements = (fromIdx: number, toIdx: number) => {
-    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
-    const next = [...activeDraft.customElements];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved);
-    updateActive({ customElements: next });
   };
 
   const updateColumnWidth = (idx: number, rawVal: string) => {
@@ -930,20 +919,10 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
             {activeDraft.customElements.map((el, idx) => (
               <div
                 key={el.id}
-                draggable
-                onDragStart={() => setDragIdx(idx)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragIdx !== null) reorderDesignerElements(dragIdx, idx);
-                  setDragIdx(null);
-                }}
-                className={`rounded-lg border p-2.5 bg-white dark:bg-[#132544] space-y-2 ${
-                  dragIdx === idx ? 'border-[#E8B838] ring-2 ring-[#E8B838]/40' : 'border-slate-200 dark:border-[#21375C]'
-                } ${el.visible === false ? 'opacity-60' : ''}`}
+                className={`rounded-lg border p-2.5 bg-white dark:bg-[#132544] space-y-2 border-slate-200 dark:border-[#21375C] ${el.visible === false ? 'opacity-60' : ''}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-black text-[#0B224C] dark:text-white">
-                    <GripVertical className="w-4 h-4 text-slate-400 cursor-grab" />
                     <span>
                       {el.type === 'field'
                         ? t('حقل مرتبط ببيانات النظام', 'Data-Bound Field')
