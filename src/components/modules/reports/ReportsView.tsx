@@ -760,7 +760,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     let currentPage = firstPage.pagination.page;
     let hasNextPage = firstPage.pagination.hasNextPage;
     while (hasNextPage) {
-      const nextPage = await fetchComprehensiveReport({ ...params, page: currentPage + 1, pageSize });
+      const requestedPage = currentPage + 1;
+      const nextPage = await fetchComprehensiveReport({ ...params, page: requestedPage, pageSize });
+      const receivedPage = Number(nextPage.pagination?.page ?? requestedPage);
+      if (receivedPage <= currentPage) {
+        throw new Error(t('توقف تحميل التقرير لأن ترقيم الصفحات لم يتقدم', 'Report loading stopped because pagination did not advance'));
+      }
       for (const section of nextPage.sections) {
         const existing = sectionsByKey.get(section.key);
         if (existing) {
@@ -769,7 +774,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           sectionsByKey.set(section.key, { ...section, rows: [...section.rows] });
         }
       }
-      currentPage = nextPage.pagination?.page ?? currentPage + 1;
+      currentPage = receivedPage;
       hasNextPage = Boolean(nextPage.pagination?.hasNextPage);
     }
 
