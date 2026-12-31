@@ -261,21 +261,19 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      const sqlRows = await listOutboxOperationsSqlite(userId);
-      if (sqlRows.length > 0) {
-        return sqlRows;
-      }
-      // Transparent one-time migration from legacy KV if SQLite outbox is empty
-      const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        await saveOutboxOperationsSqlite(userId, legacy);
-        return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-      }
-      return [];
-    } catch {
-      // fallback below
+    const sqlRows = await listOutboxOperationsSqlite(userId);
+    if (sqlRows.length > 0) {
+      return sqlRows;
     }
+    // Transparent one-time migration from legacy KV if SQLite outbox is empty.
+    // If SQLite is available but fails, propagate the error: silently reading KV
+    // would hide a broken authoritative local outbox and can resurrect stale work.
+    const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      await saveOutboxOperationsSqlite(userId, legacy);
+      return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    }
+    return [];
   }
   const items = await getKV<SyncQueueItem[]>('sync_queue', userId);
   if (!Array.isArray(items)) return [];
@@ -286,12 +284,8 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
   if (!userId) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      await saveOutboxOperationsSqlite(userId, queue);
-      return;
-    } catch {
-      // fallback to KV
-    }
+    await saveOutboxOperationsSqlite(userId, queue);
+    return;
   }
   const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
   const recentRegularSynced = queue
@@ -304,12 +298,8 @@ export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
   if (!item?.userId || !item?.operationId) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      await putOutboxOperationSqlite(item);
-      return;
-    } catch {
-      // fallback to KV
-    }
+    await putOutboxOperationSqlite(item);
+    return;
   }
   const current = await listSyncQueue(item.userId);
   const idx = current.findIndex((q) => q.operationId === item.operationId);
@@ -325,12 +315,8 @@ export async function deleteSyncOperation(userId: string, operationId: string): 
   if (!userId || !operationId) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      await deleteOutboxOperationSqlite(userId, operationId);
-      return;
-    } catch {
-      // fallback to KV
-    }
+    await deleteOutboxOperationSqlite(userId, operationId);
+    return;
   }
   const current = await listSyncQueue(userId);
   await saveSyncQueue(
