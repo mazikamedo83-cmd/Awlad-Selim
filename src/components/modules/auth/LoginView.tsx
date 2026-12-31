@@ -1374,23 +1374,89 @@ export const LoginView: React.FC = () => {
         initialArea={area}
         initialGovernorate={governorate}
         title={t('تحديد موقع المحل على الخريطة', 'Pin Shop Location on Map')}
-        onConfirm={(picked: PickedCustomerLocation) => {
+        onConfirm={async (picked: PickedCustomerLocation) => {
           setLatitude(picked.latitude);
           setLongitude(picked.longitude);
+          setLocationCapturedAt(picked.locationCapturedAt);
           if (picked.address) setAddress(picked.address);
-          if (picked.city) setCity(picked.city);
-          if (picked.area) setArea(picked.area);
-          if (picked.governorate) {
-            setGovernorate(picked.governorate);
-            const matchedGov = geoGovernorates.find((g) => g.name === picked.governorate);
-            if (matchedGov && matchedGov.id !== governorateId) {
-              setGovernorateId(matchedGov.id);
-              setCityId('');
+          setError(null);
+          setInfoNotice(null);
+          setIsCapturingRegistrationLocation(true);
+          try {
+            const govRes = geoGovernorates.length
+              ? { governorates: geoGovernorates }
+              : await fetchGeoGovernoratesApi();
+            const reverse = await reverseGeocodeCoords(
+              picked.latitude,
+              picked.longitude,
+              getConfiguredApiBaseUrl()
+            );
+            const detectedGov = findGeoLabelMatch(govRes.governorates || [], [
+              picked.governorate,
+              reverse.ok ? reverse.governorate : undefined,
+            ]);
+            if (!detectedGov) throw new Error(t(
+              'تعذر مطابقة المحافظة من العنوان المحدد. حرّك العلامة إلى موقع أدق.',
+              'Could not match the governorate from this address. Move the pin to a more precise location.'
+            ));
+            const cityRes = await fetchGeoCitiesApi(detectedGov.id);
+            const detectedCity = findGeoLabelMatch(cityRes.cities || [], [
+              picked.city,
+              picked.area,
+              reverse.ok ? reverse.city : undefined,
+              reverse.ok ? reverse.area : undefined,
+            ]);
+            if (!detectedCity) throw new Error(t(
+              'تم تحديد المحافظة، لكن تعذر مطابقة المدينة أو المركز. اختر نقطة أدق على الخريطة.',
+              'Governorate detected, but the city could not be matched. Choose a more precise map point.'
+            ));
+            const neighborhoodRes = await fetchGeoNeighborhoodsApi(detectedCity.id, detectedGov.id);
+            let detectedNeighborhood = findGeoLabelMatch(neighborhoodRes.neighborhoods || [], [
+              picked.area,
+              reverse.ok ? reverse.area : undefined,
+            ]);
+            if (!detectedNeighborhood) {
+              const nearest = await findNearestNeighborhoodByCoordinatesApi({
+                latitude: picked.latitude,
+                longitude: picked.longitude,
+                governorateId: detectedGov.id,
+                cityId: detectedCity.id,
+              });
+              if (nearest?.matched && nearest.neighborhood?.id) {
+                detectedNeighborhood = nearest.neighborhood;
+              }
+            }
+            setGovernorate(detectedGov.name);
+            setGovernorateId(detectedGov.id);
+            setCity(detectedCity.name);
+            setCityId(detectedCity.id);
+            setGeoCities(cityRes.cities || []);
+            setGeoNeighborhoods(neighborhoodRes.neighborhoods || []);
+            if (detectedNeighborhood?.id) {
+              setArea(detectedNeighborhood.name);
+              setNeighborhoodId(detectedNeighborhood.id);
+              setNeighborhoodName(detectedNeighborhood.name);
+              setInfoNotice(t(
+                `تم تحديد العنوان تلقائيًا: ${detectedGov.name}، ${detectedCity.name}، ${detectedNeighborhood.name}.`,
+                `Address detected automatically: ${detectedGov.name}, ${detectedCity.name}, ${detectedNeighborhood.name}.`
+              ));
+            } else {
+              setArea(picked.area || (reverse.ok ? reverse.area : '') || '');
               setNeighborhoodId('');
               setNeighborhoodName('');
+              setError(t(
+                'تم تحديد المحافظة والمدينة، لكن الحي غير موجود ضمن الأحياء المسجلة. أضفه أو اختره يدويًا للتأكيد.',
+                'Governorate and city were detected, but this neighborhood is not in the registered list. Add or select it manually to confirm.'
+              ));
             }
+          } catch (err: any) {
+            setError(err?.message || t(
+              'تعذر إكمال مطابقة العنوان تلقائيًا. راجع نقطة الموقع وحاول مرة أخرى.',
+              'Could not match the address automatically. Review the map pin and try again.'
+            ));
+          } finally {
+            setIsCapturingRegistrationLocation(false);
           }
-          setLocationCapturedAt(picked.locationCapturedAt);
         }}
       />
 
