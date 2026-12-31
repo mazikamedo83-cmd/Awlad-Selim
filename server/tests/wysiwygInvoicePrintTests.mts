@@ -167,7 +167,8 @@ await test('1b. Single copy reprint sends exact preRenderedHtml without rebuildi
   });
   assert.equal(res.status, 'sent');
   assert.equal(dispatchedHtml, previewCustHtml);
-  assert.ok(dispatchedHtml.includes('80mm auto'));
+  assert.ok(dispatchedHtml.includes('size: auto'));
+  assert.ok(!dispatchedHtml.includes('80mm auto'), 'Thermal HTML must not emit an invalid fixed-width/auto-height CSS page size');
 });
 
 // Scenario 2: Purchase invoice preview & print wiring
