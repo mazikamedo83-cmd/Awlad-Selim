@@ -388,9 +388,26 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
     return;
   }
   await withSyncQueueFallbackLock(userId, async () => {
-    const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
-    const recentRegularSynced = queue
+    const current = await listSyncQueue(userId);
+    const merged = new Map<string, SyncQueueItem>();
+    for (const item of current) merged.set(item.operationId, item);
+    for (const item of queue) {
+      const existing = merged.get(item.operationId);
+      const existingUpdatedAt = String(existing?.updatedAt || existing?.createdAt || '');
+      const incomingUpdatedAt = String(item.updatedAt || item.createdAt || '');
+      if (!existing || incomingUpdatedAt >= existingUpdatedAt) {
+        merged.set(item.operationId, item);
+      }
+    }
+    // A stale snapshot must not erase pending, retrying, conflicted, or
+    // dispatch-held work that was enqueued after that snapshot was read.
+    const combined = [...merged.values()];
+    const nonSyncedOrBatched = combined.filter(
+      (q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId
+    );
+    const recentRegularSynced = combined
       .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)))
       .slice(-40);
     await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
   });
