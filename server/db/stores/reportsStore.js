@@ -2053,7 +2053,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
                 COALESCE(SUM(item_discount + extra_discount_share), 0) AS sum_disc,
                 COALESCE(SUM((CASE WHEN purchase_price_at_time > 0 THEN purchase_price_at_time ELSE product_purchase_price END) * (quantity * unit_factor)), 0) AS sum_cost
          FROM allocated_items`,
-        params
+        countParams
       );
       totalUnpaginatedRows = Number(countRes.rows[0]?.cnt || 0);
       const totalPages = Math.max(1, Math.ceil(totalUnpaginatedRows / pageSize));
