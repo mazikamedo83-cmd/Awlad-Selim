@@ -124,6 +124,50 @@ jobs:
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
           GITLEAKS_ENABLE_SUMMARY: 'true'
 
+  central_server_smoke:
+    name: External DockHosting Server & PostgreSQL Readiness
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public HTTPS endpoint and central PostgreSQL health (read-only)
+        env:
+          TEJARTY_HEALTH_URL: https://tejarty-store.dockhosting.cloud/api/health
+        run: |
+          node --input-type=module <<'NODE'
+          const url = process.env.TEJARTY_HEALTH_URL;
+          let lastError = 'No response';
+          for (let attempt = 1; attempt <= 10; attempt++) {
+            try {
+              const response = await fetch(url, {
+                headers: { accept: 'application/json' },
+                signal: AbortSignal.timeout(10000),
+                redirect: 'follow',
+              });
+              const body = await response.json();
+              if (!response.ok) throw new Error(`HTTP ${response.status}: ${body?.code || body?.error || 'health check failed'}`);
+              if (body?.ok !== true) throw new Error('Health response did not report ok=true');
+              if (body?.databaseAvailable !== true) throw new Error('Central PostgreSQL is not available');
+              if (body?.mode !== 'postgresql-enterprise') throw new Error(`Unexpected database mode: ${body?.mode || 'missing'}`);
+              console.log(JSON.stringify({
+                publicHttps: 'reachable',
+                service: body.service,
+                databaseMode: body.mode,
+                databaseAvailable: body.databaseAvailable,
+                postgresStatus: body?.postgres?.status || 'not-reported',
+                attempt,
+              }, null, 2));
+              process.exit(0);
+            } catch (error) {
+              lastError = error?.message || String(error);
+              console.log(`Attempt ${attempt}/10: ${lastError}`);
+              if (attempt < 10) await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+          }
+          console.error(`DockHosting external smoke test failed: ${lastError}`);
+          process.exit(1);
+          NODE
+
   windows_build:
     name: Windows Installer, Portable EXE & Customer ZIP
     env:
@@ -680,6 +724,7 @@ jobs:
       needs.verify_all.result == 'success' &&
       needs.codeql.result == 'success' &&
       needs.gitleaks.result == 'success' &&
+      needs.central_server_smoke.result == 'success' &&
       (needs.windows_build.result == 'success' || needs.windows_build.result == 'skipped') &&
       (needs.android_test_build.result == 'success' || needs.android_test_build.result == 'skipped') &&
       (needs.ios_test_build.result == 'success' || needs.ios_test_build.result == 'skipped') &&
@@ -690,6 +735,7 @@ jobs:
       - verify_all
       - codeql
       - gitleaks
+      - central_server_smoke
       - windows_build
       - android_test_build
       - ios_test_build
