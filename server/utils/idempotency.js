@@ -30,9 +30,9 @@ export async function savePgIdempotency(client, scopedKey, actor, endpoint, resp
   const safeEndpoint = String(endpoint || '').slice(0, 128);
   const safeJson = JSON.stringify(responseJson ?? {});
   await client.query(
-    `UPDATE idempotency_keys
-     SET user_id = $2, endpoint = $3, response_json = $4
-     WHERE key_id = $1`,
+    `INSERT INTO idempotency_keys (key_id, user_id, endpoint, response_json)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (key_id) DO NOTHING`,
     [scopedKey, actor?.id || null, safeEndpoint, safeJson]
   );
 }
