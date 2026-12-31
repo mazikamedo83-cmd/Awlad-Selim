@@ -717,7 +717,18 @@ async function runTests() {
       assert.ok(electronSqlite.includes("throw new Error('SQLite returned malformed stored KV JSON')"));
       console.log('  [PASS] 24. Electron SQLite adapter rejects failed and malformed storage responses (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (24 groups; execution pending)!');
+    // 25. Android SQLite write methods must reject insertWithOnConflict failure (-1).
+    {
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const kvSet = androidSqlite.slice(androidSqlite.indexOf('public void kvSet'), androidSqlite.indexOf('public void kvRemove'));
+      const writeMedia = androidSqlite.slice(androidSqlite.indexOf('public void writeMedia'), androidSqlite.indexOf('public void readMedia'));
+      assert.ok(kvSet.includes('long rowId = db.insertWithOnConflict'));
+      assert.ok(kvSet.includes('if (rowId == -1L) throw new SQLiteException'));
+      assert.ok(writeMedia.includes('long rowId = db.insertWithOnConflict'));
+      assert.ok(writeMedia.includes('if (rowId == -1L) throw new SQLiteException'));
+      console.log('  [PASS] 25. Android SQLite KV/media writes reject unpersisted inserts (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (25 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
