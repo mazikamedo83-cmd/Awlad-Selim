@@ -1031,7 +1031,7 @@ export function flushAvailabilitySyncQueue(params: {
   return job;
 }
 
-export async function executeManualSendSync(params: {
+async function executeManualSendSyncUnlocked(params: {
   userId: string;
   operationIds?: string[];
   onProgress?: (progress: SyncProgressUpdate) => void;
@@ -1400,6 +1400,11 @@ export async function executeManualSendSync(params: {
   }
 }
 
+export function executeManualSendSync(params: Parameters<typeof executeManualSendSyncUnlocked>[0]): Promise<Awaited<ReturnType<typeof executeManualSendSyncUnlocked>>> {
+  const key = String(params.userId);
+  return withAccountSyncLock(key, () => executeManualSendSyncUnlocked(params));
+}
+
 export async function executeManualReceivePreview(params: {
   userId: string;
 }): Promise<{
@@ -1471,7 +1476,7 @@ export async function executeManualReceivePreview(params: {
   }
 }
 
-export async function executeManualReceiveConfirm(params: {
+async function executeManualReceiveConfirmUnlocked(params: {
   userId: string;
   idempotencyKey?: string;
   confirmCustodyIds?: string[];
@@ -1590,7 +1595,12 @@ export async function executeManualReceiveConfirm(params: {
 
 export { fetchReceivePreviewApi };
 
-export async function sendDispatchBatchToServer(params: {
+export function executeManualReceiveConfirm(params: Parameters<typeof executeManualReceiveConfirmUnlocked>[0]): Promise<Awaited<ReturnType<typeof executeManualReceiveConfirmUnlocked>>> {
+  const key = String(params.userId);
+  return withAccountSyncLock(key, () => executeManualReceiveConfirmUnlocked(params));
+}
+
+async function sendDispatchBatchToServerUnlocked(params: {
   userId: string;
   senderName: string;
   representativeId?: string;
@@ -2368,6 +2378,11 @@ async function executeTechnicalOutboxSync(params: {
     pullData,
     error: lastErrorMsg,
   };
+}
+
+export function sendDispatchBatchToServer(params: Parameters<typeof sendDispatchBatchToServerUnlocked>[0]): Promise<Awaited<ReturnType<typeof sendDispatchBatchToServerUnlocked>>> {
+  const key = String(params.userId);
+  return withAccountSyncLock(key, () => sendDispatchBatchToServerUnlocked(params));
 }
 
 export function runTechnicalOutboxSync(params: {
