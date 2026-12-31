@@ -1941,7 +1941,7 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
                     )}
                     {previewActiveTab === 'more' && (
                       <div className="space-y-2">
-                        {(draft.shortcuts || []).filter((shortcut) => shortcut.isActive !== false).map((shortcut) => <button key={shortcut.id} type="button" onClick={() => setPreviewActiveTab(shortcut.targetType === 'offers' ? 'offers' : shortcut.targetType === 'category' ? 'categories' : shortcut.targetType === 'internal_page' && ['favorites','orders','cart','more'].includes(shortcut.targetId || '') ? shortcut.targetId as 'favorites' | 'orders' | 'cart' | 'more' : 'home')} className="block w-full rounded-xl border border-slate-200 p-3 text-right text-xs font-bold">{shortcut.label}</button>)}
+                        {(draft.shortcuts || []).filter((shortcut) => shortcut.isActive !== false).map((shortcut) => <button key={shortcut.id} type="button" onClick={() => setPreviewActiveTab(shortcut.targetType === 'offers' ? 'offers' : shortcut.targetType === 'category' ? 'categories' : shortcut.targetType === 'internal_page' && shortcut.targetId === 'statement' ? 'account' : shortcut.targetType === 'internal_page' && ['favorites','orders','cart','more'].includes(shortcut.targetId || '') ? shortcut.targetId as 'favorites' | 'orders' | 'cart' | 'more' : 'home')} className="block w-full rounded-xl border border-slate-200 p-3 text-right text-xs font-bold">{shortcut.label}</button>)}
                         {!(draft.shortcuts || []).some((shortcut) => shortcut.isActive !== false) && <p className="py-12 text-center text-xs text-slate-400">{t('لا توجد اختصارات مفعّلة.', 'No active shortcuts.')}</p>}
                       </div>
                     )}
