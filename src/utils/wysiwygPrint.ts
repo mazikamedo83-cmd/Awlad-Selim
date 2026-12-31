@@ -4,6 +4,7 @@ import { isNativeCapacitor, isWindowsDesktopApp, saveAndShareDocument } from '..
 export type UnifiedPrintFormat = 'a4' | 'thermal80' | 'thermal58';
 
 interface NativePrintPluginInterface {
+  printPdfDocument?(options: { pdfBase64: string; jobName: string; format?: UnifiedPrintFormat; copies?: number; contentHeightMm?: number }): Promise<{ ok: boolean; status?: string; error?: string }>;
   printHtmlDocument(options: {
     html: string;
     jobName: string;
@@ -910,6 +911,22 @@ export async function dispatchStandaloneHtmlPrint(params: {
   }
 
   const copies = Math.max(1, Math.min(20, Math.floor(Number(params.copies || 1))));
+  const pdfPaperWidth = params.format === 'a4' ? 190 : Math.max(40, Number(params.printableWidthMm) || (params.format === 'thermal58' ? 48 : 72));
+  const pdfDocument = await renderStandaloneHtmlToPdf(params.html, { printableWidthMm: pdfPaperWidth, quality: 0.94 });
+  const pdfHeightMm = Math.max(80, Math.min(3000, Math.ceil(pdfDocument.heightPx / pdfDocument.widthPx * pdfPaperWidth)));
+  // PDF is the primary print payload on supported native platforms; HTML remains a compatibility fallback.
+  if (isNativeCapacitor() && Capacitor.isPluginAvailable('NativePrint') && NativePrint.printPdfDocument) {
+    const pdfResult = await NativePrint.printPdfDocument({ pdfBase64: pdfDocument.base64, jobName: params.jobName, format: params.format, copies, contentHeightMm: pdfHeightMm });
+    if (pdfResult?.ok) return { ok: true, confirmationLevel: 'os_dialog_dispatched' };
+    return { ok: false, confirmationLevel: 'failed', error: pdfResult?.error || 'Android PDF print failed' };
+  }
+  const pdfDesktopBridge = typeof window !== 'undefined' ? (window as any).tejartyDesktop || (window as any).awladDesktop : null;
+  if (pdfDesktopBridge && typeof pdfDesktopBridge.printPdfDocument === 'function') {
+    const pdfResult = await pdfDesktopBridge.printPdfDocument({ pdfBase64: pdfDocument.base64, jobName: params.jobName, format: params.format, deviceName: params.deviceName, silent: Boolean(params.silent), copies, contentHeightMm: pdfHeightMm });
+    if (pdfResult?.ok) return { ok: true, confirmationLevel: 'spooler_accepted' };
+    return { ok: false, confirmationLevel: 'failed', error: pdfResult?.error || 'Windows PDF print failed' };
+  }
+  // Inline logo and same-origin images for legacy HTML-only runtimes.
   // Inline logo and same-origin images so Electron temp HTML and Android WebView never drop them
   const readyHtml = await inlineHtmlImages(params.html);
 
