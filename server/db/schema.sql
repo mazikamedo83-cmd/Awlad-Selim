@@ -588,6 +588,7 @@ CREATE TABLE IF NOT EXISTS financial_transactions (
   cashbox_name TEXT NOT NULL,
   balance_after NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   category TEXT,
+  payment_method VARCHAR(32) NOT NULL DEFAULT 'cash',
   related_entity_type VARCHAR(32),
   related_entity_id VARCHAR(64),
   related_entity_name TEXT,
