@@ -152,9 +152,12 @@ await test('Customer order approval automatically creates a retryable credit inv
     ordersStoreSource.indexOf('export async function advanceOrderStage('),
     ordersStoreSource.indexOf('export async function updateOrderDeliveryStatus(')
   );
+  const deliveryUiSource = fs.readFileSync(path.join(process.cwd(), 'src/components/modules/orders/CustomerRepOrdersView.tsx'), 'utf8');
   assert.ok(routeSource.includes("currentOrder.status === 'approved'"), 'Approved orders must be retryable after an invoice creation failure');
   assert.ok(routeSource.includes("paymentType: 'credit'") && routeSource.includes("paidAtInvoice: 0"), 'Automatic COD invoices must not post fictitious cash');
   assert.ok(routeSource.includes('convertOrderToInvoice('), 'Approval must invoke the normal sales invoice converter');
+  assert.ok(routeSource.includes('delivery-confirm-${orderId}'), 'Legacy delivery collection retries must have a stable fallback key');
+  assert.ok(deliveryUiSource.includes('idempotencyKey: collectIdempotencyKey') && deliveryUiSource.includes('setCollectIdempotencyKey(`delivery-${selectedOrder.id}-'), 'Each delivery collection modal must retain its own retry key while allowing a later payment attempt');
   assert.ok(stageSource.includes("paymentMethod !== 'cash'") && stageSource.includes('DELIVERY_CASH_ONLY'), 'Delivery collection must be cash-only');
   assert.ok(stageSource.includes('overpaymentSurplus') && stageSource.includes('customerCreditAdded'), 'Any genuine cash overpayment must be posted as customer credit, never silently discarded');
   assert.ok(invoiceSource.includes('ensureRepCustodyCashboxPg') && invoiceSource.includes('ensureRepCustodyCashboxJson'), 'Representative collections must post to their own custody cashbox in PostgreSQL and JSON test mode');
