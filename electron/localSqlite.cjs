@@ -376,13 +376,21 @@ function openLocalSqlite(options = {}) {
 
   function runTransaction(steps = []) {
     if (!Array.isArray(steps) || steps.length === 0) return [];
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
+      const kind = step?.kind || 'execute';
+      const sql = typeof step?.sql === 'string' ? step.sql.trim() : '';
+      if (!step || typeof step !== 'object' || !sql || !['execute', 'query', 'queryOne'].includes(kind)) {
+        throw new Error(`Invalid SQLite transaction step at index ${i}`);
+      }
+    }
     const results = [];
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const step of steps) {
-        const kind = step?.kind || 'execute';
-        const sql = String(step?.sql || '');
-        const params = normalizeParams(step?.params || []);
+        const kind = step.kind || 'execute';
+        const sql = step.sql.trim();
+        const params = normalizeParams(step.params || []);
         if (kind === 'query') {
           results.push(db.prepare(sql).all(...params));
         } else if (kind === 'queryOne') {
