@@ -402,9 +402,11 @@ try {
   assert.ok(nshSrc.includes('!macro customUnInstall'), 'build/installer.nsh must define !macro customUnInstall');
   assert.ok(nshSrc.includes('central DockHosting API'), 'Windows installer must identify this release as a DockHosting cloud client');
   assert.ok(!nshSrc.includes('--smart-setup'), 'Cloud-client installer must not launch the local PostgreSQL Smart Setup wizard');
-  assert.ok(nshSrc.includes('TEJARTY_STORE_Central_Server'), 'Installer must clean up only legacy app-owned local-server tasks');
-  assert.ok(nshSrc.includes('TEJARTY STORE Central Server (TCP 3000)'), 'Installer must remove the legacy app-owned LAN firewall rule');
-  assert.ok(!/firewall add rule/i.test(nshSrc), 'Cloud-client installer must not open a local backend firewall port');
+  assert.ok(nshSrc.includes('TEJARTY_STORE_Central_Server'), 'Installer must explicitly document that legacy local-server tasks are left untouched');
+  assert.ok(nshSrc.includes('AWLAD_SELIM_Central_Server'), 'Installer must document the second legacy task as untouched');
+  assert.ok(nshSrc.includes('Existing local services are left'), 'Cloud-client installer must preserve unrelated legacy local services');
+  assert.ok(nshSrc.includes('does not modify unrelated Windows configuration'), 'Uninstaller must preserve unrelated Windows configuration');
+  assert.ok(!/firewall add rule|firewall delete rule|schtasks\s+\/delete|sc\.exe\s+delete/i.test(nshSrc), 'Cloud-client installer must not modify legacy firewall rules, scheduled tasks, or services');
   assert.equal(/\$COMMONAPPDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $COMMONAPPDATA (warning 6000)');
   assert.equal(/\$PROGRAMDATA\b/i.test(nshSrc), false, 'NSIS MUST NOT use undefined constant $PROGRAMDATA (warning 6000)');
   assert.equal(/\$COMMONPROGRAMDATA\b/i.test(nshSrc), false, 'NSIS 3.04 bundled by electron-builder MUST NOT use unsupported constant $COMMONPROGRAMDATA (warning 6000)');
@@ -1177,6 +1179,9 @@ try {
   assert.ok(mainSrc.includes('promptPostgresRecoveryDialog'), 'electron/main.cjs must offer interactive Smart Setup / Retry recovery on PG failures');
   assert.ok(mainSrc.includes('TEJARTY_ALLOW_LOCAL_SERVER'), 'Packaged Windows must require explicit opt-in before local-server mode can override DockHosting');
   assert.ok(mainSrc.includes('getPackagedWindowsRemoteServerUrl'), 'Packaged cloud-client routing must happen before legacy --smart-setup argument handling');
+  assert.ok(mainSrc.includes('hasCachedOfflineAuthOrData()'), 'Packaged cloud clients must detect an existing local SQLite/offline session cache');
+  assert.ok(mainSrc.includes('central host is unavailable') || mainSrc.includes('السيرفر المركزي غير متاح حاليًا'), 'Packaged cloud clients must offer cached offline mode when central API is unavailable');
+  assert.ok(mainSrc.includes('startOfflineUiShell(distDir)'), 'Cached offline mode must start the local static shell without a remote API proxy');
   assert.ok(mainSrc.includes('https://tejarty-store.dockhosting.cloud'), 'Packaged Windows cloud-client default must target the configured DockHosting API');
   const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
   assert.ok(serviceHostSrc.includes('ensureLocalPostgresRunning'), 'electron/serviceHost.cjs must attempt starting local PG Windows service before timing out');
