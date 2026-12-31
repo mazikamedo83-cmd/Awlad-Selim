@@ -865,7 +865,19 @@ async function runTests() {
       assert.ok(enqueueBlock.includes('await localDb.putSyncOperation(item)'));
       console.log('  [PASS] 36. Sync enqueue is serialized with account queue snapshots (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (36 groups; execution pending)!');
+    // 37. Atomic offline entity commits must fail closed when SQLite transactions are unavailable.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const atomicStart = localDb.indexOf('export async function commitOfflineAtomic');
+      const atomicEnd = localDb.indexOf('export async function listConflicts', atomicStart);
+      const atomicBlock = localDb.slice(atomicStart, atomicEnd);
+      assert.ok(atomicBlock.includes('const hasEntityChanges = Boolean('));
+      assert.ok(atomicBlock.includes('if (hasEntityChanges)'));
+      assert.ok(atomicBlock.includes('Atomic offline entity commit requires an active SQLite transaction driver'));
+      assert.ok(atomicBlock.includes('await putSyncOperation(payload.operation)'));
+      console.log('  [PASS] 37. Offline entity commits fail closed without an atomic SQLite driver (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (37 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
