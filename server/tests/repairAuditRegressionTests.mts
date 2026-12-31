@@ -781,7 +781,17 @@ async function runTests() {
       assert.ok(!lsSet.includes('// ignore storage quota errors'));
       console.log('  [PASS] 30. Browser fallback storage failures are surfaced (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (30 groups; execution pending)!');
+    // 31. IndexedDB deletes must be acknowledged before clearing the legacy mirror.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const remove = localDb.slice(localDb.indexOf('async function idbRemove'), localDb.indexOf('export async function getKV'));
+      assert.ok(remove.indexOf('await new Promise<void>') < remove.indexOf('lsRemove(`${storeName}:${key}`)'));
+      assert.ok(remove.includes('tx.onerror = () => reject'));
+      assert.ok(remove.includes('tx.onabort = () => reject'));
+      assert.ok(remove.includes('Local offline storage delete failed'));
+      console.log('  [PASS] 31. Fallback deletes cannot silently leave stale IndexedDB values (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (31 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
