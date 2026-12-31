@@ -258,18 +258,18 @@ export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   }
 }
 
-async function clearMigratedSyncQueueCopies(userId: string): Promise<void> {
+async function clearMigratedKvCopies(namespace: string, userId: string): Promise<void> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
     // Remove the legacy KV copy only after the normalized outbox migration committed.
-    await sqlite.kvRemove('sync_queue', userId);
+    await sqlite.kvRemove(namespace, userId);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    const result = await electronDb.remove('sync_queue', userId);
+    const result = await electronDb.remove(namespace, userId);
     if (!result?.ok) throw new Error('Could not clear migrated legacy sync queue from Electron storage');
   }
-  await idbRemove(STORE_KV, `sync_queue::${userId}`);
+  await idbRemove(STORE_KV, `${namespace}::${userId}`);
 }
 
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
@@ -288,7 +288,7 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
       await saveOutboxOperationsSqlite(userId, legacy);
       // Leaving the old snapshot behind would resurrect already-synced work
       // if pruning later makes the authoritative SQLite outbox empty.
-      await clearMigratedSyncQueueCopies(userId);
+      await clearMigratedKvCopies('sync_queue', userId);
       return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     }
     return [];
@@ -367,6 +367,7 @@ export async function listConflicts(userId: string): Promise<SyncConflictRecord[
     const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
     if (Array.isArray(legacy) && legacy.length > 0) {
       await saveConflictsSqlite(userId, legacy);
+      await clearMigratedKvCopies('conflicts', userId);
       return legacy;
     }
     return [];
@@ -396,6 +397,7 @@ export async function listDispatchBatches(userId: string): Promise<SyncDispatchB
     const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
     if (Array.isArray(legacy) && legacy.length > 0) {
       await saveDispatchBatchesSqlite(userId, legacy);
+      await clearMigratedKvCopies('dispatch_batches', userId);
       return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     }
     return [];
@@ -473,6 +475,7 @@ export async function listSendReceiveHistory(userId: string): Promise<SendReceiv
     const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
     if (Array.isArray(legacy) && legacy.length > 0) {
       await saveSendReceiveHistorySqlite(userId, legacy);
+      await clearMigratedKvCopies('send_receive_history', userId);
       return [...legacy]
         .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
         .slice(0, 100);
