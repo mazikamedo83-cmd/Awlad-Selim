@@ -457,6 +457,10 @@ async function runTests() {
       assert.ok(dispatchStore.includes('!businessEffectApplied && !isPgConnectionError(err)'));
       assert.ok(dispatchStore.includes("code: 'SYNC_RESULT_UNCONFIRMED'"));
       assert.ok(dispatchStore.includes('deps.markSyncOperationFailed(user.id, op.operationId'));
+      assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_CYCLE'"));
+      assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_TOO_DEEP'"));
+      assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_INVALID'"));
+      assert.ok(dispatchStore.includes('while (localIdMap.has(current))'));
       console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
     }
 
