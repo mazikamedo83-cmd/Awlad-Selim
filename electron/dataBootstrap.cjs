@@ -348,6 +348,32 @@ function getWindowsProgramDataPaths(options = {}) {
 }
 
 /**
+ * Returns the central API URL for packaged Windows client builds.
+ * A legacy --smart-setup command-line argument must never turn a cloud client
+ * into a local PostgreSQL installer. Local server mode requires two explicit
+ * environment opt-ins.
+ */
+function getPackagedWindowsRemoteServerUrl({
+  isPackaged = false,
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  if (!isPackaged || platform !== 'win32') return '';
+  if (
+    String(env?.TEJARTY_WINDOWS_MODE || '').trim().toLowerCase() === 'local_server' &&
+    String(env?.TEJARTY_ALLOW_LOCAL_SERVER || '').trim().toLowerCase() === 'true'
+  ) return '';
+  const candidate = String(env?.TEJARTY_REMOTE_SERVER_URL || 'https://tejarty-store.dockhosting.cloud').trim();
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Resolves startup decision for packaged / desktop runs BEFORE falling back to Smart Setup.
  * Ensures Standard Windows users attach directly to a healthy running SYSTEM service even when
  * %ProgramData%\AWLAD SELIM\secrets\db.credentials.dpapi is unreadable due to SYSTEM/Admin ACLs.
@@ -364,16 +390,17 @@ function resolveWindowsPackagedStartupPlan({
   remoteServerUrl = '',
 } = {}) {
   const payload = existingHealth?.payload || null;
-  const remoteUrl = String(remoteServerUrl || '').trim();
-  if (isPackaged && platform === 'win32' && remoteUrl) {
-    try {
-      const parsedRemoteUrl = new URL(remoteUrl);
-      if (parsedRemoteUrl.protocol === 'https:' && !parsedRemoteUrl.username && !parsedRemoteUrl.password) {
-        return { action: 'remote_client', reason: 'central_remote_client', remoteServerUrl: parsedRemoteUrl.origin };
-      }
-    } catch {
-      // Ignore invalid remote URL and preserve the existing local startup decision.
-    }
+  const remoteUrl = getPackagedWindowsRemoteServerUrl({
+    isPackaged,
+    platform,
+    env: {
+      TEJARTY_REMOTE_SERVER_URL: remoteServerUrl,
+      TEJARTY_WINDOWS_MODE: '',
+      TEJARTY_ALLOW_LOCAL_SERVER: '',
+    },
+  });
+  if (remoteUrl) {
+    return { action: 'remote_client', reason: 'central_remote_client', remoteServerUrl: remoteUrl };
   }
   const isKnownService =
     payload?.service === 'TEJARTY STORE Enterprise Server' ||
@@ -488,5 +515,6 @@ module.exports = {
   determineFreshDatabaseState,
   getWindowsProgramDataPaths,
   resolveWindowsPackagedStartupPlan,
+  getPackagedWindowsRemoteServerUrl,
   hasExplicitPgCredentials,
 };
