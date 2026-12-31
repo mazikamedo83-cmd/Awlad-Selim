@@ -964,7 +964,23 @@ async function runTests() {
       assert.ok(!desktopMain.includes('url.startsWith(startUrl)'));
       console.log('  [PASS] 45. Electron navigation rejects origin-prefix spoofing and unsafe external protocols (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (45 groups; execution pending)!');
+    // 46. Ambiguous sync claims remain protected from blind retries; inspection is admin-only.
+    {
+      const syncSource = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
+      const claimStart = syncSource.indexOf('async function claimSyncOperation');
+      const claimEnd = syncSource.indexOf('async function markSyncOperationNeedsReview', claimStart);
+      const claimBlock = syncSource.slice(claimStart, claimEnd);
+      assert.ok(claimBlock.includes("status = 'failed'"));
+      assert.ok(claimBlock.includes("status === 'synced' || existing.status === 'deduplicated'"));
+      assert.ok(claimBlock.includes("state: 'in_progress'"));
+      const reviewStart = syncSource.indexOf("router.get(\n  '/operations/in-progress'");
+      const reviewEnd = syncSource.indexOf("router.get(", reviewStart + 12);
+      const reviewBlock = syncSource.slice(reviewStart, reviewEnd);
+      assert.ok(reviewBlock.includes("req.auth.user?.role !== 'admin'"));
+      assert.ok(reviewBlock.includes("WHERE status = 'processing'"));
+      console.log('  [PASS] 46. Uncertain sync claims cannot be blindly retried and processing inspection is admin-only (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (46 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
