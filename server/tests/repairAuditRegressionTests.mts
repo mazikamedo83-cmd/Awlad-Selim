@@ -608,7 +608,18 @@ async function runTests() {
       assert.ok(!removeBlock.includes('sqlite.kvRemove(namespace, key).catch'));
       console.log('  [PASS] 15. Authoritative SQLite KV failures are propagated (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (15 groups; execution pending)!');
+    // 16. Interrupted normalized snapshot imports retain a durable retry marker.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const getSnapshot = localDb.slice(localDb.indexOf('export async function getSnapshot'), localDb.indexOf('export async function saveSnapshot'));
+      const saveSnapshot = localDb.slice(localDb.indexOf('export async function saveSnapshot'), localDb.indexOf('async function clearMigratedKvCopies'));
+      assert.ok(getSnapshot.includes("getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId)"));
+      assert.ok(getSnapshot.includes('if (normalized) await removeKV'));
+      assert.ok(saveSnapshot.includes("setKV('snapshot_normalization_pending', snapshot.userId"));
+      assert.ok(saveSnapshot.includes('if (normalized) await removeKV'));
+      console.log('  [PASS] 16. Interrupted snapshot normalization is retried from the durable snapshot (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (16 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
