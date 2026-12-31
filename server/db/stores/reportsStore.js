@@ -2005,7 +2005,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
 
       const pageParams = [...params, pageSize, offset];
       const pageItemRes = await pool.query(
-        `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem
+        `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem, i.grand_total AS inv_total
          FROM invoice_items it
          JOIN invoices i ON i.id = it.invoice_id
          ${whereSql}
@@ -2048,6 +2048,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
         const netQuantity = round3(Math.max(0, qty - returnedQuantity));
         const netLineVal = round2(r.total ?? Number(r.unit_price || 0) * qty - Number(r.discount || 0));
+        const invoiceAllocationRatio = Number(r.inv_total || 0) > 0 ? Math.max(0, netLineVal) / Number(r.inv_total) : 0;
+        const allocatedPaidAmount = round2(Number(r.inv_paid || 0) * invoiceAllocationRatio);
+        const allocatedRemainingAmount = round2(Number(r.inv_rem || 0) * invoiceAllocationRatio);
         const costPerBase = isRep ? 0 : (Number(r.purchase_price_at_time || 0) > 0 ? Number(r.purchase_price_at_time) : Number(prod?.purchasePrice || 0));
         const lineCost = isRep ? 0 : round2(costPerBase * baseQty);
         const lineProfit = isRep || !isSales ? 0 : round2(netLineVal - lineCost);
@@ -2073,8 +2076,8 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           priceOrTotal: round2(r.unit_price || 0),
           valueOrPaid: netLineVal,
           movementOrRemaining: isSales ? `${partyWithPhone} - فاتورة بيع` : `${partyWithPhone} - فاتورة شراء`,
-          paidAmount: round2(r.inv_paid || 0),
-          remainingAmount: round2(r.inv_rem || 0),
+          paidAmount: allocatedPaidAmount,
+          remainingAmount: allocatedRemainingAmount,
           paymentStatus: Number(r.inv_rem || 0) <= 0.01 ? 'paid' : Number(r.inv_paid || 0) > 0 ? 'partial' : 'unpaid',
           invoiceStatus: r.inv_status || 'confirmed',
           employeeId: r.representative_id || undefined,
@@ -2611,6 +2614,9 @@ export async function getComprehensiveReport(filters = {}, actor) {
         : Number(prod?.purchasePrice || 0);
       const lineCost = round2(costPerBase * baseQty);
       const lineProfit = isSales ? round2(netLineValue - lineCost) : 0;
+      const invoiceAllocationRatio = Number(inv.grandTotal || 0) > 0 ? Math.max(0, netLineValue) / Number(inv.grandTotal) : 0;
+      const allocatedPaidAmount = round2(Number(inv.paidAmount || 0) * invoiceAllocationRatio);
+      const allocatedRemainingAmount = round2(Number(inv.remainingAmount || 0) * invoiceAllocationRatio);
       const profitPct = isSales ? calcProfitPctOnCost(lineProfit, lineCost) : 0;
 
       invQtySum = round3(invQtySum + qty);
@@ -2643,8 +2649,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
         priceOrTotal: unitPrice,
         valueOrPaid: netLineValue,
         movementOrRemaining: isSales ? `${partyWithPhone} - فاتورة بيع` : `${partyWithPhone} - فاتورة شراء`,
-        paidAmount: round2(inv.paidAmount || 0),
-        remainingAmount: round2(inv.remainingAmount || 0),
+        paidAmount: allocatedPaidAmount,
+        remainingAmount: allocatedRemainingAmount,
         paymentStatus: Number(inv.remainingAmount || 0) <= 0.01 ? 'paid' : Number(inv.paidAmount || 0) > 0 ? 'partial' : 'unpaid',
         invoiceStatus: inv.status,
         employeeId: invActorInfo.employeeId,
