@@ -2511,6 +2511,25 @@ export async function getComprehensiveReport(filters = {}, actor) {
   const purchaseItemRows = [];
   const purchaseInvoiceRows = [];
 
+  // Aggregate returned quantities in base units, tied to the original invoice
+  // and product. Convert back to each invoice line's unit below; never mix
+  // unrelated returns or assume that the return used the same unit.
+  const returnedBaseQtyByInvoiceProduct = new Map();
+  for (const ret of data.invoiceReturns || []) {
+    const originalInvoiceId = ret.originalInvoiceId || ret.original_invoice_id || '';
+    if (!originalInvoiceId) continue;
+    const expectedReturnType = ret.type === 'sales_return' ? 'sales_return' : 'purchase_return';
+    for (const returnItem of ret.items || []) {
+      if (!returnItem.productId) continue;
+      const returnProduct = productMap.get(returnItem.productId);
+      const returnFactor = Number(returnItem.unitFactor || resolveUnitFactor(returnProduct, returnItem.unit) || 1);
+      const returnedBaseQty = Number(returnItem.quantity || 0) * returnFactor;
+      if (!Number.isFinite(returnedBaseQty) || returnedBaseQty <= 0) continue;
+      const key = `${originalInvoiceId}::${returnItem.productId}::${expectedReturnType}`;
+      returnedBaseQtyByInvoiceProduct.set(key, round3((returnedBaseQtyByInvoiceProduct.get(key) || 0) + returnedBaseQty));
+    }
+  }
+
   for (const inv of data.invoices || []) {
     if (inv.status !== 'confirmed') continue;
     if (inv.type !== 'sales' && inv.type !== 'purchase') continue;
@@ -2549,6 +2568,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
       const unitFactor = Number(it.unitFactor || resolveUnitFactor(prod, it.unit) || 1);
       const qty = Number(it.quantity || 0);
       const baseQty = round3(qty * unitFactor);
+      const expectedReturnType = isSales ? 'sales_return' : 'purchase_return';
+      const returnedBaseQuantity = returnedBaseQtyByInvoiceProduct.get(`${inv.id}::${it.productId}::${expectedReturnType}`) || 0;
+      const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
+      const netQuantity = round3(Math.max(0, qty - returnedQuantity));
       const unitPrice = round2(it.unitPrice || 0);
       const lineBeforeExtraInvDisc = round2(it.total ?? (unitPrice * qty - Number(it.discount || 0)));
       const shareExtraDisc = itemsGrossSum > 0 && extraInvDiscount > 0
@@ -2582,6 +2605,10 @@ export async function getComprehensiveReport(filters = {}, actor) {
         class2: normalizeClassification2(prod),
         operationLabel: it.productName || prod?.name || '',
         quantity: qty,
+        returnedQuantity,
+        netQuantity,
+        returnedBaseQuantity: round3(returnedBaseQuantity),
+        netBaseQuantity: round3(Math.max(0, baseQty - returnedBaseQuantity)),
         baseQuantity: baseQty,
         unit: it.unit || prod?.baseUnit || 'قطعة',
         baseUnit: prod?.baseUnit || it.unit || 'قطعة',
