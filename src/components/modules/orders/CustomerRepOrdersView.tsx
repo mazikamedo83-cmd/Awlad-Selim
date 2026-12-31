@@ -683,21 +683,13 @@ export const CustomerRepOrdersView: React.FC = () => {
                       onClick={async () => {
                         const ok = await runAction(
                           () => approveCustomerItemOrder(ord.id),
-                          t('تم اعتماد الطلب — يمكنك الآن إصدار الفاتورة الواحدة', 'Order approved — ready to create invoice')
+                          t('تم اعتماد الطلب وإنشاء فاتورة البيع تلقائيًا بنظام الآجل/الدفع عند التسليم', 'Order approved and sales invoice created automatically as credit / cash on delivery')
                         );
-                        if (!ok) return;
-                        setSavedConvertSnap(null);
-                        setConvertModalOrder(ord);
-                        setConvertWarehouseId(defaultWarehouseId);
-                        setConvertCashboxId(defaultCashboxId);
-                        setConvertPaid(0);
-                        setConvertDiscount(0);
-                        setConvertPaymentType(hasTreasuryAccess ? 'cash' : 'credit');
-                        setConvertNotes(ord.notes || '');
+                        if (ok) await refreshData();
                       }}
                       className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
                     >
-                      {t('اعتماد وإنشاء فاتورة', 'Approve & Invoice')}
+                      {t('اعتماد وإصدار الفاتورة تلقائيًا', 'Approve & Create Invoice')}
                     </button>
                     <button
                       type="button"
