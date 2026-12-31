@@ -456,6 +456,31 @@ if (runTarget('android')) {
   } else {
     fail(cat, 'Android applicationId com.awladselim.erp missing in android/app/build.gradle');
   }
+
+  // Capacitor sync can rewrite the native Android project identity from this
+  // config. Guard both sources together so an innocent sync cannot silently
+  // change the package ID and break upgrades for existing installations.
+  const capacitorConfig = existsNonEmpty('capacitor.config.ts').ok
+    ? readText('capacitor.config.ts')
+    : '';
+  const expectedAndroidAppId = 'com.awladselim.erp';
+  const capacitorAndroidIdMatch = capacitorConfig.match(
+    /export\\s+const\\s+ANDROID_APP_ID\\s*=\\s*['"]([^'"]+)['"]/
+  );
+  if (capacitorAndroidIdMatch?.[1] === expectedAndroidAppId) {
+    pass(cat, 'Capacitor Android app ID matches the installed package identity');
+  } else {
+    fail(
+      cat,
+      'Capacitor Android app ID mismatch',
+      `expected ${expectedAndroidAppId}, got ${capacitorAndroidIdMatch?.[1] || '(missing)'}; cap sync must never change the existing Android package identity`
+    );
+  }
+  if (appGradle.includes('namespace = "com.tejartystore.app"')) {
+    pass(cat, 'Android source namespace remains separate from the preserved applicationId');
+  } else {
+    fail(cat, 'Android source namespace mismatch', 'Expected namespace com.tejartystore.app while applicationId remains com.awladselim.erp');
+  }
   if (appGradle.includes('GoogleMavenCentralMirror')) {
     pass(cat, 'android/app/build.gradle contains GoogleMavenCentralMirror fallback');
   } else {
