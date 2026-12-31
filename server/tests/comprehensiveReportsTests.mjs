@@ -44,11 +44,11 @@ await test('Report table headers follow the actual rendered financial and identi
   assert.ok(columnsStart >= 0 && columnsEnd > columnsStart, 'Report column definition must exist');
   const columns = view.slice(columnsStart, columnsEnd);
   const orderedKeys = [
-    'profit', 'profitPercent', 'profitMarginPercent', 'discount',
-    'unitCost', 'totalCost', 'paidAmount', 'remainingAmount',
-    'paymentStatus', 'invoiceStatus', 'discountPercent',
-    'barcode', 'displayId', 'invoiceNumber', 'branchName',
-    'cashboxName', 'paymentMethod', 'notes',
+    'profit', 'barcode', 'displayId', 'invoiceNumber', 'branchName',
+    'cashboxName', 'paymentMethod', 'notes', 'profitPercent',
+    'profitMarginPercent', 'discount', 'unitCost', 'totalCost',
+    'paidAmount', 'remainingAmount', 'paymentStatus', 'invoiceStatus',
+    'discountPercent',
   ];
   let previous = -1;
   for (const key of orderedKeys) {
@@ -60,12 +60,12 @@ await test('Report table headers follow the actual rendered financial and identi
   const rowsEnd = view.indexOf('{/* Totals are rendered', rowsStart);
   const renderedRows = view.slice(rowsStart, rowsEnd);
   const cellOrder = [
-    'r.profitPercent', 'getReportProfitMarginPercent(r)', 'r.discount',
-    'r.costValue', 'r.paidAmount', 'r.remainingAmount',
+    'r.barcode', 'r.displayId', 'r.invoiceNumber', 'r.branchName',
+    'r.cashboxName', 'r.paymentMethod', 'r.notes', 'r.profitPercent',
+    'getReportProfitMarginPercent(r)', 'r.discount', 'r.costValue',
+    'r.paidAmount', 'r.remainingAmount',
     'formatReportPaymentStatus(r.paymentStatus, t)',
     'formatReportDocumentStatus(r.invoiceStatus, t)',
-    'r.barcode', 'r.displayId', 'r.invoiceNumber', 'r.branchName',
-    'r.cashboxName', 'r.paymentMethod', 'r.notes',
   ];
   previous = -1;
   for (const marker of cellOrder) {
