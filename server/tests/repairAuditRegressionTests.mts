@@ -704,7 +704,20 @@ async function runTests() {
       assert.ok(androidAdapter.includes("if (!res?.ok) throw new Error('Android SQLite media read failed')"));
       console.log('  [PASS] 23. Android SQLite adapter propagates failed and malformed storage responses (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (23 groups; execution pending)!');
+    // 24. Electron SQLite adapter must reject failed and malformed bridge responses.
+    {
+      const sqliteDriver = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
+      const electronAdapter = sqliteDriver.slice(sqliteDriver.indexOf("if (typeof window !== 'undefined' && window.awladDesktop?.sqlite)"), sqliteDriver.indexOf("const androidPlugin = getNativeLocalSqlitePlugin()"));
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      assert.ok(electronAdapter.includes("if (!Array.isArray(res.rows)) throw new Error('Electron SQLite query returned an invalid result')"));
+      assert.ok(electronAdapter.includes("if (!Object.prototype.hasOwnProperty.call(res, 'row'))"));
+      assert.ok(electronAdapter.includes("if (!Number.isFinite(changes) || changes < 0)"));
+      assert.ok(electronAdapter.includes("if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvGet failed')"));
+      assert.ok(electronAdapter.includes("if (!res.diagnostics || typeof res.diagnostics !== 'object' || Array.isArray(res.diagnostics))"));
+      assert.ok(electronSqlite.includes("throw new Error('SQLite returned malformed stored KV JSON')"));
+      console.log('  [PASS] 24. Electron SQLite adapter rejects failed and malformed storage responses (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (24 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
