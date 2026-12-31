@@ -158,9 +158,9 @@ async function run() {
     lang: 'ar',
     printSettings: { ...DEFAULT_CUSTOMER_PRINT_SETTINGS, showLastThreePrices: true },
   });
-  assert.ok(optInRepHtml.includes('INV-OLD-1'), 'Explicit representative print setting must enable the historical price rows');
+  assert.ok(!optInRepHtml.includes('INV-OLD-1'), 'Historical customer prices must never be embedded in printable invoices');
   assert.ok(!forcedCustHtml.includes('INV-OLD-1'), 'Customer copy never leaks last 3 prices even if a legacy flag is forced');
-  console.log('  [PASS] 5. Last 3 customer prices are hidden by default and only opt-in on the representative copy');
+  console.log('  [PASS] 5. Last 3 customer prices remain private to invoice editing and never enter either printable copy');
 
   // 6. Advanced designer elements: data-source binding, placements, styling, offsets, and XSS escaping
   const customDesignerSettings: InvoiceCopyPrintSettings = normalizeCopyPrintSettings(
