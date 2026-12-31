@@ -997,3 +997,11 @@
 - تم تفعيل `sandbox: true` لكل من نافذة البرنامج الرئيسية ونافذة التجهيز؛ كلاهما يستخدم preload محدودًا عبر Electron bridge مع `contextIsolation: true` و`nodeIntegration: false`.
 - حارس المصدر رقم 44 في `server/tests/repairAuditRegressionTests.mts`.
 - يلزم التحقق في مرحلة الاختبار النهائي من توافق preload مع بيئة Electron المعبأة؛ لم يتم تشغيل build أو الاختبارات الآن.
+
+
+## إصلاح 47 — تقييد تنقل وPopups نافذة Electron
+
+- استبدال فحص بادئة URL بمقارنة origin بعد التحليل عبر `URL`، لمنع قبول نطاق خبيث يبدأ نصيًا بعنوان التطبيق.
+- منع التنقل الداخلي إلى origins أخرى، وفتح روابط HTTP/HTTPS الخارجية في المتصفح الافتراضي فقط؛ رفض البروتوكولات الأخرى والعناوين غير الصالحة. تم تطبيق السياسة على النوافذ المنبثقة والتنقل المباشر.
+- حارس المصدر رقم 45 في `server/tests/repairAuditRegressionTests.mts`.
+- لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
