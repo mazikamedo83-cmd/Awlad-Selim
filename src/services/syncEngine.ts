@@ -153,7 +153,7 @@ export interface SyncCycleOutcome {
   error?: string;
 }
 
-const activeLocks = new Map<string, Promise<SyncCycleOutcome>>();
+// A single per-account mutex protects every writer of the shared local sync queue.\nconst accountSyncLocks = new Map<string, Promise<any>>();
 
 function buildOperationId(): string {
   const rand =
@@ -163,7 +163,7 @@ function buildOperationId(): string {
   return `OP-${Date.now().toString(36).toUpperCase()}-${rand}`;
 }
 
-const availabilitySyncLocks = new Map<string, Promise<AvailabilitySyncOutcome>>();
+
 
 export interface AvailabilitySyncOutcome {
   ok: boolean;
@@ -783,13 +783,13 @@ export function runSyncCycle(params: {
 }): Promise<SyncCycleOutcome> {
   // One sync cycle per account at a time: mode/silent-specific locks allowed overlapping writes to the same local queue.
   const lockKey = String(params.userId);
-  const existing = activeLocks.get(lockKey);
+  const existing = accountSyncLocks.get(lockKey);
   if (existing) return existing;
 
   const job = executeSyncCycle(params).finally(() => {
-    activeLocks.delete(lockKey);
+    accountSyncLocks.delete(lockKey);
   });
-  activeLocks.set(lockKey, job);
+  accountSyncLocks.set(lockKey, job);
   return job;
 }
 
@@ -997,13 +997,13 @@ export function flushAvailabilitySyncQueue(params: {
   userId: string;
   ignoreBackoff?: boolean;
 }): Promise<AvailabilitySyncOutcome> {
-  const existing = availabilitySyncLocks.get(params.userId);
+  const existing = accountSyncLocks.get(String(params.userId));
   if (existing) return existing;
 
   const job = executeAvailabilitySyncFlush(params).finally(() => {
-    availabilitySyncLocks.delete(params.userId);
+    accountSyncLocks.delete(String(params.userId));
   });
-  availabilitySyncLocks.set(params.userId, job);
+  accountSyncLocks.set(String(params.userId), job);
   return job;
 }
 
