@@ -567,6 +567,17 @@ test('A4 mode applies configured margins once via @page without duplicate body p
 });
 
 // 7. Static integrity checks across src/index.css, DataContext.tsx, electron/main.cjs, SettingsView.tsx, and module callers
+test('All application record tables use one horizontal scroll surface and fixed columns that wrap long cells', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'src/styles/design-system.css'), 'utf8');
+  assert.ok(css.includes(':where(*):has(> table):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *)'), 'Legacy table wrappers must also become horizontally scrollable');
+  assert.ok(css.includes('overflow-x: auto;'), 'Record wrappers must scroll horizontally');
+  assert.ok(css.includes('width: max(100%, 760px);'), 'Record tables must retain a stable horizontal working width');
+  assert.ok(css.includes('table-layout: fixed;'), 'A long cell must not expand the entire table');
+  assert.ok(css.includes('overflow-wrap: anywhere;'), 'Long cell content must wrap inside its own column');
+  assert.ok(css.includes('min-width: 0;'), 'Cells must be allowed to wrap within fixed columns');
+  assert.ok(css.includes(':not(.print-container *):not(.print-only *)'), 'Print preview must be excluded from screen-only record scrolling');
+});
+
 test('src/index.css has no hardcoded !important overrides blocking central thermal typography or margins', () => {
   const css = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
   const printBlock = css.slice(css.indexOf('@media print'));
