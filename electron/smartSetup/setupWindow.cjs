@@ -51,7 +51,7 @@ async function openSmartSetupWindow({
       preload: path.join(__dirname, 'setupPreload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
