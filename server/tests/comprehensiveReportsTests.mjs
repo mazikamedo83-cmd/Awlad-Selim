@@ -37,6 +37,44 @@ await test('Customer and supplier opening balances display a positive magnitude 
   assert.match(financeView, /formatLocaleNumber\(Math\.abs\(Number\(suppStatementData\.summary\.openingBalance/);
 });
 
+await test('Report table headers follow the actual rendered financial and identifier cell order', async () => {
+  const view = fs.readFileSync(path.resolve(process.cwd(), 'src/components/modules/reports/ReportsView.tsx'), 'utf8');
+  const columnsStart = view.indexOf('const TABLE_COLUMNS');
+  const columnsEnd = view.indexOf('\n];', columnsStart);
+  assert.ok(columnsStart >= 0 && columnsEnd > columnsStart, 'Report column definition must exist');
+  const columns = view.slice(columnsStart, columnsEnd);
+  const orderedKeys = [
+    'profit', 'profitPercent', 'profitMarginPercent', 'discount',
+    'unitCost', 'totalCost', 'paidAmount', 'remainingAmount',
+    'paymentStatus', 'invoiceStatus', 'discountPercent',
+    'barcode', 'displayId', 'invoiceNumber', 'branchName',
+    'cashboxName', 'paymentMethod', 'notes',
+  ];
+  let previous = -1;
+  for (const key of orderedKeys) {
+    const position = columns.indexOf(`key: '${key}'`);
+    assert.ok(position > previous, `Column ${key} must follow the rendered report cell order`);
+    previous = position;
+  }
+  const rowsStart = view.indexOf('{/* Data Rows */}');
+  const rowsEnd = view.indexOf('{/* Totals are rendered', rowsStart);
+  const renderedRows = view.slice(rowsStart, rowsEnd);
+  const cellOrder = [
+    'r.profitPercent', 'getReportProfitMarginPercent(r)', 'r.discount',
+    'r.costValue', 'r.paidAmount', 'r.remainingAmount',
+    'formatReportPaymentStatus(r.paymentStatus, t)',
+    'formatReportDocumentStatus(r.invoiceStatus, t)',
+    'r.barcode', 'r.displayId', 'r.invoiceNumber', 'r.branchName',
+    'r.cashboxName', 'r.paymentMethod', 'r.notes',
+  ];
+  previous = -1;
+  for (const marker of cellOrder) {
+    const position = renderedRows.indexOf(marker);
+    assert.ok(position > previous, `Rendered cell ${marker} must keep its header alignment`);
+    previous = position;
+  }
+});
+
 async function req(baseUrl, method, urlPath, { token, body } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
