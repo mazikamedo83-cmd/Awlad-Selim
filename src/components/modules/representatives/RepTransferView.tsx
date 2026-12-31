@@ -1011,19 +1011,19 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
 
   const submitCustodyReceipt = async () => {
     if (!receiptRequest || isSavingReceipt) return;
-    const receivedItems = (receiptRequest.items || []).map((item, index) => {
-      const key = item.id || `${item.productId}-${index}`;
-      const raw = receiptQuantities[key];
-      const actualReceivedQty = Number(raw);
-      const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
-      if (raw === '' || !Number.isFinite(actualReceivedQty) || actualReceivedQty < 0 || actualReceivedQty > sentQty) {
-        throw new Error(t(`أدخل كمية مستلمة صحيحة للصنف ${item.productName} من 0 إلى ${sentQty}.`, `Enter a valid received quantity for ${item.productName}, from 0 to ${sentQty}.`));
-      }
-      return { productId: item.productId, unit: item.unit, actualReceivedQty };
-    });
     setIsSavingReceipt(true);
     setReceiptError(null);
     try {
+      const receivedItems = (receiptRequest.items || []).map((item, index) => {
+        const key = item.id || `${item.productId}-${index}`;
+        const raw = receiptQuantities[key];
+        const actualReceivedQty = Number(raw);
+        const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
+        if (raw === '' || !Number.isFinite(actualReceivedQty) || actualReceivedQty < 0 || actualReceivedQty > sentQty) {
+          throw new Error(t(`أدخل كمية مستلمة صحيحة للصنف ${item.productName} من 0 إلى ${sentQty}.`, `Enter a valid received quantity for ${item.productName}, from 0 to ${sentQty}.`));
+        }
+        return { productId: item.productId, unit: item.unit, actualReceivedQty };
+      });
       const res = await updateRepItemTransferStatus(receiptRequest.id, 'received', undefined, undefined, receivedItems);
       if (!res.success) {
         setReceiptError(t(res.error || 'فشل تأكيد استلام العهدة', res.error || 'Failed to confirm custody receipt'));
