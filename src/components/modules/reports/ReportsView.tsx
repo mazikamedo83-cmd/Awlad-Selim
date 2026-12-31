@@ -886,6 +886,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           t(r.partyName || ''),
           formatReportMovementType(r.docType, t),
           r.quantity,
+          r.returnedQuantity === undefined ? '' : r.returnedQuantity,
+          r.netQuantity === undefined ? '' : r.netQuantity,
           t(r.unit),
           r.priceOrTotal,
           r.valueOrPaid,
