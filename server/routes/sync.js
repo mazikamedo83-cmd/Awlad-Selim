@@ -300,6 +300,24 @@ async function recordSyncOpLog(entry) {
       [entry.userId, entry.operationId, entry.deviceId || null, entry.operationType, entry.entityType,
        entry.entityId || null, entry.status, JSON.stringify(entry.responseJson || {}), now]
     );
+    if (updated.rowCount !== 1 && entry.status === 'needs_review') {
+      const inserted = await getPool().query(
+        `INSERT INTO sync_operation_logs
+         (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'needs_review',$8,$9)
+         ON CONFLICT (user_id, operation_id) DO UPDATE
+         SET status = 'needs_review', response_json = EXCLUDED.response_json,
+             device_id = COALESCE(EXCLUDED.device_id, sync_operation_logs.device_id),
+             entity_id = COALESCE(EXCLUDED.entity_id, sync_operation_logs.entity_id),
+             created_at = EXCLUDED.created_at
+         WHERE sync_operation_logs.status IN ('failed','needs_review','processing')
+         RETURNING id`,
+        [generateServerId('SYNL'), entry.operationId, entry.userId, entry.deviceId || null,
+         entry.operationType, entry.entityType || 'unknown', entry.entityId || null,
+         JSON.stringify(entry.responseJson || {}), now]
+      );
+      if (inserted.rowCount === 1) return;
+    }
     if (updated.rowCount !== 1) {
       throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
     }
