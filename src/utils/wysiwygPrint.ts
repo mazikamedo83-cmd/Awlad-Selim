@@ -987,9 +987,9 @@ export async function renderStandaloneHtmlToJpeg(
       /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(value.trim());
     const sanitizeCssResources = (value: string) =>
       value
-        .replace(/@import\\s+[^;]+;?/gi, '')
-        .replace(/url\\s*\\(\\s*(['"]?)(?!#)[^)]*\\)/gi, 'none')
-        .replace(/(?:-webkit-)?image-set\\s*\\([^)]*\\)/gi, 'none');
+        .replace(/@import\s+[^;]+;?/gi, '')
+        .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
+        .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, 'none');
     xhtmlRoot.querySelectorAll('*').forEach((element) => {
       for (const attribute of Array.from(element.attributes)) {
         const name = attribute.name.toLowerCase();
