@@ -877,7 +877,17 @@ async function runTests() {
       assert.ok(atomicBlock.includes('await putSyncOperation(payload.operation)'));
       console.log('  [PASS] 37. Offline entity commits fail closed without an atomic SQLite driver (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (37 groups; execution pending)!');
+    // 38. Legacy outbox ordering must match SQLite's deterministic FIFO tie-breaker.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const listStart = localDb.indexOf('export async function listSyncQueue');
+      const listEnd = localDb.indexOf('export async function saveSyncQueue', listStart);
+      const listBlock = localDb.slice(listStart, listEnd);
+      const expectedOrder = "String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId))";
+      assert.equal(listBlock.split(expectedOrder).length - 1, 2);
+      console.log('  [PASS] 38. Legacy outbox FIFO ties use the same operation-id ordering as SQLite (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (38 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
