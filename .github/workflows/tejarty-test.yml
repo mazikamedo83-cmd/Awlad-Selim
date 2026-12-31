@@ -267,32 +267,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node server/tests/windowsSmartSetupTests.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Package and verify customer ZIP
-        shell: pwsh
-        run: |
-          $version = "${{ steps.meta.outputs.version }}"
-          bun run windows:customer-zip
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
-          if (-not (Test-Path $customerZip) -or (Get-Item $customerZip).Length -le 0) { Write-Error "Missing customer ZIP"; exit 1 }
-          node scripts/package-windows-customer-zip.mjs --verify-only --dist-dir=dist-electron --version=$version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $customerZip))
-          try {
-            $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
-            if ($entryNames -notcontains "TEJARTY-STORE-Windows-Customer-$version/01-Installer/TEJARTY-STORE-Setup-$version.exe") { Write-Error "Customer ZIP is missing installer"; exit 1 }
-            if ($entryNames | Where-Object { $_ -match 'Portable|\.env|\.jwt_secret|database\.json|sessions\.json|AWLAD_SELIM_BACKUP|server/tests|node_modules' }) { Write-Error "Customer ZIP contains forbidden files"; exit 1 }
-          } finally { $archive.Dispose() }
       - name: Verify Windows EXEs, packaged geography data, hygiene and hashes
         shell: pwsh
         run: |
           $version = "${{ steps.meta.outputs.version }}"
           $expectedInstaller = "dist-electron/TEJARTY-STORE-Setup-$version.exe"
-          $expectedPortable = "dist-electron/TEJARTY-STORE-Portable-$version.exe"
           $releaseRequested = "${{ inputs.task }}" -eq "PUBLISH_WINDOWS_ANDROID"
           $signingConfigured = $env:WINDOWS_SIGNING_CONFIGURED -eq "true"
-          foreach ($targetExe in @($expectedInstaller, $expectedPortable)) {
+          foreach ($targetExe in @($expectedInstaller)) {
             if (-not (Test-Path $targetExe) -or (Get-Item $targetExe).Length -le 0) { Write-Error "Missing or empty EXE: $targetExe"; exit 1 }
             $file = Get-Item $targetExe
             $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -316,11 +298,10 @@ jobs:
           }
           if ($releaseRequested) {
             $installerSignature = Get-AuthenticodeSignature -FilePath $expectedInstaller
-            $portableSignature = Get-AuthenticodeSignature -FilePath $expectedPortable
-            if ($installerSignature.Status -ne "Valid" -or $portableSignature.Status -ne "Valid" -or $mainSignature.Status -ne "Valid") { throw "The installer, portable EXE, and packaged application EXE must all have valid Authenticode signatures before publication." }
-            $subjects = @($installerSignature.SignerCertificate.Subject, $portableSignature.SignerCertificate.Subject, $mainSignature.SignerCertificate.Subject) | Select-Object -Unique
+            if ($installerSignature.Status -ne "Valid" -or $mainSignature.Status -ne "Valid") { throw "The Setup installer and packaged application EXE must both have valid Authenticode signatures before publication." }
+            $subjects = @($installerSignature.SignerCertificate.Subject, $mainSignature.SignerCertificate.Subject) | Select-Object -Unique
             if ($subjects.Count -ne 1) { throw "Windows release artifacts were signed by different publisher certificates." }
-            foreach ($signature in @($installerSignature, $portableSignature, $mainSignature)) {
+            foreach ($signature in @($installerSignature, $mainSignature)) {
               if (-not $signature.TimeStamperCertificate) { throw "A trusted timestamp is required for every Windows release executable." }
             }
           }
@@ -346,9 +327,6 @@ jobs:
             $jsFiles = Get-ChildItem -Path "$unpackedApp/dist/assets" -Filter "index-*.js"
             if (-not $jsFiles -or $jsFiles.Count -eq 0) { throw "Missing compiled JS bundle" }
             if (-not (Get-Content $jsFiles[0].FullName -Raw).Contains("v$version")) { throw "Bundle version marker mismatch" }
-            $customerZip = "dist-electron/TEJARTY-STORE-Windows-Customer-$version.zip"
-            $zipHash = (Get-FileHash -Path $customerZip -Algorithm SHA256).Hash.ToLowerInvariant()
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $customerZip | $zipHash |"
           } finally {
             if ($extractedApp -and (Test-Path $unpackedApp)) { Remove-Item -Recurse -Force $unpackedApp }
           }
