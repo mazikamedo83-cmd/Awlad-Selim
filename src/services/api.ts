@@ -786,7 +786,7 @@ export function getConfiguredApiBaseUrl(): string {
       const packagedRemote = localStorage.getItem('awlad_selim_packaged_remote_client_url')?.trim() || '';
       if (packagedRemote) {
         const normalizedPackagedRemote = normalizeServerUrl(packagedRemote);
-        if (/^https:\\/\\//i.test(normalizedPackagedRemote) && !isLocalOrIpHost(normalizedPackagedRemote)) {
+        if (/^https:\/\//i.test(normalizedPackagedRemote) && !isLocalOrIpHost(normalizedPackagedRemote)) {
           return normalizedPackagedRemote;
         }
       }
