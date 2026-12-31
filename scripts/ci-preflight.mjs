@@ -244,18 +244,16 @@ if (runTarget('windows')) {
     } else {
       const body = customInstallMatch[1];
       const shellAllIdx = body.indexOf('SetShellVarContext all');
-      const appDataIdx = body.indexOf('$APPDATA\\TEJARTY STORE');
-      if (shellAllIdx !== -1 && appDataIdx !== -1 && shellAllIdx < appDataIdx) {
-        pass(cat, 'SetShellVarContext all precedes $APPDATA\\TEJARTY STORE in customInstall');
+      const writesSharedAppData = /\$APPDATA\\TEJARTY STORE/i.test(body);
+      if (shellAllIdx !== -1 && !writesSharedAppData) {
+        pass(cat, 'Installer leaves localized per-user data/cache directory creation to Electron');
       } else {
-        fail(cat, 'SetShellVarContext all must appear BEFORE $APPDATA\\TEJARTY STORE in customInstall');
+        fail(cat, 'Per-machine installer must not create or redirect shared APPDATA data/cache directories');
       }
-      for (const sub of ['config', 'secrets', 'logs', 'cache', 'backups', 'bin']) {
-        if (body.includes(`$APPDATA\\TEJARTY STORE\\${sub}`)) {
-          pass(cat, `NSIS creates shared dir: $APPDATA\\TEJARTY STORE\\${sub}`);
-        } else {
-          fail(cat, `NSIS missing shared dir: $APPDATA\\TEJARTY STORE\\${sub}`);
-        }
+      if (body.includes('Electron creates its own localized per-user data/cache directories on first launch')) {
+        pass(cat, 'Installer documents Electron-owned per-user data directory initialization');
+      } else {
+        fail(cat, 'Installer must document per-user data directory ownership');
       }
     }
 
