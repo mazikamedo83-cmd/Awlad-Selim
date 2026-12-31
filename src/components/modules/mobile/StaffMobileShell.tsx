@@ -48,7 +48,6 @@ import { registerAndroidBackButton } from '../../../services/native';
 import { CashOperationType, MobileNotificationItem, UserPermissions } from '../../../types';
 import type { NavItemKey } from '../../layout/Sidebar';
 import { MobileNotificationsSheet } from './MobileNotificationsSheet';
-import { MobileServerModal } from './MobileServerModal';
 import { FontSizeControls } from '../../common/FontSizeControls';
 import { MobileAddProductModal } from './MobileAddProductModal';
 import { SendReceiveView } from '../sync/SendReceiveView';
@@ -135,7 +134,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
   const [openSectionId, setOpenSectionId] = useState<string | null>(null);
   const prevMobilePageRef = React.useRef<NavItemKey | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
   const [mobileBanner, setMobileBanner] = useState<string | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -170,10 +168,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         setIsNotificationsOpen(false);
         return true;
       }
-      if (isServerModalOpen) {
-        setIsServerModalOpen(false);
-        return true;
-      }
       if (isMoreViewOpen) {
         setIsMoreViewOpen(false);
         return true;
@@ -184,7 +178,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
       }
       return false;
     });
-  }, [showLogoutConfirm, isAddProductModalOpen, isNotificationsOpen, isServerModalOpen, isMoreViewOpen, currentPage, onNavigate]);
+  }, [showLogoutConfirm, isAddProductModalOpen, isNotificationsOpen, isMoreViewOpen, currentPage, onNavigate]);
 
   const sections: LauncherSection[] = useMemo(
     () => [
@@ -609,18 +603,18 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           onClick: () => onNavigate('quotes'),
         },
         {
-          key: 'customers',
-          label: t('العملاء', 'Customers'),
-          icon: CustomersGroupIcon,
-          allowed: checkPerm('canManageSales'),
-          onClick: () => onNavigate('customers'),
-        },
-        {
           key: 'sales-returns',
           label: t('مرتجع بيع', 'Sales Returns'),
           icon: SalesReturnIcon,
           allowed: checkPerm('canManageSales'),
           onClick: () => onNavigate('sales-returns'),
+        },
+        {
+          key: 'customers',
+          label: t('العملاء', 'Customers'),
+          icon: CustomersGroupIcon,
+          allowed: checkPerm('canManageSales'),
+          onClick: () => onNavigate('customers'),
         },
         {
           key: 'new-purchase',
@@ -635,6 +629,13 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           icon: PurchaseInvoicesListIcon,
           allowed: checkPerm(['canManagePurchases', 'canCreatePurchase']),
           onClick: () => onNavigate('purchase-invoices'),
+        },
+        {
+          key: 'reps',
+          label: t('المناديب', 'Representatives'),
+          icon: RepsFleetIcon,
+          allowed: checkPerm('canManageReps'),
+          onClick: () => onNavigate('reps'),
         },
         {
           key: 'suppliers',
@@ -821,6 +822,24 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
     [currentUser, canSync, canMobileAddProduct, data.pendingSendReceiveCount, onNavigate, t]
   );
 
+  const mobileGridSections = useMemo(() => {
+    const groups = [
+      { key: 'sales', label: t('المبيعات', 'Sales'), keys: ['new-sale', 'sales-invoices', 'sales-returns', 'customer-orders', 'quotes'] },
+      { key: 'purchases', label: t('المشتريات', 'Purchases'), keys: ['new-purchase', 'purchase-invoices', 'purchase-returns'] },
+      { key: 'parties', label: t('العملاء والموردون والمناديب', 'Customers, Suppliers & Reps'), keys: ['customers', 'suppliers', 'reps'] },
+      { key: 'inventory', label: t('المخزون', 'Inventory'), keys: ['products', 'add-product'] },
+      { key: 'operations', label: t('الحركات الأخرى', 'Other Operations'), keys: ['stock-counts', 'damaged-stock', 'stock-transfers-orders'] },
+      { key: 'cashboxes', label: t('الخزائن والحسابات', 'Cashboxes & Accounts'), keys: ['customer-accounts', 'cashboxes', 'cashbox-transfer', 'expenses', 'personal-accounts', 'cheques', 'installments'] },
+    ];
+    const assigned = new Set(groups.flatMap((group) => group.keys));
+    const result = groups
+      .map((group) => ({ ...group, items: mobileGridTiles.filter((tile) => group.keys.includes(tile.key)) }))
+      .filter((group) => group.items.length > 0);
+    const otherItems = mobileGridTiles.filter((tile) => !assigned.has(tile.key));
+    if (otherItems.length) result.push({ key: 'other', label: t('المزيد', 'More'), keys: [], items: otherItems });
+    return result;
+  }, [mobileGridTiles, t]);
+
   return (
     <div dir={dir} className="h-[100dvh] overflow-hidden print:h-auto print:overflow-visible bg-[var(--tejarty-surface-page)] dark:bg-[#081326] text-slate-800 dark:text-[#DCE6F5] font-['Cairo'] antialiased flex flex-col">
       {/* Slim Logo-Navy/Royal Top App Header Bar */}
@@ -858,16 +877,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                   {formatLocaleNumber(data.unreadNotificationCount)}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsServerModalOpen(true)}
-              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md hover:bg-white/15 text-white cursor-pointer"
-              title={t('عنوان السيرفر المركزي', 'Central Server Address')}
-              aria-label={t('إعدادات السيرفر', 'Server Settings')}
-            >
-              <Server className="w-4 h-4" />
             </button>
 
             {canSync && (
@@ -1179,32 +1188,37 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
                     </button>
                   )}
                 </div>
-                {mobileGridTiles.length > 0 && (
-                  <div
-                    data-testid="mobile-section-shortcuts-grid"
-                    className="grid grid-cols-3 gap-2"
-                  >
-                    {mobileGridTiles.map((tile) => {
-                      const TileIcon = tile.icon;
-                      return (
-                        <button
-                          key={tile.key}
-                          type="button"
-                          onClick={tile.onClick}
-                          className="relative bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--tejarty-royal-500)] dark:hover:border-[#60A5FA] rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-2xs active:scale-[0.98] transition-all cursor-pointer min-h-[82px]"
-                        >
-                          {typeof tile.badgeCount === 'number' && tile.badgeCount > 0 && (
-                            <span className="absolute top-1.5 end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
-                              {formatLocaleNumber(tile.badgeCount)}
-                            </span>
-                          )}
-                          <TileIcon className="w-10 h-10 shrink-0" />
-                          <span className="text-[11px] font-extrabold text-slate-800 dark:text-[#DCE6F5] leading-tight line-clamp-2">
-                            {tile.label}
-                          </span>
-                        </button>
-                      );
-                    })}
+                {mobileGridSections.length > 0 && (
+                  <div data-testid="mobile-section-shortcuts-grid" className="space-y-3">
+                    {mobileGridSections.map((section) => (
+                      <section key={section.key} data-testid={`mobile-dashboard-section-${section.key}`} className="space-y-1.5">
+                        <div className="tejarty-brand-gradient text-white rounded-lg border-b-2 border-[#E8B838] px-3 py-1.5 flex items-center justify-between">
+                          <span className="text-xs font-black">{section.label}</span>
+                          <span className="text-[#E8B838] text-sm font-black" aria-hidden="true">◆</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {section.items.map((tile) => {
+                            const TileIcon = tile.icon;
+                            return (
+                              <button
+                                key={tile.key}
+                                type="button"
+                                onClick={tile.onClick}
+                                className="relative bg-white dark:bg-[#0E1C36] border border-slate-200 dark:border-[#21375C] hover:border-[var(--tejarty-royal-500)] dark:hover:border-[#60A5FA] rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center shadow-2xs active:scale-[0.98] transition-all cursor-pointer min-h-[82px]"
+                              >
+                                {typeof tile.badgeCount === 'number' && tile.badgeCount > 0 && (
+                                  <span className="absolute top-1.5 end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                                    {formatLocaleNumber(tile.badgeCount)}
+                                  </span>
+                                )}
+                                <TileIcon className="w-10 h-10 shrink-0" />
+                                <span className="text-[11px] font-extrabold text-slate-800 dark:text-[#DCE6F5] leading-tight line-clamp-2">{tile.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
                   </div>
                 )}
                 <FontSizeControls />
@@ -1258,15 +1272,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         unreadCount={data.unreadNotificationCount}
         onMarkAllRead={data.markNotificationsRead}
         onSelectNotification={handleSelectNotification}
-      />
-
-      <MobileServerModal
-        isOpen={isServerModalOpen}
-        onClose={() => setIsServerModalOpen(false)}
-        onSaved={async () => {
-          await refreshAuthContext();
-          await data.refreshData();
-        }}
       />
 
       <ConfirmDialog
