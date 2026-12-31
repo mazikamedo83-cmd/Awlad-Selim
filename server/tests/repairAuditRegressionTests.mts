@@ -414,13 +414,10 @@ async function runTests() {
     // 5. PostgreSQL idempotency keys serialize concurrent check/write sequences.
     {
       const idempotencySource = fs.readFileSync(path.join(projectRoot, 'server', 'utils', 'idempotency.js'), 'utf8');
-      assert.ok(idempotencySource.includes("INSERT INTO idempotency_keys (key_id, endpoint, response_json)"));
+      assert.ok(idempotencySource.includes("pg_advisory_xact_lock(hashtextextended($1, 0))"));
+      assert.ok(idempotencySource.indexOf('pg_advisory_xact_lock') < idempotencySource.indexOf("SELECT response_json FROM idempotency_keys"));
       assert.ok(idempotencySource.includes("ON CONFLICT (key_id) DO NOTHING"));
-      assert.ok(idempotencySource.includes("SELECT endpoint, response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE"));
-      assert.ok(idempotencySource.includes("row.endpoint === 'pending'"));
-      assert.ok(idempotencySource.includes("UPDATE idempotency_keys"));
-      assert.ok(idempotencySource.includes("If the first transaction rolls back, this transaction can reserve the key."));
-      console.log('  [PASS] 5. Scoped PostgreSQL idempotency uses an atomic transaction-bound reservation (source guard)');
+      console.log('  [PASS] 5. Scoped PostgreSQL idempotency is serialized by a transaction-scoped advisory lock (source guard)');
     }
 
     // 6. Offline sync routes claim an operation durably before executing it.
