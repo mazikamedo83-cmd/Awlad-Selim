@@ -1780,6 +1780,9 @@ router.post(
           markPgUnavailable('sync_push_connection_error');
           throw createDatabaseUnavailableError('sync_push_connection_error');
         }
+        if (!isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+          await markSyncOperationFailed(user.id, op.operationId, err?.message);
+        }
         if (isConflictError(err)) {
           const conflict = await createConflictRecord({
             op,
@@ -2258,6 +2261,9 @@ router.post(
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_send_connection_error');
           throw createDatabaseUnavailableError('sync_send_connection_error');
+        }
+        if (!isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+          await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
           const conflict = await createConflictRecord({
