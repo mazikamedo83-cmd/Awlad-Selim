@@ -757,6 +757,13 @@ export function saveStoredTokens(tokens: StoredTokens | null): void {
 }
 
 export function getConfiguredApiBaseUrl(): string {
+  // In packaged Windows offline fallback, keep API traffic on the local shell
+  // (whose /api requests intentionally fail into SQLite/outbox handling).
+  try {
+    if (localStorage.getItem('awlad_selim_force_offline_mode') === '1') return '';
+  } catch {
+    // ignore storage access errors
+  }
   const nativeCap = isNativeCapacitor();
   const envBase = (import.meta as any).env?.VITE_API_BASE_URL;
   const normalizedEnv =
