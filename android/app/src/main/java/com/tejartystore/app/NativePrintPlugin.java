@@ -300,7 +300,10 @@ public class NativePrintPlugin extends Plugin {
         final String html = call.getString("html", "");
         final String rawJobName = call.getString("jobName", "TEJARTY-INVOICE");
         final String format = call.getString("format", "a4");
-        final int contentHeightMm = call.getInt("contentHeightMm", 297);
+        // Keep a long-roll fallback for thermal documents; 297mm is A4 and can clip invoices.
+        final int defaultContentHeightMm =
+                "thermal80".equalsIgnoreCase(format) || "thermal58".equalsIgnoreCase(format) ? 1000 : 297;
+        final int contentHeightMm = call.getInt("contentHeightMm", defaultContentHeightMm);
 
         if (html == null || html.trim().isEmpty()) {
             JSObject err = new JSObject();
