@@ -131,8 +131,8 @@ function lsSet(fullKey: string, value: any): void {
 function lsRemove(fullKey: string): void {
   try {
     localStorage.removeItem(`${LS_FALLBACK_PREFIX}${fullKey}`);
-  } catch {
-    // ignore
+  } catch (error) {
+    throw new Error('Local offline storage delete failed', { cause: error });
   }
 }
 
@@ -177,18 +177,22 @@ async function idbSet(storeName: string, key: string, value: any): Promise<void>
 
 async function idbRemove(storeName: string, key: string): Promise<void> {
   const db = await openIdb();
+  if (db) {
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB delete aborted'));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+  // Clear the legacy mirror only after the IndexedDB delete is confirmed.
+  // Otherwise a failed primary delete could be followed by stale-value resurrection.
   lsRemove(`${storeName}:${key}`);
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
 }
 
 export async function getKV<T = any>(namespace: string, key: string): Promise<T | null> {
