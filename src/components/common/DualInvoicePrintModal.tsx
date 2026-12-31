@@ -8,13 +8,14 @@ import {
   Loader2,
   Printer,
   RefreshCw,
+  Share2,
   Users,
   XCircle,
 } from 'lucide-react';
 import { Modal } from './Modal';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
-import { isWindowsDesktopApp } from '../../services/native';
+import { isWindowsDesktopApp, saveAndShareDocument } from '../../services/native';
 import type { Invoice } from '../../types';
 import {
   buildCustomerConsolidatedHtml,
@@ -23,6 +24,7 @@ import {
   resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
 } from '../../utils/dualInvoicePrint';
+import { renderStandaloneHtmlToJpeg } from '../../utils/wysiwygPrint';
 import {
   executeOneClickDualPrint,
   getDualPrintHistory,
@@ -98,6 +100,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [repResult, setRepResult] = useState<SingleDocPrintResult | null>(null);
   const [customerResult, setCustomerResult] = useState<SingleDocPrintResult | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isSharingJpeg, setIsSharingJpeg] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
   const printClickGuardRef = useRef(false);
@@ -140,6 +144,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     setRepResult(null);
     setCustomerResult(null);
     setIsPrinting(false);
+    setIsSharingJpeg(false);
+    setShareError(null);
     setShowHistory(false);
     printClickGuardRef.current = false;
     if (invoice?.id) {
@@ -275,6 +281,32 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const refreshHistory = () => {
     if (invoice?.id) {
       setHistory(getDualPrintHistory(invoice.id));
+    }
+  };
+
+  const handleShareActiveInvoiceJpeg = async () => {
+    if (!activeHtml || isSharingJpeg || isPrinting) return;
+    setIsSharingJpeg(true);
+    setShareError(null);
+    try {
+      const jpegBase64 = await renderStandaloneHtmlToJpeg(activeHtml, {
+        printableWidthMm: isThermal ? effectiveInnerMm : 190,
+        quality: 0.9,
+      });
+      const roleLabel = activeTab === 'rep' ? 'REP' : 'CUSTOMER';
+      const invoiceLabel = String(invoice?.invoiceNumber || invoice?.id || 'invoice');
+      const result = await saveAndShareDocument({
+        filename: `TEJARTY-${roleLabel}-${invoiceLabel}-${Date.now()}.jpg`,
+        content: jpegBase64,
+        mimeType: 'image/jpeg',
+        title: t(activeTab === 'rep' ? 'صورة فاتورة المندوب' : 'صورة فاتورة العميل', activeTab === 'rep' ? 'Representative invoice image' : 'Customer invoice image'),
+        isBase64: true,
+      });
+      if (!result.ok) throw new Error(result.error || t('تعذرت مشاركة صورة الفاتورة.', 'Unable to share invoice image.'));
+    } catch (error: any) {
+      setShareError(error?.message || t('تعذرت مشاركة صورة الفاتورة.', 'Unable to share invoice image.'));
+    } finally {
+      setIsSharingJpeg(false);
     }
   };
 
@@ -501,6 +533,16 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             </button>
             <button
               type="button"
+              data-testid="share-invoice-jpeg-btn"
+              disabled={isPrinting || isSharingJpeg || !activeHtml}
+              onClick={() => void handleShareActiveInvoiceJpeg()}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-900/40 px-2.5 py-1.5 text-[11.5px] font-bold text-amber-800 dark:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isSharingJpeg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span>{isSharingJpeg ? t('جاري تجهيز الصورة...', 'Preparing image...') : t('مشاركة JPG', 'Share JPG')}</span>
+            </button>
+            <button
+              type="button"
               data-testid="print-rep-only-btn"
               disabled={isPrinting}
               onClick={() => void handleReprintSingle('rep')}
@@ -542,6 +584,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       }
     >
       <div className="space-y-3 text-xs">
+        {shareError && (
+          <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+            {shareError}
+          </div>
+        )}
         {invoice.status === 'cancelled' && (
           <div className="flex items-center gap-2 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 font-bold text-rose-800">
             <AlertTriangle className="w-4 h-4 shrink-0" />
