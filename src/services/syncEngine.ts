@@ -219,6 +219,7 @@ export async function enqueueSyncOperation(params: {
   dispatchStage?: SyncDispatchBatchStatus;
   skipPersist?: boolean;
 }): Promise<SyncQueueItem> {
+  return withAccountSyncLock(params.userId, async () => {
   const nowIso = new Date().toISOString();
   const item: SyncQueueItem = {
     operationId: params.operationId || buildOperationId(),
@@ -241,8 +242,8 @@ export async function enqueueSyncOperation(params: {
     await localDb.putSyncOperation(item);
   }
   return item;
+  });
 }
-
 function isAuthRevokedError(err: any): boolean {
   const code = String(err?.code || '');
   return (
