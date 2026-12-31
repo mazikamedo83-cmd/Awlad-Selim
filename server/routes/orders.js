@@ -127,8 +127,27 @@ router.post(
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
     const order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
-    setOrderRealtimeTarget(res, order);
-    res.json({ ok: true, order });
+    // Customer-app orders become a normal sales invoice as part of approval.
+    // The invoice starts as credit/COD with zero new collection; any real
+    // advance already recorded on the order is applied by the converter.
+    const conversion = await convertOrderToInvoice(
+      req.params.id,
+      {
+        paymentType: 'credit',
+        paidAtInvoice: 0,
+        notes: `فاتورة تلقائية بعد اعتماد طلب العميل ${order.requestNumber}`,
+      },
+      req.auth.user,
+      `auto-approval-${req.params.id}`
+    );
+    setOrderRealtimeTarget(res, conversion.order || order);
+    res.json({
+      ok: true,
+      order: conversion.order || order,
+      invoice: conversion.invoice || null,
+      invoiceCreated: Boolean(conversion.invoice),
+      deduplicated: Boolean(conversion.deduplicated),
+    });
   })
 );
 
