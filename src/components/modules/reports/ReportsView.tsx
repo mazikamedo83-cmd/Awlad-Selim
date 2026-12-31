@@ -2004,6 +2004,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono font-bold whitespace-nowrap">
                                 {fmtNum(r.quantity)}
                               </td>
+                              {/* Returned and net quantities are populated only for original invoice item rows. */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity)}</td>
                               {/* 3. الوحدة */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center whitespace-nowrap">
                                 {r.unit ? t(r.unit) : ''}
@@ -2066,9 +2069,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   {fmtMoney(r.profit)}
                                 </td>
                               )}
-                              {/* Returned and net quantities are populated only for original invoice item rows. */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity)}</td>
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity)}</td>
                               {/* 12. الباركود */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap text-slate-600">
                                 {r.barcode || '-'}
