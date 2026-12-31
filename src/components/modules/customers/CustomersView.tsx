@@ -103,6 +103,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
 
   // Payment modal state
   const [paymentCustomer, setPaymentCustomer] = useState<Customer | null>(null);
+  const [paymentCustomerSearch, setPaymentCustomerSearch] = useState('');
   const [paymentAmount, setPaymentAmount] = useState<number | ''>('');
   const [paymentCashboxId, setPaymentCashboxId] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
@@ -3682,6 +3683,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             if (isSubmittingPayment) return;
             setPaymentCustomer(null);
             setSavedPaymentSnap(null);
+            setPaymentCustomerSearch('');
           }}
           title={t(`تسجيل تحصيل نقدية: ${paymentCustomer.name}`, `Record Cash Collection: ${paymentCustomer.name}`)}
           subtitle={t(`المديونية الحالية: ${formatLocaleNumber(paymentCustomer.currentBalance)} ${t(settings.currency)}`, `Current Debt: ${formatLocaleNumber(paymentCustomer.currentBalance)} ${t(settings.currency)}`)}
@@ -3727,7 +3729,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
             )}
             <fieldset disabled={Boolean(savedPaymentSnap) || isSubmittingPayment} className="space-y-2">
               {customers.length > 1 && (
-                <div>
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-slate-700 mb-1">{t('ابحث عن العميل أو المحل:', 'Search customer or shop:')}</label>
+                  <input
+                    type="search"
+                    value={paymentCustomerSearch}
+                    onChange={(e) => setPaymentCustomerSearch(e.target.value)}
+                    placeholder={t('اسم العميل أو اسم المحل...', 'Customer or shop name...')}
+                    className="w-full h-9 bg-white border border-slate-300 rounded-md px-2 py-1 font-bold outline-hidden focus:border-blue-600"
+                  />
                   <label className="block font-bold text-slate-700 mb-1">{t('العميل / المحل:', 'Customer / Shop:')}</label>
                   <select
                     value={paymentCustomer.id}
@@ -3738,13 +3748,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                         setPaymentAmount(found.currentBalance > 0 ? found.currentBalance : '');
                       }
                     }}
-                    className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 py-1 font-bold outline-hidden focus:border-blue-600"
+                    className="w-full h-9 bg-white border border-slate-300 rounded-md px-2 py-1 font-bold outline-hidden focus:border-blue-600"
                   >
-                    {customers.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.code}) — {t('رصيد:', 'Bal:')} {formatLocaleNumber(c.currentBalance)} {t(settings.currency)}
-                      </option>
-                    ))}
+                    {customers
+                      .filter((c) => {
+                        const q = paymentCustomerSearch.trim().toLocaleLowerCase();
+                        return !q || [c.name, c.shopName, c.code].filter(Boolean).some((v) => String(v).toLocaleLowerCase().includes(q));
+                      })
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}{c.shopName ? ` (${c.shopName})` : ''} — {t('الرصيد:', 'Balance:')} {formatLocaleNumber(c.currentBalance)} {t(settings.currency)}
+                        </option>
+                      ))}
                   </select>
                 </div>
               )}
