@@ -446,6 +446,25 @@ export async function commitOfflineAtomic(payload: OfflineAtomicCommitPayload): 
     }
     return;
   }
+  const hasEntityChanges = Boolean(
+    payload?.products?.length ||
+    payload?.deletedProductIds?.length ||
+    payload?.customers?.length ||
+    payload?.suppliers?.length ||
+    payload?.cashboxes?.length ||
+    payload?.warehouses?.length ||
+    payload?.invoices?.length ||
+    payload?.deletedInvoiceIds?.length ||
+    payload?.returns?.length ||
+    payload?.financialTransactions?.length ||
+    payload?.expenseIncomes?.length ||
+    payload?.stockMovements?.length
+  );
+  if (hasEntityChanges) {
+    // Never claim an atomic offline commit when the active adapter cannot
+    // transact the entity snapshot together with its outbox operation.
+    throw new Error('Atomic offline entity commit requires an active SQLite transaction driver');
+  }
   if (payload?.operation) {
     await putSyncOperation(payload.operation);
   }
