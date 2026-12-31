@@ -147,7 +147,7 @@ try {
     // Confirm receipt by rep
     const recv1 = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferId1}/status`, {
       token: repToken,
-      body: { status: 'received' },
+      body: { status: 'received', receivedItems: [{ productId: 'prd-a', unit: 'قطعة', actualReceivedQty: 100 }] },
     });
     assert.equal(recv1.status, 200, `rep receive failed: ${JSON.stringify(recv1.json)}`);
 
