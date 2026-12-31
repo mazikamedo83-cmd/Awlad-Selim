@@ -3563,6 +3563,8 @@ export interface ComprehensiveReportRow {
   txId?: string;
   productId?: string;
   productName?: string;
+  groupId?: string;
+  groupName?: string;
   categoryName?: string;
   class1?: string;
   class2?: string;
