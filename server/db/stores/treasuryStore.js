@@ -2501,7 +2501,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor);
       db.financialTransactions.push({
         id: generateServerId('FTX'),
-        transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
+        transactionNumber: entry.entryNumber,
         date: transferDate,
         type: 'transfer',
         category: TRANSFER_TYPE_LABELS[transferType] || 'تحويل مالي',
@@ -2751,7 +2751,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       await recordTransferCustodyEffectPg(client, completed, sourceCb, targetCb, actor);
 
       const ftxId = generateServerId('FTX');
-      const ftxNo = formatYearDocNo('FTX', await nextPgSeq(client, 'seq_fin_tx_no'));
+      const ftxNo = entry.entryNumber;
       await client.query(
         `INSERT INTO financial_transactions (
           id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
