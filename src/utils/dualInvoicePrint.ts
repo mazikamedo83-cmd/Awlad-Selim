@@ -1548,14 +1548,15 @@ function basePrintCss(
     .meta-label { color: #475569; font-weight: 700; }
     .dept-section { margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.75))}px; }
     .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
-    table.invoice-table { transform: translate(${ps?.sectionOffsets?.table?.x || 0}px, ${ps?.sectionOffsets?.table?.y || 0}px); width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
+    table.invoice-table { transform: translate(${ps?.sectionOffsets?.table?.x || 0}px, ${ps?.sectionOffsets?.table?.y || 0}px); width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
     thead { display: table-header-group; }
     tr { page-break-inside: avoid; break-inside: avoid; }
-    table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
+    table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }
+     table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
     table.invoice-table td { padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #94a3b8; text-align: ${textAlign}; vertical-align: middle; font-size: ${fontSize}; line-height: ${lineHeight}; ${ps ? `min-height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
     table.invoice-table tbody tr:nth-child(even) td { background: #f8fafc; }
     .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
-    .total-row .num, .dept-title .num { white-space: nowrap !important; word-break: keep-all !important; }
+    ${isThermal ? '.total-row .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }' : '.total-row .num, .dept-title .num { white-space: nowrap !important; word-break: keep-all !important; }'}
     table.invoice-table td.num, table.invoice-table th.num { ${isThermal ? 'padding-left: 1.5px; padding-right: 1.5px; white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; word-break: keep-all; overflow-wrap: normal;'} }
     table.invoice-table td.num { ${isThermal ? `font-size: ${Math.max(6.8, Math.round(basePx * 0.88 * fontScale * 10) / 10)}px;` : ''} }
     /* Thermal invoices retain the normal horizontal table layout and visible column headers. */

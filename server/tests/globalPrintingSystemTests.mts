@@ -505,6 +505,9 @@ test('PDF and dual invoice content always wraps to paper width instead of clippi
   assert.ok(pdfSrc.includes("const wrapCss = 'overflow-wrap: anywhere; word-break: break-word; white-space: normal;'"));
   assert.ok(!pdfSrc.includes("'white-space: nowrap; overflow: hidden;'"));
   assert.ok(dualSrc.includes("const wrapRule = 'white-space: normal; word-break: break-word; overflow-wrap: anywhere;'"));
+  assert.ok(dualSrc.includes('width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed;'), 'Invoice tables must stay within printable width');
+  assert.ok(dualSrc.includes('table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }'), 'Invoice cells must shrink and wrap within paper');
+  assert.ok(dualSrc.includes("${isThermal ? '.total-row .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }'"), 'Thermal totals must wrap instead of clipping at paper edges');
 });
 
 test('A4 mode applies configured margins once via @page without duplicate body padding in @media print', () => {
