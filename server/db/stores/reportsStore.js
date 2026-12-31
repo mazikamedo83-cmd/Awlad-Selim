@@ -1809,6 +1809,8 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       totalsObj = {
         count: totalUnpaginatedRows,
         quantity: round3(countRes.rows[0]?.sum_qty || 0),
+        returnedQuantity: round3(countRes.rows[0]?.sum_returned_qty || 0),
+        netQuantity: round3(countRes.rows[0]?.sum_net_qty || 0),
         priceOrTotal: null,
         valueOrPaid: fullRetItemVal,
         remaining: null,
@@ -1987,10 +1989,17 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       const countRes = await pool.query(
         `WITH raw_items AS (
            SELECT
+             it.invoice_id,
+             it.product_id,
              it.quantity,
              COALESCE(it.discount, 0) AS item_discount,
              COALESCE(it.purchase_price_at_time, 0) AS purchase_price_at_time,
              COALESCE(it.unit_factor, 1) AS unit_factor,
+             COALESCE((SELECT SUM(COALESCE(iri.quantity, 0) * COALESCE(iri.unit_factor, 1))
+               FROM invoice_returns ret JOIN invoice_return_items iri ON iri.return_id = ret.id
+               WHERE ret.original_invoice_id = it.invoice_id
+                 AND ret.type = '${isSales ? 'sales_return' : 'purchase_return'}'
+                 AND iri.product_id = it.product_id), 0) AS returned_base_quantity,
              COALESCE(p.purchase_price, 0) AS product_purchase_price,
              COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)) AS line_before_extra,
              (SELECT COALESCE(SUM(COALESCE(all_it.total, COALESCE(all_it.unit_price, 0) * COALESCE(all_it.quantity, 0) - COALESCE(all_it.discount, 0))), 0)
@@ -2010,6 +2019,8 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
          )
          SELECT COUNT(*)::int AS cnt,
                 COALESCE(SUM(quantity), 0) AS sum_qty,
+                COALESCE(SUM(returned_base_quantity / GREATEST(unit_factor, 0.000001)), 0) AS sum_returned_qty,
+                COALESCE(SUM(GREATEST(0, quantity - (returned_base_quantity / GREATEST(unit_factor, 0.000001)))), 0) AS sum_net_qty,
                 COALESCE(SUM(line_before_extra - extra_discount_share), 0) AS sum_val,
                 COALESCE(SUM(item_discount + extra_discount_share), 0) AS sum_disc,
                 COALESCE(SUM((CASE WHEN purchase_price_at_time > 0 THEN purchase_price_at_time ELSE product_purchase_price END) * (quantity * unit_factor)), 0) AS sum_cost
