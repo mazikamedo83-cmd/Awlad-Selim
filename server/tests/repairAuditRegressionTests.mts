@@ -772,7 +772,16 @@ async function runTests() {
       assert.ok(save.includes('await withSyncQueueFallbackLock(userId'));
       console.log('  [PASS] 29. Legacy sync queue mutations serialized per account (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (29 groups; execution pending)!');
+    // 30. Browser localStorage fallback writes must not swallow quota or serialization failures.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const lsSet = localDb.slice(localDb.indexOf('function lsSet'), localDb.indexOf('function lsRemove'));
+      assert.ok(lsSet.includes("JSON.stringify(value === undefined ? null : value)"));
+      assert.ok(lsSet.includes("throw new Error('Local offline storage write failed', { cause: error })"));
+      assert.ok(!lsSet.includes('// ignore storage quota errors'));
+      console.log('  [PASS] 30. Browser fallback storage failures are surfaced (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (30 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
