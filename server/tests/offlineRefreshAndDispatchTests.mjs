@@ -154,6 +154,12 @@ await test('Scenarios 1–5 & 7-Client: Offline Auth, LocalDB persistence, Immed
 // -----------------------------------------------------------------------------
 // Part B: Static & Contract Specifications (Scenarios 15, 16, 17)
 // -----------------------------------------------------------------------------
+await test('Offline retry backoff is honored for pending/local operations', async () => {
+  const syncEngine = fs.readFileSync(path.join(projectRoot, 'src/services/syncEngine.ts'), 'utf8');
+  assert.ok(syncEngine.includes("if (item.status === 'pending' || item.status === 'local') {"));
+  assert.ok(syncEngine.includes("if (forceAll) return true;\n            return !item.nextRetryAt || nowMs >= item.nextRetryAt;"));
+});
+
 console.log('\n--- Part B: Official Dispatch Statuses, 12 REFRESH Headers & Table Unification (Scenarios 15–17) ---');
 await test('Scenario 15: Exact 9 Arabic dispatch batch statuses match across server & client types', async () => {
   const expected9 = [
