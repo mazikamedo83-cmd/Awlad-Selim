@@ -381,7 +381,7 @@ function startOfflineUiShell(distDir, { remoteApiBaseUrl = '', offlineIdentityUr
       if (ext === '.html' && (remoteBase || forceOfflineMode)) {
         const html = fs.readFileSync(fullPath, 'utf8');
         const bootstrap = remoteBase
-          ? `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});localStorage.removeItem('awlad_selim_force_offline_mode');localStorage.removeItem('awlad_selim_offline_server_identity');}catch(e){}</script>`
+          ? `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});localStorage.setItem('awlad_selim_packaged_remote_client_url',${JSON.stringify(remoteBase)});localStorage.removeItem('awlad_selim_force_offline_mode');localStorage.removeItem('awlad_selim_offline_server_identity');}catch(e){}</script>`
           : `<script>try{localStorage.setItem('awlad_selim_force_offline_mode','1');localStorage.setItem('awlad_selim_offline_server_identity',${JSON.stringify(offlineIdentity)});}catch(e){}</script>`;
         res.end(html.includes('</head>') ? html.replace('</head>', `${bootstrap}</head>`) : `${bootstrap}${html}`);
         return;
