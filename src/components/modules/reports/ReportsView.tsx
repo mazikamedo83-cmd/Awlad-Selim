@@ -72,6 +72,8 @@ export const REPORT_TYPE_OPTIONS: ComprehensiveReportOption[] = [
   { key: 'cash_withdrawal_supplier', label: 'سحب نقدى/مورد', group: 7 },
 ];
 
+const REPORT_BATCH_SIZE = 100;
+
 const REPORT_TYPE_EN_LABELS: Record<ComprehensiveReportTypeKey, string> = {
   all: 'All',
   sales_items: 'Sales Items',
@@ -332,6 +334,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const [reportData, setReportData] = useState<ComprehensiveReportResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const loadingMoreLockRef = useRef(false);
+  const reportScrollRef = useRef<HTMLDivElement | null>(null);
+  const reportSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [sourceModalOpen, setSourceModalOpen] = useState(false);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [sourceDoc, setSourceDoc] = useState<ReportSourceDocumentResponse | null>(null);
+  const [printModalData, setPrintModalData] = useState<PrintData | null>(null);
+  const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
 
   useEffect(() => {
     if (textDebounceTimerRef.current !== null) {
@@ -758,7 +772,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
     const sectionsByKey = new Map(firstPage.sections.map((section) => [section.key, { ...section, rows: [...section.rows] }]));
     let currentPage = firstPage.pagination.page;
-    let hasNextPage = firstPage.pagination.hasNextPage;
+    let hasNextPage: boolean = Boolean(firstPage.pagination.hasNextPage);
     while (hasNextPage) {
       const requestedPage = currentPage + 1;
       const nextPage = await fetchComprehensiveReport({ ...params, page: requestedPage, pageSize });
