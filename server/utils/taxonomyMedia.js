@@ -55,11 +55,36 @@ export function getTaxonomyMediaDir(kind) {
   return path.join(dataDir, 'media', cleanKind);
 }
 
+
+function assertSafeMediaDirectory(dir, code, create = false) {
+  const { dataDir } = getDataPaths();
+  const mediaRoot = path.join(dataDir, 'media');
+  const targetDir = path.resolve(dir);
+  const expectedParent = path.resolve(mediaRoot);
+  if (path.dirname(targetDir) !== expectedParent) {
+    throw new AppError(500, 'مجلد الوسائط خارج المسار المخصص.', code);
+  }
+  for (const candidate of [mediaRoot, targetDir]) {
+    try {
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تم رفض مجلد وسائط غير آمن.', code);
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      if (!create) return false;
+      fs.mkdirSync(candidate, { recursive: false, mode: 0o700 });
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تعذر إنشاء مجلد وسائط آمن.', code);
+      }
+    }
+  }
+  return true;
+}
 function ensureTaxonomyMediaDir(kind) {
   const dir = getTaxonomyMediaDir(kind);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
+  assertSafeMediaDirectory(dir, 'UNSAFE_TAXONOMY_MEDIA_DIRECTORY', true);
   return dir;
 }
 
@@ -108,7 +133,7 @@ export function deleteStoredTaxonomyImageFiles(kind, entityId) {
   const stem = getTaxonomyMediaStorageStem(entityId);
   if (!stem) return;
   const dir = getTaxonomyMediaDir(kind);
-  if (!fs.existsSync(dir)) return;
+  if (!assertSafeMediaDirectory(dir, 'UNSAFE_TAXONOMY_MEDIA_DIRECTORY')) return;
   for (const ext of Object.keys(EXT_TO_MIME)) {
     try {
       const filePath = resolveContainedFilePath(dir, `${stem}.${ext}`);
@@ -123,7 +148,7 @@ export function findStoredTaxonomyImageFile(kind, entityId) {
   const stem = getTaxonomyMediaStorageStem(entityId);
   if (!stem) return null;
   const dir = getTaxonomyMediaDir(kind);
-  if (!fs.existsSync(dir)) return null;
+  if (!assertSafeMediaDirectory(dir, 'UNSAFE_TAXONOMY_MEDIA_DIRECTORY')) return null;
   for (const ext of ['webp', 'jpg', 'jpeg', 'png']) {
     try {
       const filePath = resolveContainedFilePath(dir, `${stem}.${ext}`);
