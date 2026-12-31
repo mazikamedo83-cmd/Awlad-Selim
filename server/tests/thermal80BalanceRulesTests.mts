@@ -167,7 +167,7 @@ await test('0. Default 80mm thermal is enforced across all runtime fallbacks and
   assert.ok(!migrator.includes("s.defaultPrintMode || 'a4'"), 'migrator.js must default print mode to thermal80');
 
   const css = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
-  assert.ok(css.includes('@page {\n    size: 80mm auto;'), 'Default CSS @page must be 80mm auto');
+  assert.ok(css.includes('@page {\n    size: auto;'), 'Default CSS @page must delegate roll dimensions to the native print bridge');
   assert.ok(css.includes('@page a4 {'), 'A4 must be an explicit optional named page');
 
   const schemaSql = fs.readFileSync(path.join(root, 'server/db/schema.sql'), 'utf8');
