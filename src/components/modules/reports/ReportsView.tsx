@@ -713,6 +713,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       }
 
       const qtySum = rows.reduce((s, r) => s + Number(r.quantity || 0), 0);
+      const returnedQtySum = rows.reduce((s, r) => s + Number(r.returnedQuantity || 0), 0);
+      const netQtySum = rows.reduce((s, r) => s + Number(r.netQuantity || 0), 0);
       const priceSum = sec.isInvoiceLayout ? rows.reduce((s, r) => s + Number(r.priceOrTotal || 0), 0) : null;
       const valueSum = rows.reduce((s, r) => s + Number(r.valueOrPaid || 0), 0);
       const remSum = sec.isInvoiceLayout ? rows.reduce((s, r) => s + Number(r.movementOrRemaining || 0), 0) : null;
@@ -728,6 +730,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           ...sec.totals,
           count: rows.length,
           quantity: qtySum,
+          returnedQuantity: returnedQtySum,
+          netQuantity: netQtySum,
           priceOrTotal: priceSum,
           valueOrPaid: valueSum,
           remaining: remSum,
