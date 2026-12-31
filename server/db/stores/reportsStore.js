@@ -1986,6 +1986,28 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         clauses.push(`it.product_id = $${params.length}`);
       }
       const whereSql = `WHERE ${clauses.join(' AND ')}`;
+
+      // Apply the same return scope used when the JSON ledger is loaded.
+      const returnFilterSpecs = [];
+      if (!productId && dateFrom) returnFilterSpecs.push({ expression: 'ret.date >=', value: dateFrom });
+      if (!productId && dateTo) returnFilterSpecs.push({ expression: 'ret.date <=', value: dateTo });
+      if (warehouseId) returnFilterSpecs.push({ expression: 'ret.warehouse_id =', value: warehouseId });
+      if (cashboxId && !isRep) returnFilterSpecs.push({ expression: 'ret.cashbox_id =', value: cashboxId });
+      if (customerId) returnFilterSpecs.push({ expression: '(ret.party_id = VALUE OR ret.original_invoice_id IN (SELECT id FROM invoices WHERE customer_id = VALUE))', value: customerId });
+      if (supplierId) returnFilterSpecs.push({ expression: '(ret.party_id = VALUE OR ret.original_invoice_id IN (SELECT id FROM invoices WHERE supplier_id = VALUE))', value: supplierId });
+      if (representativeId) returnFilterSpecs.push({ expression: 'ret.original_invoice_id IN (SELECT id FROM invoices WHERE representative_id = VALUE)', value: representativeId });
+      if (productId) returnFilterSpecs.push({ expression: 'EXISTS (SELECT 1 FROM invoice_return_items rfi WHERE rfi.return_id = ret.id AND rfi.product_id = VALUE)', value: productId });
+      if (invoiceNumber) returnFilterSpecs.push({ expression: "(LOWER(ret.return_number) LIKE LOWER(VALUE) OR LOWER(COALESCE(ret.original_invoice_number, '')) LIKE LOWER(VALUE))", value: `%${invoiceNumber}%` });
+      const countReturnFilterSql = returnFilterSpecs.map((spec) => {
+        const parameter = `${params.length + 1}`;
+        params.push(spec.value);
+        return spec.expression.replaceAll('VALUE', parameter);
+      });
+      const countReturnFilterClause = countReturnFilterSql.length ? ` AND ${countReturnFilterSql.join(' AND ')}` : '';
+      const pageReturnFilterSql = returnFilterSpecs.map((spec, index) => spec.expression.replaceAll('VALUE', `${index + 3}`));
+      const pageReturnFilterClause = pageReturnFilterSql.length ? ` AND ${pageReturnFilterSql.join(' AND ')}` : '';
+      const returnFilterValues = returnFilterSpecs.map((spec) => spec.value);
+
       const countRes = await pool.query(
         `WITH raw_items AS (
            SELECT
@@ -2001,7 +2023,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
                FROM invoice_returns ret JOIN invoice_return_items iri ON iri.return_id = ret.id
                WHERE ret.original_invoice_id = it.invoice_id
                  AND ret.type = '${isSales ? 'sales_return' : 'purchase_return'}'
-                 AND iri.product_id = it.product_id), 0) AS returned_base_quantity,
+                 AND iri.product_id = it.product_id${countReturnFilterClause}), 0) AS returned_base_quantity,
              COALESCE(p.purchase_price, 0) AS product_purchase_price,
              COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)) AS line_before_extra,
              (SELECT COALESCE(SUM(COALESCE(all_it.total, COALESCE(all_it.unit_price, 0) * COALESCE(all_it.quantity, 0) - COALESCE(all_it.discount, 0))), 0)
@@ -2060,11 +2082,11 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       if (pageInvoiceIds.length > 0) {
         const returnType = isSales ? 'sales_return' : 'purchase_return';
         const pageReturnsRes = await pool.query(
-          `SELECT r.original_invoice_id, iri.product_id, iri.quantity, iri.unit_factor
-           FROM invoice_returns r
-           JOIN invoice_return_items iri ON iri.return_id = r.id
-           WHERE r.type = $2 AND r.original_invoice_id = ANY($1::varchar[])`,
-          [pageInvoiceIds, returnType]
+          `SELECT ret.original_invoice_id, iri.product_id, iri.quantity, iri.unit_factor
+           FROM invoice_returns ret
+           JOIN invoice_return_items iri ON iri.return_id = ret.id
+           WHERE ret.type = $1 AND ret.original_invoice_id = ANY($2::varchar[])${pageReturnFilterClause}`,
+          [returnType, pageInvoiceIds, ...returnFilterValues]
         );
         for (const returnedItem of pageReturnsRes.rows) {
           const returnBaseQty = Number(returnedItem.quantity || 0) * Number(returnedItem.unit_factor || 1);
