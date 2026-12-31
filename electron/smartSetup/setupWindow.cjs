@@ -130,26 +130,35 @@ async function openSmartSetupWindow({
   };
   removeHandlers();
 
-  ipcMain.handle('awlad-setup:get-state', () => ({
+  const handleSetupIpc = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
+    if (!setupWin || setupWin.isDestroyed() || event.sender !== setupWin.webContents) {
+      const error = new Error('IPC request is not authorized for the setup window.');
+      error.code = 'IPC_FORBIDDEN';
+      throw error;
+    }
+    return handler(event, ...args);
+  });
+
+  handleSetupIpc('awlad-setup:get-state', () => ({
     ...latestState,
     logs: collectedLogs,
   }));
 
-  ipcMain.handle('awlad-setup:retry', (_event, opts) => {
+  handleSetupIpc('awlad-setup:retry', (_event, opts) => {
     runAttempt(opts || {}).catch(() => {});
     return { ok: true };
   });
 
-  ipcMain.handle('awlad-setup:save-maps-key', (_event, apiKey) => {
+  handleSetupIpc('awlad-setup:save-maps-key', (_event, apiKey) => {
     try { updateProtectedGoogleMapsApiKey({ apiKey, paths: runner.paths }); return { ok: true }; }
     catch (err) { return { ok: false, error: err?.message || String(err), code: err?.code || 'MAPS_KEY_SAVE_FAILED' }; }
   });
-  ipcMain.handle('awlad-setup:open-logs', async () => {
+  handleSetupIpc('awlad-setup:open-logs', async () => {
     const err = await shell.openPath(runner.paths.logsDir);
     return { ok: !err, error: err || null };
   });
 
-  ipcMain.handle('awlad-setup:export-diagnostics', async () => {
+  handleSetupIpc('awlad-setup:export-diagnostics', async () => {
     try {
       const report = generateDiagnosticReport({
         paths: runner.paths,
@@ -181,14 +190,14 @@ async function openSmartSetupWindow({
     }
   });
 
-  ipcMain.handle('awlad-setup:copy-text', (_event, text) => {
+  handleSetupIpc('awlad-setup:copy-text', (_event, text) => {
     clipboard.writeText(String(text || ''));
     return { ok: true };
   });
 
-  ipcMain.handle('awlad-setup:launch-app', () => triggerLaunchMain());
+  handleSetupIpc('awlad-setup:launch-app', () => triggerLaunchMain());
 
-  ipcMain.handle('awlad-setup:close', () => {
+  handleSetupIpc('awlad-setup:close', () => {
     if (setupWin && !setupWin.isDestroyed()) {
       setupWin.close();
     }
