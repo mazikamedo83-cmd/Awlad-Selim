@@ -5415,8 +5415,9 @@ export async function getRepDetailedReport(filters = {}, actor) {
     }
   }
 
-  for (const entry of data.repCustodyLedger || []) {
-    if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
+  if (opType === 'all' || opType === 'collection' || opType === 'sales') {
+    for (const entry of data.repCustodyLedger || []) {
+      if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
     if (requestedRepId && entry.representativeId !== requestedRepId &&
       !((data.representatives || []).some((rep) => rep.id === requestedRepId && rep.userId === entry.createdByUserId))) continue;
     if (!inDateRange(entry.date)) continue;
@@ -5448,7 +5449,8 @@ export async function getRepDetailedReport(filters = {}, actor) {
       createdBy: entry.createdBy || entry.representativeName || '',
       notes: entry.notes || '',
       sourceType: 'rep_custody_collection',
-    });
+      });
+    }
   }
 
   const confirmedSales = invoices.filter((i) => i.type === 'sales' && i.status === 'confirmed');
