@@ -923,7 +923,7 @@ async function runTests() {
     {
       const mainProcess = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
       const registerStart = mainProcess.indexOf('function registerIpcHandlers()');
-      const registerEnd = mainProcess.indexOf('\\nfunction ', registerStart + 10);
+      const registerEnd = mainProcess.indexOf('\nfunction ', registerStart + 10);
       const registerBlock = mainProcess.slice(registerStart, registerEnd);
       assert.ok(registerBlock.includes('const handleMainIpc = (channel, handler) => ipcMain.handle'));
       assert.ok(registerBlock.includes("event.sender !== mainWindow.webContents"));
