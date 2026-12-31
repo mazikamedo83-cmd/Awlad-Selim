@@ -834,6 +834,65 @@ export async function renderStandaloneHtmlToJpeg(
  * - Windows Electron: IPC awlad:print-html-document (paintWhenInitiallyHidden + printBackground)
  * - Web / Browser: Properly sized off-screen iframe with deterministic readiness checks
  */
+
+/** Creates a valid PDF file embedding the exact Chromium-rendered invoice image. */
+export function buildInvoicePdfFromJpeg(jpegBase64: string, pixelWidth: number, pixelHeight: number, paperWidthMm: number): string {
+  const clean = String(jpegBase64 || '').replace(/^data:image\\/jpeg;base64,/i, '').trim();
+  if (!clean || !Number.isFinite(pixelWidth) || !Number.isFinite(pixelHeight) || pixelWidth < 1 || pixelHeight < 1 || pixelWidth * pixelHeight > 18000000) throw new Error('Invalid invoice image dimensions or data');
+  const binary = atob(clean);
+  const jpeg = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) jpeg[i] = binary.charCodeAt(i);
+  const widthPt = Math.max(1, paperWidthMm * 72 / 25.4);
+  const heightPt = Math.max(1, pixelHeight * widthPt / pixelWidth);
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let length = 0;
+  const push = (part: Uint8Array | string) => { const bytes = typeof part === 'string' ? encoder.encode(part) : part; chunks.push(bytes); length += bytes.length; };
+  const object = (id: number, body: string) => { offsets[id] = length; push(id + ' 0 obj\\n' + body + '\\nendobj\\n'); };
+  push('%PDF-1.4\\n%TEJARTY\\n');
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + widthPt.toFixed(3) + ' ' + heightPt.toFixed(3) + '] /Resources << /XObject << /Invoice 4 0 R >> >> /Contents 5 0 R >>');
+  offsets[4] = length;
+  push('4 0 obj\\n<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\\nstream\\n');
+  push(jpeg); push('\\nendstream\\nendobj\\n');
+  const draw = encoder.encode('q\\n' + widthPt.toFixed(3) + ' 0 0 ' + heightPt.toFixed(3) + ' 0 0 cm\\n/Invoice Do\\nQ\\n');
+  offsets[5] = length;
+  push('5 0 obj\\n<< /Length ' + draw.length + ' >>\\nstream\\n'); push(draw); push('endstream\\nendobj\\n');
+  const xrefOffset = length;
+  push('xref\\n0 6\\n0000000000 65535 f \\n');
+  for (let id = 1; id <= 5; id++) push(String(offsets[id]).padStart(10, '0') + ' 00000 n \\n');
+  push('trailer\\n<< /Size 6 /Root 1 0 R >>\\nstartxref\\n' + xrefOffset + '\\n%%EOF');
+  const pdf = new Uint8Array(length); let cursor = 0;
+  for (const chunk of chunks) { pdf.set(chunk, cursor); cursor += chunk.length; }
+  let result = ''; const step = 0x8000;
+  for (let i = 0; i < pdf.length; i += step) result += String.fromCharCode(...pdf.subarray(i, Math.min(pdf.length, i + step)));
+  return btoa(result);
+}
+
+export async function renderStandaloneHtmlToPdf(html: string, options: { printableWidthMm?: number; quality?: number } = {}): Promise<{ base64: string; widthPx: number; heightPx: number; paperWidthMm: number }> {
+  const paperWidthMm = Math.max(40, Math.min(210, Number(options.printableWidthMm) || 72));
+  const jpegBase64 = await renderStandaloneHtmlToJpeg(html, options);
+  const widthPx = Math.max(320, Math.min(1600, Math.round(paperWidthMm * 96 / 25.4)));
+  const binary = atob(jpegBase64);
+  let width = 0, height = 0;
+  if (binary.length > 4 && binary.charCodeAt(0) === 0xff && binary.charCodeAt(1) === 0xd8) {
+    let p = 2;
+    while (p < binary.length - 9) {
+      if (binary.charCodeAt(p++) !== 0xff) continue;
+      const marker = binary.charCodeAt(p++); const size = (binary.charCodeAt(p) << 8) | binary.charCodeAt(p + 1);
+      if ([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)) {
+        height = (binary.charCodeAt(p + 3) << 8) | binary.charCodeAt(p + 4);
+        width = (binary.charCodeAt(p + 5) << 8) | binary.charCodeAt(p + 6); break;
+      }
+      p += Math.max(2, size);
+    }
+  }
+  if (!width || !height) throw new Error('Unable to read rendered invoice dimensions');
+  return { base64: buildInvoicePdfFromJpeg(jpegBase64, width, height, paperWidthMm), widthPx: width, heightPx: height, paperWidthMm };
+}
+
 export async function dispatchStandaloneHtmlPrint(params: {
   html: string;
   jobName: string;
