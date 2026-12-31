@@ -416,7 +416,8 @@ async function runTests() {
       const idempotencySource = fs.readFileSync(path.join(projectRoot, 'server', 'utils', 'idempotency.js'), 'utf8');
       assert.ok(idempotencySource.includes("INSERT INTO idempotency_keys (key_id, endpoint, response_json)"));
       assert.ok(idempotencySource.includes("ON CONFLICT (key_id) DO NOTHING"));
-      assert.ok(idempotencySource.includes("SELECT response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE"));
+      assert.ok(idempotencySource.includes("SELECT endpoint, response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE"));
+      assert.ok(idempotencySource.includes("row.endpoint === 'pending'"));
       assert.ok(idempotencySource.includes("UPDATE idempotency_keys"));
       assert.ok(idempotencySource.includes('transaction-scoped locks release on commit/rollback'));
       console.log('  [PASS] 5. Scoped PostgreSQL idempotency check is protected by transaction advisory lock (source guard)');
