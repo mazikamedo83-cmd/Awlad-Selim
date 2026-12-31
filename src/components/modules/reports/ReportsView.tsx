@@ -1857,9 +1857,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               {isLoading && <span className="text-[11px] opacity-90 shrink-0">{t('جاري التحديث...', 'Updating...')}</span>}
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-              {reportData?.pagination?.enabled && (
+              {reportData?.pagination?.enabled && (inlineTableSearch.trim() || sortCol) && (
                 <span className="text-[10px] font-normal opacity-80 whitespace-nowrap">
-                  {t('داخل الصفوف المحمّلة فقط', 'Loaded rows only')}
+                  {t('التصفية والترتيب داخل الصفوف المحمّلة فقط', 'Filter and sort loaded rows only')}
                 </span>
               )}
               <input
