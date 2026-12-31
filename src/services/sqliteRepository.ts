@@ -673,28 +673,39 @@ export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueu
     .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
     .slice(-40);
   const kept = [...nonSyncedOrBatched, ...recentRegularSynced];
-  const keptIds = new Set(kept.map((q) => q.operationId));
+  const keptRegularSyncedIds = recentRegularSynced.map((q) => q.operationId);
 
-  const existing = await driver.query(`SELECT operation_id FROM sync_outbox WHERE user_id = ?`, [userId]);
   const steps: SqliteTransactionStep[] = [];
-  for (const row of existing) {
-    if (!keptIds.has(row.operation_id)) {
-      steps.push({
-        kind: 'execute',
-        sql: `DELETE FROM sync_outbox WHERE operation_id = ? AND user_id = ?`,
-        params: [row.operation_id, userId],
-      });
-    }
+  // A caller may hold an older in-memory snapshot while a newer enqueue/update
+  // has already reached SQLite. Never let that snapshot delete pending, retrying,
+  // conflicted, or dispatch-held work. Only prune old, ordinary synced history.
+  if (keptRegularSyncedIds.length > 0) {
+    const placeholders = keptRegularSyncedIds.map(() => '?').join(', ');
+    steps.push({
+      kind: 'execute',
+      sql: `DELETE FROM sync_outbox
+        WHERE user_id = ? AND status = 'synced'
+          AND COALESCE(hold_for_dispatch_batch, 0) = 0
+          AND dispatch_batch_id IS NULL
+          AND operation_id NOT IN (${placeholders})`,
+      params: [userId, ...keptRegularSyncedIds],
+    });
+  } else {
+    steps.push({
+      kind: 'execute',
+      sql: `DELETE FROM sync_outbox
+        WHERE user_id = ? AND status = 'synced'
+          AND COALESCE(hold_for_dispatch_batch, 0) = 0
+          AND dispatch_batch_id IS NULL`,
+      params: [userId],
+    });
   }
   for (const item of kept) {
     steps.push(buildOutboxUpsertStep({ ...item, userId }));
   }
-  // Outbox replacement must be one SQLite transaction. Chunking this specific
-  // snapshot into independent commits can leave a partially deleted/rewritten queue
-  // if the app exits between chunks. Keep chunking for unrelated bulk repositories.
-  if (steps.length > 0) {
-    await driver.runTransaction(steps);
-  }
+  // Keep pruning and upserts atomic. Preserve all non-synced/held rows not
+  // represented by this snapshot; explicit operation deletion remains targeted.
+  await driver.runTransaction(steps);
 }
 
 export async function putOutboxOperationSqlite(item: SyncQueueItem): Promise<void> {
