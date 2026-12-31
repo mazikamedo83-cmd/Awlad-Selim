@@ -209,6 +209,18 @@ await test('1. Single-item invoice produces valid reconciled rep and customer co
   assert.equal(bundle.customerInvoice.reconciliationDelta, 0);
 });
 
+await test('1a. App invoice item without snapshot name resolves its catalog name in the rep copy', () => {
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'p-1', productName: '', unit: 'قطعة', quantity: 2, unitPrice: 30, total: 60 })],
+    subtotal: 60,
+    grandTotal: 60,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, baseContext);
+  assert.equal(bundle.repInvoice.sections[0].items[0].productName, products.find((product) => product.id === 'p-1')?.name);
+  assert.ok(buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' }).includes(products.find((product) => product.id === 'p-1')!.name));
+  assert.equal(bundle.customerInvoice.rows[0].itemDetails[0].productName, products.find((product) => product.id === 'p-1')?.name);
+});
+
 await test('2. Multiple items in the same department consolidate into ONE customer row', () => {
   const inv = makeInvoice({
     items: [
