@@ -893,6 +893,8 @@ export interface CustomerConsolidatedUnitQty {
 
 export interface CustomerConsolidatedRow {
   groupId: string;
+  /** Individual product lines retained inside the customer group summary. */
+  itemDetails: Array<{ productName: string; quantity: number; unit: string }>;
   groupName: string;
   /** Alias preserved for callers reading departmentId/departmentName */
   departmentId: string;
@@ -1207,6 +1209,7 @@ export function buildDualInvoiceDocuments(
       grossTotal: number;
       lineDiscountTotal: number;
       lineNetTotal: number;
+      itemDetails: Array<{ productName: string; quantity: number; unit: string }>;
       unitQtyMap: Map<string, number>;
     }
   >();
@@ -1279,6 +1282,7 @@ export function buildDualInvoiceDocuments(
         grossTotal: 0,
         lineDiscountTotal: 0,
         lineNetTotal: 0,
+        itemDetails: [],
         unitQtyMap: new Map<string, number>(),
       };
       custGroupAggMap.set(custBucket.groupId, agg);
@@ -1286,6 +1290,11 @@ export function buildDualInvoiceDocuments(
     agg.grossTotal = round2(agg.grossTotal + lineGross);
     agg.lineDiscountTotal = round2(agg.lineDiscountTotal + lineDiscount);
     agg.lineNetTotal = round2(agg.lineNetTotal + lineNet);
+    agg.itemDetails.push({
+      productName: String(item.productName || productMap.get(item.productId)?.name || (lang === 'en' ? 'Unnamed item' : 'صنف بدون اسم')),
+      quantity: qty,
+      unit: unitKey,
+    });
     agg.unitQtyMap.set(unitKey, round2((agg.unitQtyMap.get(unitKey) || 0) + qty));
   }
 
@@ -1344,6 +1353,7 @@ export function buildDualInvoiceDocuments(
     return {
       groupId: agg.groupId,
       groupName: agg.groupName,
+      itemDetails: agg.itemDetails,
       departmentId: agg.groupId,
       departmentName: agg.groupName,
       grossTotal: agg.grossTotal,
@@ -1913,8 +1923,11 @@ export function buildCustomerConsolidatedHtml(
           ? `${escapeHtml(row.displayUnit)}`
           : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
+      const itemDetailsHtml = (row.itemDetails || []).map((item) =>
+        `<div class="customer-item-detail">${escapeHtml(item.productName)} <span>${escapeHtml(formatTotalPiecesValue(item.quantity))} ${escapeHtml(item.unit)}</span></div>`
+      ).join('');
       const cells = [
-        `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong></td>`,
+        `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong>${itemDetailsHtml}</td>`,
         `<td class="num">${qtyCell}</td>`,
         `<td>${unitCell}</td>`,
         `<td class="num"><strong>${row.netTotal.toFixed(2)} ${cur}</strong></td>`,
