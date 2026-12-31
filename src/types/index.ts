@@ -3590,6 +3590,7 @@ export interface ComprehensiveReportRow {
   warehouseName?: string;
   cashboxId?: string;
   cashboxName: string;
+  paymentMethod?: string;
   notes: string;
   discount: number;
   profitPercent: number;
