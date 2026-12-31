@@ -487,6 +487,12 @@ async function runTests() {
       const deleteBlock = localDb.slice(localDb.indexOf('export async function deleteSyncOperation'), localDb.indexOf('export async function commitOfflineAtomic'));
       assert.ok(listBlock.includes('if (sqlite) {'));
       assert.ok(!listBlock.includes('catch {'));
+      assert.ok(listBlock.includes('await saveOutboxOperationsSqlite(userId, legacy);'));
+      assert.ok(listBlock.includes('await clearMigratedSyncQueueCopies(userId);'));
+      const legacyQueueCleanup = localDb.slice(localDb.indexOf('async function clearMigratedSyncQueueCopies'), localDb.indexOf('export async function listSyncQueue'));
+      assert.ok(legacyQueueCleanup.includes("await sqlite.kvRemove('sync_queue', userId);"));
+      assert.ok(legacyQueueCleanup.includes("await electronDb.remove('sync_queue', userId);"));
+      assert.ok(legacyQueueCleanup.includes('await idbRemove(STORE_KV, `sync_queue::${userId}`);'));
       assert.ok(saveBlock.includes('await saveOutboxOperationsSqlite(userId, queue);'));
       assert.ok(!saveBlock.includes('catch {'));
       assert.ok(putBlock.includes('await putOutboxOperationSqlite(item);'));
