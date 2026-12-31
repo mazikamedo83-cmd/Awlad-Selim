@@ -820,11 +820,12 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       });
     } catch (err) {
       if (err?.pgTransactionRolledBack) businessEffectApplied = false;
+      if (err?.pgTransactionOutcomeUnknown) { try { await deps.markSyncOperationFailed(user.id, op.operationId, err?.message); } catch { /* retry remains idempotent if the database is unavailable */ } }
       if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
         markPgUnavailable('dispatch_batch_op_connection_error');
         throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
       }
-      if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !deps.isConflictError(err)) {
+      if (!err?.pgTransactionRolledBack && !businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !deps.isConflictError(err)) {
         await deps.markSyncOperationFailed(user.id, op.operationId, err?.message);
       }
       if (deps.isConflictError(err)) {
