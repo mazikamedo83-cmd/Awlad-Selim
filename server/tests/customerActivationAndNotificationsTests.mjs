@@ -320,6 +320,13 @@ async function runModeSuite(label) {
       assert.ok(regAlert, 'Admin should receive customer_registered alert');
       custARegNotifId = regAlert.id;
 
+      const pendingList = await req(baseUrl, 'GET', '/api/customers/activation-requests?status=pending', { token: adminToken });
+      assert.equal(pendingList.status, 200);
+      assert.ok(
+        (pendingList.json.requests || []).some((customer) => customer.id === custAId),
+        'Every newly registered pending customer must appear in the activation requests list'
+      );
+
       const admStockNotifs = await req(baseUrl, 'GET', '/api/admin/notifications', { token: adminToken });
       assert.equal(admStockNotifs.status, 200);
       assert.equal(
