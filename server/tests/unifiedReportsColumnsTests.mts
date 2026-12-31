@@ -81,3 +81,6 @@ assert.ok(src.includes("label: 'إجمالي التكلفة'"), 'Total cost must
 assert.ok(src.includes("label: 'حالة السداد'"), 'Payment status must be a separate report column');
 assert.ok(src.includes("label: 'حالة المستند'"), 'Document status must be a separate report column');
 assert.ok(src.includes("label: 'نسبة الخصم'"), 'Discount rate must be a separate report column');
+
+assert.ok(src.includes("c.key !== 'unitCost' && c.key !== 'totalCost'"), 'Representatives must not receive unit or total cost columns');
+assert.ok(src.includes("!isRepRole && <>"), 'Cost cells must be omitted from representative table rows');
