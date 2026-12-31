@@ -1549,10 +1549,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             }}
             className="h-7 w-full sm:w-auto sm:flex-[1.1] min-w-[145px] lg:min-w-[92px] bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-extrabold text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] focus:border-[var(--tejarty-royal-700)] focus:outline-none"
           >
-            {REPORT_TYPE_OPTIONS.map((opt) => (
-              <option key={opt.key} value={opt.key}>
-                {opt.key === 'all' ? t('نوع التقرير: الكل', 'Report Type: All') : t(opt.label, REPORT_TYPE_EN_LABELS[opt.key] || opt.label)}
-              </option>
+            {REPORT_TYPE_OPTIONS.map((opt, index) => (
+              <React.Fragment key={opt.key}>
+                {index > 0 && REPORT_TYPE_OPTIONS[index - 1].group !== opt.group && (
+                  <option role="separator" disabled aria-hidden="true">────────</option>
+                )}
+                <option value={opt.key}>
+                  {opt.key === 'all' ? t('نوع التقرير: الكل', 'Report Type: All') : t(opt.label, REPORT_TYPE_EN_LABELS[opt.key] || opt.label)}
+                </option>
+              </React.Fragment>
             ))}
           </select>
 
