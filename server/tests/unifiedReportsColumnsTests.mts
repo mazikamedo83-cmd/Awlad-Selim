@@ -30,6 +30,8 @@ const EXPECTED_HEADERS_AR = [
   'العميل / المورد',
   'نوع الحركة',
   'الكمية',
+  'المرتجع',
+  'الصافي',
   'الوحدة',
   'السعر',
   'القيمة',
@@ -67,7 +69,7 @@ assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx
 assert.equal((src.match(/export const ReportsView:/g) || []).length, 1, 'ReportsView must have exactly one exported implementation');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
-assert.equal(labels.length, 35, `Expected exactly 35 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.equal(labels.length, 37, `Expected exactly 37 columns, found ${labels.length}: ${labels.join(', ')}`);
 assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
 
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
@@ -99,6 +101,15 @@ assert.ok(src.includes("label: 'إجمالي التكلفة'"), 'Total cost must
 assert.ok(src.includes("label: 'حالة السداد'"), 'Payment status must be a separate report column');
 assert.ok(src.includes("label: 'حالة المستند'"), 'Document status must be a separate report column');
 assert.ok(src.includes("label: 'نسبة الخصم'"), 'Discount rate must be a separate report column');
+assert.ok(src.includes("label: 'المرتجع'"), 'Returned quantity must be a separate report column');
+assert.ok(src.includes("label: 'الصافي'"), 'Net quantity must be a separate report column');
+assert.ok(src.includes("returnedQuantity: r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity)"), 'Export mapping must preserve returned quantity');
+assert.ok(src.includes("netQuantity: r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity)"), 'Export mapping must preserve net quantity');
+const quantityCellAt = src.indexOf('{fmtNum(r.quantity)}');
+const returnedCellAt = src.indexOf('r.returnedQuantity === undefined');
+const netCellAt = src.indexOf('r.netQuantity === undefined');
+const unitCellAt = src.indexOf("r.unit ? t(r.unit)");
+assert.ok(quantityCellAt >= 0 && quantityCellAt < returnedCellAt && returnedCellAt < netCellAt && netCellAt < unitCellAt, 'Visible table cells must follow the same quantity/returned/net/unit header order');
 
 assert.ok(src.includes("c.key !== 'unitCost' && c.key !== 'totalCost'"), 'Representatives must not receive unit or total cost columns');
 assert.ok(src.includes("!isRepRole && <>"), 'Cost cells must be omitted from representative table rows');
