@@ -836,7 +836,17 @@ async function runTests() {
       assert.ok(chunker.includes('chunk.length + group.length > TX_CHUNK_SIZE'));
       console.log('  [PASS] 33. Invoice snapshot rows are not split across chunk commits (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (33 groups; execution pending)!');
+    // 34. Electron KV read failures must not fall through to stale IndexedDB copies.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const getBlock = localDb.slice(localDb.indexOf('export async function getKV'), localDb.indexOf('export async function setKV'));
+      assert.ok(getBlock.includes("if (!res?.ok)"));
+      assert.ok(getBlock.includes("throw new Error('Electron offline KV read failed')"));
+      assert.ok(!getBlock.includes('catch {'));
+      assert.ok(getBlock.includes('return idbGet<T>(STORE_KV'));
+      console.log('  [PASS] 34. Electron KV read failures cannot resurrect stale IndexedDB values (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (34 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
