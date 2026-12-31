@@ -5146,6 +5146,45 @@ export async function initializeSchema(customPool = null, options = {}) {
         WHERE linked_rep_transfer_id IS NOT NULL`);
     });
 
+    await runTrackedMigrationStep('09t_v43_legacy_financial_schema_reconciliation', 'v43_legacy_financial_schema_reconciliation', async () => {
+      // Older installations may already have these tables, so CREATE TABLE IF NOT EXISTS
+      // cannot add columns introduced by later custody/reporting features. Keep this
+      // migration additive: preserve all existing rows and backfill only missing links.
+      const ddlStatements = [
+        `ALTER TABLE rep_custody_ledger ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+        `ALTER TABLE rep_custody_expenses ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+        `ALTER TABLE rep_custody_settlements ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+        `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS original_invoice_id VARCHAR(64)`,
+      ];
+      for (const ddl of ddlStatements) {
+        try {
+          await currentPool.query(ddl);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, ddl)) {
+            throw attachPgErrorDiagnostics(err, ddl, '09t_v43_legacy_financial_schema_reconciliation');
+          }
+        }
+      }
+
+      // Restore representative custody links from the existing personal cashbox
+      // relationship where older rows predate custody_cashbox_id.
+      for (const table of ['rep_custody_ledger', 'rep_custody_expenses', 'rep_custody_settlements']) {
+        const backfill = `UPDATE ${table} AS custody
+          SET custody_cashbox_id = cb.id
+          FROM cashboxes AS cb
+          WHERE custody.custody_cashbox_id IS NULL
+            AND cb.representative_id = custody.representative_id
+            AND cb.subtype = 'rep_cashbox'`;
+        try {
+          await currentPool.query(backfill);
+        } catch (err) {
+          if (!isIdempotentDdlError(err, backfill)) {
+            throw attachPgErrorDiagnostics(err, backfill, '09t_v43_legacy_financial_schema_reconciliation');
+          }
+        }
+      }
+    });
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
