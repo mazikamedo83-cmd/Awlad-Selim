@@ -115,4 +115,15 @@ test('7. Server dispatch-batch guard fails closed and checks all historical batc
   assert.ok(!/catch\s*\{[^}]*return\s+bound\b/s.test(guard), 'Database/index errors must never return an empty allow-all set');
 });
 
-console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/7)!\n`);
+test('8. Password-change forms enforce the server minimum of six characters', () => {
+  const settings = read('src/components/modules/settings/SettingsView.tsx');
+  const rep = read('src/components/modules/representatives/RepTransferView.tsx');
+  const auth = read('server/db/stores/authStore.js');
+  assert.ok(settings.includes('if (accountNewPassword.length < 6)'), 'Personal password form must reject passwords shorter than six characters');
+  assert.ok(settings.includes('لا تقل عن 6 أحرف.'), 'Personal password error must state the six-character minimum');
+  assert.ok(rep.includes('if (repPassword.length < 6)'), 'Representative account form must reject passwords shorter than six characters');
+  assert.ok(rep.includes('لا تقل عن 6 أحرف.'), 'Representative password error must state the six-character minimum');
+  assert.ok(auth.includes('if (cleanNew.length < 6)'), 'Server must independently enforce the six-character password minimum');
+});
+
+console.log(`\nALL MANUAL-ONLY SYNC GUARD TESTS PASSED (${passed}/8)!\n`);
