@@ -4304,6 +4304,21 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         let overpaymentSurplus = 0;
         let customerCreditAdded = 0;
 
+        if (targetStage === 'collected' && collectedAmount > 0) {
+          if (paymentMethod !== 'cash') {
+            throw new AppError(400, 'تحصيل طلبات التوصيل يكون نقدياً فقط', 'DELIVERY_CASH_ONLY');
+          }
+          const outstandingRes = row.invoice_id
+            ? await client.query('SELECT remaining_amount FROM invoices WHERE id = $1 FOR UPDATE', [row.invoice_id])
+            : null;
+          const outstanding = row.invoice_id
+            ? Number(outstandingRes?.rows[0]?.remaining_amount || 0)
+            : Math.max(0, Number(row.total_amount || 0) - Number(row.advance_paid_amount || 0));
+          if (collectedAmount > outstanding + 0.009) {
+            throw new AppError(400, `مبلغ التحصيل يتجاوز المتبقي على الطلب (${round2(outstanding)})`, 'EXCEEDS_REMAINING');
+          }
+        }
+
         if (collectedAmount > 0) {
           if (row.invoice_id) {
             const payRes = await addInvoicePaymentPgTx(
@@ -4712,6 +4727,19 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       let advancePayment = null;
       let overpaymentSurplus = 0;
       let customerCreditAdded = 0;
+
+      if (targetStage === 'collected' && collectedAmount > 0) {
+        if (paymentMethod !== 'cash') {
+          throw new AppError(400, 'تحصيل طلبات التوصيل يكون نقدياً فقط', 'DELIVERY_CASH_ONLY');
+        }
+        const linkedInvoice = ord.invoiceId ? (db.invoices || []).find((inv) => inv.id === ord.invoiceId) : null;
+        const outstanding = linkedInvoice
+          ? Number(linkedInvoice.remainingAmount ?? Math.max(0, Number(linkedInvoice.grandTotal || 0) - Number(linkedInvoice.paidAmount || 0)))
+          : Math.max(0, Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0));
+        if (collectedAmount > outstanding + 0.009) {
+          throw new AppError(400, `مبلغ التحصيل يتجاوز المتبقي على الطلب (${round2(outstanding)})`, 'EXCEEDS_REMAINING');
+        }
+      }
 
       if (collectedAmount > 0) {
         if (ord.invoiceId) {
