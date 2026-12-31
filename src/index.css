@@ -292,19 +292,20 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     unicode-bidi: isolate !important;
   }
 
-  /* Default print page is 80mm thermal roll; A4 and 58mm are explicit optional modes */
+  /* Native Windows/Android bridges set the roll width and dynamic receipt height.
+     CSS `80mm auto` / `58mm auto` is invalid and Chromium may fall back to A4. */
   @page {
-    size: 80mm auto;
+    size: auto;
     margin: 0mm 4mm;
   }
 
   @page thermal80 {
-    size: 80mm auto;
+    size: auto;
     margin: 0mm 4mm;
   }
 
   @page thermal58 {
-    size: 58mm auto;
+    size: auto;
     margin: 0mm 5mm;
   }
 
