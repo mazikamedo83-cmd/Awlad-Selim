@@ -281,7 +281,6 @@ function buildPageSizeCss(
   const sheetMm = isThermal
     ? Math.max(30, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
-  const sideMarginMm = isThermal ? Math.max(0, Math.round(((paperMm - sheetMm) / 2) * 10) / 10) : 8;
   const mTop = Number.isFinite(Number(opts.marginTopMm)) ? Math.max(0, Math.min(40, Number(opts.marginTopMm))) : isThermal ? 1.5 : 8;
   const mBottom = Number.isFinite(Number(opts.marginBottomMm)) ? Math.max(0, Math.min(50, Number(opts.marginBottomMm))) : isThermal ? 4 : 8;
   const mRight = Number.isFinite(Number(opts.marginRightMm)) ? Math.max(0, Math.min(40, Number(opts.marginRightMm))) : isThermal ? 1 : 8;
@@ -310,10 +309,10 @@ function buildPageSizeCss(
       : format === 'thermal58'
       ? `${paperMm}mm auto`
       : 'A4';
-  // Thermal media uses a zero-margin physical page. The printable inset is represented
-  // exactly once by the centered fixed-width sheet (e.g. 72mm on an 80mm roll).
-  // Keeping horizontal offsets out of @page avoids Chromium/Windows driver margin-box
-  // interactions that can shift or clip the receipt at the paper edges.
+  // Thermal media uses a zero-margin physical page and starts the fixed-width
+  // printable sheet at the driver's print origin. On common 80mm thermal drivers,
+  // the 72mm head width is left-origin aligned; centering it in the 80mm media adds
+  // an extra 4mm offset and can clip the opposite edge.
   const pageMargin = isThermal
     ? '0mm'
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
@@ -378,7 +377,7 @@ function buildPageSizeCss(
       max-width: ${sheetWidth} !important;
       min-height: 0 !important;
       height: auto !important;
-      margin: ${isThermal ? '0 auto' : '0'} !important;
+      margin: 0 !important;
       padding: ${sheetPadding} !important;
       border: none !important;
       border-radius: 0 !important;
