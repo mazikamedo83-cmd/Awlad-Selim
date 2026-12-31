@@ -137,7 +137,7 @@ await test('1. Sales invoice dual print dispatches EXACT preRenderedHtml from pr
   assert.ok(captured[0].html.includes('tejarty-store-logo.png'));
   for (const html of [captured[0].html, captured[1].html]) {
     assert.equal(html.includes('نوع البيع:'), false, 'Sale type label must not appear in invoice header');
-    assert.ok(html.includes('class="meta-pair"'), 'Invoice customer/phone and date/time pairs must render together');
+    assert.ok(/class="meta-pair(?:\s|\")/.test(html), 'Invoice customer/phone and date/time pairs must render together');
   }
 
 });
