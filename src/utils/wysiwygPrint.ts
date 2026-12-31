@@ -990,7 +990,9 @@ export async function renderStandaloneHtmlToJpeg(
         .replace(/@import\s+[^;]+;?/gi, '')
         .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
         .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, 'none');
-    xhtmlRoot.querySelectorAll('*').forEach((element) => {
+    // Include the XHTML root itself: querySelectorAll('*') only returns descendants,
+    // so root-level style/src/href attributes must receive the same resource allow-list.
+    [xhtmlRoot, ...Array.from(xhtmlRoot.querySelectorAll('*'))].forEach((element) => {
       for (const attribute of Array.from(element.attributes)) {
         const name = attribute.name.toLowerCase();
         const value = attribute.value.trim();
