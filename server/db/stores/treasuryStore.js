@@ -3415,6 +3415,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         if (String(inv.customer_id || '') !== String(customer.id)) {
           throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
         }
+        if (
+          actor?.role === 'representative' &&
+          inv.representative_id &&
+          String(inv.representative_id) !== String(representativeId)
+        ) {
+          throw new AppError(403, 'لا يمكنك تسجيل تحصيل على فاتورة تخص مندوبًا آخر', 'FORBIDDEN_INVOICE_OWNER');
+        }
         // Invoice selection is an optional reference only; it must never allocate or update invoice balances.
         invoiceNumber = inv.invoice_number;
         if (inv.linked_rep_transfer_id) {
@@ -3574,6 +3581,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
       if (String(inv.customerId || '') !== String(customer.id)) {
         throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
+      }
+      if (
+        actor?.role === 'representative' &&
+        inv.representativeId &&
+        String(inv.representativeId) !== String(representativeId)
+      ) {
+        throw new AppError(403, 'لا يمكنك تسجيل تحصيل على فاتورة تخص مندوبًا آخر', 'FORBIDDEN_INVOICE_OWNER');
       }
       // Optional document reference only; customer receipts are not capped or allocated to invoice balance.
       invoiceNumber = inv.invoiceNumber;
