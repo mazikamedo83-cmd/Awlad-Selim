@@ -1534,8 +1534,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               e.preventDefault();
               if (isUpdatingAccountPassword) return;
               setAccountPasswordFeedback(null);
-              if (accountNewPassword.length < 4) {
-                setAccountPasswordFeedback({ type: 'error', text: t('كلمة المرور الجديدة يجب ألا تقل عن 4 أحرف.', 'New password must be at least 4 characters.') });
+              if (accountNewPassword.length < 6) {
+                setAccountPasswordFeedback({ type: 'error', text: t('كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.', 'New password must be at least 6 characters.') });
                 return;
               }
               if (accountNewPassword !== accountConfirmPassword) {
