@@ -1247,11 +1247,39 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
     }
   });
 
+  const isTrustedMainOrigin = (candidateUrl) => {
+    try {
+      return new URL(candidateUrl).origin === new URL(startUrl).origin;
+    } catch {
+      return false;
+    }
+  };
+
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (isTrustedMainOrigin(navigationUrl)) return;
+    event.preventDefault();
+    try {
+      const target = new URL(navigationUrl);
+      if (target.protocol === 'https:' || target.protocol === 'http:') {
+        shell.openExternal(target.href).catch(() => {});
+      }
+    } catch {
+      // Reject malformed and non-web navigation targets.
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(startUrl) || url.startsWith('about:blank')) {
+    if (url === 'about:blank' || isTrustedMainOrigin(url)) {
       return { action: 'allow' };
     }
-    shell.openExternal(url).catch(() => {});
+    try {
+      const target = new URL(url);
+      if (target.protocol === 'https:' || target.protocol === 'http:') {
+        shell.openExternal(target.href).catch(() => {});
+      }
+    } catch {
+      // Reject malformed and non-web popup targets.
+    }
     return { action: 'deny' };
   });
 
