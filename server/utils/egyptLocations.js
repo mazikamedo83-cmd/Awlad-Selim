@@ -373,7 +373,7 @@ export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
         (normalizedSource.includes(normalizedLegacy) || normalizedLegacy.includes(normalizedSource));
     });
     if (moreSpecificMatches.length) {
-      legacyDistrictWarnings[legacyName] = `${legacyName} — اختيار عام؛ التقسيمات الإدارية المحددة متاحة بشكل منفصل`;
+      legacyDistrictWarnings[legacyName] = legacyName; // Keep the customer-facing label short; specific official divisions remain separate options.
     }
   }
   const seen = new Set();
@@ -440,7 +440,17 @@ for (const g of EGYPT_GOVERNORATES) {
       sourceId: sourceDistrict?.[0] || undefined,
       governorateId: govId,
       name: distName,
-      displayName: g.legacyDistrictWarnings?.[distName] || distName,
+      displayName: g.legacyDistrictWarnings?.[distName] || (() => {
+        const sourceName = sourceDistrict?.[1] || distName;
+        const normalizedSourceName = normalizeGeoName(sourceName);
+        const unitMatch = sourceName.match(/^(مركز|قسم)\\s*(اول|أول|ثان|ثاني|ثالث)?\\s*(.*)$/u);
+        if (!unitMatch) return sourceName;
+        const unitType = unitMatch[1] === 'مركز' ? 'المركز' : 'القسم';
+        const order = unitMatch[2] ? ` ${unitMatch[2].replace('اول', 'أول').replace('ثاني', 'ثان')}` : '';
+        const baseName = unitMatch[3].trim() || sourceName;
+        const qualifier = unitMatch[1] === 'قسم' && order ? ` (${unitType} ${order.trim()})` : ` (${unitType})`;
+        return `${baseName}${qualifier}`;
+      })(),
       latitude: sourceDistrict?.[4] ?? undefined,
       longitude: sourceDistrict?.[5] ?? undefined,
     };
