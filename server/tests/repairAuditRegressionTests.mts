@@ -431,6 +431,9 @@ async function runTests() {
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'"));
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
+      assert.ok(syncRoute.includes("if (updated.rowCount !== 1)"));
+      assert.ok(syncRoute.includes("SYNC_OPERATION_CLAIM_LOST"));
+      assert.ok(syncRoute.includes("if (!row || row.status !== 'processing')"));
       assert.equal((syncRoute.match(/let businessEffectApplied = false;/g) || []).length, 2);
       assert.equal((syncRoute.match(/businessEffectApplied = true;/g) || []).length, 2);
       assert.ok(syncRoute.includes("!businessEffectApplied && !isPgConnectionError(err)"));
