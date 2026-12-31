@@ -935,6 +935,13 @@ async function runOrderStageSuite(label) {
       assert.equal(Number(overCollect.json.order.advancePaidAmount), 100);
       assert.equal(Number(overCollect.json.order.collectedAmount), 100);
       assert.equal(Number(overCollect.json.order.remainingAmount), 0);
+      const overCollectRetry = await req(baseUrl, 'POST', `/api/orders/${overOrdId}/stage`, {
+        token: adminToken,
+        body: { stage: 'collected', collectedAmount: 135, cashboxId: cbMainId, paymentMethod: 'cash' },
+      });
+      assert.equal(overCollectRetry.status, 200);
+      assert.equal(overCollectRetry.json.deduplicated, true, 'A retry without a client idempotency key must not duplicate delivery collection');
+      assert.equal(Number(overCollectRetry.json.customerCreditAdded), 35, 'Retry must return the original result without adding customer credit twice');
 
       // 9c. Cancel via /stage with reason fallback
       const canOrdRes = await req(baseUrl, 'POST', '/api/orders', {
