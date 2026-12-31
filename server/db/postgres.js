@@ -5190,6 +5190,24 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    // Reconcile critical additive columns on every startup as well as through
+    // the migration ledger. A previously recorded migration must not mask a
+    // partially restored/legacy schema that is missing these report columns.
+    for (const ddl of [
+      `ALTER TABLE rep_custody_ledger ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+      `ALTER TABLE rep_custody_expenses ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+      `ALTER TABLE rep_custody_settlements ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
+      `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS original_invoice_id VARCHAR(64)`,
+    ]) {
+      try {
+        await currentPool.query(ddl);
+      } catch (err) {
+        if (!isIdempotentDdlError(err, ddl)) {
+          throw attachPgErrorDiagnostics(err, ddl, 'post_migration_schema_reconciliation');
+        }
+      }
+    }
+
     const verifiedTableSet = await runTrackedMigrationStep('10_final_schema_completeness_verification', 'verify', async () => {
       const tableSet = await listSchemaTables(currentPool, activeSchema);
       const missingTables = CORE_REQUIRED_TABLES.filter((t) => !tableSet.has(t));
