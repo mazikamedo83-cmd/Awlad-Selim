@@ -374,10 +374,18 @@ export function resolveChainedLocalIdsInOp(op, localIdMap) {
     if (!current || !localIdMap.has(current)) return val;
     const visited = new Set();
     let hops = 0;
-    while (hops < maxHops && localIdMap.has(current) && !visited.has(current)) {
+    while (localIdMap.has(current)) {
+      if (visited.has(current)) {
+        throw new AppError(409, 'توجد حلقة غير صالحة في ربط المعرفات المحلية؛ أوقفنا الدفعة لمنع ربط مستند بسجل خاطئ', 'LOCAL_ID_MAPPING_CYCLE');
+      }
+      if (hops >= maxHops) {
+        throw new AppError(409, 'تجاوز ربط المعرفات المحلية الحد الآمن للتتابع؛ راجع ترتيب عمليات الدفعة قبل إعادة إرسالها', 'LOCAL_ID_MAPPING_TOO_DEEP');
+      }
       visited.add(current);
       const next = String(localIdMap.get(current) || '').trim();
-      if (!next || next === current) break;
+      if (!next || next === current) {
+        throw new AppError(409, 'تعذر حل أحد المعرفات المحلية إلى معرف خادم صالح؛ أوقفنا الدفعة لحماية ارتباط المستندات', 'LOCAL_ID_MAPPING_INVALID');
+      }
       current = next;
       hops += 1;
     }
