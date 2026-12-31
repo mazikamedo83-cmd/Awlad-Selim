@@ -815,6 +815,16 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           conflictReason: err.message,
           serverSnapshot: err.details?.serverSnapshot || {},
         });
+        await deps.recordSyncOpLog({
+          operationId: op.operationId,
+          userId: user.id,
+          deviceId: op.deviceId || deviceId || null,
+          operationType: op.operationType,
+          entityType: op.entityType || 'unknown',
+          entityId: op.entityId || null,
+          status: 'needs_review',
+          responseJson: { conflictId: conflict.id },
+        });
         opResults.push({
           operationId: op.operationId,
           status: 'needs_review',
