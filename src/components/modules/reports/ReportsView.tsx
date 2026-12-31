@@ -158,6 +158,13 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'rawCreatedAt', label: 'التاريخ الفعلي', labelEn: 'Actual Date/Time', align: 'center' },
   { key: 'entryDate', label: 'التاريخ', labelEn: 'Date', align: 'center' },
   { key: 'profit', label: 'الربح', labelEn: 'Profit', align: 'center' },
+  { key: 'barcode', label: 'الباركود', labelEn: 'Barcode', align: 'center' },
+  { key: 'displayId', label: 'ID', labelEn: 'ID', align: 'center' },
+  { key: 'invoiceNumber', label: 'رقم الفاتورة / الإيصال', labelEn: 'Invoice / Receipt #', align: 'center' },
+  { key: 'branchName', label: 'الفرع', labelEn: 'Branch', align: 'center' },
+  { key: 'cashboxName', label: 'الخزنة', labelEn: 'Cashbox', align: 'center' },
+  { key: 'paymentMethod', label: 'طريقة الدفع', labelEn: 'Payment Method', align: 'center' },
+  { key: 'notes', label: 'ملاحظات', labelEn: 'Notes', align: 'right' },
   { key: 'profitPercent', label: 'نسبة الربح من التكلفة', labelEn: 'Profit on Cost %', align: 'center' },
   { key: 'profitMarginPercent', label: 'هامش الربح', labelEn: 'Profit Margin %', align: 'center' },
   { key: 'discount', label: 'الخصم', labelEn: 'Discount', align: 'center' },
@@ -168,13 +175,6 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'paymentStatus', label: 'حالة السداد', labelEn: 'Payment Status', align: 'center' },
   { key: 'invoiceStatus', label: 'حالة المستند', labelEn: 'Document Status', align: 'center' },
   { key: 'discountPercent', label: 'نسبة الخصم', labelEn: 'Discount %', align: 'center' },
-  { key: 'barcode', label: 'الباركود', labelEn: 'Barcode', align: 'center' },
-  { key: 'displayId', label: 'ID', labelEn: 'ID', align: 'center' },
-  { key: 'invoiceNumber', label: 'رقم الفاتورة / الإيصال', labelEn: 'Invoice / Receipt #', align: 'center' },
-  { key: 'branchName', label: 'الفرع', labelEn: 'Branch', align: 'center' },
-  { key: 'cashboxName', label: 'الخزنة', labelEn: 'Cashbox', align: 'center' },
-  { key: 'paymentMethod', label: 'طريقة الدفع', labelEn: 'Payment Method', align: 'center' },
-  { key: 'notes', label: 'ملاحظات', labelEn: 'Notes', align: 'right' },
 ];
 
 function formatEntryDateSlash(rawCreatedAt?: string, fallbackBusinessDate?: string): string {
