@@ -494,22 +494,22 @@ function makeTransactionAwarePool(targetPool) {
   // that can re-enter a replaced query method and overflow the call stack.
   // A facade keeps transaction routing outside the driver's own object.
   const query = targetPool.query.bind(targetPool);
-  const connect = typeof targetPool.connect === 'function'
-    ? targetPool.connect.bind(targetPool)
-    : undefined;
-  const facade = {
-    query(...args) {
-      const active = transactionContext.getStore();
-      if (active?.pool === facade) {
-        return active.client.query(...args);
+  let facade;
+  facade = new Proxy(targetPool, {
+    get(target, property) {
+      if (property === 'query') {
+        return (...args) => {
+          const active = transactionContext.getStore();
+          if (active?.pool === facade) {
+            return active.client.query(...args);
+          }
+          return query(...args);
+        };
       }
-      return query(...args);
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
     },
-    ...(connect ? { connect: (...args) => connect(...args) } : {}),
-    ...(typeof targetPool.end === 'function'
-      ? { end: (...args) => targetPool.end(...args) }
-      : {}),
-  };
+  });
   transactionAwarePools.set(targetPool, facade);
   return facade;
 }
