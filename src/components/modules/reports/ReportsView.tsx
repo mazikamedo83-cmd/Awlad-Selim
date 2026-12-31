@@ -72,7 +72,7 @@ export const REPORT_TYPE_OPTIONS: ComprehensiveReportOption[] = [
   { key: 'cash_withdrawal_supplier', label: 'سحب نقدى/مورد', group: 7 },
 ];
 
-const REPORT_BATCH_SIZE = 100;
+const REPORT_BATCH_SIZE = 30;
 
 const REPORT_TYPE_EN_LABELS: Record<ComprehensiveReportTypeKey, string> = {
   all: 'All',
