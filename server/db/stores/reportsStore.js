@@ -1759,6 +1759,10 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           class2: normalizeClassification2(prod),
           operationLabel: r.product_name || prod?.name || '',
           quantity: qty,
+          returnedQuantity,
+          netQuantity,
+          returnedBaseQuantity: round3(returnedBaseQuantity),
+          netBaseQuantity: round3(Math.max(0, baseQty - returnedBaseQuantity)),
           baseQuantity: baseQty,
           unit: r.unit || prod?.baseUnit || 'قطعة',
           priceOrTotal: unitPrice,
@@ -2010,6 +2014,26 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         pageParams
       );
 
+      // Aggregate returns for invoice/product pairs on this page in base units.
+      // This keeps PostgreSQL item rows consistent with the JSON report path.
+      const pageInvoiceIds = [...new Set(pageItemRes.rows.map((r) => r.invoice_id).filter(Boolean))];
+      const returnedBaseQtyByInvoiceProduct = new Map();
+      if (pageInvoiceIds.length > 0) {
+        const returnType = isSales ? 'sales_return' : 'purchase_return';
+        const pageReturnsRes = await pool.query(
+          `SELECT r.original_invoice_id, iri.product_id, iri.quantity, iri.unit_factor
+           FROM invoice_returns r
+           JOIN invoice_return_items iri ON iri.return_id = r.id
+           WHERE r.type = $2 AND r.original_invoice_id = ANY($1::varchar[])`,
+          [pageInvoiceIds, returnType]
+        );
+        for (const returnedItem of pageReturnsRes.rows) {
+          const returnBaseQty = Number(returnedItem.quantity || 0) * Number(returnedItem.unit_factor || 1);
+          const key = `${returnedItem.original_invoice_id}::${returnedItem.product_id}`;
+          returnedBaseQtyByInvoiceProduct.set(key, round3((returnedBaseQtyByInvoiceProduct.get(key) || 0) + returnBaseQty));
+        }
+      }
+
       rows = pageItemRes.rows.map((r, idx) => {
         const prod = productMap.get(r.product_id);
         const cust = isSales && r.customer_id ? customerMap.get(r.customer_id) : null;
@@ -2020,6 +2044,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         const qty = Number(r.quantity || 0);
         const unitFactor = Number(r.unit_factor || resolveUnitFactor(prod, r.unit) || 1);
         const baseQty = round3(qty * unitFactor);
+        const returnedBaseQuantity = returnedBaseQtyByInvoiceProduct.get(`${r.invoice_id}::${r.product_id}`) || 0;
+        const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
+        const netQuantity = round3(Math.max(0, qty - returnedQuantity));
         const netLineVal = round2(r.total ?? Number(r.unit_price || 0) * qty - Number(r.discount || 0));
         const costPerBase = isRep ? 0 : (Number(r.purchase_price_at_time || 0) > 0 ? Number(r.purchase_price_at_time) : Number(prod?.purchasePrice || 0));
         const lineCost = isRep ? 0 : round2(costPerBase * baseQty);
