@@ -545,6 +545,16 @@ try {
   });
   assert.equal(cloudClientPlan.action, 'remote_client');
   assert.equal(cloudClientPlan.remoteServerUrl, 'https://tejarty-store.dockhosting.cloud');
+  const explicitlyLocalPlan = resolveWindowsPackagedStartupPlan({
+    isPackaged: true,
+    platform: 'win32',
+    existingHealth: null,
+    hasCredentialsVault: false,
+    hasRuntimeEnv: false,
+    hasInstallManifest: false,
+    remoteServerUrl: '',
+  });
+  assert.equal(explicitlyLocalPlan.action, 'open_smart_setup', 'An explicitly blank remote URL must preserve the separate local-server setup path');
 
   // Packaged cloud clients must ignore legacy installer setup arguments and route to DockHosting.
   assert.equal(
