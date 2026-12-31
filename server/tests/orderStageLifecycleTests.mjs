@@ -895,14 +895,13 @@ async function runOrderStageSuite(label) {
       });
       assert.equal(invOrdRes.status, 201);
       const invOrdId = invOrdRes.json.order.id;
-      assert.equal((await req(baseUrl, 'POST', `/api/orders/${invOrdId}/approve`, { token: adminToken, body: {} })).status, 200);
-      assert.equal(
-        (await req(baseUrl, 'POST', `/api/orders/${invOrdId}/convert-to-invoice`, {
-          token: adminToken,
-          body: { warehouseId: whMainId, status: 'confirmed', paymentType: 'credit', paidAmount: 0 },
-        })).status,
-        201
-      );
+      const autoApproval = await req(baseUrl, 'POST', `/api/orders/${invOrdId}/approve`, { token: adminToken, body: {} });
+      assert.equal(autoApproval.status, 200);
+      assert.equal(autoApproval.json.invoiceCreated, true, 'Management approval must create the sales invoice automatically');
+      assert.ok(autoApproval.json.invoice?.id, 'Approval response must include the created sales invoice');
+      assert.equal(autoApproval.json.invoice.paymentType, 'credit', 'Customer-app COD invoice must start as credit until cash is collected');
+      assert.equal(Number(autoApproval.json.invoice.paidAmount), 0, 'Invoice approval must not create fictitious cash collection');
+      assert.equal(autoApproval.json.order.status, 'invoiced');
       const assignInvoiced = await req(baseUrl, 'POST', `/api/orders/${invOrdId}/assign-rep`, {
         token: adminToken,
         body: { repId: rep1Id, notes: 'إسناد توصيل بعد الفوترة' },
