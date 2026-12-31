@@ -1995,8 +1995,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
              COALESCE(it.unit_factor, 1) AS unit_factor,
              COALESCE(p.purchase_price, 0) AS product_purchase_price,
              COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)) AS line_before_extra,
-             SUM(COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)))
-               OVER (PARTITION BY it.invoice_id) AS invoice_items_gross,
+             (SELECT COALESCE(SUM(COALESCE(all_it.total, COALESCE(all_it.unit_price, 0) * COALESCE(all_it.quantity, 0) - COALESCE(all_it.discount, 0))), 0)
+                FROM invoice_items all_it
+                WHERE all_it.invoice_id = it.invoice_id) AS invoice_items_gross,
              COALESCE(i.grand_total, 0) AS invoice_grand_total
            FROM invoice_items it
            JOIN invoices i ON i.id = it.invoice_id
@@ -2025,8 +2026,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       const pageParams = [...params, pageSize, offset];
       const pageItemRes = await pool.query(
         `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem, i.grand_total AS inv_total,
-                SUM(COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)))
-                  OVER (PARTITION BY it.invoice_id) AS inv_items_gross
+                (SELECT COALESCE(SUM(COALESCE(all_it.total, COALESCE(all_it.unit_price, 0) * COALESCE(all_it.quantity, 0) - COALESCE(all_it.discount, 0))), 0)
+                 FROM invoice_items all_it
+                 WHERE all_it.invoice_id = it.invoice_id) AS inv_items_gross
          FROM invoice_items it
          JOIN invoices i ON i.id = it.invoice_id
          ${whereSql}
