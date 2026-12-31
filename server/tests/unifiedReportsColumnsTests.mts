@@ -34,6 +34,13 @@ const EXPECTED_HEADERS_AR = [
   'نسبة الربح من التكلفة',
   'هامش الربح',
   'الخصم',
+  'تكلفة الوحدة',
+  'إجمالي التكلفة',
+  'المدفوع',
+  'المتبقي',
+  'حالة السداد',
+  'حالة المستند',
+  'نسبة الخصم',
 ];
 
 // Extract TABLE_COLUMNS array entries
@@ -42,7 +49,7 @@ assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx
 assert.equal((src.match(/export const ReportsView:/g) || []).length, 1, 'ReportsView must have exactly one exported implementation');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
-assert.equal(labels.length, 28, `Expected exactly 28 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.equal(labels.length, 35, `Expected exactly 35 columns, found ${labels.length}: ${labels.join(', ')}`);
 assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
 
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
@@ -67,4 +74,10 @@ for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس'
   assert.ok(src.includes(footerLabel), `Missing required footer label: ${footerLabel}`);
 }
 
-console.log('ALL UNIFIED 28-COLUMN REPORTS TESTS PASSED!');
+console.log('ALL UNIFIED 35-COLUMN REPORTS TESTS PASSED!');
+
+assert.ok(src.includes("label: 'تكلفة الوحدة'"), 'Unit cost must be a separate report column');
+assert.ok(src.includes("label: 'إجمالي التكلفة'"), 'Total cost must be a separate report column');
+assert.ok(src.includes("label: 'حالة السداد'"), 'Payment status must be a separate report column');
+assert.ok(src.includes("label: 'حالة المستند'"), 'Document status must be a separate report column');
+assert.ok(src.includes("label: 'نسبة الخصم'"), 'Discount rate must be a separate report column');
