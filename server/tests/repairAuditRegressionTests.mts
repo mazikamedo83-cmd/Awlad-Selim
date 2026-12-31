@@ -855,7 +855,17 @@ async function runTests() {
       assert.ok(syncEngine.includes('responseIds.size !== chunk.length'));
       console.log('  [PASS] 35. Sync acknowledgements reject unknown, duplicate, invalid, or missing operation results (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (35 groups; execution pending)!');
+    // 36. Enqueue writes share the per-account mutex with sync-cycle queue snapshots.
+    {
+      const syncEngine = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'syncEngine.ts'), 'utf8');
+      const enqueueStart = syncEngine.indexOf('export async function enqueueSyncOperation(');
+      const enqueueEnd = syncEngine.indexOf('function isAuthRevokedError', enqueueStart);
+      const enqueueBlock = syncEngine.slice(enqueueStart, enqueueEnd);
+      assert.ok(enqueueBlock.includes('return withAccountSyncLock(params.userId'));
+      assert.ok(enqueueBlock.includes('await localDb.putSyncOperation(item)'));
+      console.log('  [PASS] 36. Sync enqueue is serialized with account queue snapshots (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (36 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
