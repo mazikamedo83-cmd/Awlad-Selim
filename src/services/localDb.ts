@@ -222,7 +222,14 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    await electronDb.set(namespace, key, value).catch(() => {});
+    if (sqlite) {
+      // SQLite is authoritative; Electron KV is only a legacy mirror.
+      await electronDb.set(namespace, key, value).catch(() => {});
+    } else {
+      // Without SQLite, Electron KV is the first read source and must not fail silently.
+      const result = await electronDb.set(namespace, key, value);
+      if (!result?.ok) throw new Error('Electron offline KV write failed');
+    }
   }
   if (!sqlite) {
     await idbSet(STORE_KV, `${namespace}::${key}`, value);
@@ -237,7 +244,13 @@ export async function removeKV(namespace: string, key: string): Promise<void> {
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    await electronDb.remove(namespace, key).catch(() => {});
+    if (sqlite) {
+      // SQLite is authoritative; Electron KV is only a legacy mirror.
+      await electronDb.remove(namespace, key).catch(() => {});
+    } else {
+      const result = await electronDb.remove(namespace, key);
+      if (!result?.ok) throw new Error('Electron offline KV delete failed');
+    }
   }
   await idbRemove(STORE_KV, `${namespace}::${key}`);
 }
