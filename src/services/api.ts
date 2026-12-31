@@ -779,6 +779,22 @@ export function getConfiguredApiBaseUrl(): string {
   } catch {
     // ignore storage access errors
   }
+  // Packaged Windows cloud clients receive this trusted endpoint from Electron's
+  // main process. It must outrank stale LAN URLs retained from older installations.
+  try {
+    if (isElectronDesktop()) {
+      const packagedRemote = localStorage.getItem('awlad_selim_packaged_remote_client_url')?.trim() || '';
+      if (packagedRemote) {
+        const normalizedPackagedRemote = normalizeServerUrl(packagedRemote);
+        if (/^https:\\/\\//i.test(normalizedPackagedRemote) && !isLocalOrIpHost(normalizedPackagedRemote)) {
+          return normalizedPackagedRemote;
+        }
+      }
+    }
+  } catch {
+    // Continue with normal endpoint resolution when storage is unavailable.
+  }
+
   const nativeCap = isNativeCapacitor();
   const envBase = (import.meta as any).env?.VITE_API_BASE_URL;
   const normalizedEnv =
