@@ -302,7 +302,7 @@ await test('3. Sales subtotal + discountTotal calculation & Rep Stock Transfer c
 
     const acceptRes = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${reqId}/status`, {
       token: repToken,
-      body: { status: 'received', notes: 'تم استلام العهدة' },
+      body: { status: 'received', receivedItems: [{ productId: prod.id, unit: 'قطعة', actualReceivedQty: 20 }], notes: 'تم استلام العهدة' },
     });
     assert.equal(acceptRes.status, 200);
 
