@@ -2004,15 +2004,12 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         countParams.push(spec.value);
         return spec.expression.replaceAll('VALUE', parameter);
       });
-      const countReturnFilterClause = countReturnFilterSql.length ? ` AND ${countReturnFilterSql.join(' AND ')}` : '';
+      const countReturnFilterClause = countReturnFilterSql.length ? ' AND ' + countReturnFilterSql.join(' AND ') : '';
       const pageReturnFilterSql = returnFilterSpecs.map((spec, index) =>
         spec.expression.replaceAll('VALUE', String.fromCharCode(36) + (index + 3))
       );
-      const pageReturnFilterClause = pageReturnFilterSql.length ? ` AND ${pageReturnFilterSql.join(' AND ')}` : '';
+      const pageReturnFilterClause = pageReturnFilterSql.length ? ' AND ' + pageReturnFilterSql.join(' AND ') : '';
       const returnFilterValues = returnFilterSpecs.map((spec) => spec.value);
-'';
-      const returnFilterValues = returnFilterSpecs.map((spec) => spec.value);
-
       const countRes = await pool.query(
         `WITH raw_items AS (
            SELECT
