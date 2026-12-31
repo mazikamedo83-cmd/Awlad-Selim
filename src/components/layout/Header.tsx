@@ -48,7 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigate,
   onNavigateToTransfers,
 }) => {
-  const { currentUser, logout, hasPermission, refreshAuthContext, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
+  const { currentUser, logout, hasPermission, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
   const {
     customerItemOrders = [],
     mobileNotifications = [],
@@ -60,7 +60,6 @@ export const Header: React.FC<HeaderProps> = ({
     markSingleNotificationRead,
     markAdminNotificationRead,
     markAllAdminNotificationsRead,
-    refreshData,
   } = useData();
   const { triggerAction } = useShortcuts();
   const { resolvedTheme, setThemePreference, dir, language, setLanguage, t } = usePreferences();
