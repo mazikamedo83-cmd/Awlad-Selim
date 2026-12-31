@@ -942,7 +942,19 @@ async function runTests() {
       assert.equal((setupBlock.match(/handleSetupIpc\\('/g) || []).length, 8);
       console.log('  [PASS] 43. Smart setup IPC channels enforce setup-window ownership (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (43 groups; execution pending)!');
+    // 44. Electron renderer processes must keep Chromium's OS sandbox enabled.
+    {
+      const desktopMain = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
+      const setupMain = fs.readFileSync(path.join(projectRoot, 'electron', 'smartSetup', 'setupWindow.cjs'), 'utf8');
+      assert.ok(desktopMain.includes('contextIsolation: true'));
+      assert.ok(desktopMain.includes('nodeIntegration: false'));
+      assert.ok(desktopMain.includes('sandbox: true'));
+      assert.ok(setupMain.includes('contextIsolation: true'));
+      assert.ok(setupMain.includes('nodeIntegration: false'));
+      assert.ok(setupMain.includes('sandbox: true'));
+      console.log('  [PASS] 44. Desktop and setup renderers retain context isolation, disabled Node integration, and Chromium sandbox (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (44 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
