@@ -110,10 +110,10 @@ async function runTests() {
       }
       const snapshotPath = autoRes.snapshotPath;
       assert.ok(fs.existsSync(snapshotPath));
-      const backupSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'pgBackup.js'), 'utf8');
-      assert.ok(backupSource.includes("chmodSync(outputDir, 0o700)"), 'Existing backup directories must be tightened on POSIX');
-      assert.ok(backupSource.includes("openSync(dumpPath, 'wx', 0o600)"), 'pg_dump output must be created exclusively with owner-only permissions');
-      assert.ok(backupSource.includes("rmSync(dumpPath, { force: true })"), 'Failed pg_dump must not leave a partial dump');
+      const backupSourceAfter = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'pgBackup.js'), 'utf8');
+      assert.ok(backupSourceAfter.includes("chmodSync(outputDir, 0o700)"), 'Existing backup directories must be tightened on POSIX');
+      assert.ok(backupSourceAfter.includes("openSync(dumpPath, 'wx', 0o600)"), 'pg_dump output must be created exclusively with owner-only permissions');
+      assert.ok(backupSourceAfter.includes("rmSync(dumpPath, { force: true })"), 'Failed pg_dump must not leave a partial dump');
       if (process.platform !== 'win32') {
         const backupMode = fs.statSync(snapshotPath).mode & 0o777;
         assert.equal(backupMode, 0o600, 'PostgreSQL snapshot must be owner-readable/writable only');
