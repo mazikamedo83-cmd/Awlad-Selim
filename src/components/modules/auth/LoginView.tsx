@@ -107,6 +107,8 @@ export const LoginView: React.FC = () => {
   } = useAuth();
   const { language, dir, setLanguage, t } = usePreferences();
   const [authMode, setAuthMode] = useState<'login' | 'register_customer'>('login');
+  const [serverAdminLoginMode, setServerAdminLoginMode] = useState(false);
+  const showGeneralManagerSetup = needsAdminSetup && !serverAdminLoginMode;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -504,7 +506,7 @@ export const LoginView: React.FC = () => {
       return;
     }
 
-    if (needsAdminSetup) {
+    if (showGeneralManagerSetup) {
       if (fullName.trim().length < 2) {
         setError(t('يرجى إدخال الاسم الكامل للمالك أو المدير (حرفان على الأقل)', 'Please enter owner/manager full name (at least 2 characters)'));
         return;
@@ -542,7 +544,7 @@ export const LoginView: React.FC = () => {
       return;
     }
 
-    if (!needsAdminSetup && authMode === 'register_customer') {
+    if (!showGeneralManagerSetup && authMode === 'register_customer') {
       if (fullName.trim().length < 2) {
         setError(t('يرجى إدخال الاسم الكامل (حرفين على الأقل)', 'Please enter full name (at least 2 characters)'));
         return;
@@ -668,11 +670,11 @@ export const LoginView: React.FC = () => {
             {t('تجارتي ستور', 'TEJARTY STORE')}
           </h2>
           <p className="text-[11px] text-blue-100 mt-0.5 font-semibold">
-            {needsAdminSetup
+            {showGeneralManagerSetup
               ? t('الإعداد الأولي: إنشاء حساب المالك والمدير العام للنظام', 'Initial Setup: Create System Owner & General Manager Account')
               : t('شركة تجارتي ستور لتجارة الجملة والتوزيع', 'TEJARTY STORE — Wholesale & Distribution')}
           </p>
-          {!needsAdminSetup && (
+          {!showGeneralManagerSetup && (
             <div className="mt-1 space-y-0.5">
               <p className="text-[11px] font-bold text-[#FFD56B]">
                 {t('كل احتياجات تجارتك في مكان واحد', 'All your trade needs in one place')}
@@ -788,12 +790,15 @@ export const LoginView: React.FC = () => {
             </div>
           )}
 
-          {needsAdminSetup && (
+          {showGeneralManagerSetup && (
             <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900">
               {t(
                 'لم يتم إعداد حساب مدير عام على هذا الخادم بعد. يرجى إنشاء حساب المالك الخاص بك الآن للبدء بأمان.',
                 'No General Manager account is set up on this server yet. Please create your owner account now to start securely.'
               )}
+            <button type="button" onClick={() => { setServerAdminLoginMode(true); setError(null); }} className="mt-2 text-xs font-bold text-blue-700 underline underline-offset-2">
+              {t('لدي حساب أدمن السيرفر — تسجيل الدخول', 'I have a server administrator account — Sign in')}
+            </button>
             </div>
           )}
 
@@ -864,7 +869,7 @@ export const LoginView: React.FC = () => {
             </div>
           )}
 
-          {!needsAdminSetup && savedAccounts.length > 0 && (
+          {!showGeneralManagerSetup && savedAccounts.length > 0 && (
             <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#132544] border border-slate-200 dark:border-[#21375C] space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
@@ -947,7 +952,7 @@ export const LoginView: React.FC = () => {
             </div>
           )}
 
-          {!needsAdminSetup && (
+          {!showGeneralManagerSetup && (
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#EEF3FA] dark:bg-[#132544] border border-[#DCE6F5] dark:border-[#21375C]">
               <button
                 type="button"
@@ -985,7 +990,7 @@ export const LoginView: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-2">
-            {needsAdminSetup && (
+            {showGeneralManagerSetup && (
               <>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">
@@ -1038,7 +1043,7 @@ export const LoginView: React.FC = () => {
               </>
             )}
 
-            {!needsAdminSetup && authMode === 'register_customer' && (
+            {!showGeneralManagerSetup && authMode === 'register_customer' && (
               <div className="space-y-1.5 p-2.5 rounded-lg bg-blue-50/60 dark:bg-[#132544] border border-blue-200/80 dark:border-[#21375C]">
                 <p className="text-xs font-black text-blue-950 dark:text-[#85B8FF]">
                   {t('بيانات العميل الجديد (تُفعّل مباشرة للدخول والطلب)', 'New Customer Details (Activated immediately for ordering)')}
@@ -1253,7 +1258,7 @@ export const LoginView: React.FC = () => {
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9]">
                   {t('كلمة المرور:', 'Password:')}
                 </label>
-                {!needsAdminSetup && (
+                {!showGeneralManagerSetup && (
                   <button
                     type="button"
                     onClick={() => setShowForgotModal(true)}
@@ -1285,7 +1290,7 @@ export const LoginView: React.FC = () => {
               </div>
             </div>
 
-            {(needsAdminSetup || authMode === 'register_customer') && (
+            {(showGeneralManagerSetup || authMode === 'register_customer') && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-[#A9BCD9] mb-0.5">
                   {t('تأكيد كلمة المرور:', 'Confirm Password:')}
@@ -1305,7 +1310,7 @@ export const LoginView: React.FC = () => {
               disabled={isLoading}
               className="w-full min-h-[36px] py-2 px-3 bg-[var(--tejarty-royal-700)] hover:bg-[var(--tejarty-royal-600)] dark:bg-[#1659C8] dark:hover:bg-[#1F6BE6] text-white font-bold text-xs rounded-lg shadow-sm transition-all active:scale-98 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {needsAdminSetup || authMode !== 'login' ? (
+              {showGeneralManagerSetup || authMode !== 'login' ? (
                 <UserPlus className="w-4 h-4" />
               ) : (
                 <ShieldCheck className="w-4 h-4" />
@@ -1313,7 +1318,7 @@ export const LoginView: React.FC = () => {
               <span>
                 {isLoading
                   ? t('جاري التحقق والمصادقة...', 'Authenticating...')
-                  : needsAdminSetup
+                  : showGeneralManagerSetup
                   ? t('إنشاء حساب المدير العام والدخول', 'Create Admin Account & Sign In')
                   : authMode === 'register_customer'
                   ? t('إنشاء حساب العميل والدخول', 'Create Customer Account & Sign In')
