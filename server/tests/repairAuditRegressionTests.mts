@@ -429,6 +429,11 @@ async function runTests() {
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'"));
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
+      assert.ok(syncRoute.includes("'/operations/in-progress'"));
+      assert.ok(syncRoute.includes("confirmedNotApplied !== true"));
+      assert.ok(syncRoute.includes("SYNC_OPERATION_TOO_RECENT"));
+      const schemaSql = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'schema.sql'), 'utf8');
+      assert.ok(schemaSql.includes("idx_sync_ops_processing ON sync_operation_logs(status, created_at) WHERE status = 'processing'"));
       assert.ok(dispatchStore.includes('deps.claimSyncOperation(op, user'));
       assert.ok(dispatchStore.includes('deps.markSyncOperationFailed(user.id, op.operationId'));
       console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
