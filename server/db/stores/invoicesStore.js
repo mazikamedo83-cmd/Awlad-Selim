@@ -74,6 +74,7 @@ function nextFinTxNoJson(db) {
   const seqNum = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
   return `TRX-${String(seqNum).padStart(6, '0')}`;
 }
+import { ensureRepCustodyCashboxPg, ensureRepCustodyCashboxJson } from './treasuryStore.js';
 import { resolveProductImageInput } from '../../utils/productMedia.js';
 import { resolveTaxonomyImageInput } from '../../utils/taxonomyMedia.js';
 
@@ -5454,7 +5455,11 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   }
 
   let cashboxId = actor?.role === 'representative' ? undefined : paymentData.cashboxId;
-  if (!cashboxId) {
+  if (actor?.role === 'representative') {
+    if (!repProfile?.id) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+    const custody = await ensureRepCustodyCashboxPg(client, repProfile.id);
+    cashboxId = custody?.id;
+  } else if (!cashboxId) {
     const defCb = await client.query(
       `SELECT id FROM cashboxes
        WHERE COALESCE(is_archived, FALSE) = FALSE
@@ -5704,8 +5709,9 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
       c.id !== 'cb-in-transit' &&
       !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
   );
-  const cb =
-    actor?.role !== 'representative' && paymentData.cashboxId
+  const cb = actor?.role === 'representative'
+    ? ensureRepCustodyCashboxJson(db, repProfile.id)
+    : paymentData.cashboxId
       ? db.cashboxes.find((c) => c.id === paymentData.cashboxId)
       : eligibleCbs.find((c) => c.isPrimary) ||
         eligibleCbs.find((c) => c.isDefault) ||
