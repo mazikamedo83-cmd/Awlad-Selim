@@ -103,6 +103,7 @@ const REPORT_TYPE_EN_LABELS: Record<ComprehensiveReportTypeKey, string> = {
 
 type SortColumnKey =
   | 'operationLabel'
+  | 'productName'
   | 'groupName'
   | 'partyName'
   | 'movementType'
@@ -131,7 +132,8 @@ type SortColumnKey =
   | 'discount';
 
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
-  { key: 'operationLabel', label: 'الصنف / المستند', labelEn: 'Item / Document', align: 'right' },
+  { key: 'operationLabel', label: 'المستند', labelEn: 'Document', align: 'right' },
+  { key: 'productName', label: 'الصنف', labelEn: 'Product', align: 'right' },
   { key: 'groupName', label: 'المجموعة', labelEn: 'Group', align: 'right' },
   { key: 'partyName', label: 'العميل / المورد', labelEn: 'Customer / Supplier', align: 'right' },
   { key: 'movementType', label: 'نوع الحركة', labelEn: 'Movement Type', align: 'right' },
@@ -731,6 +733,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         rows = rows.filter((r) =>
           [
             r.operationLabel,
+            r.productName,
             r.groupName,
             r.movementOrRemaining,
             r.partyName,
@@ -840,6 +843,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       for (const r of sec.rows) {
         const baseRow: Array<string | number> = [
           t(r.operationLabel),
+          t(r.productName || (r.productId ? r.operationLabel : '') || ''),
           t(r.groupName || r.categoryName || ''),
           t(r.partyName || ''),
           formatReportMovementType(r.docType, t),
@@ -871,6 +875,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       }
       rows.push([
         t('الإجمالي', 'Total'),
+        '',
         '',
         '',
         '',
@@ -932,6 +937,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       for (const r of sec.rows) {
         const values: Record<SortColumnKey, string | number> = {
           operationLabel: t(r.operationLabel),
+          productName: t(r.productName || (r.productId ? r.operationLabel : '-') || '-'),
           groupName: t(r.groupName || r.categoryName || '-'),
           partyName: r.partyName || '-',
           movementType: formatReportMovementType(r.docType, t),
@@ -965,6 +971,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       }
       const totalValues: Record<SortColumnKey, string | number> = {
         operationLabel: `${t('الإجمالي', 'Total')} (${formatLocaleNumber(sec.totals.count)})`,
+        productName: '',
         groupName: '',
         partyName: '',
         movementType: '',
@@ -1929,7 +1936,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                   <span>{t(r.operationLabel)}</span>
                                 </span>
                               </td>
-                              {/* 2. المجموعة */}
+                              {/* 2. الصنف */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.productName || (r.productId ? r.operationLabel : '') || '-'}</td>
+                              {/* 3. المجموعة */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.groupName || r.categoryName || '-'}</td>
                               {/* 3. العميل / المورد */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
