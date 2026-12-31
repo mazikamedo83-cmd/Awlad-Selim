@@ -312,8 +312,12 @@ function buildPageSizeCss(
   // printable sheet at the driver's print origin. On common 80mm thermal drivers,
   // the 72mm head width is left-origin aligned; centering it in the 80mm media adds
   // an extra 4mm offset and can clip the opposite edge.
+  // Center the printable head area inside the nominal roll width. The XP-Q805K
+  // uses 72mm of an 80mm roll (4mm each side); the 58mm profile similarly
+  // reserves the difference between roll and printable width.
+  const thermalSideMarginMm = isThermal ? Math.max(0, (paperMm - sheetMm) / 2) : 0;
   const pageMargin = isThermal
-    ? '0mm'
+    ? `0mm ${thermalSideMarginMm}mm`
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const sheetWidth = isThermal ? `${sheetMm}mm` : '100%';
   const sheetPadding = isThermal
