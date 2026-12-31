@@ -2039,8 +2039,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         )}
                         {!isRepRole && (
                           <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
-                            {section.key.startsWith('sales') && Number(section.totals.priceOrTotal ?? section.totals.valueOrPaid) > 0
-                              ? `(${Math.round((section.totals.profit / Number(section.totals.priceOrTotal ?? section.totals.valueOrPaid)) * 10000) / 100}%)`
+                            {section.key.startsWith('sales') && Number(section.isInvoiceLayout ? section.totals.priceOrTotal : section.totals.valueOrPaid) > 0
+                              ? `(${Math.round((section.totals.profit / Number(section.isInvoiceLayout ? section.totals.priceOrTotal : section.totals.valueOrPaid)) * 10000) / 100}%)`
                               : '-'}
                           </td>
                         )}
