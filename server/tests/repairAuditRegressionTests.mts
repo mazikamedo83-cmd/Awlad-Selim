@@ -1006,7 +1006,29 @@ async function runTests() {
       assert.ok(setupSource.includes('event.senderFrame !== event.sender.mainFrame'));
       console.log('  [PASS] 49. Main and setup privileged IPC reject iframe-originated requests (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (49 groups; execution pending)!');
+    // 50. PostgreSQL sync claim, store writes, and completion log share one transaction scope.
+    {
+      const pgSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'postgres.js'), 'utf8');
+      const syncSource = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
+      const dispatchSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'), 'utf8');
+      assert.ok(pgSource.includes('new AsyncLocalStorage()'));
+      assert.ok(pgSource.includes('active.client.query(...args)'));
+      assert.ok(pgSource.includes('return callback(activeContext.client)'));
+      assert.ok(syncSource.includes('return (await isPgMode()) ? withTransaction(execute) : execute()'));
+      assert.ok(dispatchSource.includes('withTransaction(executeOperation)'));
+      console.log('  [PASS] 50. Push/send/dispatch operations enlist nested PostgreSQL store writes in the same transaction (source guard)');
+    }
+    // 51. Transaction failures distinguish safe callback rollback from uncertain COMMIT acknowledgement.
+    {
+      const pgSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'postgres.js'), 'utf8');
+      assert.ok(pgSource.includes('error.pgTransactionOutcomeUnknown = true'));
+      assert.ok(pgSource.includes('error.pgTransactionRolledBack = true'));
+      const syncSource = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
+      assert.ok(syncSource.includes("entry.status === 'needs_review'"));
+      assert.ok(syncSource.includes("WHERE sync_operation_logs.status IN ('failed','needs_review','processing')"));
+      console.log('  [PASS] 51. Rollback and uncertain-commit paths are distinguished; review log never overwrites synced operations (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (51 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
