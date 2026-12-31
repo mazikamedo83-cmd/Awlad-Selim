@@ -127,6 +127,7 @@ await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203
     bottomFeedMm: 8,
   });
   assert.ok(html.includes('size: auto'));
+  assert.ok(html.includes('margin: 0mm 4mm;'), '80mm roll must center the 72mm printable head with 4mm side margins');
   assert.ok(html.includes('width: 72mm'));
   assert.ok(html.includes('XP-2026-0001'));
   assert.ok(html.includes('10:35'));
