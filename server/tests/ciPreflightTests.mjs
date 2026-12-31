@@ -124,7 +124,7 @@ function createValidFixture() {
       '!macroend',
       '!macro customInstall',
       '  SetShellVarContext all',
-      '  ; Electron creates localized per-user data and cache directories on first launch',
+      '  ; Electron creates its own localized per-user data/cache directories on first launch',
       '  ; Avoid creating shared APPDATA paths from the per-machine installer',
       '  ; This installer is a client of the central DockHosting API',
       '  ; TEJARTY_STORE_Central_Server AWLAD_SELIM_Central_Server',
