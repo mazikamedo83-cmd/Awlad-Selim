@@ -268,18 +268,26 @@ public class NativePrintPlugin extends Plugin {
                     return;
                 }
                 int chunkSize = 4096;
-                for (int offset = 0; offset < payload.length; offset += chunkSize) {
+                int offset = 0;
+                while (offset < payload.length) {
                     int len = Math.min(chunkSize, payload.length - offset);
                     byte[] chunk = new byte[len];
                     System.arraycopy(payload, offset, chunk, 0, len);
-                    int written = conn.bulkTransfer(outEndpoint, chunk, len, 5000);
-                    if (written < 0) {
-                        JSObject err = new JSObject();
-                        err.put("ok", false);
-                        err.put("error", "USB write failed or printer disconnected mid-job");
-                        call.resolve(err);
-                        return;
+                    int chunkOffset = 0;
+                    while (chunkOffset < len) {
+                        int remaining = len - chunkOffset;
+                        byte[] pending = chunkOffset == 0 ? chunk : java.util.Arrays.copyOfRange(chunk, chunkOffset, len);
+                        int written = conn.bulkTransfer(outEndpoint, pending, remaining, 5000);
+                        if (written <= 0 || written > remaining) {
+                            JSObject err = new JSObject();
+                            err.put("ok", false);
+                            err.put("error", "USB write stopped before the complete ESC/POS job was sent; check the cable and printer connection");
+                            call.resolve(err);
+                            return;
+                        }
+                        chunkOffset += written;
                     }
+                    offset += len;
                 }
                 JSObject res = new JSObject();
                 res.put("ok", true);
