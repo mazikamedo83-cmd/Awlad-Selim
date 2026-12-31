@@ -148,7 +148,7 @@ async function openSmartSetupWindow({
   removeHandlers();
 
   const handleSetupIpc = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
-    if (!setupWin || setupWin.isDestroyed() || event.sender !== setupWin.webContents) {
+    if (!setupWin || setupWin.isDestroyed() || event.sender !== setupWin.webContents || event.senderFrame !== event.sender.mainFrame) {
       const error = new Error('IPC request is not authorized for the setup window.');
       error.code = 'IPC_FORBIDDEN';
       throw error;
