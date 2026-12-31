@@ -330,7 +330,7 @@ await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS rast
   assert.match(electronSrc, /StartDocPrinter failed:[\s\S]*?StartPagePrinter failed:/, 'RAW spooler must report document/page startup failures');
   assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
   assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
-  assert.ok(printSrc.includes('selectedPrinter.isXprinter && selectedPrinter.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
+  assert.ok(printSrc.includes('selectedPrinter?.isXprinter && selectedPrinter?.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
   assert.ok(printSrc.includes('normalizePrinterName'), 'Explicit printer matching must tolerate harmless whitespace and case differences');
   assert.ok(printSrc.includes('is not currently available'), 'An unavailable explicitly selected printer must fail clearly instead of silently falling back');
   assert.ok(printSrc.includes('direct 80mm ESC/POS printing was not sent'), 'A selected non-USB/non-Xprinter device must not be silently treated as a RAW thermal job');
