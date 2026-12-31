@@ -78,11 +78,13 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
         if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvRemove failed');
       },
       async writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
-        await bridge.writeMedia(mediaKey, dataUrl);
+        const res = await bridge.writeMedia(mediaKey, dataUrl);
+        if (!res?.ok) throw new Error('Electron SQLite media write failed');
       },
       async readMedia(mediaKey: string): Promise<string | null> {
         const res = await bridge.readMedia(mediaKey);
-        return res?.ok ? res.dataUrl : null;
+        if (!res?.ok) throw new Error('Electron SQLite media read failed');
+        return res.dataUrl ?? null;
       },
       async getDiagnostics(): Promise<SqliteDiagnostics> {
         const res = await bridge.getDiagnostics();
