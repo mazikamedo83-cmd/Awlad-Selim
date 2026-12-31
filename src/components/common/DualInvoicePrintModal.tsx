@@ -15,11 +15,10 @@ import { Modal } from './Modal';
 import { useData } from '../../context/DataContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { isWindowsDesktopApp } from '../../services/native';
-import type { CustomerPriceHistoryEntry, Invoice } from '../../types';
+import type { Invoice } from '../../types';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
-  mapCustomerPriceHistoryToRepPrint,
   buildRepPreparationHtml,
   resolveEffectiveCopyPrintSettings,
   type DualPrintFormat,
@@ -101,7 +100,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<DualPrintLogEntry[]>([]);
-  const [customerPriceHistory, setCustomerPriceHistory] = useState<Record<string, CustomerPriceHistoryEntry[]>>({});
   const printClickGuardRef = useRef(false);
 
   // Exclusively read saved settings from «الإعدادات والنسخ الاحتياطي» (never edited inside invoice modal)
@@ -154,29 +152,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const customerRecord = useMemo(
     () => (invoice?.customerId ? customers.find((c) => c.id === invoice.customerId) : undefined),
     [customers, invoice?.customerId]
-  );
-
-  // Load the canonical server-backed history (with local pending-operation fallback).
-  useEffect(() => {
-    let active = true;
-    if (!isOpen || !invoice?.customerId) {
-      setCustomerPriceHistory({});
-      return () => { active = false; };
-    }
-    setCustomerPriceHistory({});
-    void data.getCustomerPriceHistory(invoice.customerId)
-      .then((result) => {
-        if (active) setCustomerPriceHistory(result || {});
-      })
-      .catch(() => {
-        if (active) setCustomerPriceHistory({});
-      });
-    return () => { active = false; };
-  }, [isOpen, invoice?.customerId, data.getCustomerPriceHistory]);
-
-  const lastThreePricesByProduct = useMemo(
-    () => mapCustomerPriceHistoryToRepPrint(customerPriceHistory, products, invoice?.id),
-    [customerPriceHistory, products, invoice?.id]
   );
 
   const supplierRecord = useMemo(
@@ -242,7 +217,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       },
       previousBalance: realBalances.previousBalance,
       currentBalance: realBalances.currentBalance,
-      lastThreePricesByProduct,
       lang,
       currencyLabel: t(settings.currency),
       groupBy: 'group',
@@ -265,7 +239,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     settings.currency,
     realBalances.previousBalance,
     realBalances.currentBalance,
-    lastThreePricesByProduct,
     lang,
     settings.currency,
     t,
