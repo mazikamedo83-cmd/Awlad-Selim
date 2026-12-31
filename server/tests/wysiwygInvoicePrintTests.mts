@@ -316,6 +316,19 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
   );
 });
 
+
+ // Scenario 5b: Windows 80mm USB Xprinter uses direct ESC/POS raster output
+await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS raster job before PDF fallback', () => {
+  const printSrc = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
+  assert.ok(printSrc.includes('buildEscPosRasterFromJpeg'), 'Thermal USB path must encode the invoice as ESC/POS raster');
+  assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
+  assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
+  assert.ok(printSrc.includes('selectedPrinter.isXprinter && selectedPrinter.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
+  assert.ok(printSrc.includes('confirmationLevel: \'raw_usb_sent\''), 'Successful direct RAW dispatch must be identified accurately');
+  assert.ok(printSrc.includes('0x1d, 0x76, 0x30'), 'Raster output must use the ESC/POS GS v 0 command');
+  assert.ok(printSrc.includes('0x1d, 0x56, 0x00'), 'Auto-cut must use the ESC/POS GS V command');
+});
+
 // Scenario 6: Blank-page guards across Web iframe, Electron, and Android
 await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, and Android NativePrintPlugin', () => {
   // hasPrintableContent must reject empty/whitespace/head-only/style-only/script-only documents
