@@ -328,7 +328,7 @@ router.get(
     if (await isPgMode()) {
       const pool = getPool();
       const [cRes, rRes, lRes, moRes] = await Promise.all([
-        pool.query(`SELECT * FROM customers ORDER BY created_at DESC LIMIT 500`),
+        pool.query(`SELECT * FROM customers ORDER BY created_at DESC`),
         pool.query(`SELECT id, name FROM sales_routes`),
         pool.query(`SELECT * FROM customer_activation_logs ORDER BY created_at DESC LIMIT 500`),
         pool.query(`SELECT customer_id, min_order_amount FROM customer_min_order_overrides`),
