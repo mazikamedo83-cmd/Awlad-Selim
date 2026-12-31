@@ -508,6 +508,10 @@ test('PDF and dual invoice content always wraps to paper width instead of clippi
   assert.ok(dualSrc.includes('width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed;'), 'Invoice tables must stay within printable width');
   assert.ok(dualSrc.includes('table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }'), 'Invoice cells must shrink and wrap within paper');
   assert.ok(dualSrc.includes("${isThermal ? '.total-row .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }'"), 'Thermal totals must wrap instead of clipping at paper edges');
+  const printDocumentSrc = read('src/components/common/PrintDocument.tsx');
+  assert.ok(printDocumentSrc.includes('renderStandaloneHtmlToJpeg'), 'Invoice sharing must rasterize the exact preview to JPEG');
+  assert.ok(printDocumentSrc.includes("mimeType: 'image/jpeg'") && printDocumentSrc.includes("}.jpg`"), 'Invoice sharing must create a JPG file');
+  assert.ok(printDocumentSrc.includes("t('مشاركة الفاتورة صورة JPG', 'Share Invoice as JPG')"), 'Print preview must expose an explicit JPG sharing action');
 });
 
 test('A4 mode applies configured margins once via @page without duplicate body padding in @media print', () => {

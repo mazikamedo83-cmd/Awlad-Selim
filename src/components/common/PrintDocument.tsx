@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Printer, X, FileDown, Loader2 } from 'lucide-react';
+import { Printer, X, FileDown, Loader2, Share2 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useOptionalShortcuts } from '../../context/ShortcutsContext';
 import { usePreferences } from '../../context/PreferencesContext';
@@ -17,6 +17,7 @@ import {
 import {
   captureElementAsStandaloneHtml,
   dispatchStandaloneHtmlPrint,
+  renderStandaloneHtmlToJpeg,
 } from '../../utils/wysiwygPrint';
 import {
   resolveEffectivePrinterSettings,
@@ -401,6 +402,36 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     void triggerWysiwygPrint();
   };
 
+  const handleShareInvoiceImage = async () => {
+    if (!data || printLockRef.current) return;
+    printLockRef.current = true;
+    setIsPrinting(true);
+    setPrintError(null);
+    setPrintNotice(null);
+    try {
+      const html = await capturePreviewHtml();
+      const jpegBase64 = await renderStandaloneHtmlToJpeg(html, {
+        printableWidthMm: isThermal ? effectiveInnerMm : 210,
+        quality: 0.9,
+      });
+      const fileLabel = String(data.docNumber || data.docType || 'invoice').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const result = await saveAndShareDocument({
+        filename: `TEJARTY_STORE_${fileLabel}_${Date.now()}.jpg`,
+        content: jpegBase64,
+        mimeType: 'image/jpeg',
+        title: `${t(data.docType)} - ${data.docNumber}`,
+        isBase64: true,
+      });
+      if (!result.ok) throw new Error(result.error || t('تعذرت مشاركة صورة الفاتورة', 'Unable to share invoice image'));
+      setPrintNotice(t('تم تجهيز صورة الفاتورة JPG للمشاركة', 'Invoice JPG image is ready to share'));
+    } catch (err: any) {
+      setPrintError(err?.message || t('تعذر تحويل الفاتورة إلى صورة JPG', 'Unable to convert invoice to JPG'));
+    } finally {
+      setIsPrinting(false);
+      printLockRef.current = false;
+    }
+  };
+
   const handleExportPdf = async () => {
     if (!data || printLockRef.current) return;
     printLockRef.current = true;
@@ -553,6 +584,15 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                disabled={isPrinting}
+                onClick={() => void handleShareInvoiceImage()}
+                className="flex items-center gap-1.5 bg-[#0B6B45] hover:bg-[#087A4D] text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('مشاركة الفاتورة صورة JPG', 'Share Invoice as JPG')}</span>
+              </button>
               <button
                 type="button"
                 disabled={isPrinting}
