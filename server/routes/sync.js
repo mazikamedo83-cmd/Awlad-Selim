@@ -266,10 +266,18 @@ async function claimSyncOperation(op, user, deviceId = null) {
 }
 
 async function markSyncOperationFailed(userId, operationId, errorMessage) {
-  const responseJson = { error: String(errorMessage || 'Operation failed').slice(0, 500) };
+  // A store handler can commit its business transaction and then throw while
+  // formatting/returning its response. Without a shared transaction context we
+  // cannot prove that every thrown error means "no business effect". Keep such
+  // outcomes out of the automatic failed->processing retry path.
+  const responseJson = {
+    error: String(errorMessage || 'Operation failed').slice(0, 500),
+    requiresReview: true,
+    outcome: 'unknown',
+  };
   if (await isPgMode()) {
     await getPool().query(
-      `UPDATE sync_operation_logs SET status = 'failed', response_json = $3
+      `UPDATE sync_operation_logs SET status = 'needs_review', response_json = $3
        WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'`,
       [userId, operationId, JSON.stringify(responseJson)]
     );
@@ -277,7 +285,7 @@ async function markSyncOperationFailed(userId, operationId, errorMessage) {
   }
   await withJsonTransaction((db) => {
     const row = (db.syncOperationLogs || []).find((entry) => entry.userId === userId && entry.operationId === operationId && entry.status === 'processing');
-    if (row) { row.status = 'failed'; row.responseJson = responseJson; }
+    if (row) { row.status = 'needs_review'; row.responseJson = responseJson; }
   });
 }
 
