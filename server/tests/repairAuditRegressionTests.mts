@@ -615,6 +615,8 @@ async function runTests() {
       const saveSnapshot = localDb.slice(localDb.indexOf('export async function saveSnapshot'), localDb.indexOf('async function clearMigratedKvCopies'));
       assert.ok(getSnapshot.includes("getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId)"));
       assert.ok(getSnapshot.includes('if (normalized) await removeKV'));
+      assert.ok(getSnapshot.includes('pending.cachedAt === snapshot.cachedAt'));
+      assert.ok(saveSnapshot.indexOf("setKV('snapshot_normalization_pending'") < saveSnapshot.indexOf("setKV('snapshots'"));
       assert.ok(saveSnapshot.includes("setKV('snapshot_normalization_pending', snapshot.userId"));
       assert.ok(saveSnapshot.includes('if (normalized) await removeKV'));
       console.log('  [PASS] 16. Interrupted snapshot normalization is retried from the durable snapshot (source guard)');
