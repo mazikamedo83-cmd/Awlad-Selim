@@ -1369,6 +1369,8 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
     Boolean(filters.customerId && filters.customerId !== 'all') ||
     Boolean(filters.supplierId && filters.supplierId !== 'all') ||
     Boolean(filters.partyId && filters.partyId !== 'all') ||
+    Boolean(filters.partyKey && filters.partyKey !== 'all') ||
+    Boolean(filters.partyFilter && filters.partyFilter !== 'all') ||
     Boolean(filters.representativeId && filters.representativeId !== 'all') ||
     Boolean(String(filters.invoiceNumber || '').trim());
   if (
