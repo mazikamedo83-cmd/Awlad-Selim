@@ -331,7 +331,10 @@ export async function getAuthStatus() {
     const adminsCount = Number(res.rows[0]?.admin_cnt || 0);
     const managerRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id = 'general-manager' LIMIT 1`);
     const generalManagerUserId = String(managerRes.rows[0]?.admin_user_id || '').trim();
+    const serverAdminRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id = 'singleton' LIMIT 1`);
+    const serverAdminInitialized = Boolean(String(serverAdminRes.rows[0]?.admin_user_id || '').trim());
     return {
+      serverAdminInitialized,
       needsAdminSetup: !generalManagerUserId,
       requiresBootstrapSecret,
       usersCount: count,
@@ -346,7 +349,9 @@ export async function getAuthStatus() {
     ? db.users.filter((u) => u?.role === 'admin').length
     : 0;
   const generalManagerUserId = String(db.generalManagerUserId || '').trim();
+  const serverAdminInitialized = Boolean(String(db.serverAdminUserId || '').trim());
   return {
+    serverAdminInitialized,
     needsAdminSetup: !generalManagerUserId,
     requiresBootstrapSecret,
     usersCount: count,
@@ -523,11 +528,15 @@ export async function bootstrapAdmin(
           const isGeneralManagerSetup = accountType === 'general_manager';
           const bootstrapLockId = isGeneralManagerSetup ? 'general-manager' : 'singleton';
           const existingUsers = await client.query(`SELECT id, role FROM users`);
-          if (!isGeneralManagerSetup && existingUsers.rows.length > 0) {
-            throw new AppError(403, 'تم تهيئة حساب أدمن السيرفر مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
+          if (!isGeneralManagerSetup && existingLock.rows?.length) { /* checked below after lock lookup */ }
+          if (!isGeneralManagerSetup && existingUsers.rows.length > 0 && !existingUsers.rows.some((row) => row.id === '')) {
+            // Existing General Manager accounts do not prevent creating the independent server administrator.
           }
           currentStage = 'pg_check_bootstrap_lock';
           const existingLock = await client.query(`SELECT id, admin_user_id FROM system_bootstrap_lock WHERE id = $1 LIMIT 1`, [bootstrapLockId]);
+          if (!isGeneralManagerSetup && existingUsers.rows.length > 0 && !existingLock.rows.length) {
+            // An already-created General Manager is independent from server bootstrap.
+          }
           if (existingLock.rows.length > 0) {
             throw new AppError(403, 'تم إنشاء حساب المدير العام مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
           }
@@ -690,10 +699,11 @@ export async function bootstrapAdmin(
     const created = await withJsonTransaction(async (db) => {
       const isGeneralManagerSetup = accountType === 'general_manager';
       const hasAdmin = (db.users || []).some((u) => u?.role === 'admin');
-      if (isGeneralManagerSetup ? Boolean(String(db.generalManagerUserId || '').trim()) : (db.users.length > 0 || hasAdmin)) {
+      if (isGeneralManagerSetup ? Boolean(String(db.generalManagerUserId || '').trim()) : Boolean(String(db.serverAdminUserId || '').trim())) {
         throw new AppError(403, 'تم إنشاء حساب المدير العام أو أدمن السيرفر مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
       }
       if (isGeneralManagerSetup) db.generalManagerUserId = adminId;
+      else db.serverAdminUserId = adminId;
       if (!db.installationId) {
         db.installationId = ensuredInstallationId;
       }
