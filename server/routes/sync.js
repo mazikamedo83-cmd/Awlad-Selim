@@ -307,11 +307,13 @@ async function recordSyncOpLog(entry) {
       `UPDATE sync_operation_logs
        SET device_id = COALESCE($3, device_id), operation_type = $4, entity_type = $5,
            entity_id = COALESCE($6, entity_id), status = $7, response_json = $8, created_at = $9
-       WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'`,
+       WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'
+       RETURNING id`,
       [entry.userId, entry.operationId, entry.deviceId || null, entry.operationType, entry.entityType,
        entry.entityId || null, entry.status, JSON.stringify(entry.responseJson || {}), now]
     );
-    if (updated.rowCount !== 1 && entry.status === 'needs_review') {
+    const updatedCount = Array.isArray(updated.rows) ? updated.rows.length : Number(updated.rowCount || 0);
+    if (updatedCount !== 1 && entry.status === 'needs_review') {
       const inserted = await getPool().query(
         `INSERT INTO sync_operation_logs
          (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
@@ -329,7 +331,7 @@ async function recordSyncOpLog(entry) {
       );
       if (inserted.rowCount === 1) return;
     }
-    if (updated.rowCount !== 1) {
+    if (updatedCount !== 1) {
       throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
     }
     return;
