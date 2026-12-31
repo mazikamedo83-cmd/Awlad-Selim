@@ -356,7 +356,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           { key: 'mobile-settings', label: t('إعدادات تطبيق العملاء والمناديب', 'Customer & Rep App Settings'), permission: 'canManageSettings' },
           { key: 'online-sync-settings', label: t('المزامنة أونلاين', 'Online Sync'), permission: 'canManageSettings' },
           { key: 'services-settings', label: t('الخدمات والتنبيهات', 'Services & Alerts'), permission: 'canManageSettings' },
-          { key: 'server-settings', label: t('إعدادات السيرفر والاتصال', 'Server & Connection Settings'), permission: 'canManageSettings' },
           { key: 'diagnostics-settings', label: t('سجل التشخيص والأخطاء', 'Diagnostics & Error Logs'), permission: 'canManageSettings' },
           { key: 'backup', label: t('النسخ الاحتياطي والاستعادة', 'Backup & Restore'), permission: 'canManageSettings' },
           { key: 'migration', label: t('PostgreSQL وسجل الترحيل', 'PostgreSQL & Migration Log'), permission: 'canManageSettings' },
