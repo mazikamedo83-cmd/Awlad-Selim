@@ -434,7 +434,7 @@ function registerIpcHandlers() {
   ipcHandlersRegistered = true;
 
   const handleMainIpc = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
-    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
       const error = new Error('IPC request is not authorized for the main application window.');
       error.code = 'IPC_FORBIDDEN';
       throw error;
