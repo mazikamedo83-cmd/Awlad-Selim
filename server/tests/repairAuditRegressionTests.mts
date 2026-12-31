@@ -499,6 +499,9 @@ async function runTests() {
       assert.ok(outboxSave.includes('COALESCE(hold_for_dispatch_batch, 0) = 0'));
       assert.ok(outboxSave.includes('AND dispatch_batch_id IS NULL'));
       assert.ok(outboxSave.includes('Preserve all non-synced/held rows not'));
+      assert.ok(sqliteRepo.includes("COALESCE(updated_at, '') <= ?"));
+      assert.ok(sqliteRepo.includes('INSERT OR IGNORE INTO sync_outbox'));
+      assert.ok(sqliteRepo.includes('steps.push(...buildOutboxUpsertStep({ ...item, userId }));'));
       console.log('  [PASS] 8. SQLite outbox snapshot pruning is atomic and cannot delete active/held operations (source guard)');
     }
 
