@@ -233,7 +233,7 @@ function isolateRasterDocument(doc: Document): void {
         el.setAttribute('style', value
           .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
           .replace(/@import\s+[^;]+;?/gi, '')
-          .replace(/-webkit?-image-set\s*\([^)]*\)/gi, 'none'));
+          .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, 'none'));
         continue;
       }
       if (name === 'srcset' || name === 'imagesrcset') {
@@ -264,7 +264,7 @@ function isolateRasterDocument(doc: Document): void {
     style.textContent = (style.textContent || '')
       .replace(/@import\s+[^;]+;?/gi, '')
       .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
-      .replace(/-webkit?-image-set\s*\([^)]*\)/gi, 'none');
+      .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, 'none');
   });
 }
 
