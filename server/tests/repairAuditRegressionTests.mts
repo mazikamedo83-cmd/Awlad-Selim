@@ -155,10 +155,14 @@ async function runTests() {
         const nshPath = path.join(projectRoot, 'build', 'installer.nsh');
         assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
         const nsh = fs.readFileSync(nshPath, 'utf8');
-        assert.ok(nsh.includes('--smart-setup --installer'));
+        assert.ok(nsh.includes('central DockHosting API'));
+        assert.ok(nsh.includes('Do not launch --smart-setup'));
+        assert.equal(nsh.includes('--smart-setup --installer'), false, 'Cloud client installer must not launch local Smart Setup');
         assert.ok(nsh.includes('TEJARTY_STORE_Central_Server'));
-        assert.ok(!/RMDir\s+\/r\s+["']?\$APPDATA/i.test(nsh));
-        assert.ok(!/RMDir\s+\/r\s+["']?\$ProgramData/i.test(nsh));
+        assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
+        assert.equal(/(?:nsExec::Exec|ExecWait|ExecShell|RMDir\s+\/r|DeleteRegKey)/i.test(nsh), false, 'Installer must not run legacy cleanup commands or recursively delete data');
+        assert.equal(/(?:schtasks|netsh\s+advfirewall|sc\.exe\s+delete)/i.test(nsh), false, 'Installer must not modify unrelated scheduled tasks, firewall rules, or services');
+        assert.ok(nsh.includes('Shared config, secrets, offline cache, backups, and PostgreSQL data are intentionally preserved'));
       }
 
       const netDir = path.join(tmpRoot, 'smart-setup');
