@@ -1265,8 +1265,8 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
         setRepFormError(t('يرجى إدخال اسم مستخدم للمندوب (3 أحرف على الأقل).', 'Please enter a username (at least 3 characters).'));
         return;
       }
-      if (repPassword.length < 4) {
-        setRepFormError(t('كلمة مرور حساب المندوب يجب أن لا تقل عن 4 أحرف.', 'Password must be at least 4 characters.'));
+      if (repPassword.length < 6) {
+        setRepFormError(t('كلمة مرور حساب المندوب يجب أن لا تقل عن 6 أحرف.', 'Password must be at least 6 characters.'));
         return;
       }
     }
