@@ -689,7 +689,12 @@ export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueu
   for (const item of kept) {
     steps.push(buildOutboxUpsertStep({ ...item, userId }));
   }
-  await runChunkedSteps(steps);
+  // Outbox replacement must be one SQLite transaction. Chunking this specific
+  // snapshot into independent commits can leave a partially deleted/rewritten queue
+  // if the app exits between chunks. Keep chunking for unrelated bulk repositories.
+  if (steps.length > 0) {
+    await driver.runTransaction(steps);
+  }
 }
 
 export async function putOutboxOperationSqlite(item: SyncQueueItem): Promise<void> {
