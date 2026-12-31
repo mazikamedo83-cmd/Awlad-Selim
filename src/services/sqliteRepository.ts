@@ -73,7 +73,7 @@ export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionSte
       dispatch_batch_id = ?, dispatch_stage = ?, attempts = ?, last_error = ?,
       conflict_id = ?, next_retry_at = ?, created_at = ?, updated_at = ?
     WHERE operation_id = ? AND user_id = ?
-      AND COALESCE(updated_at, '') <= ?`;
+      AND COALESCE(updated_at, '') < ?`;
   return [
     {
       kind: 'execute',
