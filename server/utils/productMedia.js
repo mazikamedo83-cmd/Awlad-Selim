@@ -137,6 +137,8 @@ export function findStoredProductImageFile(productId) {
       try {
         const filePath = resolveContainedFilePath(dir, `${stem}.${ext}`);
         if (fs.existsSync(filePath)) {
+          const stat = fs.lstatSync(filePath);
+          if (!stat.isFile() || stat.isSymbolicLink()) continue;
           return {
             filePath,
             ext: ext === 'jpeg' ? 'jpg' : ext,
