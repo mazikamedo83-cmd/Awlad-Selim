@@ -70,6 +70,7 @@ Object.defineProperty(globalThis, 'navigator', {
 const { DatabaseSync } = require('node:sqlite');
 const { openLocalSqlite, LATEST_SQLITE_SCHEMA_VERSION } = require('../../electron/localSqlite.cjs');
 const { registerCustomSqliteDriver } = await import('../../src/services/sqliteDriver.ts');
+const { buildOutboxUpsertStep } = await import('../../src/services/sqliteRepository.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
 const { enqueueSyncOperation, runTechnicalOutboxSync, executeManualSendSync } = await import('../../src/services/syncEngine.ts');
 const { setConfiguredApiBaseUrl, saveStoredTokens } = await import('../../src/services/api.ts');
@@ -92,6 +93,25 @@ async function test(name: string, fn: () => Promise<void> | void) {
     throw err;
   }
 }
+
+const compatibilityOutboxStep = buildOutboxUpsertStep({
+  operationId: 'SQLITE-UPSERT-COMPAT-1',
+  userId: 'test-user',
+  deviceId: 'test-device',
+  operationType: 'record_collection',
+  entityType: 'financial_transaction',
+  entityId: 'collection-1',
+  localId: 'collection-1',
+  summaryAr: 'تحصيل تجريبي',
+  payload: { amount: 100 },
+  status: 'pending',
+  holdForDispatchBatch: false,
+  attempts: 0,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+} as any);
+assert.match(compatibilityOutboxStep.sql, /^INSERT OR REPLACE INTO sync_outbox/i);
+assert.equal(/ON CONFLICT\s*\(/i.test(compatibilityOutboxStep.sql), false, 'Outbox SQL must support older Android SQLite engines');
 
 function createAdapterForEngine(engine: any) {
   return {
