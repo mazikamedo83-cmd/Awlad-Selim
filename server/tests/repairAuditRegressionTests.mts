@@ -632,7 +632,17 @@ async function runTests() {
       assert.ok(removeBlock.includes('if (sqlite)'));
       console.log('  [PASS] 17. Primary Electron KV write/delete failures are propagated (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (17 groups; execution pending)!');
+    // 18. Snapshot reads, writes, and normalization recovery serialize per account.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const getSnapshot = localDb.slice(localDb.indexOf('export async function getSnapshot'), localDb.indexOf('export async function saveSnapshot'));
+      const saveSnapshot = localDb.slice(localDb.indexOf('export async function saveSnapshot'), localDb.indexOf('async function clearMigratedKvCopies'));
+      assert.ok(localDb.includes('async function withSnapshotLock<T>(userId: string, task: () => Promise<T>)'));
+      assert.ok(getSnapshot.includes('return withSnapshotLock(userId, async () =>'));
+      assert.ok(saveSnapshot.includes('await withSnapshotLock(snapshot.userId, async () =>'));
+      console.log('  [PASS] 18. Snapshot persistence and recovery are serialized per account (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (18 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
