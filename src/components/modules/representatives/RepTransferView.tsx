@@ -135,6 +135,10 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   // Rep Item Transfers (Custody linked to invoice) state
   const [isNewItemReqModalOpen, setIsNewItemReqModalOpen] = useState(false);
   const [activeItemReqDetail, setActiveItemReqDetail] = useState<RepItemTransferRequest | null>(null);
+  const [receiptRequest, setReceiptRequest] = useState<RepItemTransferRequest | null>(null);
+  const [receiptQuantities, setReceiptQuantities] = useState<Record<string, string>>({});
+  const [isSavingReceipt, setIsSavingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const [itemReqSenderRepId, setItemReqSenderRepId] = useState<string>('');
   const [itemReqRepId, setItemReqRepId] = useState<string>('');
   const [itemReqDate, setItemReqDate] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -995,29 +999,53 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
   };
 
   const handleConfirmCustodyReceipt = (req: RepItemTransferRequest) => {
-    setConfirmState({
-      isOpen: true,
-      title: t('تأكيد استلام العهدة في سيارة المندوب', 'Confirm Custody Receipt in Representative Van'),
-      message: t(
-        `هل تؤكد استلام الأصناف الفعلية الخاصة بالإذن (${req.requestNumber})؟ لن تُضاف الأصناف لعهدة السيارة إلا بعد تأكيد الاستلام.`,
-        `Confirm physical receipt of items for permit (${req.requestNumber})? Items are only added to van custody after confirmation.`
-      ),
-      confirmLabel: t('تأكيد الاستلام الفعلي', 'Confirm Physical Receipt'),
-      variant: 'success',
-      onConfirm: async () => {
-        setConfirmState(null);
-        const res = await updateRepItemTransferStatus(req.id, 'received');
-        if (!res.success) {
-          setStatusBanner({ type: 'error', text: t(res.error || 'فشل تأكيد استلام العهدة', res.error || 'Failed to confirm custody receipt') });
-        } else {
-          setStatusBanner({
-            type: 'success',
-            text: t(`تم تأكيد استلام العهدة (${req.requestNumber}) وإضافتها لسيارة المندوب.`, `Custody (${req.requestNumber}) received and added to representative van.`),
-          });
-          setActiveItemReqDetail(null);
-        }
-      },
+    const initial: Record<string, string> = {};
+    (req.items || []).forEach((item, index) => {
+      const key = item.id || `${item.productId}-${index}`;
+      initial[key] = '';
     });
+    setReceiptQuantities(initial);
+    setReceiptError(null);
+    setReceiptRequest(req);
+  };
+
+  const submitCustodyReceipt = async () => {
+    if (!receiptRequest || isSavingReceipt) return;
+    const receivedItems = (receiptRequest.items || []).map((item, index) => {
+      const key = item.id || `${item.productId}-${index}`;
+      const raw = receiptQuantities[key];
+      const actualReceivedQty = Number(raw);
+      const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
+      if (raw === '' || !Number.isFinite(actualReceivedQty) || actualReceivedQty < 0 || actualReceivedQty > sentQty) {
+        throw new Error(t(`أدخل كمية مستلمة صحيحة للصنف ${item.productName} من 0 إلى ${sentQty}.`, `Enter a valid received quantity for ${item.productName}, from 0 to ${sentQty}.`));
+      }
+      return { productId: item.productId, unit: item.unit, actualReceivedQty };
+    });
+    setIsSavingReceipt(true);
+    setReceiptError(null);
+    try {
+      const res = await updateRepItemTransferStatus(receiptRequest.id, 'received', undefined, undefined, receivedItems);
+      if (!res.success) {
+        setReceiptError(t(res.error || 'فشل تأكيد استلام العهدة', res.error || 'Failed to confirm custody receipt'));
+        return;
+      }
+      const shortageLines = receivedItems.filter((line, index) => {
+        const item = receiptRequest.items[index];
+        return line.actualReceivedQty < Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
+      });
+      setStatusBanner({
+        type: 'success',
+        text: shortageLines.length
+          ? t(`تم تسجيل الاستلام الفعلي مع إثبات عجز/نقص في ${shortageLines.length} صنف. راجع محضر الفروق.`, `Physical receipt saved with shortages recorded for ${shortageLines.length} item(s). Review the discrepancy report.`)
+          : t(`تم تأكيد استلام العهدة كاملة (${receiptRequest.requestNumber}) وإضافتها لسيارة المندوب.`, `Custody (${receiptRequest.requestNumber}) fully received and added to the representative van.`),
+      });
+      setReceiptRequest(null);
+      setActiveItemReqDetail(null);
+    } catch (err: any) {
+      setReceiptError(err?.message || t('تعذر حفظ كميات الاستلام الفعلية.', 'Could not save actual received quantities.'));
+    } finally {
+      setIsSavingReceipt(false);
+    }
   };
 
   const submitCustodyOp = async () => {
@@ -3432,6 +3460,50 @@ export const RepTransferView: React.FC<RepTransferViewProps> = ({
             {activeItemReqDetail.notes && (
               <p className="text-slate-600 italic">{t('ملاحظات:', 'Notes:')} {activeItemReqDetail.notes}</p>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {receiptRequest && (
+        <Modal
+          isOpen={Boolean(receiptRequest)}
+          onClose={() => !isSavingReceipt && setReceiptRequest(null)}
+          title={t(`تسجيل الاستلام الفعلي — ${receiptRequest.requestNumber}`, `Record Physical Receipt — ${receiptRequest.requestNumber}`)}
+          maxWidth="md"
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={isSavingReceipt} onClick={() => setReceiptRequest(null)} className="h-9 px-4 rounded-lg border border-slate-300 text-slate-700 disabled:opacity-50">{t('إلغاء', 'Cancel')}</button>
+              <button type="button" disabled={isSavingReceipt} onClick={() => { void submitCustodyReceipt(); }} className="h-9 px-4 rounded-lg bg-[#011E58] text-white font-bold disabled:opacity-50">{isSavingReceipt ? t('جارٍ الحفظ...', 'Saving...') : t('حفظ الاستلام الفعلي', 'Save Physical Receipt')}</button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-600">{t('سجّل الكمية التي وصلت فعلياً لكل صنف. الصفر يعني أن الصنف لم يصل. الفرق عن الكمية المصروفة سيُسجّل كعجز/فرق استلام، ولن يُضاف إلى عهدة السيارة.', 'Enter the quantity physically received for each item. Zero means the item did not arrive. Any difference from the dispatched quantity is recorded as a receipt discrepancy and is not added to van custody.')}</p>
+            {(receiptRequest.items || []).map((item, index) => {
+              const key = item.id || `${item.productId}-${index}`;
+              const sentQty = Number((item as any).executedQty ?? item.approvedQty ?? item.requestedQty ?? 0);
+              return (
+                <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto_112px] items-center gap-2 p-2 rounded-lg border border-slate-200">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-800">{item.productName}</div>
+                    <div className="text-slate-500">{t(item.unit)} · {t('المصروف', 'Dispatched')}: <b className="font-mono">{formatLocaleNumber(sentQty)}</b></div>
+                  </div>
+                  <label className="text-slate-600">{t('المستلم فعلياً', 'Actually received')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={sentQty}
+                    step="0.001"
+                    value={receiptQuantities[key] ?? ''}
+                    onChange={(e) => setReceiptQuantities((prev) => ({ ...prev, [key]: e.target.value }))}
+                    disabled={isSavingReceipt}
+                    placeholder={t('أدخل الكمية', 'Enter qty')}
+                    className="w-full h-9 px-2 rounded-lg border border-slate-300 font-mono font-bold"
+                  />
+                </div>
+              );
+            })}
+            {receiptError && <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700">{receiptError}</div>}
           </div>
         </Modal>
       )}
