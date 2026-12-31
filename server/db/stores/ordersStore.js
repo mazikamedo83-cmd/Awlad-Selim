@@ -1739,7 +1739,7 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
     if (order.customerId) {
       await emitCentralNotification({
         recipientRole: 'customer',
-        recipientUserId: customerUserId || (order.requesterType === 'customer' ? order.userId || null : null),
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
         recipientCustomerId: order.customerId,
         type: 'order_status_updated',
         severity: 'info',
