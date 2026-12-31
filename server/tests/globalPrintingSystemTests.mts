@@ -508,10 +508,10 @@ test('PDF and dual invoice content always wraps to paper width instead of clippi
   assert.ok(dualSrc.includes('width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed;'), 'Invoice tables must stay within printable width');
   assert.ok(dualSrc.includes('table.invoice-table th, table.invoice-table td { min-width: 0; max-width: 100%; }'), 'Invoice cells must shrink and wrap within paper');
   assert.ok(dualSrc.includes("${isThermal ? '.total-row .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }'"), 'Thermal totals must wrap instead of clipping at paper edges');
-  const wysiwygSrc = read('src/utils/wysiwygPrint.ts');
+  const wysiwygSrc = fs.readFileSync(path.join(ROOT, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(wysiwygSrc.includes("const pageMargin = isThermal\n    ? '0mm'"), 'Thermal page must use zero @page margins');
   assert.ok(wysiwygSrc.includes('margin: 0 !important;'), 'Thermal printable sheet must align to the driver print origin without an extra centering offset');
-  const printDocumentSrc = read('src/components/common/PrintDocument.tsx');
+  const printDocumentSrc = fs.readFileSync(path.join(ROOT, 'src/components/common/PrintDocument.tsx'), 'utf8');
   assert.ok(printDocumentSrc.includes('renderStandaloneHtmlToJpeg'), 'Invoice sharing must rasterize the exact preview to JPEG');
   assert.ok(printDocumentSrc.includes("mimeType: 'image/jpeg'") && printDocumentSrc.includes("}.jpg`"), 'Invoice sharing must create a JPG file');
   assert.ok(printDocumentSrc.includes("t('مشاركة الفاتورة صورة JPG', 'Share Invoice as JPG')"), 'Print preview must expose an explicit JPG sharing action');
