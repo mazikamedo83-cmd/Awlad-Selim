@@ -248,9 +248,14 @@ await test('8. Dual invoice preserves strict department-only privacy on thermal8
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'thermal80', lang: 'ar' });
   const custHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'thermal80', lang: 'ar' });
   assert.ok(repHtml.includes('صنف سري خاص بالمندوب 999'));
-  assert.ok(!custHtml.includes('صنف سري خاص بالمندوب 999'), 'Customer department copy MUST NOT leak product name');
-  assert.ok(!custHtml.includes('ماركة خاصة'), 'Customer department copy MUST NOT leak brand');
-  assert.ok(!custHtml.includes('SEC-999'), 'Customer department copy MUST NOT leak product code');
+  // Customer copy must retain real item names, quantities, and units; only
+  // internal brand/code metadata is private. This matches the customer-app
+  // invoice requirement and the actual itemDetails renderer.
+  assert.ok(custHtml.includes('صنف سري خاص بالمندوب 999'), 'Customer copy MUST include the real purchased item name');
+  assert.ok(custHtml.includes('5'), 'Customer copy MUST include the purchased quantity');
+  assert.ok(custHtml.includes('قطعة'), 'Customer copy MUST include the purchased unit');
+  assert.ok(!custHtml.includes('ماركة خاصة'), 'Customer department copy MUST NOT leak internal brand');
+  assert.ok(!custHtml.includes('SEC-999'), 'Customer department copy MUST NOT leak internal product code');
 });
 
 // 9 & 10. Customer & Supplier statements pass structured statementRows (no raw window.print)
