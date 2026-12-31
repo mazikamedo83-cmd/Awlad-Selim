@@ -998,7 +998,15 @@ async function runTests() {
       assert.ok(setupWindow.includes("event.preventDefault()"));
       console.log('  [PASS] 48. Smart setup navigation and popup surface is restricted to its packaged local document (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (48 groups; execution pending)!');
+    // 49. Privileged Electron IPC accepts only the owning top-level frame, never an iframe.
+    {
+      const mainSource = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
+      const setupSource = fs.readFileSync(path.join(projectRoot, 'electron', 'smartSetup', 'setupWindow.cjs'), 'utf8');
+      assert.ok(mainSource.includes('event.senderFrame !== event.sender.mainFrame'));
+      assert.ok(setupSource.includes('event.senderFrame !== event.sender.mainFrame'));
+      console.log('  [PASS] 49. Main and setup privileged IPC reject iframe-originated requests (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (49 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
