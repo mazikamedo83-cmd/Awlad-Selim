@@ -479,6 +479,12 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
     ...extra.dualInvoicePrintSettings.customer,
     hiddenFields: ['customerPhone'],
     customElements: [{ id: 'central-preview-note', type: 'text', text: 'ملاحظة التصميم الموحد' }],
+    paperLayouts: {
+      thermal80: {
+        marginTopMm: 6,
+        customElements: [{ id: 'central-paper-note', type: 'text', text: 'عنصر مقاس الورق الموحد' }],
+      },
+    },
   };
   extra.dualInvoicePrintSettings.rep = {
     ...extra.dualInvoicePrintSettings.rep,
@@ -489,6 +495,12 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
     fontSizePx: 8,
     hiddenFields: ['repName'],
     customElements: [{ id: 'rep-only-note', type: 'text', text: 'عنصر منفصل' }],
+    paperLayouts: {
+      thermal80: {
+        marginTopMm: 1,
+        customElements: [{ id: 'rep-paper-note', type: 'text', text: 'عنصر مقاس منفصل' }],
+      },
+    },
     columnWidthsPct: [6, 26, 15, 11, 11, 15, 16],
   };
   const customer = resolveGlobalPrintConfig(settings, 'customer');
@@ -505,6 +517,8 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
   assert.notDeepEqual(rep.layout.columnWidthsPct, customer.layout.columnWidthsPct, 'role-specific table columns remain intact');
   assert.deepEqual(rep.layout.hiddenFields, customer.layout.hiddenFields, 'invoice copies must use the same hidden-field configuration');
   assert.deepEqual(rep.layout.customElements, customer.layout.customElements, 'invoice copies must use the same designer elements as the central preview');
+  assert.equal(rep.layout.paperLayouts?.thermal80?.marginTopMm, customer.layout.paperLayouts?.thermal80?.marginTopMm, 'paper-size-specific designer settings must also be shared');
+  assert.deepEqual(rep.layout.paperLayouts?.thermal80?.customElements, customer.layout.paperLayouts?.thermal80?.customElements, 'paper-size-specific custom elements must also be shared');
   assert.notDeepEqual(admin.layout.customElements, customer.layout.customElements, 'admin reports must not inherit invoice designer elements');
   const settingsUi = fs.readFileSync(path.join(ROOT, 'src/components/modules/settings/SettingsView.tsx'), 'utf8');
   assert.ok(settingsUi.includes('const activeSharedDesigner = previewRole'), 'the active Settings & Backup preview must be the one shared designer');
