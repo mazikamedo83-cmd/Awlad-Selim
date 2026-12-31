@@ -133,6 +133,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [collectStageOrder, setCollectStageOrder] = useState<CustomerItemOrderRequest | null>(null);
   const [collectMode, setCollectMode] = useState<'cash' | 'credit' | 'partial'>('cash');
   const [collectAmount, setCollectAmount] = useState<number>(0);
+  const [collectIdempotencyKey, setCollectIdempotencyKey] = useState<string>('');
   const [collectCashboxId, setCollectCashboxId] = useState<string>(() => defaultCashboxId);
   const [collectMethod, setCollectMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
   const [collectNotes, setCollectNotes] = useState('');
@@ -278,6 +279,7 @@ export const CustomerRepOrdersView: React.FC = () => {
         advanceOrderStage(target.id, {
           status: 'collected',
           collectedAmount: collectAmount,
+          idempotencyKey: collectIdempotencyKey,
           ...(hasTreasuryAccess ? { cashboxId: collectCashboxId } : {}),
           paymentMethod: collectMethod,
           notes: collectNotes,
@@ -893,6 +895,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                         onClick={() => {
                           setSavedCollectSnap(null);
                           setCollectStageOrder(selectedOrder);
+                          setCollectIdempotencyKey(`delivery-${selectedOrder.id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
                           setCollectMode('cash');
                           setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
                           setCollectCashboxId(defaultCashboxId);
