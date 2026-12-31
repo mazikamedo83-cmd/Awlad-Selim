@@ -192,7 +192,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           { key: 'new-sale', label: t('فاتورة مبيعات جديدة (+)', 'New Sales Invoice (+)'), badge: t('سريع', 'Quick') },
           { key: 'sales-invoices', label: t('فواتير المبيعات', 'Sales Invoices') },
           { key: 'quotes', label: t('عروض الأسعار', 'Price Quotes'), badge: t('جديد', 'New') },
-          { key: 'customers', label: t('دليل العملاء والأرصدة والتحصيل', 'Customers, Balances & Collections') },
           { key: 'sales-returns', label: t('مرتجع المبيعات', 'Sales Returns') },
           { key: 'deleted-invoices', label: t('الفواتير المحذوفة والملغاة', 'Deleted & Voided Invoices'), permission: 'canViewDeletedInvoices' },
         ],
@@ -206,8 +205,19 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
         items: [
           { key: 'new-purchase', label: t('فاتورة شراء جديدة (+)', 'New Purchase Invoice (+)') },
           { key: 'purchase-invoices', label: t('فواتير المشتريات', 'Purchase Invoices') },
-          { key: 'suppliers', label: t('دليل الموردين والأرصدة والتسويات', 'Suppliers, Balances & Settlements') },
           { key: 'purchase-returns', label: t('مرتجع المشتريات', 'Purchase Returns'), permission: 'canManagePurchases' },
+        ],
+      },
+      {
+        id: 'parties',
+        title: t('العملاء والموردون والمناديب', 'Customers, Suppliers & Reps'),
+        icon: Users,
+        colorClass: 'bg-[var(--tejarty-blue-tint-50)] text-[var(--tejarty-navy-900)] border-[var(--tejarty-blue-tint-100)]',
+        permission: ['canManageSales', 'canManagePurchases', 'canCreatePurchase', 'canManageReps'],
+        items: [
+          { key: 'customers', label: t('العملاء والأرصدة والتحصيل', 'Customers, Balances & Collections'), permission: 'canManageSales' },
+          { key: 'suppliers', label: t('الموردون والأرصدة والتسويات', 'Suppliers, Balances & Settlements'), permission: ['canManagePurchases', 'canCreatePurchase'] },
+          { key: 'reps', label: t('المناديب والعهد', 'Representatives & Custody'), permission: 'canManageReps' },
         ],
       },
       {
