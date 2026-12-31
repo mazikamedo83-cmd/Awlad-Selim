@@ -1567,11 +1567,11 @@ function basePrintCss(
       table.invoice-table tbody tr { display: block; width: 100%; margin: 0 0 5px; padding: 3px 0; border-bottom: 1px dashed #64748b; break-inside: avoid; page-break-inside: avoid; }
       table.invoice-table tbody td { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100% !important; min-width: 0; padding: 2px 1px; border: 0; text-align: ${textAlign}; white-space: normal; overflow-wrap: anywhere; }
       table.invoice-table tbody td::before { content: attr(data-label); flex: 0 0 auto; max-width: 42%; color: #475569; font-size: ${Math.max(7, basePx * 0.78)}px; font-weight: 700; }
-      table.rep-invoice-table tbody td:nth-child(1) { display: none; }
-      table.rep-invoice-table tbody td:nth-child(2),
-      table.customer-invoice-table tbody td:nth-child(1) { display: block; font-size: ${Math.max(9, basePx * 1.02)}px; font-weight: 900; padding-bottom: 3px; }
-      table.rep-invoice-table tbody td:nth-child(2)::before,
-      table.customer-invoice-table tbody td:nth-child(1)::before { content: ''; display: none; }
+      table.rep-invoice-table tbody td.row-index-cell { display: none; }
+      table.rep-invoice-table tbody td.product-name-cell,
+      table.customer-invoice-table tbody td.group-name-cell { display: block; font-size: ${Math.max(9, basePx * 1.02)}px; font-weight: 900; padding-bottom: 3px; }
+      table.rep-invoice-table tbody td.product-name-cell::before,
+      table.customer-invoice-table tbody td.group-name-cell::before { content: ''; display: none; }
       table.invoice-table tbody td.num { white-space: normal; overflow-wrap: anywhere; }
       table.invoice-table tbody td.num strong { white-space: normal; }
     ` : ''}
@@ -1693,8 +1693,8 @@ export function buildRepPreparationHtml(
             : '';
 
           const cells = [
-            `<td class="num">${globalRowIndex}</td>`,
-            `<td>${!isThermal && it.image
+            `<td class="num row-index-cell">${globalRowIndex}</td>`,
+            `<td class="product-name-cell">${!isThermal && it.image
               ? `<div class="prod-cell"><img class="prod-thumb" src="${escapeHtml(it.image)}" alt="" onerror="this.style.display='none'" /><div><strong>${escapeHtml(it.productName)}</strong>${a4Meta ? `<span class="sub-detail">${escapeHtml(a4Meta)}</span>` : ''}${badges}</div></div>`
               : `<strong>${escapeHtml(it.productName)}</strong>${a4Meta ? `<span class="sub-detail">${escapeHtml(a4Meta)}</span>` : ''}${badges}`}</td>`,
             `<td>${escapeHtml(typeFlavor)}</td>`,
@@ -1928,7 +1928,7 @@ export function buildCustomerConsolidatedHtml(
           : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
       const cells = [
-        `<td><strong>${escapeHtml(displayLabel)}</strong></td>`,
+        `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong></td>`,
         `<td class="num">${qtyCell}</td>`,
         `<td>${unitCell}</td>`,
         `<td class="num"><strong>${row.netTotal.toFixed(2)} ${cur}</strong></td>`,
