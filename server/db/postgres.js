@@ -487,12 +487,16 @@ function makeTransactionAwarePool(targetPool) {
   if (!targetPool || transactionAwarePools.has(targetPool)) return targetPool;
   const originalQuery = targetPool.query;
   if (typeof originalQuery !== 'function') return targetPool;
+  // Keep pg-mem and custom pool query methods bound to their owning pool.
+  // Pool implementations may delegate through `this.query`; forwarding a
+  // borrowed receiver can recursively invoke this wrapper during transactions.
+  const callOriginalQuery = originalQuery.bind(targetPool);
   targetPool.query = function transactionAwareQuery(...args) {
     const active = transactionContext.getStore();
     if (active?.pool === targetPool) {
       return active.client.query(...args);
     }
-    return originalQuery.apply(this, args);
+    return callOriginalQuery(...args);
   };
   transactionAwarePools.add(targetPool);
   return targetPool;
