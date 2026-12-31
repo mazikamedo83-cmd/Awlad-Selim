@@ -38,7 +38,7 @@
   ; and AWLAD_SELIM_Central_Server. Existing local services are left
   ; untouched; packaged cloud-client startup never attaches to them by default.
 
-  ; Do not launch --smart-setup: the installed Windows app connects as a cloud client.
+  ; The installed Windows app connects as a cloud client and never starts local database provisioning.
 !macroend
 
 !macro customUnInstall
