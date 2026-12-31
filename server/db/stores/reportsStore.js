@@ -1987,15 +1987,34 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       }
       const whereSql = `WHERE ${clauses.join(' AND ')}`;
       const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS cnt,
-                COALESCE(SUM(it.quantity), 0) AS sum_qty,
-                COALESCE(SUM(it.total), 0) AS sum_val,
-                COALESCE(SUM(it.discount), 0) AS sum_disc,
-                COALESCE(SUM(CASE WHEN COALESCE(it.purchase_price_at_time, 0) > 0 THEN it.purchase_price_at_time ELSE COALESCE(p.purchase_price, 0) END * (it.quantity * COALESCE(it.unit_factor, 1))), 0) AS sum_cost
-         FROM invoice_items it
-         JOIN invoices i ON i.id = it.invoice_id
-         LEFT JOIN products p ON p.id = it.product_id
-         ${whereSql}`,
+        `WITH raw_items AS (
+           SELECT
+             it.quantity,
+             COALESCE(it.discount, 0) AS item_discount,
+             COALESCE(it.purchase_price_at_time, 0) AS purchase_price_at_time,
+             COALESCE(it.unit_factor, 1) AS unit_factor,
+             COALESCE(p.purchase_price, 0) AS product_purchase_price,
+             COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)) AS line_before_extra,
+             SUM(COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)))
+               OVER (PARTITION BY it.invoice_id) AS invoice_items_gross,
+             COALESCE(i.grand_total, 0) AS invoice_grand_total
+           FROM invoice_items it
+           JOIN invoices i ON i.id = it.invoice_id
+           LEFT JOIN products p ON p.id = it.product_id
+           ${whereSql}
+         ), allocated_items AS (
+           SELECT *,
+             CASE WHEN invoice_items_gross > 0 AND invoice_items_gross > invoice_grand_total
+               THEN ROUND((line_before_extra / invoice_items_gross) * (invoice_items_gross - invoice_grand_total), 2)
+               ELSE 0 END AS extra_discount_share
+           FROM raw_items
+         )
+         SELECT COUNT(*)::int AS cnt,
+                COALESCE(SUM(quantity), 0) AS sum_qty,
+                COALESCE(SUM(line_before_extra - extra_discount_share), 0) AS sum_val,
+                COALESCE(SUM(item_discount + extra_discount_share), 0) AS sum_disc,
+                COALESCE(SUM((CASE WHEN purchase_price_at_time > 0 THEN purchase_price_at_time ELSE product_purchase_price END) * (quantity * unit_factor)), 0) AS sum_cost
+         FROM allocated_items`,
         params
       );
       totalUnpaginatedRows = Number(countRes.rows[0]?.cnt || 0);
@@ -2005,12 +2024,14 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
 
       const pageParams = [...params, pageSize, offset];
       const pageItemRes = await pool.query(
-        `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem, i.grand_total AS inv_total
+        `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem, i.grand_total AS inv_total,
+                SUM(COALESCE(it.total, COALESCE(it.unit_price, 0) * COALESCE(it.quantity, 0) - COALESCE(it.discount, 0)))
+                  OVER (PARTITION BY it.invoice_id) AS inv_items_gross
          FROM invoice_items it
          JOIN invoices i ON i.id = it.invoice_id
          ${whereSql}
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-         LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}`,
+         LIMIT ${pageParams.length - 1} OFFSET ${pageParams.length}`,
         pageParams
       );
 
@@ -2047,7 +2068,14 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         const returnedBaseQuantity = returnedBaseQtyByInvoiceProduct.get(`${r.invoice_id}::${r.product_id}`) || 0;
         const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
         const netQuantity = round3(Math.max(0, qty - returnedQuantity));
-        const netLineVal = round2(r.total ?? Number(r.unit_price || 0) * qty - Number(r.discount || 0));
+        const lineBeforeExtraInvDisc = round2(r.total ?? Number(r.unit_price || 0) * qty - Number(r.discount || 0));
+        const invoiceItemsGross = round2(Number(r.inv_items_gross || 0));
+        const extraInvDiscount = Math.max(0, round2(invoiceItemsGross - Number(r.inv_total || 0)));
+        const shareExtraDisc = invoiceItemsGross > 0 && extraInvDiscount > 0
+          ? round2((lineBeforeExtraInvDisc / invoiceItemsGross) * extraInvDiscount)
+          : 0;
+        const netLineVal = round2(lineBeforeExtraInvDisc - shareExtraDisc);
+        const lineDiscount = round2(Number(r.discount || 0) + shareExtraDisc);
         const invoiceAllocationRatio = Number(r.inv_total || 0) > 0 ? Math.max(0, netLineVal) / Number(r.inv_total) : 0;
         const allocatedPaidAmount = round2(Number(r.inv_paid || 0) * invoiceAllocationRatio);
         const allocatedRemainingAmount = round2(Number(r.inv_rem || 0) * invoiceAllocationRatio);
@@ -2098,7 +2126,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           cashboxId: isRep ? '' : r.cashbox_id,
           cashboxName: isRep ? '-' : resolveCashboxName(r.cashbox_id),
           notes: r.notes || '',
-          discount: round2(r.discount || 0),
+          discount: lineDiscount,
           profitPercent: isRep || !isSales ? 0 : calcProfitPctOnCost(lineProfit, lineCost),
           customerId: isSales ? r.customer_id : undefined,
           supplierId: !isSales ? r.supplier_id : undefined,
