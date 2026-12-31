@@ -975,3 +975,11 @@
 - أضيف `operationId` كفاصل تعادل في جميع مقارنات ترتيب outbox داخل `syncEngine.ts`، لتظل أولوية FIFO ثابتة عند تساوي وقت الإنشاء وتطابق سلوك SQLite ومسار KV.
 - حارس المصدر رقم 41 في `server/tests/repairAuditRegressionTests.mts`.
 - لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
+
+
+## إصلاح 44 — فرض ملكية نافذة Electron على قنوات IPC
+
+- تم توحيد تسجيل قنوات IPC الـ29 الخاصة بالنافذة الرئيسية عبر غلاف يتحقق من أن مصدر الطلب هو `mainWindow.webContents` الحية.
+- أي renderer آخر أو نافذة غير النافذة الرئيسية يُرفض طلبه برمز `IPC_FORBIDDEN` قبل الوصول إلى عمليات الملفات والتخزين والطباعة والخزنة الآمنة.
+- حارس المصدر رقم 42 في `server/tests/repairAuditRegressionTests.mts`.
+- لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
