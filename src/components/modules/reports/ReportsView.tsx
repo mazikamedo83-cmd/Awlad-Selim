@@ -752,7 +752,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   );
 
   const fetchCompleteReport = async (params: Record<string, string | number | undefined>) => {
-    const pageSize = 200;
+    const pageSize = 100;
     const firstPage = await fetchComprehensiveReport({ ...params, page: 1, pageSize });
     if (!firstPage.pagination?.enabled || !firstPage.pagination.hasNextPage) return firstPage;
 
