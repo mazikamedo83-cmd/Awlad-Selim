@@ -143,6 +143,23 @@ await test('Representative order access denies customers assigned to orphaned ro
   );
 });
 
+
+await test('Customer order approval automatically creates a retryable credit invoice and delivery collection stays in rep custody', () => {
+  const routeSource = fs.readFileSync(path.join(process.cwd(), 'server/routes/orders.js'), 'utf8');
+  const invoiceSource = fs.readFileSync(path.join(process.cwd(), 'server/db/stores/invoicesStore.js'), 'utf8');
+  const stageSource = ordersStoreSource.slice(
+    ordersStoreSource.indexOf('export async function advanceOrderStage('),
+    ordersStoreSource.indexOf('export async function updateOrderDeliveryStatus(')
+  );
+  assert.ok(routeSource.includes("currentOrder.status === 'approved'"), 'Approved orders must be retryable after an invoice creation failure');
+  assert.ok(routeSource.includes("paymentType: 'credit'") && routeSource.includes("paidAtInvoice: 0"), 'Automatic COD invoices must not post fictitious cash');
+  assert.ok(routeSource.includes('convertOrderToInvoice('), 'Approval must invoke the normal sales invoice converter');
+  assert.ok(stageSource.includes("paymentMethod !== 'cash'") && stageSource.includes('DELIVERY_CASH_ONLY'), 'Delivery collection must be cash-only');
+  assert.ok(stageSource.includes('EXCEEDS_REMAINING'), 'Delivery collection must reject amounts above the actual outstanding balance');
+  assert.ok(invoiceSource.includes('ensureRepCustodyCashboxPg') && invoiceSource.includes('ensureRepCustodyCashboxJson'), 'Representative collections must post to their own custody cashbox in PostgreSQL and JSON test mode');
+  assert.ok(invoiceSource.includes('collectionLocation = actor?.role === \'representative\' ? \'rep\' : \'branch\''), 'Representative collection location must remain explicitly tagged');
+});
+
 async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
