@@ -419,8 +419,8 @@ async function runTests() {
       assert.ok(idempotencySource.includes("SELECT endpoint, response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE"));
       assert.ok(idempotencySource.includes("row.endpoint === 'pending'"));
       assert.ok(idempotencySource.includes("UPDATE idempotency_keys"));
-      assert.ok(idempotencySource.includes('transaction-scoped locks release on commit/rollback'));
-      console.log('  [PASS] 5. Scoped PostgreSQL idempotency check is protected by transaction advisory lock (source guard)');
+      assert.ok(idempotencySource.includes("If the first transaction rolls back, this transaction can reserve the key."));
+      console.log('  [PASS] 5. Scoped PostgreSQL idempotency uses an atomic transaction-bound reservation (source guard)');
     }
 
     console.log('\nREPAIR AUDIT REGRESSION TESTS DEFINED (5 groups; execution pending)!');
