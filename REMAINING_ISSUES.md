@@ -967,3 +967,11 @@
 - Implementation commit: `254d2a7fc174218a44a33a349c42f573d60e3448`.
 - Source guard commit: `11e932838ea0872c8319775d7da835ef6b8bb203`.
 - لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
+
+
+## إصلاح 43 — توحيد ترتيب FIFO داخل محرك المزامنة
+
+- ظهر أن بعض قوائم الإرسال التجاري والتقني وقائمة عمليات التوفير كانت ترتب حسب `createdAt` فقط.
+- أضيف `operationId` كفاصل تعادل في جميع مقارنات ترتيب outbox داخل `syncEngine.ts`، لتظل أولوية FIFO ثابتة عند تساوي وقت الإنشاء وتطابق سلوك SQLite ومسار KV.
+- حارس المصدر رقم 41 في `server/tests/repairAuditRegressionTests.mts`.
+- لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
