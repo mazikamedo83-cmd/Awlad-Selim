@@ -137,16 +137,21 @@ export async function resolveImageToDataUrl(
         (absolute.startsWith(window.location.origin) ||
           clean.startsWith('/') ||
           clean.startsWith('./'));
-      if (isSameOrigin || clean.startsWith('blob:')) {
-        const res = await fetch(absolute, { credentials: 'same-origin' });
-        if (res.ok) {
-          const blob = await res.blob();
-          if (blob.size > 0 && blob.size <= 5 * 1024 * 1024) {
-            const dataUrl = await blobToDataUrl(blob);
-            if (dataUrl.startsWith('data:image/')) {
-              imageDataUrlCache.set(absolute, dataUrl);
-              return dataUrl;
-            }
+      // Fetch cross-origin images in CORS mode as well. Leaving a remote URL
+      // inside SVG foreignObject taints the canvas and makes toDataURL throw.
+      // Cross-origin servers must explicitly allow CORS for their image bytes
+      // to be embedded; never use no-cors because its opaque response is unreadable.
+      const res = await fetch(absolute, {
+        mode: 'cors',
+        credentials: isSameOrigin ? 'same-origin' : 'omit',
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0 && blob.size <= 5 * 1024 * 1024 && /^image\\//i.test(blob.type)) {
+          const dataUrl = await blobToDataUrl(blob);
+          if (dataUrl.startsWith('data:image/')) {
+            imageDataUrlCache.set(absolute, dataUrl);
+            return dataUrl;
           }
         }
       }
@@ -182,6 +187,11 @@ export async function inlineHtmlImages(html: string): Promise<string> {
       const resolved = await resolveImageToDataUrl(decoded);
       if (resolved && resolved !== decoded) {
         replacements.set(raw, resolved);
+      } else if (/^https?:\\/\\//i.test(decoded)) {
+        // An image host without CORS cannot be safely drawn into an exportable
+        // canvas. Replace only that image with a transparent pixel rather than
+        // allowing the entire invoice export to fail with a tainted canvas.
+        replacements.set(raw, 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
       }
     })
   );
