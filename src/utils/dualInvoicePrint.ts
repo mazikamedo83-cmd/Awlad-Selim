@@ -1567,9 +1567,11 @@ function basePrintCss(
       table.invoice-table tbody tr { display: block; width: 100%; margin: 0 0 5px; padding: 3px 0; border-bottom: 1px dashed #64748b; break-inside: avoid; page-break-inside: avoid; }
       table.invoice-table tbody td { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100% !important; min-width: 0; padding: 2px 1px; border: 0; text-align: ${textAlign}; white-space: normal; overflow-wrap: anywhere; }
       table.invoice-table tbody td::before { content: attr(data-label); flex: 0 0 auto; max-width: 42%; color: #475569; font-size: ${Math.max(7, basePx * 0.78)}px; font-weight: 700; }
-      table.invoice-table tbody td:nth-child(1) { display: none; }
-      table.invoice-table tbody td:nth-child(2) { display: block; font-size: ${Math.max(9, basePx * 1.02)}px; font-weight: 900; padding-bottom: 3px; }
-      table.invoice-table tbody td:nth-child(2)::before { content: ''; display: none; }
+      table.rep-invoice-table tbody td:nth-child(1) { display: none; }
+      table.rep-invoice-table tbody td:nth-child(2),
+      table.customer-invoice-table tbody td:nth-child(1) { display: block; font-size: ${Math.max(9, basePx * 1.02)}px; font-weight: 900; padding-bottom: 3px; }
+      table.rep-invoice-table tbody td:nth-child(2)::before,
+      table.customer-invoice-table tbody td:nth-child(1)::before { content: ''; display: none; }
       table.invoice-table tbody td.num { white-space: normal; overflow-wrap: anywhere; }
       table.invoice-table tbody td.num strong { white-space: normal; }
     ` : ''}
@@ -1719,7 +1721,7 @@ export function buildRepPreparationHtml(
             <span>${lang === 'en' ? 'Department:' : 'القسم:'} ${escapeHtml(sec.departmentName)}</span>
             <span class="num">${sec.departmentSubtotal.toFixed(2)} ${escapeHtml(doc.currencyLabel)}</span>
           </div>
-          <table class="invoice-table">
+          <table class="invoice-table rep-invoice-table">
             <thead>${tableHeader}</thead>
             <tbody>${rowsHtml}</tbody>
           </table>
@@ -1995,7 +1997,7 @@ export function buildCustomerConsolidatedHtml(
   </div>
   ${elsMeta}
 
-  <table class="invoice-table">
+  <table class="invoice-table customer-invoice-table">
     <thead>
       <tr>
         ${safeCustColIndices
