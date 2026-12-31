@@ -1643,41 +1643,6 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
       const nextCbBalance = round2(prevCbBalance + payAmount);
 
       const actorCtx = await resolveActorIdentityPgTx(client, actor);
-      let repProfile = null;
-      if (actor?.role === 'representative') {
-        const repRow = (await client.query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id])).rows[0];
-        repProfile = repRow ? { id: repRow.id } : null;
-      }
-
-      const openInvRes = await client.query(
-        `SELECT * FROM invoices
-         WHERE customer_id = $1 AND type = 'sales' AND status = 'confirmed' AND remaining_amount > 0.01
-         ORDER BY date ASC, created_at ASC
-         FOR UPDATE`,
-        [customerId]
-      );
-      const retRes = await client.query(
-        `SELECT original_invoice_id, COALESCE(SUM(grand_total), 0) AS ret_total
-         FROM invoice_returns
-         WHERE party_id = $1 AND type = 'sales_return' AND refund_type = 'balance'
-         GROUP BY original_invoice_id`,
-        [customerId]
-      );
-      const retByInv = new Map(retRes.rows.map((r) => [r.original_invoice_id, round2(r.ret_total || 0)]));
-
-      const openInvoices = openInvRes.rows.filter((inv) => {
-        if (actor?.role !== 'representative') return true;
-        return isRepOwnerOfInvoice(
-          {
-            representativeId: inv.representative_id,
-            sentByUserId: inv.sent_by_user_id,
-            createdBy: inv.created_by,
-            createdByUserId: inv.created_by_user_id,
-          },
-          actor,
-          repProfile
-        );
-      });
 
       // Receipts are customer-balance transactions, never invoice allocations.
 
