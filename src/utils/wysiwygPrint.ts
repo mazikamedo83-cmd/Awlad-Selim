@@ -181,21 +181,24 @@ export async function inlineHtmlImages(html: string): Promise<string> {
   if (matches.size === 0) return html;
 
   const replacements = new Map<string, string>();
+  const unavailable: string[] = [];
   await Promise.all(
     Array.from(matches).map(async (raw) => {
       const decoded = raw.replace(/&amp;/g, '&');
       const resolved = await resolveImageToDataUrl(decoded);
-      if (resolved && resolved !== decoded) {
+      if (resolved && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(resolved)) {
         replacements.set(raw, resolved);
       } else if (/^https?:\/\//i.test(decoded)) {
-        // An image host without CORS cannot be safely drawn into an exportable
-        // canvas. Replace only that image with a transparent pixel rather than
-        // allowing the entire invoice export to fail with a tainted canvas.
-        replacements.set(raw, 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
+        unavailable.push(decoded);
+      } else if (resolved && /^data:image\/svg\+xml/i.test(resolved)) {
+        unavailable.push(decoded);
       }
     })
   );
 
+  if (unavailable.length > 0) {
+    throw new Error(`Invoice image export blocked: ${unavailable.length} image(s) could not be embedded safely. Check image access/CORS and retry.`);
+  }
   if (replacements.size === 0) return html;
   return html.replace(imgSrcRegex, (full, prefix: string, quote: string, src: string) => {
     const next = replacements.get(src);
@@ -679,14 +682,17 @@ export async function captureElementAsStandaloneHtml(
       // and the later canvas.toDataURL() then fails on both Electron and WebView.
       // Keep successfully embedded data/blob images; otherwise omit only the
       // unavailable image while preserving the invoice text and layout.
-      const safeInline = inlined && (
-        /^data:image\//i.test(inlined) ||
-        /^blob:/i.test(inlined)
-      );
-      imgClone.setAttribute(
-        'src',
-        safeInline ? inlined : 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
-      );
+      const safeInline = inlined && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(inlined);
+      if (!safeInline) {
+        const isRemote = /^https?:\/\//i.test(rawSrc);
+        const label = (liveImg?.alt || imgClone.getAttribute('alt') || '').trim();
+        throw new Error(
+          isRemote
+            ? `Invoice image export blocked: ${label ? `"${label}" ` : ''}could not be embedded safely. Check image access/CORS and retry.`
+            : 'Invoice image export blocked: an image format could not be embedded safely.'
+        );
+      }
+      imgClone.setAttribute('src', inlined);
       imgClone.removeAttribute('srcset');
       imgClone.removeAttribute('loading');
     })
