@@ -670,7 +670,19 @@ async function runTests() {
       assert.ok(!androidTx.includes('if (step == null) continue;'));
       console.log('  [PASS] 20. Native SQLite transaction bridges reject malformed steps (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (20 groups; execution pending)!');
+    // 21. Android SQLite transaction success is acknowledged only after the native commit completes.
+    {
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const sqliteDriver = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
+      const androidTx = androidSqlite.slice(androidSqlite.indexOf('public void runTransaction'), androidSqlite.indexOf('@PluginMethod', androidSqlite.indexOf('public void runTransaction')));
+      assert.ok(androidTx.indexOf('db.endTransaction();') < androidTx.indexOf('call.resolve(ret);'));
+      assert.ok(androidTx.includes('if (transactionStarted && db != null)'));
+      assert.ok(androidTx.includes('call.reject("SQLite transaction failed: "'));
+      assert.ok(sqliteDriver.includes("if (!res?.ok) throw new Error('Android SQLite transaction failed')"));
+      assert.ok(sqliteDriver.includes("if (!Array.isArray(res.results))"));
+      console.log('  [PASS] 21. Android SQLite transactions acknowledge only completed commits (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (21 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
