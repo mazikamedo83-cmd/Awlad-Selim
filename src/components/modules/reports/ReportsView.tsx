@@ -1578,6 +1578,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </select>
           )}
 
+          {/* العميل */}
+          {filterVisibility.showCustomer && (
+            <div className="w-full min-w-0">
+              <SearchableFilterSelect
+                id="rpt-filter-customer"
+                inlinePrefix={t('العميل', 'Customer')}
+                value={partyKey.startsWith('customer:') ? partyKey : 'all'}
+                onChange={(val) => { setPartyKey(val); setPage(1); }}
+                options={partyOptions.filter((option) => option.value.startsWith('customer:'))}
+                allOptionLabel={t('كل العملاء', 'All Customers')}
+                allowClear
+                minPanelWidth={260}
+                buttonClassName="h-7 text-[11px]"
+              />
+            </div>
+          )}
+
           {/* الفرع */}
           <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
@@ -1594,27 +1611,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               buttonClassName="h-7 text-[11px]"
             />
           </div>
-
-          {/* العميل / المورد */}
-          {filterVisibility.showParty && (
-            <div className="w-full sm:w-auto sm:flex-[1.15] min-w-[150px] lg:min-w-0">
-              <SearchableFilterSelect
-                id="rpt-filter-party"
-                inlinePrefix={filterVisibility.showSupplier ? t('الطرف', 'Party') : t('العميل', 'Customer')}
-                value={partyKey}
-                onChange={(val) => {
-                  setPartyKey(val);
-                  setPage(1);
-                }}
-                options={partyOptions}
-                allOptionLabel={t('كل العملاء والموردين', 'All Customers & Suppliers')}
-                searchPlaceholder={t('ابحث باسم العميل أو المورد أو الهاتف...', 'Search by customer, supplier, or phone...')}
-                allowClear
-                minPanelWidth={280}
-                buttonClassName="h-7 text-[11px]"
-              />
-            </div>
-          )}
 
           {/* نوع الحركة */}
           {filterVisibility.showMovementType && (
@@ -1727,6 +1723,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </div>
           )}
 
+
+          {/* المورد */}
+          {filterVisibility.showSupplier && (
+            <div className="w-full min-w-0">
+              <SearchableFilterSelect
+                id="rpt-filter-supplier"
+                inlinePrefix={t('المورد', 'Supplier')}
+                value={partyKey.startsWith('supplier:') ? partyKey : 'all'}
+                onChange={(val) => { setPartyKey(val); setPage(1); }}
+                options={partyOptions.filter((option) => option.value.startsWith('supplier:'))}
+                allOptionLabel={t('كل الموردين', 'All Suppliers')}
+                allowClear
+                minPanelWidth={260}
+                buttonClassName="h-7 text-[11px]"
+              />
+            </div>
+          )}
           {filterVisibility.showProductFilters && (
             <>
               <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
