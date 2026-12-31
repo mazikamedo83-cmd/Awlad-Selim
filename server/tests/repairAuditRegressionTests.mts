@@ -427,7 +427,7 @@ async function runTests() {
       assert.ok(syncRoute.includes("VALUES ($1,$2,$3,$4,$5,$6,$7,'processing','{}'::jsonb,NOW())"));
       assert.ok(syncRoute.includes("ON CONFLICT (user_id, operation_id) DO NOTHING"));
       assert.ok(syncRoute.includes("Never evict active claims"));
-      assert.ok(syncRoute.includes("status === 'processing'") === false || syncRoute.includes("status === 'synced' || status === 'deduplicated' || status === 'failed'"));
+      assert.ok(syncRoute.includes("if (status === 'synced' || status === 'deduplicated' || status === 'failed')"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'"));
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
