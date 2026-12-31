@@ -888,6 +888,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         ...(isRepRole ? [] : ['']),
         '',
         ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
+        ...(isRepRole ? [] : ['']),
         sec.totals.discount,
       ]);
     }
@@ -2067,7 +2068,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                             {fmtMoney(section.totals.profit)}
                           </td>
                         )}
-                        <td colSpan={isRepRole ? 5 : 6} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td colSpan={isRepRole ? 6 : 7} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
                           <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">({section.totals.profitPercent}%)</td>
                         )}
