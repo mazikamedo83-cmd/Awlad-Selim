@@ -39,11 +39,11 @@ export interface SqliteDriverAdapter {
  */
 function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransactionStep[] {
   const sql = String(step.sql || '').trim();
-  const match = sql.match(/^INSERT\\s+INTO\\s+([A-Za-z_][\\w]*)\\s*\\(([^)]+)\\)\\s*VALUES\\s*\\(([^)]+)\\)\\s*ON\\s+CONFLICT\\s*\\(\\s*([A-Za-z_][\\w]*)\\s*\\)\\s+DO\\s+UPDATE\\s+SET\\s+([\\s\\S]+)$/i);
+  const match = sql.match(/^INSERT\s+INTO\s+([A-Za-z_][\w]*)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)\s*ON\s+CONFLICT\s*\(\s*([A-Za-z_][\w]*)\s*\)\s+DO\s+UPDATE\s+SET\s+([\s\S]+)$/i);
   if (!match) return [step];
 
   const [, table, rawColumns, rawValues, conflictColumn, rawAssignments] = match;
-  const columns = rawColumns.split(',').map((v) => v.trim().replace(/^[`"\\[]|[`"\\]]$/g, ''));
+  const columns = rawColumns.split(',').map((v) => v.trim().replace(/^[`"\[]|[`"\]]$/g, ''));
   const values = rawValues.split(',').map((v) => v.trim());
   const params = step.params || [];
   if (columns.length !== values.length) {
@@ -61,7 +61,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   }
 
   const assignments = rawAssignments.split(',').map((part) => {
-    const assignment = part.trim().match(/^([A-Za-z_][\\w]*)\\s*=\\s*excluded\\.([A-Za-z_][\\w]*)$/i);
+    const assignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*excluded\.([A-Za-z_][\w]*)$/i);
     if (!assignment) throw new Error(`Unsupported SQLite UPSERT assignment for ${table}: ${part}`);
     const [, target, source] = assignment;
     const sourceValue = parameterByColumn.get(source.toLowerCase());
@@ -83,7 +83,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   });
   updateParams.push(conflictValue);
 
-  const insertSql = sql.replace(/^INSERT\\s+INTO/i, 'INSERT OR IGNORE INTO').replace(/\\s+ON\\s+CONFLICT[\\s\\S]*$/i, '');
+  const insertSql = sql.replace(/^INSERT\s+INTO/i, 'INSERT OR IGNORE INTO').replace(/\s+ON\s+CONFLICT[\s\S]*$/i, '');
   return [
     { kind: 'execute', sql: updateSql, params: updateParams },
     { kind: 'execute', sql: insertSql, params },
