@@ -214,6 +214,32 @@ function isolateRasterDocument(doc: Document): void {
 
   // SVG data URLs may contain nested remote resources, so do not embed them
   // in the export canvas even though their outer URL uses the data: scheme.
+  // A canvas already present in the invoice preview may itself be tainted
+  // (for example a third-party QR/logo renderer). Importing it into the SVG
+  // foreignObject propagates that taint to the final JPEG canvas. Snapshot
+  // only origin-clean canvases; replace unsafe/empty canvases with a pixel.
+  doc.querySelectorAll('canvas').forEach((node) => {
+    const canvas = node as HTMLCanvasElement;
+    try {
+      const snapshot = canvas.toDataURL('image/png');
+      if (snapshot.startsWith('data:image/png;base64,')) {
+        const img = doc.createElement('img');
+        img.setAttribute('src', snapshot);
+        img.setAttribute('width', String(canvas.width || 1));
+        img.setAttribute('height', String(canvas.height || 1));
+        canvas.replaceWith(img);
+      } else {
+        canvas.replaceWith(doc.createElement('span'));
+      }
+    } catch {
+      const img = doc.createElement('img');
+      img.setAttribute('src', transparentPixel);
+      img.setAttribute('width', String(canvas.width || 1));
+      img.setAttribute('height', String(canvas.height || 1));
+      canvas.replaceWith(img);
+    }
+  });
+
   doc.querySelectorAll('img').forEach((node) => {
     const img = node as HTMLImageElement;
     img.removeAttribute('srcset');
