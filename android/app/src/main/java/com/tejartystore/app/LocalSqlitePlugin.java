@@ -224,7 +224,13 @@ public class LocalSqlitePlugin extends Plugin {
         SQLiteStatement stmt = db.compileStatement(sql);
         try {
             bindObjectArgs(stmt, params);
-            return stmt.executeUpdateDelete();
+            // executeUpdateDelete only supports UPDATE/DELETE. Repository writes
+            // also use INSERT/REPLACE, so execute() is required for all statement
+            // kinds; SQLite's changes() reports the affected-row count afterward.
+            stmt.execute();
+            try (Cursor cursor = db.rawQuery("SELECT changes()", null)) {
+                return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+            }
         } finally {
             stmt.close();
         }
