@@ -2398,7 +2398,7 @@ async function applyRepItemTransferStatusPgTx(
 
   const isCustodyDispatch = req.transfer_mode === 'custody_dispatch';
   const isRepToRep = req.transfer_mode === 'rep_to_rep';
-  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || req.transfer_mode === 'transfer';
 
   if (isRepActor) {
     if (status === 'executed') {
@@ -2879,7 +2879,7 @@ function applyRepItemTransferStatusJsonTx(
 
   const isCustodyDispatch = req.transferMode === 'custody_dispatch';
   const isRepToRep = req.transferMode === 'rep_to_rep';
-  const isTwoStageDispatch = isCustodyDispatch || isRepToRep;
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || req.transfer_mode === 'transfer';
 
   if (isRepActor) {
     if (status === 'executed') {
