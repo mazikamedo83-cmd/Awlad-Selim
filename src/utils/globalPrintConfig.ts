@@ -180,7 +180,7 @@ function resolveLayoutForRole(
     // Invoice copies share the central designer, while admin reports retain their
     // own visibility and never inherit invoice-only custom elements.
     const designerSource = role === 'admin'
-      ? { ...sharedLayout, hiddenFields: roleLayout.hiddenFields, customElements: [] }
+      ? { ...sharedLayout, hiddenFields: roleLayout.hiddenFields, customElements: [], paperLayouts: roleLayout.paperLayouts }
       : sharedLayout;
     return applySharedInvoiceDesignerSettings(roleLayout, designerSource);
   };
