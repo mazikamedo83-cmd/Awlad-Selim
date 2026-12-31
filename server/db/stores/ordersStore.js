@@ -3979,6 +3979,42 @@ function parseOptionalStringField(rawValue, code, errorMessage, maxLength = 2000
   return rawValue.trim().slice(0, maxLength);
 }
 
+async function notifyCustomerOrderDeliveryStage(order, stage) {
+  if (!order?.customerId || !['out_for_delivery', 'delivered', 'delivery_failed'].includes(stage)) return;
+  const messages = {
+    out_for_delivery: {
+      title: `طلبك خرج للتوصيل (${order.requestNumber || order.id})`,
+      body: 'تم خروج طلبك للتوصيل. يمكنك متابعة حالة الطلب من التطبيق.',
+      severity: 'info',
+    },
+    delivered: {
+      title: `تم تسليم طلبك (${order.requestNumber || order.id})`,
+      body: 'تم تأكيد تسليم طلبك بنجاح.',
+      severity: 'success',
+    },
+    delivery_failed: {
+      title: `تعذر تسليم طلبك (${order.requestNumber || order.id})`,
+      body: 'تعذر إتمام تسليم الطلب. يرجى مراجعة حالة الطلب أو التواصل مع الإدارة.',
+      severity: 'warning',
+    },
+  };
+  const message = messages[stage];
+  await emitCentralNotification({
+    recipientRole: 'customer',
+    recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+    recipientCustomerId: order.customerId,
+    type: stage === 'out_for_delivery' ? 'order_out_for_delivery' : stage === 'delivered' ? 'order_delivered' : 'order_delivery_failed',
+    severity: message.severity,
+    title: message.title,
+    body: message.body,
+    entityType: 'order',
+    entityId: order.id,
+    actionRoute: 'orders',
+    dedupKey: `ord-stage-${order.id}-${stage}-v${Number(order.version || 1)}`,
+    metadata: { orderId: order.id, status: stage },
+  }).catch(() => {});
+}
+
 export async function advanceOrderStage(orderId, payload = {}, authContext = {}) {
   if (typeof orderId !== 'string' || !orderId.trim() || orderId.trim().length > 64) {
     throw new AppError(400, 'معرف الطلب غير صالح', 'INVALID_ORDER_ID');
@@ -4473,6 +4509,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         return { deduplicated: false, ...payloadOut };
       });
 
+      if (!out.deduplicated) {
+        await notifyCustomerOrderDeliveryStage(out.order, targetStage);
+      }
       return {
         deduplicated: Boolean(out.deduplicated),
         order: out.order,
@@ -4789,6 +4828,9 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       });
     }
 
+    if (!out.deduplicated) {
+      await notifyCustomerOrderDeliveryStage(out.order, targetStage);
+    }
     return {
       deduplicated: Boolean(out.deduplicated),
       order: out.order,
