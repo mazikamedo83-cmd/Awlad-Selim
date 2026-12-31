@@ -465,7 +465,7 @@ if (runTarget('android')) {
     : '';
   const expectedAndroidAppId = 'com.awladselim.erp';
   const capacitorAndroidIdMatch = capacitorConfig.match(
-    /export\\s+const\\s+ANDROID_APP_ID\\s*=\\s*['"]([^'"]+)['"]/
+    /export\s+const\s+ANDROID_APP_ID\s*=\s*['"]([^'"]+)['"]/
   );
   if (capacitorAndroidIdMatch?.[1] === expectedAndroidAppId) {
     pass(cat, 'Capacitor Android app ID matches the installed package identity');
