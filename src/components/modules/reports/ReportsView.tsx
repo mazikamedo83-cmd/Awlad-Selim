@@ -2134,7 +2134,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                           </td>
                         )}
                         <td className="px-1.5 py-1 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
-                        <td colSpan={7} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td colSpan={isRepRole ? 5 : 7} className="px-1.5 py-1 border-e border-slate-300" />
                       </tr>
                     </React.Fragment>
                   );
