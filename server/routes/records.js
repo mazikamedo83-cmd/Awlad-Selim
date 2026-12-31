@@ -2040,7 +2040,12 @@ router.get(
         return shouldRedact ? redactCostFieldsDeep(mapped) : mapped;
       });
 
-      if (entity === 'stock_counts') {
+      if (entity === 'sales_invoices') {
+        // Invoice headers are intentionally mapped without child rows above for paging;
+        // hydrate the real persisted invoice_items here so customer-app invoices retain
+        // product, quantity, unit and price details instead of appearing as totals only.
+        items = await hydrateChildItemsBatch(pool, items, 'invoice_items', 'invoice_id');
+      } else if (entity === 'stock_counts') {
         items = await hydrateChildItemsBatch(pool, items, 'stock_count_items', 'count_id');
       } else if (entity === 'stock_transfers') {
         items = await hydrateChildItemsBatch(pool, items, 'stock_transfer_request_items', 'transfer_id');
