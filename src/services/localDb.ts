@@ -263,33 +263,53 @@ export async function setMeta<T = any>(key: string, value: T): Promise<void> {
   return setKV('meta', key, value);
 }
 
+const snapshotLocks = new Map<string, Promise<void>>();
+
+async function withSnapshotLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const previous = snapshotLocks.get(userId) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  snapshotLocks.set(userId, current);
+  await previous.catch(() => {});
+  try {
+    return await task();
+  } finally {
+    release();
+    if (snapshotLocks.get(userId) === current) snapshotLocks.delete(userId);
+  }
+}
+
 export async function getSnapshot(userId: string): Promise<LocalDbSnapshot | null> {
   if (!userId) return null;
-  const snapshot = await getKV<LocalDbSnapshot>('snapshots', userId);
-  if (!snapshot?.data?.dbState) return snapshot;
+  return withSnapshotLock(userId, async () => {
+    const snapshot = await getKV<LocalDbSnapshot>('snapshots', userId);
+    if (!snapshot?.data?.dbState) return snapshot;
 
-  // A previous interrupted normalization is retried from the durable snapshot.
-  const pending = await getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId);
-  if (pending && pending.cachedAt === snapshot.cachedAt) {
-    const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
-    if (normalized) await removeKV('snapshot_normalization_pending', userId);
-  }
-  return snapshot;
+    // A previous interrupted normalization is retried from the durable snapshot.
+    const pending = await getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId);
+    if (pending && pending.cachedAt === snapshot.cachedAt) {
+      const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
+      if (normalized) await removeKV('snapshot_normalization_pending', userId);
+    }
+    return snapshot;
+  });
 }
 
 export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   if (!snapshot?.userId) return;
-  if (snapshot.data?.dbState) {
-    // Write the target version first. A crash before the snapshot write leaves
-    // a marker that cannot accidentally replay the previous snapshot version.
-    await setKV('snapshot_normalization_pending', snapshot.userId, { cachedAt: snapshot.cachedAt });
-  }
-  await setKV('snapshots', snapshot.userId, snapshot);
-  if (snapshot.data?.dbState) {
-    // If the process stops between chunks, getSnapshot replays this exact version.
-    const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
-    if (normalized) await removeKV('snapshot_normalization_pending', snapshot.userId);
-  }
+  await withSnapshotLock(snapshot.userId, async () => {
+    if (snapshot.data?.dbState) {
+      // Write the target version first. A crash before the snapshot write leaves
+      // a marker that cannot accidentally replay the previous snapshot version.
+      await setKV('snapshot_normalization_pending', snapshot.userId, { cachedAt: snapshot.cachedAt });
+    }
+    await setKV('snapshots', snapshot.userId, snapshot);
+    if (snapshot.data?.dbState) {
+      // If the process stops between chunks, getSnapshot replays this exact version.
+      const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
+      if (normalized) await removeKV('snapshot_normalization_pending', snapshot.userId);
+    }
+  });
 }
 
 async function clearMigratedKvCopies(namespace: string, userId: string): Promise<void> {
