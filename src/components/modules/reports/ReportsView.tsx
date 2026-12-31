@@ -232,7 +232,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const visibleColumns = useMemo(
     () =>
       isRepRole
-        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'cashboxName')
+        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'profitMarginPercent' && c.key !== 'cashboxName')
         : TABLE_COLUMNS,
     [isRepRole]
   );
