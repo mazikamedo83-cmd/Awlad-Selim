@@ -642,7 +642,20 @@ async function runTests() {
       assert.ok(saveSnapshot.includes('await withSnapshotLock(snapshot.userId, async () =>'));
       console.log('  [PASS] 18. Snapshot persistence and recovery are serialized per account (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (18 groups; execution pending)!');
+    // 19. Offline media persistence must not hide authoritative SQLite/Electron failures.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const writeMedia = localDb.slice(localDb.indexOf('export async function writeMedia'), localDb.indexOf('export async function readMedia'));
+      const readMedia = localDb.slice(localDb.indexOf('export async function readMedia'), localDb.indexOf('export async function listSendReceiveHistory'));
+      assert.ok(writeMedia.includes('await sqlite.writeMedia(mediaKey, dataUrl);'));
+      assert.ok(!writeMedia.includes('sqlite.writeMedia(mediaKey, dataUrl).catch'));
+      assert.ok(writeMedia.includes("if (!result?.ok) throw new Error('Electron offline media write failed')"));
+      assert.ok(readMedia.includes('const val = await sqlite.readMedia(mediaKey);'));
+      assert.ok(!readMedia.includes('sqlite.readMedia(mediaKey).catch'));
+      assert.ok(readMedia.includes("if (!res?.ok) throw new Error('Electron offline media read failed')"));
+      console.log('  [PASS] 19. Authoritative offline media storage errors are propagated (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (19 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
