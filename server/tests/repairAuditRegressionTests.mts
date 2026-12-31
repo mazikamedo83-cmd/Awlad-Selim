@@ -728,7 +728,16 @@ async function runTests() {
       assert.ok(writeMedia.includes('if (rowId == -1L) throw new SQLiteException'));
       console.log('  [PASS] 25. Android SQLite KV/media writes reject unpersisted inserts (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (25 groups; execution pending)!');
+    // 26. Malformed non-empty normalized SQLite JSON must not be silently treated as absent.
+    {
+      const sqliteRepository = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const parser = sqliteRepository.slice(sqliteRepository.indexOf('function safeJsonParse'), sqliteRepository.indexOf('async function runChunkedSteps'));
+      assert.ok(parser.includes("if (raw === null || raw === undefined || raw === '') return fallback;"));
+      assert.ok(parser.includes("throw new Error('Local SQLite contains malformed JSON data')"));
+      assert.ok(!parser.includes('return fallback;\\n  }'));
+      console.log('  [PASS] 26. Normalized SQLite parsing surfaces malformed persisted JSON (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (26 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
