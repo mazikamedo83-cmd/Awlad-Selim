@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { updateProtectedGoogleMapsApiKey } = require('./dpapiVault.cjs');
 const { createStageRunner } = require('./orchestrator.cjs');
 const { generateDiagnosticReport } = require('./logger.cjs');
@@ -54,6 +55,22 @@ async function openSmartSetupWindow({
       sandbox: true,
       spellcheck: false,
     },
+  });
+
+  // The setup wizard is a privileged local-file renderer. Keep it on its
+  // packaged UI document and never allow renderer-created popup windows.
+  const setupDocumentUrl = pathToFileURL(path.join(__dirname, 'setupUi.html')).href;
+  setupWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  setupWin.webContents.on('will-navigate', (event, candidateUrl) => {
+    try {
+      const candidate = new URL(candidateUrl);
+      const expected = new URL(setupDocumentUrl);
+      if (candidate.protocol !== 'file:' || candidate.host !== expected.host || candidate.pathname !== expected.pathname) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
 
   const collectedLogs = [];
