@@ -258,6 +258,20 @@ export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   }
 }
 
+async function clearMigratedSyncQueueCopies(userId: string): Promise<void> {
+  const sqlite = getActiveSqliteDriver();
+  if (sqlite) {
+    // Remove the legacy KV copy only after the normalized outbox migration committed.
+    await sqlite.kvRemove('sync_queue', userId);
+  }
+  const electronDb = getElectronOfflineBridge();
+  if (electronDb) {
+    const result = await electronDb.remove('sync_queue', userId);
+    if (!result?.ok) throw new Error('Could not clear migrated legacy sync queue from Electron storage');
+  }
+  await idbRemove(STORE_KV, `sync_queue::${userId}`);
+}
+
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
@@ -272,6 +286,9 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
     const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
     if (Array.isArray(legacy) && legacy.length > 0) {
       await saveOutboxOperationsSqlite(userId, legacy);
+      // Leaving the old snapshot behind would resurrect already-synced work
+      // if pruning later makes the authoritative SQLite outbox empty.
+      await clearMigratedSyncQueueCopies(userId);
       return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     }
     return [];
