@@ -14,6 +14,7 @@ import {
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
   buildCustomerConsolidatedHtml,
+  resolveEffectiveCopyPrintSettings,
 } from '../../src/utils/dualInvoicePrint.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -428,6 +429,8 @@ test('Admin, rep, and customer share central print geometry without sharing thei
   const customer = resolveGlobalPrintConfig(settings, 'customer');
   const rep = resolveGlobalPrintConfig(settings, 'rep');
   const admin = resolveGlobalPrintConfig(settings, 'admin');
+  const resolvedRepCopy = resolveEffectiveCopyPrintSettings('rep', settings);
+  const resolvedCustomerCopy = resolveEffectiveCopyPrintSettings('customer', settings);
 
   for (const roleConfig of [rep, admin]) {
     assert.equal(roleConfig.marginTopMm, customer.marginTopMm);
@@ -517,6 +520,8 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
   assert.notDeepEqual(rep.layout.columnWidthsPct, customer.layout.columnWidthsPct, 'role-specific table columns remain intact');
   assert.deepEqual(rep.layout.hiddenFields, customer.layout.hiddenFields, 'invoice copies must use the same hidden-field configuration');
   assert.deepEqual(rep.layout.customElements, customer.layout.customElements, 'invoice copies must use the same designer elements as the central preview');
+  assert.deepEqual(resolvedRepCopy.customElements, resolvedCustomerCopy.customElements, 'dual invoice HTML builders must use the same central designer elements');
+  assert.deepEqual(resolvedRepCopy.paperLayouts?.thermal80?.customElements, resolvedCustomerCopy.paperLayouts?.thermal80?.customElements, 'dual invoice builders must share paper-specific designer elements too');
   assert.equal(rep.layout.paperLayouts?.thermal80?.marginTopMm, customer.layout.paperLayouts?.thermal80?.marginTopMm, 'paper-size-specific designer settings must also be shared');
   assert.deepEqual(rep.layout.paperLayouts?.thermal80?.customElements, customer.layout.paperLayouts?.thermal80?.customElements, 'paper-size-specific custom elements must also be shared');
   assert.notDeepEqual(admin.layout.customElements, customer.layout.customElements, 'admin reports must not inherit invoice designer elements');
