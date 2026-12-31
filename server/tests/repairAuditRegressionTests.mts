@@ -619,7 +619,18 @@ async function runTests() {
       assert.ok(saveSnapshot.includes('if (normalized) await removeKV'));
       console.log('  [PASS] 16. Interrupted snapshot normalization is retried from the durable snapshot (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (16 groups; execution pending)!');
+    // 17. Electron KV is authoritative when SQLite is absent; failed writes/deletes are surfaced.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const setBlock = localDb.slice(localDb.indexOf('export async function setKV'), localDb.indexOf('export async function removeKV'));
+      const removeBlock = localDb.slice(localDb.indexOf('export async function removeKV'), localDb.indexOf('export async function getMeta'));
+      assert.ok(setBlock.includes("if (!result?.ok) throw new Error('Electron offline KV write failed')"));
+      assert.ok(removeBlock.includes("if (!result?.ok) throw new Error('Electron offline KV delete failed')"));
+      assert.ok(setBlock.includes('if (sqlite)'));
+      assert.ok(removeBlock.includes('if (sqlite)'));
+      console.log('  [PASS] 17. Primary Electron KV write/delete failures are propagated (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (17 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
