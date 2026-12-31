@@ -1580,7 +1580,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* العميل */}
           {filterVisibility.showCustomer && (
-            <div className="w-full min-w-0">
+            <div className="order-1 w-full min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-customer"
                 inlinePrefix={t('العميل', 'Customer')}
@@ -1596,7 +1596,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {/* الفرع */}
-          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+          <div className="order-2 w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="rpt-filter-branch"
               inlinePrefix={t('الفرع', 'Branch')}
@@ -1705,7 +1705,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showUser && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-3 w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-user"
                 inlinePrefix={t('المستخدم', 'User')}
@@ -1726,7 +1726,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* المورد */}
           {filterVisibility.showSupplier && (
-            <div className="w-full min-w-0">
+            <div className="order-4 w-full min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-supplier"
                 inlinePrefix={t('المورد', 'Supplier')}
