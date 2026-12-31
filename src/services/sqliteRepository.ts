@@ -39,10 +39,39 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
   const driver = getActiveSqliteDriver();
   if (!driver || steps.length === 0) return;
-  for (let i = 0; i < steps.length; i += TX_CHUNK_SIZE) {
-    const chunk = steps.slice(i, i + TX_CHUNK_SIZE);
-    await driver.runTransaction(chunk);
+
+  // An invoice header, replacement of its item rows, and all new item rows
+  // form one logical record. Never split that group across SQLite commits.
+  const groups: SqliteTransactionStep[][] = [];
+  for (let i = 0; i < steps.length;) {
+    const isInvoiceHeader = /^INSERT\\s+INTO\\s+invoices\\b/i.test(String(steps[i]?.sql || '').trim());
+    if (!isInvoiceHeader) {
+      groups.push([steps[i]]);
+      i += 1;
+      continue;
+    }
+
+    const group: SqliteTransactionStep[] = [steps[i++]];
+    while (i < steps.length && !/^INSERT\\s+INTO\\s+invoices\\b/i.test(String(steps[i]?.sql || '').trim())) {
+      group.push(steps[i++]);
+    }
+    if (group.length > TX_CHUNK_SIZE) {
+      throw new Error(
+        `Invoice snapshot group exceeds the safe SQLite transaction limit (${group.length} steps; maximum ${TX_CHUNK_SIZE})`
+      );
+    }
+    groups.push(group);
   }
+
+  let chunk: SqliteTransactionStep[] = [];
+  for (const group of groups) {
+    if (chunk.length > 0 && chunk.length + group.length > TX_CHUNK_SIZE) {
+      await driver.runTransaction(chunk);
+      chunk = [];
+    }
+    chunk.push(...group);
+  }
+  if (chunk.length > 0) await driver.runTransaction(chunk);
 }
 
 export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionStep[] {
