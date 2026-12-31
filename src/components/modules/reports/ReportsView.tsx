@@ -904,7 +904,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
           ...(isRepRole ? [] : [getReportProfitMarginPercent(r) === null ? '' : `${getReportProfitMarginPercent(r)}%`]),
           r.discount,
-          ...(!isRepRole ? [r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '', r.costValue ?? ''] : []),
+          ...(!isRepRole ? [r.costValue !== undefined && (r.baseQuantity || r.quantity) ? Number(r.costValue) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '', r.costValue ?? ''] : []),
           r.paidAmount ?? '', r.remainingAmount ?? '', formatReportPaymentStatus(r.paymentStatus, t), formatReportDocumentStatus(r.invoiceStatus, t),
           r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
         ];
@@ -2105,7 +2105,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 {r.discount ? fmtMoney(r.discount) : '0'}
                               </td>
                               {!isRepRole && <>
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.baseQuantity || r.quantity ? fmtMoney(Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0))) : '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.costValue !== undefined && (r.baseQuantity || r.quantity) ? fmtMoney(Number(r.costValue) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0))) : '-'}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.costValue === undefined ? '-' : fmtMoney(r.costValue)}</td>
                               </>}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.paidAmount === undefined ? '-' : fmtMoney(r.paidAmount)}</td>
