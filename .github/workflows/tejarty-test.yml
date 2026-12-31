@@ -128,23 +128,32 @@ jobs:
     name: External DockHosting Server & PostgreSQL Readiness
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') || (inputs.task == 'PUBLISH_IOS' && inputs.confirm_ios == 'PUBLISH') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Free DockHosting instances may sleep; allow time for a cold start before
+    # deciding that the central server or PostgreSQL is unavailable.
+    timeout-minutes: 15
     steps:
-      - name: Verify public HTTPS endpoint and central PostgreSQL health (read-only)
+      - name: Wake and verify public HTTPS endpoint and central PostgreSQL health (read-only)
         env:
           TEJARTY_HEALTH_URL: https://tejarty-store.dockhosting.cloud/api/health
         run: |
           node --input-type=module <<'NODE'
           const url = process.env.TEJARTY_HEALTH_URL;
           let lastError = 'No response';
-          for (let attempt = 1; attempt <= 10; attempt++) {
+          for (let attempt = 1; attempt <= 24; attempt++) {
             try {
               const response = await fetch(url, {
                 headers: { accept: 'application/json' },
-                signal: AbortSignal.timeout(10000),
+                signal: AbortSignal.timeout(15000),
                 redirect: 'follow',
               });
-              const body = await response.json();
+              const raw = await response.text();
+              let body;
+              try {
+                body = JSON.parse(raw);
+              } catch {
+                const excerpt = raw.replace(/\\s+/g, ' ').slice(0, 180) || '(empty response)';
+                throw new Error(`HTTP ${response.status}: server is waking or returned non-JSON content: ${excerpt}`);
+              }
               if (!response.ok) throw new Error(`HTTP ${response.status}: ${body?.code || body?.error || 'health check failed'}`);
               if (body?.ok !== true) throw new Error('Health response did not report ok=true');
               if (body?.databaseAvailable !== true) throw new Error('Central PostgreSQL is not available');
@@ -160,11 +169,11 @@ jobs:
               process.exit(0);
             } catch (error) {
               lastError = error?.message || String(error);
-              console.log(`Attempt ${attempt}/10: ${lastError}`);
-              if (attempt < 10) await new Promise(resolve => setTimeout(resolve, 15000));
+              console.log(`Attempt ${attempt}/24: ${lastError}`);
+              if (attempt < 24) await new Promise(resolve => setTimeout(resolve, 20000));
             }
           }
-          console.error(`DockHosting external smoke test failed: ${lastError}`);
+          console.error(`DockHosting external smoke test failed after cold-start retries: ${lastError}`);
           process.exit(1);
           NODE
 
