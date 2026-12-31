@@ -209,13 +209,15 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    try {
-      const res = await electronDb.get(namespace, key);
-      if (res?.ok && res.value !== undefined && res.value !== null) {
-        return res.value as T;
-      }
-    } catch {
-      // fall through to IndexedDB
+    // When the Electron bridge exists it is the active desktop persistence
+    // source. A failed read must not fall through to an older IndexedDB copy,
+    // which could resurrect data that was already deleted or superseded.
+    const res = await electronDb.get(namespace, key);
+    if (!res?.ok) {
+      throw new Error('Electron offline KV read failed');
+    }
+    if (res.value !== undefined && res.value !== null) {
+      return res.value as T;
     }
   }
   return idbGet<T>(STORE_KV, `${namespace}::${key}`);
