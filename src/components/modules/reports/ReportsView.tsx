@@ -104,6 +104,9 @@ const REPORT_TYPE_EN_LABELS: Record<ComprehensiveReportTypeKey, string> = {
 type SortColumnKey =
   | 'operationLabel'
   | 'partyName'
+  | 'representativeName'
+  | 'warehouseName'
+  | 'userName'
   | 'quantity'
   | 'unit'
   | 'priceOrTotal'
@@ -126,6 +129,9 @@ type SortColumnKey =
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
   { key: 'operationLabel', label: 'الصنف / المستند', labelEn: 'Item / Document', align: 'right' },
   { key: 'partyName', label: 'العميل / المورد', labelEn: 'Customer / Supplier', align: 'right' },
+  { key: 'representativeName', label: 'المندوب', labelEn: 'Representative', align: 'right' },
+  { key: 'warehouseName', label: 'المخزن', labelEn: 'Warehouse', align: 'right' },
+  { key: 'userName', label: 'اسم المستخدم', labelEn: 'Username', align: 'right' },
   { key: 'quantity', label: 'الكمية', labelEn: 'Qty', align: 'center' },
   { key: 'unit', label: 'الوحدة', labelEn: 'Unit', align: 'center' },
   { key: 'priceOrTotal', label: 'السعر', labelEn: 'Price', align: 'center' },
@@ -798,6 +804,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           r.valueOrPaid,
           typeof r.movementOrRemaining === 'string' ? t(r.movementOrRemaining) : r.movementOrRemaining,
           r.employeeName,
+          r.representativeName || '',
+          r.warehouseName || '',
+          r.userName || '',
           r.businessDate,
           r.actualDateTime,
           formatEntryDateSlash(r.rawCreatedAt, r.businessDate),
@@ -821,6 +830,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         sec.totals.priceOrTotal ?? '',
         sec.totals.valueOrPaid,
         sec.totals.remaining ?? '',
+        '',
+        '',
+        '',
         '',
         '',
         '',
@@ -1876,7 +1888,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
                                 {r.employeeName || '-'}
                               </td>
-                              {/* 8. اليومية */}
+                              {/* 8. المندوب */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
+                                {r.representativeName || '-'}
+                              </td>
+                              {/* 9. المخزن */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
+                                {r.warehouseName || '-'}
+                              </td>
+                              {/* 10. اسم المستخدم */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">
+                                {r.userName || '-'}
+                              </td>
+                              {/* 11. اليومية */}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">
                                 {r.businessDate}
                               </td>
@@ -1960,7 +1984,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
                           {section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : ''}
                         </td>
-                        <td colSpan={4} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td colSpan={7} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
                           <td className={`px-1.5 py-1 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                             {fmtMoney(section.totals.profit)}
