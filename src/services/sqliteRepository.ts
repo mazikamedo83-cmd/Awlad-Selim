@@ -462,7 +462,7 @@ export async function commitOfflineOperationAndEntities(
 
   const steps: SqliteTransactionStep[] = [];
   if (input.operation) {
-    steps.push(buildOutboxUpsertStep(input.operation));
+    steps.push(...buildOutboxUpsertStep(input.operation));
   }
   for (const p of input.products || []) {
     if (p?.id) steps.push(buildProductUpsertStep(p));
