@@ -180,7 +180,7 @@ jobs:
           NODE
 
   windows_build:
-    name: Windows Installer, Portable EXE & Customer ZIP
+    name: Windows Setup Installer (Windows-only build and verification)
     env:
       VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.task == 'FULL' || (inputs.task == 'PUBLISH_WINDOWS_ANDROID' && inputs.confirm_release == 'PUBLISH') }}
@@ -362,10 +362,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}
-          path: |
-            dist-electron/TEJARTY-STORE-Setup-${{ steps.meta.outputs.version }}.exe
-            dist-electron/TEJARTY-STORE-Portable-${{ steps.meta.outputs.version }}.exe
-            dist-electron/TEJARTY-STORE-Windows-Customer-${{ steps.meta.outputs.version }}.zip
+          path: dist-electron/TEJARTY-STORE-Setup-${{ steps.meta.outputs.version }}.exe
           if-no-files-found: error
           retention-days: 90
 
@@ -953,8 +950,6 @@ jobs:
           set -euo pipefail
           expected=(
             "TEJARTY-STORE-Setup-$VERSION.exe"
-            "TEJARTY-STORE-Portable-$VERSION.exe"
-            "TEJARTY-STORE-Windows-Customer-$VERSION.zip"
             "TEJARTY-STORE-$VERSION-Release.apk"
             "TEJARTY-STORE-$VERSION-Release.aab"
           )
@@ -971,8 +966,6 @@ jobs:
           set -euo pipefail
           gh release create "$TAG" \
             "release-assets/TEJARTY-STORE-Setup-$VERSION.exe" \
-            "release-assets/TEJARTY-STORE-Portable-$VERSION.exe" \
-            "release-assets/TEJARTY-STORE-Windows-Customer-$VERSION.zip" \
             "release-assets/TEJARTY-STORE-$VERSION-Release.apk" \
             "release-assets/TEJARTY-STORE-$VERSION-Release.aab" \
             "release-assets/SHA256SUMS.txt" \
