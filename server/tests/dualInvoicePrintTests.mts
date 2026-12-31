@@ -224,6 +224,31 @@ await test('1a. App invoice item without snapshot name resolves its catalog name
   assert.ok(customerHtml.includes('2 قطعة'), 'customer copy HTML must render the line quantity and unit');
 });
 
+await test('1a2. Customer invoice prints each app item with quantity, unit, unit price, line total and line discount', () => {
+  const inv = makeInvoice({
+    items: [
+      makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 30, discount: 5, total: 55 }),
+    ],
+    subtotal: 60,
+    discountTotal: 5,
+    grandTotal: 55,
+    paidAmount: 0,
+    remainingAmount: 55,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, baseContext);
+  const line = bundle.customerInvoice.rows[0].itemDetails[0];
+  assert.equal(line.unitPrice, 30);
+  assert.equal(line.lineTotal, 55);
+  assert.equal(line.discount, 5);
+  const html = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(html.includes('سعر الوحدة'));
+  assert.ok(html.includes('30.00'));
+  assert.ok(html.includes('إجمالي السطر'));
+  assert.ok(html.includes('55.00'));
+  assert.ok(html.includes('خصم'));
+  assert.ok(html.includes('5.00'));
+});
+
 await test('1b. Missing catalog record never drops an app invoice line from either copy', () => {
   const inv = makeInvoice({
     items: [makeItem({ productId: 'deleted-product-99', productName: '', unit: 'علبة', quantity: 3, unitPrice: 12, total: 36 })],
