@@ -490,12 +490,16 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.writeMedia) {
-    await sqlite.writeMedia(mediaKey, dataUrl).catch(() => {});
+    // The active SQLite media store is authoritative; never report success
+    // after silently writing only a stale legacy/browser copy.
+    await sqlite.writeMedia(mediaKey, dataUrl);
     return;
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    await electronDb.writeMedia(mediaKey, dataUrl).catch(() => {});
+    const result = await electronDb.writeMedia(mediaKey, dataUrl);
+    if (!result?.ok) throw new Error('Electron offline media write failed');
+    return;
   }
   await idbSet(STORE_MEDIA, mediaKey, dataUrl);
 }
@@ -504,17 +508,15 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.readMedia) {
-    const val = await sqlite.readMedia(mediaKey).catch(() => null);
+    // A genuine empty result may use legacy migration fallback; a driver error may not.
+    const val = await sqlite.readMedia(mediaKey);
     if (val) return val;
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
-    try {
-      const res = await electronDb.readMedia(mediaKey);
-      if (res?.ok && res.dataUrl) return res.dataUrl;
-    } catch {
-      // fall through
-    }
+    const res = await electronDb.readMedia(mediaKey);
+    if (!res?.ok) throw new Error('Electron offline media read failed');
+    if (res.dataUrl) return res.dataUrl;
   }
   return idbGet<string>(STORE_MEDIA, mediaKey);
 }
