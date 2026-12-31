@@ -78,7 +78,8 @@ function createValidFixture() {
   ]) {
     writeFile(dir, f, '// fixture\n');
   }
-  writeFile(dir, 'scripts/gradle-with-retry.sh', '#!/usr/bin/env bash\necho ok\n');
+  writeFile(dir, 'capacitor.config.ts', "export const ANDROID_APP_ID = 'com.awladselim.erp';\\n");
+  writeFile(dir, 'scripts/gradle-with-retry.sh', '#!/usr/bin/env bash\\necho ok\\n');
 
   writeFile(
     dir,
@@ -301,10 +302,22 @@ test('7. Invalid NSIS script (destructive RMDir or missing macro) causes hard FA
   }
 });
 
-test('8. Current repository passes scripts/ci-preflight.mjs with 0 FAIL', () => {
+test('8. Capacitor package identity mismatch fails before cap sync can rewrite Android identity', () => {
+  const fx = createValidFixture();
+  try {
+    writeFile(fx, 'capacitor.config.ts', "export const ANDROID_APP_ID = 'com.tejartystore.app';\\n");
+    const res = runPreflight(fx);
+    assert.equal(res.status, 1);
+    assert.match(res.stdout, /Capacitor Android app ID mismatch/);
+  } finally {
+    fs.rmSync(fx, { recursive: true, force: true });
+  }
+});
+
+test('9. Current repository passes scripts/ci-preflight.mjs with 0 FAIL', () => {
   const res = runPreflight(PROJECT_ROOT);
   assert.equal(res.status, 0, res.stdout + res.stderr);
   assert.match(res.stdout, /0 FAIL/);
 });
 
-console.log(`\n[SUCCESS] CI Preflight unit tests passed (${passed}/8).\n`);
+console.log(`\n[SUCCESS] CI Preflight unit tests passed (${passed}/9).\n`);
