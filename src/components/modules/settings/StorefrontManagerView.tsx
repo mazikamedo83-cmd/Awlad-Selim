@@ -1866,6 +1866,10 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
                 </button>
               </div>
               <div className="bg-[#F4F6FA] rounded-b-[1.6rem] p-3 max-h-[640px] overflow-y-auto">
+                <div className="mb-2 flex items-center justify-between text-[10px] font-bold text-slate-500">
+                  <span>{t('وضع المعاينة', 'Preview mode')}: {t(({ home: 'الرئيسية', categories: 'الأقسام', offers: 'العروض', favorites: 'المفضلة', more: 'المزيد', cart: 'السلة', orders: 'الطلبات', account: 'الحساب' } as const)[previewActiveTab], previewActiveTab)}</span>
+                  <span>{t('السلة التجريبية', 'Demo cart')}: {previewCart.reduce((sum, item) => sum + item.quantity, 0)}</span>
+                </div>
                 <CustomerStorefrontHome
                   storefront={draft}
                   marketingCatalog={previewMarketingCatalog}
