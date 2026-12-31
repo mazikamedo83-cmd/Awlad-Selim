@@ -61,26 +61,25 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   }
 
   const assignments = rawAssignments.split(',').map((part) => {
-    const assignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*excluded\.([A-Za-z_][\w]*)$/i);
-    if (!assignment) throw new Error(`Unsupported SQLite UPSERT assignment for ${table}: ${part}`);
-    const [, target, source] = assignment;
-    const sourceValue = parameterByColumn.get(source.toLowerCase());
-    if (sourceValue === undefined && !columns.some((column) => column.toLowerCase() === source.toLowerCase())) {
-      throw new Error(`Unsupported SQLite UPSERT source column for ${table}: ${source}`);
-    }
-    return { target, source, value: sourceValue };
+    const excludedAssignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*excluded\.([A-Za-z_][\w]*)$/i);
+    if (excludedAssignment) return { target: excludedAssignment[1], source: excludedAssignment[2], literal: null };
+    const literalAssignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*(NULL|-?\d+(?:\.\d+)?|'(?:''|[^'])*')$/i);
+    if (literalAssignment) return { target: literalAssignment[1], source: null, literal: literalAssignment[2] };
+    throw new Error(\`Unsupported SQLite UPSERT assignment for \${table}: \${part}\`);
   });
 
-  const updateSql = `UPDATE ${table} SET ${assignments.map(({ target }) => `${target} = ?`).join(', ')} WHERE ${conflictColumn} = ?`;
-  const updateParams = assignments.map(({ source }) => {
-    const index = columns.findIndex((column) => column.toLowerCase() === source.toLowerCase());
-    if (index < 0) throw new Error(`Unsupported SQLite UPSERT source column for ${table}: ${source}`);
-    const valueSql = values[index];
-    if (valueSql !== '?') throw new Error(`Unsupported SQLite UPSERT literal source for ${table}: ${source}`);
-    let priorParams = 0;
-    for (let i = 0; i < index; i += 1) if (values[i] === '?') priorParams += 1;
-    return params[priorParams];
-  });
+  const updateParams: any[] = [];
+  const updateSql = \`UPDATE \${table} SET \${assignments.map(({ target, source, literal }) => {
+    if (source) {
+      const index = columns.findIndex((column) => column.toLowerCase() === source.toLowerCase());
+      if (index < 0 || values[index] !== '?') throw new Error(\`Unsupported SQLite UPSERT source column for \${table}: \${source}\`);
+      let priorParams = 0;
+      for (let i = 0; i < index; i += 1) if (values[i] === '?') priorParams += 1;
+      updateParams.push(params[priorParams]);
+      return \`\${target} = ?\`;
+    }
+    return \`\${target} = \${literal}\`;
+  }).join(', ')} WHERE \${conflictColumn} = ?\`;
   updateParams.push(conflictValue);
 
   const insertSql = sql.replace(/^INSERT\s+INTO/i, 'INSERT OR IGNORE INTO').replace(/\s+ON\s+CONFLICT[\s\S]*$/i, '');
