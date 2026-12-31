@@ -46,6 +46,10 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
 }
 
 export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionStep[] {
+  // Use one timestamp for both the persisted row and the conditional comparison.
+  // Calling nowIso() twice can otherwise produce different millisecond values.
+  const createdAt = item.createdAt || nowIso();
+  const updatedAt = item.updatedAt || nowIso();
   const values = [
     item.operationId,
     item.userId,
@@ -64,8 +68,8 @@ export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionSte
     item.lastError ?? null,
     item.conflictId ?? null,
     typeof item.nextRetryAt === 'number' ? item.nextRetryAt : null,
-    item.createdAt || nowIso(),
-    item.updatedAt || nowIso(),
+    createdAt,
+    updatedAt,
   ];
   const updateSql = `UPDATE sync_outbox SET
       device_id = ?, operation_type = ?, entity_type = ?, entity_id = ?, local_id = ?,
@@ -84,7 +88,7 @@ export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionSte
         ...values.slice(2, 19),
         item.operationId,
         item.userId,
-        item.updatedAt || nowIso(),
+        updatedAt,
       ],
     },
     {
