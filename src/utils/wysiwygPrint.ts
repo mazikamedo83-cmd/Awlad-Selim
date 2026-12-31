@@ -211,25 +211,51 @@ export async function inlineHtmlImages(html: string): Promise<string> {
 function isolateRasterDocument(doc: Document): void {
   const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
   doc.querySelectorAll('link[rel~="stylesheet"], iframe, object, embed, video, audio, source').forEach((node) => node.remove());
+
+  // SVG data URLs may contain nested remote resources, so do not embed them
+  // in the export canvas even though their outer URL uses the data: scheme.
   doc.querySelectorAll('img').forEach((node) => {
     const img = node as HTMLImageElement;
     img.removeAttribute('srcset');
     img.removeAttribute('sizes');
-    const src = img.getAttribute('src') || '';
-    if (!src.startsWith('data:image/')) img.setAttribute('src', transparentPixel);
+    const src = (img.getAttribute('src') || '').trim();
+    if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(src)) {
+      img.setAttribute('src', transparentPixel);
+    }
   });
+
   doc.querySelectorAll('*').forEach((node) => {
-    const el = node as HTMLElement;
+    const el = node as Element;
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      const value = attr.value || '';
+      const value = (attr.value || '').trim();
       if (name === 'style') {
         el.setAttribute('style', value
-          .replace(/url\s*\([^)]*\)/gi, 'none')
-          .replace(/@import\s+[^;]+;?/gi, ''));
-      } else if (['src', 'poster'].includes(name) && value && !value.startsWith('data:image/')) {
+          .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
+          .replace(/@import\s+[^;]+;?/gi, '')
+          .replace(/-webkit?-image-set\s*\([^)]*\)/gi, 'none'));
+        continue;
+      }
+      if (name === 'srcset' || name === 'imagesrcset') {
         el.removeAttribute(attr.name);
-      } else if (['href', 'xlink:href'].includes(name) && value && !value.startsWith('#') && !value.startsWith('data:image/')) {
+        continue;
+      }
+      if (['src', 'poster'].includes(name) && value &&
+          !/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(value)) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (['href', 'xlink:href'].includes(name) && value &&
+          !value.startsWith('#') &&
+          !/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(value)) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      // SVG presentation attributes can load remote paint servers and filters.
+      if (/url\s*\(/i.test(value) && !/^url\(\s*#[^)]+\s*\)$/i.test(value)) {
+        el.removeAttribute(attr.name);
+      }
+      if (name === 'background' && value && !value.startsWith('#')) {
         el.removeAttribute(attr.name);
       }
     }
@@ -237,7 +263,8 @@ function isolateRasterDocument(doc: Document): void {
   doc.querySelectorAll('style').forEach((style) => {
     style.textContent = (style.textContent || '')
       .replace(/@import\s+[^;]+;?/gi, '')
-      .replace(/url\s*\([^)]*\)/gi, 'none');
+      .replace(/url\s*\(\s*(['"]?)(?!#)[^)]*\)/gi, 'none')
+      .replace(/-webkit?-image-set\s*\([^)]*\)/gi, 'none');
   });
 }
 
