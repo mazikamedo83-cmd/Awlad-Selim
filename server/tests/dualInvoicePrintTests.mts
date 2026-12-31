@@ -353,16 +353,13 @@ await test('5. Rep preparation copy prints canonical customer price history in a
   const bundle = buildDualInvoiceDocuments(inv, { ...baseContext, lastThreePricesByProduct: priceHistory });
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar', printSettings: { showLastThreePrices: true } });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
-  assert.ok(repHtml.includes('آخر 3 أسعار بيع فعلية'));
-  assert.ok(repHtml.includes('INV-20'));
-  assert.ok(repHtml.includes('INV-25'));
-  assert.ok(repHtml.includes('INV-30'));
-  assert.ok(repHtml.indexOf('INV-20') < repHtml.indexOf('INV-25'));
-  assert.ok(repHtml.indexOf('INV-25') < repHtml.indexOf('INV-30'));
-  assert.ok(!repHtml.includes('INV-OLD'));
-  assert.ok(!repHtml.includes('INV-CURRENT'));
+  // Price history belongs to the invoice editor only and must never leak into either printed copy.
+  assert.ok(!repHtml.includes('آخر 3 أسعار بيع فعلية'));
+  assert.ok(!repHtml.includes('INV-20'));
+  assert.ok(!repHtml.includes('INV-25'));
+  assert.ok(!repHtml.includes('INV-30'));
   assert.ok(!customerHtml.includes('آخر 3 أسعار'));
-  assert.ok(!customerHtml.includes('>INV-20</td>'));
+  assert.ok(!customerHtml.includes('INV-20'));
 });
 
 await test('6. Mixed units in the same department are NEVER summed into one misleading number', () => {
