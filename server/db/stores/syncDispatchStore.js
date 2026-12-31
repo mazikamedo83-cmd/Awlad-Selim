@@ -758,17 +758,21 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       continue;
     }
     const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-    const prevLog = await deps.findSyncOpDeduplication(user.id, op.operationId);
-    if (prevLog && (prevLog.status === 'synced' || prevLog.status === 'deduplicated')) {
-      const prevRes = prevLog.response_json || prevLog.responseJson || {};
+    const claim = await deps.claimSyncOperation(op, user, op.deviceId || deviceId || authContext.deviceId);
+    if (claim.state === 'deduplicated') {
+      const prevRes = claim.record?.response_json || claim.record?.responseJson || {};
       registerCreatedLocalIdMapping(op, prevRes, localIdMap);
       succeededOps.push(op);
       docSummary.push(summarizeOperationOutcome(op, prevRes, true));
+      opResults.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: prevRes });
+      continue;
+    }
+    if (claim.state !== 'claimed') {
       opResults.push({
         operationId: op.operationId,
-        status: 'synced',
-        deduplicated: true,
-        result: prevRes,
+        status: 'failed',
+        code: 'SYNC_OPERATION_IN_PROGRESS',
+        error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها',
       });
       continue;
     }
