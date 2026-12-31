@@ -479,6 +479,8 @@ async function runTests() {
     // 8. An available SQLite outbox is authoritative; failures must not silently fall back to stale KV.
     {
       const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const outboxSave = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveOutboxOperationsSqlite'), sqliteRepo.indexOf('export async function putOutboxOperationSqlite'));
       const listBlock = localDb.slice(localDb.indexOf('export async function listSyncQueue'), localDb.indexOf('export async function saveSyncQueue'));
       const saveBlock = localDb.slice(localDb.indexOf('export async function saveSyncQueue'), localDb.indexOf('export async function putSyncOperation'));
       const putBlock = localDb.slice(localDb.indexOf('export async function putSyncOperation'), localDb.indexOf('export async function deleteSyncOperation'));
@@ -491,7 +493,9 @@ async function runTests() {
       assert.ok(!putBlock.includes('catch {'));
       assert.ok(deleteBlock.includes('await deleteOutboxOperationSqlite(userId, operationId);'));
       assert.ok(!deleteBlock.includes('catch {'));
-      console.log('  [PASS] 8. SQLite outbox errors cannot silently fall back to stale KV queue state (source guard)');
+      assert.ok(outboxSave.includes('await driver.runTransaction(steps);'));
+      assert.ok(!outboxSave.includes('await runChunkedSteps(steps);'));
+      console.log('  [PASS] 8. SQLite outbox persistence is authoritative and snapshot replacement is atomic (source guard)');
     }
 
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (8 groups; execution pending)!');
