@@ -478,7 +478,7 @@ async function runModeSuite(modeLabel, usePg) {
       // Rep receives custody -> creates transfer_in on vanWhId with balanceBefore & balanceAfter
       const rcvRes = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${okReq.id}/status`, {
         token: repToken,
-        body: { status: 'received' },
+        body: { status: 'received', receivedItems: [{ productId: prodId, unit: 'قطعة', actualReceivedQty: 10 }] },
       });
       assert.equal(rcvRes.status, 200);
       assert.equal(rcvRes.json.status || rcvRes.json.request?.status, 'received');
