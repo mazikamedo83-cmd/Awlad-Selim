@@ -44,6 +44,14 @@ assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:  
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
 assert.equal(src.includes('min-w-[1680px]'), false, 'Forced min-w-[1680px] must not exist');
 assert.ok(src.includes('overflow-x-auto'), 'Horizontal scroll container overflow-x-auto must exist');
+assert.ok(src.includes("label: 'العميل / المورد'"), 'Customer/supplier identity must be a separate report column');
+assert.ok(src.includes("label: 'نوع الحركة'"), 'Movement type must be a separate report column');
+assert.ok(src.includes("label: 'المندوب'"), 'Representative must be a report column');
+assert.ok(src.includes("label: 'المخزن'"), 'Warehouse must be a report column');
+assert.ok(src.includes("label: 'اسم المستخدم'"), 'Username must be a report column');
+assert.ok(src.includes("label: 'هامش الربح'"), 'Profit margin must be distinct from profit-on-cost percentage');
+assert.ok(src.includes("c.key !== 'profitMarginPercent'"), 'Profit margin must remain hidden from representative reports');
+
 
 // Footer exact 4 labels
 for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس', 'رصيد التقرير', 'رصيد اليوم']) {
