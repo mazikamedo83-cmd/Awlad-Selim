@@ -433,12 +433,21 @@ function registerIpcHandlers() {
   if (ipcHandlersRegistered) return;
   ipcHandlersRegistered = true;
 
-  ipcMain.handle('awlad:get-desktop-info', () => ({
+  const handleMainIpc = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+      const error = new Error('IPC request is not authorized for the main application window.');
+      error.code = 'IPC_FORBIDDEN';
+      throw error;
+    }
+    return handler(event, ...args);
+  });
+
+  handleMainIpc('awlad:get-desktop-info', () => ({
     ...desktopState,
     appVersion: app.getVersion(),
   }));
 
-  ipcMain.handle('awlad:bootstrap-admin', async (event, payload) => {
+  handleMainIpc('awlad:bootstrap-admin', async (event, payload) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
       return { ok: false, status: 403, code: 'BOOTSTRAP_FORBIDDEN', error: 'طلب غير مصرح به.' };
     }
@@ -499,30 +508,30 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:open-data-folder', async () => {
+  handleMainIpc('awlad:open-data-folder', async () => {
     if (!desktopState.dataDir) return { ok: false };
     const err = await shell.openPath(desktopState.dataDir);
     return { ok: !err, error: err || null };
   });
 
-  ipcMain.handle('awlad:open-backups-folder', async () => {
+  handleMainIpc('awlad:open-backups-folder', async () => {
     if (!desktopState.backupsDir) return { ok: false };
     const err = await shell.openPath(desktopState.backupsDir);
     return { ok: !err, error: err || null };
   });
 
-  ipcMain.handle('awlad:open-logs-folder', async () => {
+  handleMainIpc('awlad:open-logs-folder', async () => {
     if (!desktopState.logsDir) return { ok: false };
     const err = await shell.openPath(desktopState.logsDir);
     return { ok: !err, error: err || null };
   });
 
-  ipcMain.handle('awlad:copy-text', (_event, text) => {
+  handleMainIpc('awlad:copy-text', (_event, text) => {
     clipboard.writeText(String(text || ''));
     return { ok: true };
   });
 
-  ipcMain.handle('awlad:set-language', (_event, lang) => {
+  handleMainIpc('awlad:set-language', (_event, lang) => {
     const cleanLang = lang === 'en' ? 'en' : 'ar';
     buildApplicationMenu(cleanLang);
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -535,7 +544,7 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('awlad:offline-kv-get', (_event, namespace, key) => {
+  handleMainIpc('awlad:offline-kv-get', (_event, namespace, key) => {
     try {
       const sqlite = getOrInitLocalSqlite();
       const existing = sqlite.kvGet(namespace, key);
@@ -561,7 +570,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:offline-kv-set', (_event, namespace, key, value) => {
+  handleMainIpc('awlad:offline-kv-set', (_event, namespace, key, value) => {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.kvSet(namespace, key, value);
@@ -571,7 +580,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:offline-kv-delete', (_event, namespace, key) => {
+  handleMainIpc('awlad:offline-kv-delete', (_event, namespace, key) => {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.kvRemove(namespace, key);
@@ -589,7 +598,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:offline-media-write', (_event, mediaKey, dataUrl) => {
+  handleMainIpc('awlad:offline-media-write', (_event, mediaKey, dataUrl) => {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.writeMedia(mediaKey, dataUrl);
@@ -599,7 +608,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:offline-media-read', (_event, mediaKey) => {
+  handleMainIpc('awlad:offline-media-read', (_event, mediaKey) => {
     try {
       const sqlite = getOrInitLocalSqlite();
       const existing = sqlite.readMedia(mediaKey);
@@ -625,7 +634,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-query', (_event, sql, params = []) => {
+  handleMainIpc('awlad:sqlite-query', (_event, sql, params = []) => {
     try {
       const rows = getOrInitLocalSqlite().query(sql, params);
       return { ok: true, rows };
@@ -634,7 +643,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-query-one', (_event, sql, params = []) => {
+  handleMainIpc('awlad:sqlite-query-one', (_event, sql, params = []) => {
     try {
       const row = getOrInitLocalSqlite().queryOne(sql, params);
       return { ok: true, row };
@@ -643,7 +652,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-execute', (_event, sql, params = []) => {
+  handleMainIpc('awlad:sqlite-execute', (_event, sql, params = []) => {
     try {
       const info = getOrInitLocalSqlite().execute(sql, params);
       return { ok: true, ...info };
@@ -652,7 +661,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-run-tx', (_event, steps = []) => {
+  handleMainIpc('awlad:sqlite-run-tx', (_event, steps = []) => {
     try {
       const results = getOrInitLocalSqlite().runTransaction(steps);
       return { ok: true, results };
@@ -661,7 +670,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-kv-get', (_event, namespace, key) => {
+  handleMainIpc('awlad:sqlite-kv-get', (_event, namespace, key) => {
     try {
       const value = getOrInitLocalSqlite().kvGet(namespace, key);
       return { ok: true, value };
@@ -670,7 +679,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-kv-set', (_event, namespace, key, value) => {
+  handleMainIpc('awlad:sqlite-kv-set', (_event, namespace, key, value) => {
     try {
       getOrInitLocalSqlite().kvSet(namespace, key, value);
       return { ok: true };
@@ -679,7 +688,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-kv-remove', (_event, namespace, key) => {
+  handleMainIpc('awlad:sqlite-kv-remove', (_event, namespace, key) => {
     try {
       getOrInitLocalSqlite().kvRemove(namespace, key);
       return { ok: true };
@@ -688,7 +697,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-media-write', (_event, mediaKey, dataUrl) => {
+  handleMainIpc('awlad:sqlite-media-write', (_event, mediaKey, dataUrl) => {
     try {
       getOrInitLocalSqlite().writeMedia(mediaKey, dataUrl);
       return { ok: true };
@@ -697,7 +706,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-media-read', (_event, mediaKey) => {
+  handleMainIpc('awlad:sqlite-media-read', (_event, mediaKey) => {
     try {
       const dataUrl = getOrInitLocalSqlite().readMedia(mediaKey);
       return { ok: true, dataUrl };
@@ -706,7 +715,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:sqlite-diagnostics', () => {
+  handleMainIpc('awlad:sqlite-diagnostics', () => {
     try {
       const diagnostics = getOrInitLocalSqlite().getDiagnostics();
       return { ok: true, diagnostics };
@@ -715,7 +724,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:secure-vault-health', () => {
+  handleMainIpc('awlad:secure-vault-health', () => {
     try {
       return inspectOfflineVaultHealth({
         offlineClientDir: desktopState.offlineClientDir,
@@ -740,7 +749,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:secure-vault-get', (_event, key) => {
+  handleMainIpc('awlad:secure-vault-get', (_event, key) => {
     try {
       if (!desktopState.offlineClientDir) {
         return { ok: false, value: null, code: 'VAULT_DIR_UNCONFIGURED' };
@@ -762,7 +771,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:secure-vault-set', (_event, key, value) => {
+  handleMainIpc('awlad:secure-vault-set', (_event, key, value) => {
     try {
       if (!desktopState.offlineClientDir) {
         return { ok: false, code: 'VAULT_DIR_UNCONFIGURED' };
@@ -783,7 +792,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:secure-vault-delete', (_event, key) => {
+  handleMainIpc('awlad:secure-vault-delete', (_event, key) => {
     try {
       if (!desktopState.offlineClientDir) return { ok: false, code: 'VAULT_DIR_UNCONFIGURED' };
       const filePath = path.join(
@@ -878,7 +887,7 @@ function registerIpcHandlers() {
     };
   }
 
-  ipcMain.handle('awlad:get-printers', async () => {
+  handleMainIpc('awlad:get-printers', async () => {
     try {
       if (!mainWindow || mainWindow.isDestroyed()) {
         return { ok: false, printers: [], error: 'Main window unavailable' };
@@ -907,7 +916,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:print-raw-escpos', async (_event, payload = {}) => {
+  handleMainIpc('awlad:print-raw-escpos', async (_event, payload = {}) => {
     if (process.platform !== 'win32') {
       return { ok: false, error: 'Direct Windows RAW spooler is only supported on Windows' };
     }
@@ -1025,7 +1034,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('awlad:print-html-document', async (_event, payload = {}) => {
+  handleMainIpc('awlad:print-html-document', async (_event, payload = {}) => {
     const html = typeof payload?.html === 'string' ? payload.html : '';
     const format = typeof payload?.format === 'string' && payload.format.trim() ? payload.format.trim() : 'thermal80';
     const deviceName = typeof payload?.deviceName === 'string' && payload.deviceName.trim()
