@@ -227,7 +227,7 @@ jobs:
             exit 0
           }
           $pfxPath = Join-Path $env:RUNNER_TEMP "TEJARTY-STORE-CodeSigning.pfx"
-          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_SIGNING_CERTIFICATE_BASE64 -replace '\\s','')))
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_SIGNING_CERTIFICATE_BASE64 -replace '\s','')))
           if ((Get-Item $pfxPath).Length -lt 1024) { throw "Windows signing certificate file is unexpectedly small." }
           $securePassword = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force
           $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
