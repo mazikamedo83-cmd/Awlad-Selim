@@ -355,27 +355,18 @@ const SOURCE_GOV_BY_LEGACY_ID = new Map(
   SOURCE_GOVERNORATES.map((row) => [LEGACY_GOV_ID_BY_SOURCE_ID[row[0]], row]).filter(([legacyId]) => legacyId)
 );
 
+function getBaseDistrictName(raw) {
+  return String(raw || '')
+    .replace(/^\\s*(?:مركز|قسم)(?:\\s+(?:اول|أول|ثان|ثاني|ثالث))?\\s*/u, '')
+    .replace(/^مدينة\\s*/u, '')
+    .trim();
+}
+
 export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
   const sourceGov = SOURCE_GOV_BY_LEGACY_ID.get(legacyGov.id);
   const sourceDistrictNames = SOURCE_DISTRICTS
     .filter((row) => row[3] === sourceGov?.[0])
-    .map((row) => row[1]);
-  // Keep legacy city IDs intact, but flag generic legacy labels that overlap
-  // more specific source administrative divisions (e.g. Zagazig vs its center
-  // and first/second districts, or Qanayat vs Qanayat district).
-  const legacyDistrictWarnings = {};
-  for (const legacyName of legacyGov.districts) {
-    const normalizedLegacy = normalizeGeoName(legacyName);
-    if (normalizedLegacy.length < 4) continue;
-    const moreSpecificMatches = sourceDistrictNames.filter((sourceName) => {
-      const normalizedSource = normalizeGeoName(sourceName);
-      return normalizedSource !== normalizedLegacy &&
-        (normalizedSource.includes(normalizedLegacy) || normalizedLegacy.includes(normalizedSource));
-    });
-    if (moreSpecificMatches.length) {
-      legacyDistrictWarnings[legacyName] = legacyName; // Keep the customer-facing label short; specific official divisions remain separate options.
-    }
-  }
+    .map((row) => getBaseDistrictName(row[1]));
   const seen = new Set();
   const districts = [...legacyGov.districts, ...sourceDistrictNames].filter((name) => {
     const normalized = normalizeGeoName(name);
@@ -386,7 +377,6 @@ export const EGYPT_GOVERNORATES = LEGACY_EGYPT_GOVERNORATES.map((legacyGov) => {
   return {
     ...legacyGov,
     sourceId: sourceGov?.[0] || null,
-    legacyDistrictWarnings,
     latitude: sourceGov?.[3] ?? null,
     longitude: sourceGov?.[4] ?? null,
     districts,
@@ -431,33 +421,25 @@ for (const g of EGYPT_GOVERNORATES) {
 
   for (const distName of g.districts) {
     const normalizedDistName = normalizeGeoName(distName);
-    const sourceDistrict = SOURCE_DISTRICTS.find((row) =>
-      row[3] === g.sourceId && normalizeGeoName(row[1]) === normalizedDistName
+    const sourceDistricts = SOURCE_DISTRICTS.filter((row) =>
+      row[3] === g.sourceId && normalizeGeoName(getBaseDistrictName(row[1])) === normalizedDistName
     );
+    const sourceDistrict = sourceDistricts[0];
     const cityId = stableGeoId('city', g.id, distName);
     const cityObj = {
       id: cityId,
       sourceId: sourceDistrict?.[0] || undefined,
       governorateId: govId,
       name: distName,
-      displayName: g.legacyDistrictWarnings?.[distName] || (() => {
-        const sourceName = sourceDistrict?.[1] || distName;
-        const unitMatch = sourceName.match(/^(مركز|قسم)\s*(اول|أول|ثان|ثاني|ثالث)?\s*(.*)$/u);
-        if (!unitMatch) return sourceName;
-        const unitType = unitMatch[1] === 'مركز' ? 'المركز' : 'القسم';
-        const order = unitMatch[2] ? ` ${unitMatch[2].replace('اول', 'أول').replace('ثاني', 'ثان')}` : '';
-        const baseName = (unitMatch[3].trim() || sourceName).replace(/^مدينة\s*/u, '');
-        const qualifier = unitMatch[1] === 'قسم' && order ? ` (قسم ${order.trim()})` : ` (${unitType})`;
-        return `${baseName}${qualifier}`;
-      })(),
+      displayName: distName,
       latitude: sourceDistrict?.[4] ?? undefined,
       longitude: sourceDistrict?.[5] ?? undefined,
     };
     GEO_CITIES.push(cityObj);
     cityByIdMap.set(cityId, cityObj);
-    if (sourceDistrict?.[0]) {
-      cityByIdMap.set(sourceDistrict[0], cityObj);
-      sourceDistrictIdToCityId.set(sourceDistrict[0], cityId);
+    for (const sourceRow of sourceDistricts) {
+      cityByIdMap.set(sourceRow[0], cityObj);
+      sourceDistrictIdToCityId.set(sourceRow[0], cityId);
     }
 
     const seedKey = g.name + '::' + distName;
