@@ -591,3 +591,17 @@
 - أزيل fallback الصامت من `listSyncQueue` و`saveSyncQueue` و`putSyncOperation` و`deleteSyncOperation`. عندما يكون SQLite متاحًا، أخطاؤه الآن تصعد للطبقة المستدعية بدل الادعاء بالنجاح على مخزن بديل. بقي ترحيل KV القديم لمرة واحدة فقط عندما يكون outbox فارغًا بنجاح.
 - أضيفت المجموعة 8 كحارس مصدر في `server/tests/repairAuditRegressionTests.mts`؛ لم يتم تشغيلها.
 - هذا يغلق خطر ازدواج/تقادم مصدر الطابور عند فشل SQLite، لكنه لا يغلق بعد مسألة تقسيم تنظيف snapshot إلى معاملات chunks، ولا يثبت قفلًا عابرًا للـprocess، ولا الذرية بين أثر العملية التجارية وسجل المزامنة على الخادم.
+
+## ذرية استبدال طابور SQLite — تحديث 31-12-2026
+
+- تم تعديل `saveOutboxOperationsSqlite` في `src/services/sqliteRepository.ts` ليجمع حذف السجلات القديمة وكتابة السجلات المحتفظ بها داخل استدعاء واحد لـ `driver.runTransaction(steps)` بدل تقسيم عملية الاستبدال نفسها إلى معاملات منفصلة.
+- تحققنا من المصدرين الأصليين: Android `LocalSqlitePlugin.runTransaction` يبدأ معاملة SQLite واحدة ويستدعي `setTransactionSuccessful()` بعد نجاح جميع الخطوات؛ وElectron يمرر جميع الخطوات إلى `runTransaction` الخاص بمخزن SQLite المحلي. بالتالي لا يُعتمد نجاح snapshot جزئيًا عند انقطاع التطبيق بين دفعات.
+- بقي تقسيم الدفعات للعمليات الكبيرة الأخرى كما هو؛ التغيير خاص باستبدال outbox فقط. لا يزال يلزم اختبار حجم طابور كبير فعليًا على Android وWindows للتأكد من حدود جسر Capacitor/IPC والذاكرة.
+- أضيفت assertions للمجموعة 8 لتتحقق من استخدام المعاملة الواحدة وعدم استدعاء `runChunkedSteps` في حفظ outbox؛ لم يتم تشغيل الاختبار.
+- تمت مراجعة `isUsingInjectedPool` في `server/db/postgres.js` وتأكد وجود export فعلي. هذا ليس blocker import.
+
+## حد ذرية مزامنة السيرفر — ما زال مفتوحًا
+
+- `applySingleOperation` في `server/routes/sync.js` يوجّه أنواع العمليات إلى store functions متعددة، وكل store يملك معاملات PostgreSQL الخاصة به؛ وبعد عودة الأثر التجاري يتم تحديث `sync_operation_logs` في استدعاء مستقل.
+- لذلك لا يوجد حاليًا client/transaction واحد يحيط بأثر العملية وسجل المزامنة في push/send/dispatch. حجز العملية يمنع التكرار المتزامن، لكنه لا يحقق commit ذريًا ولا استردادًا تلقائيًا عند crash بعد commit التجاري وقبل إقرار سجل المزامنة.
+- لا يجوز الادعاء بإغلاق ذرية السيرفر دون إعادة تصميم واجهات كل operation handler/store لقبول transaction client موحد، أو إنشاء ledger/outbox معاملاتي يشارك نفس commit. نطاق العمليات يشمل الطلبات والفواتير والمخزون والمدفوعات والخزينة والتحويلات والمرتجعات والعهدة والاستيراد.
