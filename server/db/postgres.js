@@ -1369,6 +1369,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       "ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS payment_method VARCHAR(32) NOT NULL DEFAULT 'cash'",
+      "ALTER TABLE rep_custody_ledger ADD COLUMN IF NOT EXISTS payment_method VARCHAR(32) NOT NULL DEFAULT 'cash'",
       "ALTER TABLE expenses_incomes ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE order_advance_payments ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
       "ALTER TABLE rep_custody_operations ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(64)",
