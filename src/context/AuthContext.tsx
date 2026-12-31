@@ -1241,6 +1241,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone?: string;
     companyName?: string;
     bootstrapSecret?: string;
+    accountType?: 'general_manager';
   }): Promise<{ success: boolean; error?: string; code?: string; adminCreated?: boolean }> => {
     try {
       // Preflight read-only OS safeStorage check BEFORE mutating PostgreSQL
