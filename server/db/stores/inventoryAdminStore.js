@@ -2679,10 +2679,10 @@ async function applyRepItemTransferStatusPgTx(
       const entry =
         recList.find((x) => x.id && x.id === r.id) ||
         recList.find((x) => String(x.productId || '') === String(r.product_id || '') && (!x.unit || x.unit === r.unit));
-      const rawActual =
-        entry !== undefined && (entry.actualReceivedQty !== undefined || entry.receivedQty !== undefined)
-          ? Number(entry.actualReceivedQty ?? entry.receivedQty)
-          : sentQty;
+      if (!entry || (entry.actualReceivedQty === undefined && entry.receivedQty === undefined && entry.actualQty === undefined)) {
+        throw new AppError(400, 'يجب تسجيل الكمية المستلمة فعلياً لكل صنف قبل تأكيد الاستلام', 'RECEIVED_QTY_REQUIRED');
+      }
+      const rawActual = Number(entry.actualReceivedQty ?? entry.receivedQty ?? entry.actualQty);
       if (!Number.isFinite(rawActual) || rawActual < 0 || rawActual > sentQty + 0.0001) {
         throw new AppError(
           400,
@@ -3113,10 +3113,10 @@ function applyRepItemTransferStatusJsonTx(
       const entry =
         recList.find((x) => x.id && x.id === it.id) ||
         recList.find((x) => String(x.productId || '') === String(it.productId || '') && (!x.unit || x.unit === it.unit));
-      const rawActual =
-        entry !== undefined && (entry.actualReceivedQty !== undefined || entry.receivedQty !== undefined)
-          ? Number(entry.actualReceivedQty ?? entry.receivedQty)
-          : sentQty;
+      if (!entry || (entry.actualReceivedQty === undefined && entry.receivedQty === undefined && entry.actualQty === undefined)) {
+        throw new AppError(400, 'يجب تسجيل الكمية المستلمة فعلياً لكل صنف قبل تأكيد الاستلام', 'RECEIVED_QTY_REQUIRED');
+      }
+      const rawActual = Number(entry.actualReceivedQty ?? entry.receivedQty ?? entry.actualQty);
       if (!Number.isFinite(rawActual) || rawActual < 0 || rawActual > sentQty + 0.0001) {
         throw new AppError(
           400,
