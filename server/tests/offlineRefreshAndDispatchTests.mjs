@@ -159,6 +159,11 @@ await test('Offline retry backoff is honored for pending/local operations', asyn
   assert.ok(syncEngine.includes("if (item.status === 'pending' || item.status === 'local') {"));
   assert.ok(syncEngine.includes("if (forceAll) return true;\n            return !item.nextRetryAt || nowMs >= item.nextRetryAt;"));
   assert.ok(syncEngine.includes("const lockKey = String(params.userId);"));
+  assert.ok(syncEngine.includes("const accountSyncLocks = new Map<string, Promise<any>>();"));
+  assert.ok(syncEngine.includes("const existing = accountSyncLocks.get(String(params.userId));"));
+  assert.ok(syncEngine.includes("accountSyncLocks.set(String(params.userId), job);"));
+  assert.ok(!syncEngine.includes("availabilitySyncLocks"));
+  assert.ok(!syncEngine.includes("activeLocks"));
   assert.ok(syncEngine.includes("One sync cycle per account at a time"));
 });
 
