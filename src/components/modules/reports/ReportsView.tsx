@@ -838,7 +838,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     for (const sec of secsToExport) {
       rows.push([`=== ${t(sec.title)} (${sec.rows.length}) ===`]);
       if (sec.isInvoiceLayout) {
-        rows.push(['', '', '', t('اجمالى', 'Total'), t('مدفوع', 'Paid'), t('آجل', 'Credit')]);
+        rows.push(['', '', '', '', '', t('اجمالى', 'Total'), t('مدفوع', 'Paid'), t('آجل', 'Credit')]);
       }
       for (const r of sec.rows) {
         const baseRow: Array<string | number> = [
