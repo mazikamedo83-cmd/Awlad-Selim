@@ -1691,10 +1691,10 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
       // Independent receipt against the customer's overall balance; invoices remain unchanged.
       const desc = `تحصيل (${methodLabel}) من العميل: ${cust.name}${nextCustBalance < 0 ? ' (رصيد دائن / مقدم)' : ''}`;
       await client.query(
-        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
-         VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, $8, 'customer', $9, $10, 'customer_receipt', $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+        `INSERT INTO financial_transactions (id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after, category, payment_method, related_entity_type, related_entity_id, related_entity_name, related_doc_type, related_doc_id, related_doc_number, description, notes, created_by_user_id, created_by, actor_identity_id, actor_employee_id, acting_role, created_at)
+         VALUES ($1, $2, $3, 'customer_payment', $4, $5, $6, $7, $8, $9, 'customer', $10, $11, 'customer_receipt', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
         [baseTxId, baseTxNumber, txDate, payAmount, cb.id, cb.name, nextCbBalance,
-          `تحصيل من عميل (${methodLabel})`, cust.id, cust.name, baseTxId, baseTxNumber,
+          `تحصيل من عميل (${methodLabel})`, cleanMethod, cust.id, cust.name, baseTxId, baseTxNumber,
           desc, notes || '', actor.id, actor.fullName, actorCtx.actorIdentityId || null,
           actorCtx.actorEmployeeId || null, actorCtx.actingRole || actor.role || null, now]
       );
