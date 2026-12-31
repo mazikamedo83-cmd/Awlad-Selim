@@ -728,3 +728,4 @@
 - عندما لا يكون SQLite متاحًا، `getKV` يقرأ Electron KV قبل IndexedDB. كانت `setKV` و`removeKV` تبتلع أخطاء Electron أو تتجاهل `ok:false`، وقد تنجح نسخة IndexedDB بينما تظل القراءة اللاحقة ترى قيمة Electron قديمة.
 - أصبحت أخطاء كتابة/حذف Electron، وكذلك نتيجة `ok:false`، تصعد للمستدعي عندما لا يتوفر SQLite. إذا كان SQLite متاحًا يظل Electron نسخة legacy mirror best-effort ولا يحل محل المصدر الأساسي.
 - أضيف source regression guard رقم 17. لم يتم تشغيله.
+- تحسين إضافي: marker يحمل `cachedAt` للنسخة المستهدفة ويُكتب قبل snapshot. لا يعيد `getSnapshot` تطبيع أي نسخة إلا إذا تطابق marker مع `snapshot.cachedAt`؛ بذلك لا يؤدي انقطاع بين كتابة marker وكتابة snapshot إلى إعادة تطبيق النسخة القديمة خطأً. تم تحديث source guard رقم 16، دون تشغيله.
