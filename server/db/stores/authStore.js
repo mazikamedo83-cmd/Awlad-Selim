@@ -607,6 +607,18 @@ export async function bootstrapAdmin(
             now,
           });
 
+          currentStage = 'pg_audit_bootstrap';
+          await recordAuditLog({
+            userId: adminId,
+            userName: cleanName,
+            action: 'تهيئة حساب المدير العام لأول مرة',
+            module: 'المصادقة',
+            recordId: adminId,
+            ipAddress: meta.ipAddress,
+            deviceInfo: meta.deviceInfo,
+            client,
+          });
+
           currentStage = 'pg_select_created_admin';
           const uRes = await client.query('SELECT * FROM users WHERE id = $1', [adminId]);
           return mapPgUserRow(uRes.rows[0]);
@@ -667,23 +679,6 @@ export async function bootstrapAdmin(
           stack: err?.stack,
         });
         throw err;
-      }
-
-      try {
-        await recordAuditLog({
-          userId: created.id,
-          userName: created.fullName,
-          action: 'تهيئة حساب المدير العام لأول مرة',
-          module: 'المصادقة',
-          recordId: created.id,
-          ipAddress: meta.ipAddress,
-          deviceInfo: meta.deviceInfo,
-        });
-      } catch (auditErr) {
-        logBootstrapEvent('warn', 'bootstrap_admin_audit_log_warning', {
-          adminId: created.id,
-          message: sanitizePgErrorMessage(auditErr?.message || ''),
-        });
       }
 
       logBootstrapEvent('info', 'bootstrap_admin_succeeded', {
