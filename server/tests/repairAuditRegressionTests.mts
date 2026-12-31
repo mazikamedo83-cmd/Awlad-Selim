@@ -989,7 +989,16 @@ async function runTests() {
       assert.ok(!/<iframe\\b/i.test(storefront));
       console.log('  [PASS] 47. Storefront preview remains isolated from executable iframe content and real customer sessions (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (47 groups; execution pending)!');
+    // 48. Privileged smart-setup renderer cannot navigate away or open child windows.
+    {
+      const setupWindow = fs.readFileSync(path.join(projectRoot, 'electron', 'smartSetup', 'setupWindow.cjs'), 'utf8');
+      assert.ok(setupWindow.includes("setWindowOpenHandler(() => ({ action: 'deny' }))"));
+      assert.ok(setupWindow.includes("candidate.protocol !== 'file:'"));
+      assert.ok(setupWindow.includes("candidate.pathname !== expected.pathname"));
+      assert.ok(setupWindow.includes("event.preventDefault()"));
+      console.log('  [PASS] 48. Smart setup navigation and popup surface is restricted to its packaged local document (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (48 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
