@@ -30,14 +30,8 @@
     CreateShortCut "$SMPROGRAMS\تجارتي ستور.lnk" "$INSTDIR\TEJARTY STORE.exe"
   tejarty_shortcuts_done:
 
-  ; Preserve the existing per-user offline cache and backup locations.
-  CreateDirectory "$APPDATA\TEJARTY STORE"
-  CreateDirectory "$APPDATA\TEJARTY STORE\config"
-  CreateDirectory "$APPDATA\TEJARTY STORE\secrets"
-  CreateDirectory "$APPDATA\TEJARTY STORE\logs"
-  CreateDirectory "$APPDATA\TEJARTY STORE\cache"
-  CreateDirectory "$APPDATA\TEJARTY STORE\backups"
-  CreateDirectory "$APPDATA\TEJARTY STORE\bin"
+  ; Electron creates its own localized per-user data/cache directories on first launch.
+  ; Avoid creating shared $APPDATA folders from this per-machine installer.
 
   ; This cloud-client installer does not execute shell commands or modify
   ; scheduled tasks / firewall rules. Legacy local-server cleanup is handled
