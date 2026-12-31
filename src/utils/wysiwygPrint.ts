@@ -310,8 +310,12 @@ function buildPageSizeCss(
       : format === 'thermal58'
       ? `${paperMm}mm auto`
       : 'A4';
+  // Thermal media uses a zero-margin physical page. The printable inset is represented
+  // exactly once by the centered fixed-width sheet (e.g. 72mm on an 80mm roll).
+  // Keeping horizontal offsets out of @page avoids Chromium/Windows driver margin-box
+  // interactions that can shift or clip the receipt at the paper edges.
   const pageMargin = isThermal
-    ? `0mm ${sideMarginMm}mm`
+    ? '0mm'
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const sheetWidth = isThermal ? `${sheetMm}mm` : '100%';
   const sheetPadding = isThermal
