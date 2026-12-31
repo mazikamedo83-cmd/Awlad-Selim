@@ -773,11 +773,39 @@ export function resolveEffectiveCopyPrintSettings(
   role: 'customer' | 'rep',
   settings?: Partial<SystemSettings> | null
 ): InvoiceCopyPrintSettings {
-  const central = settings?.extraSettings?.dualInvoicePrintSettings?.[role];
-  if (central && typeof central === 'object') {
-    return normalizeCopyPrintSettings(central, role);
-  }
-  return loadCopyPrintSettings(role);
+  const allCopies = settings?.extraSettings?.dualInvoicePrintSettings;
+  const roleSpecific = allCopies?.[role];
+  // The Settings & Backup designer is the single visual source of truth.
+  // Keep only role-specific table geometry; shared visual controls and designer
+  // elements always come from the same central preview configuration.
+  const sharedSource = allCopies?.customer || allCopies?.rep;
+  const roleLayout = roleSpecific && typeof roleSpecific === 'object'
+    ? normalizeCopyPrintSettings(roleSpecific, role)
+    : loadCopyPrintSettings(role);
+  if (!sharedSource || typeof sharedSource !== 'object') return roleLayout;
+  const sharedLayout = normalizeCopyPrintSettings(sharedSource, allCopies?.customer ? 'customer' : 'rep');
+  return {
+    ...roleLayout,
+    marginTopMm: sharedLayout.marginTopMm,
+    marginBottomMm: sharedLayout.marginBottomMm,
+    marginRightMm: sharedLayout.marginRightMm,
+    marginLeftMm: sharedLayout.marginLeftMm,
+    fontSizePx: sharedLayout.fontSizePx,
+    headerFontSizePx: sharedLayout.headerFontSizePx,
+    metaFontSizePx: sharedLayout.metaFontSizePx,
+    totalsFontSizePx: sharedLayout.totalsFontSizePx,
+    lineHeight: sharedLayout.lineHeight,
+    rowHeightPx: sharedLayout.rowHeightPx,
+    columnGapPx: sharedLayout.columnGapPx,
+    spacingPx: sharedLayout.spacingPx,
+    tableToTotalsSpacingPx: sharedLayout.tableToTotalsSpacingPx,
+    logoSizePx: sharedLayout.logoSizePx,
+    textAlign: sharedLayout.textAlign,
+    numberAlign: sharedLayout.numberAlign,
+    wrapText: sharedLayout.wrapText,
+    hiddenFields: sharedLayout.hiddenFields,
+    customElements: sharedLayout.customElements,
+  };
 }
 
 export interface DualInvoiceBuildContext {
