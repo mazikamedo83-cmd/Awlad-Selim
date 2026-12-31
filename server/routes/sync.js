@@ -1808,6 +1808,16 @@ router.post(
             conflictReason: err.message,
             serverSnapshot: err.details?.serverSnapshot || {},
           });
+          await recordSyncOpLog({
+            operationId: op.operationId,
+            userId: user.id,
+            deviceId: op.deviceId || req.auth.deviceId,
+            operationType: op.operationType,
+            entityType: op.entityType || 'unknown',
+            entityId: op.entityId || null,
+            status: 'needs_review',
+            responseJson: { conflictId: conflict.id },
+          });
           results.push({
             operationId: op.operationId,
             status: 'needs_review',
@@ -2293,6 +2303,16 @@ router.post(
             user,
             conflictReason: err.message,
             serverSnapshot: err.details?.serverSnapshot || {},
+          });
+          await recordSyncOpLog({
+            operationId: op.operationId,
+            userId: user.id,
+            deviceId: op.deviceId || req.auth.deviceId,
+            operationType: op.operationType,
+            entityType: op.entityType || 'unknown',
+            entityId: op.entityId || null,
+            status: 'needs_review',
+            responseJson: { conflictId: conflict.id },
           });
           results.push({
             operationId: op.operationId,
