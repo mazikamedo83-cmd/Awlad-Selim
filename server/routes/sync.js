@@ -276,11 +276,23 @@ async function markSyncOperationFailed(userId, operationId, errorMessage) {
     outcome: 'unknown',
   };
   if (await isPgMode()) {
-    await getPool().query(
+    const pool = getPool();
+    const updated = await pool.query(
       `UPDATE sync_operation_logs SET status = 'needs_review', response_json = $3
        WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'`,
       [userId, operationId, JSON.stringify(responseJson)]
     );
+    if (updated.rowCount === 0) {
+      await pool.query(
+        `INSERT INTO sync_operation_logs
+         (id, operation_id, user_id, operation_type, entity_type, status, response_json, created_at)
+         VALUES ($1,$2,$3,'unknown','unknown','needs_review',$4,NOW())
+         ON CONFLICT (user_id, operation_id) DO UPDATE
+         SET status = 'needs_review', response_json = EXCLUDED.response_json, created_at = NOW()
+         WHERE sync_operation_logs.status IN ('failed','needs_review','processing')`,
+        [generateServerId('SYNL'), operationId, userId, JSON.stringify(responseJson)]
+      );
+    }
     return;
   }
   await withJsonTransaction((db) => {
@@ -1831,11 +1843,12 @@ router.post(
         results.push({ operationId: op.operationId, status: 'synced', result });
       } catch (err) {
         if (err?.pgTransactionRolledBack) businessEffectApplied = false;
+        if (err?.pgTransactionOutcomeUnknown) { try { await markSyncOperationFailed(user.id, op.operationId, err?.message); } catch { /* retry remains idempotent if the database is unavailable */ } }
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_push_connection_error');
           throw createDatabaseUnavailableError('sync_push_connection_error');
         }
-        if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !isConflictError(err)) {
+        if (!err?.pgTransactionRolledBack && !businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !isConflictError(err)) {
           await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
