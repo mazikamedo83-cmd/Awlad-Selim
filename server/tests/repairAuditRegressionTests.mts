@@ -791,7 +791,20 @@ async function runTests() {
       assert.ok(remove.includes('Local offline storage delete failed'));
       console.log('  [PASS] 31. Fallback deletes cannot silently leave stale IndexedDB values (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (31 groups; execution pending)!');
+    // 32. IndexedDB remains authoritative when open; failed primary reads/writes must not fall through to stale localStorage.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const get = localDb.slice(localDb.indexOf('async function idbGet'), localDb.indexOf('async function idbSet'));
+      const set = localDb.slice(localDb.indexOf('async function idbSet'), localDb.indexOf('async function idbRemove'));
+      assert.ok(get.includes("req.onerror = () => reject"));
+      assert.ok(get.includes("tx.onabort = () => reject"));
+      assert.ok(!get.includes("resolve(lsGet"));
+      assert.ok(set.includes("tx.onerror = () => reject"));
+      assert.ok(set.includes("tx.onabort = () => reject"));
+      assert.ok(!set.includes("lsSet"));
+      console.log('  [PASS] 32. IndexedDB primary failures cannot silently expose stale localStorage values (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (32 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
