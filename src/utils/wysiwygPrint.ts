@@ -147,7 +147,7 @@ export async function resolveImageToDataUrl(
       });
       if (res.ok) {
         const blob = await res.blob();
-        if (blob.size > 0 && blob.size <= 5 * 1024 * 1024 && /^image\\//i.test(blob.type)) {
+        if (blob.size > 0 && blob.size <= 5 * 1024 * 1024 && /^image\//i.test(blob.type)) {
           const dataUrl = await blobToDataUrl(blob);
           if (dataUrl.startsWith('data:image/')) {
             imageDataUrlCache.set(absolute, dataUrl);
@@ -187,7 +187,7 @@ export async function inlineHtmlImages(html: string): Promise<string> {
       const resolved = await resolveImageToDataUrl(decoded);
       if (resolved && resolved !== decoded) {
         replacements.set(raw, resolved);
-      } else if (/^https?:\\/\\//i.test(decoded)) {
+      } else if (/^https?:\/\//i.test(decoded)) {
         // An image host without CORS cannot be safely drawn into an exportable
         // canvas. Replace only that image with a transparent pixel rather than
         // allowing the entire invoice export to fail with a tainted canvas.
