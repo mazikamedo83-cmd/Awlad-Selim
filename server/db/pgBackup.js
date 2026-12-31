@@ -187,7 +187,19 @@ export async function createPostgreSqlBackup({
   let snapshotTransactionStarted = false;
   try {
     if (ownsBackupClient) {
-      await backupClient.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      try {
+        await backupClient.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      } catch (beginError) {
+        const message = String(beginError?.message || beginError || '');
+        const unsupportedByAdapter =
+          beginError?.code === '42601' ||
+          /💔|not supported|syntax error|unexpected token/i.test(message);
+        if (!unsupportedByAdapter) throw beginError;
+        // Lightweight SQL adapters (for example pg-mem) may not parse
+        // transaction modes. Keep their backup path transactional; real
+        // PostgreSQL always uses the stronger repeatable-read mode above.
+        await backupClient.query('BEGIN');
+      }
       snapshotTransactionStarted = true;
     }
   const { tableOrder, sequences } = await inspectPgTableSnapshotOrder(backupClient, schema);
