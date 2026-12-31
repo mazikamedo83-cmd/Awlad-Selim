@@ -178,7 +178,7 @@ export async function initializeServerRuntime() {
   if (!isPackagedElectron && initUser && initPass) {
     try {
       const status = await getAuthStatus();
-      if (status.needsAdminSetup) {
+      if (!status.serverAdminInitialized) {
         await bootstrapAdmin({
           fullName: process.env.ADMIN_INITIAL_FULL_NAME || 'المدير العام',
           username: initUser,
