@@ -42,7 +42,7 @@ const {
   finalizeInstallation,
 } = require('../../electron/smartSetup/networkService.cjs');
 const { runSmartSetupOrchestration } = require('../../electron/smartSetup/orchestrator.cjs');
-const { resolveWindowsPackagedStartupPlan, hasExplicitPgCredentials } = require('../../electron/dataBootstrap.cjs');
+const { resolveWindowsPackagedStartupPlan, getPackagedWindowsRemoteServerUrl, hasExplicitPgCredentials } = require('../../electron/dataBootstrap.cjs');
 const {
   initializeSchema,
   getPostgresConfig,
@@ -545,6 +545,27 @@ try {
   });
   assert.equal(cloudClientPlan.action, 'remote_client');
   assert.equal(cloudClientPlan.remoteServerUrl, 'https://tejarty-store.dockhosting.cloud');
+
+  // Packaged cloud clients must ignore legacy installer setup arguments and route to DockHosting.
+  assert.equal(
+    getPackagedWindowsRemoteServerUrl({ isPackaged: true, platform: 'win32', env: {} }),
+    'https://tejarty-store.dockhosting.cloud'
+  );
+  assert.equal(
+    getPackagedWindowsRemoteServerUrl({ isPackaged: true, platform: 'win32', env: { TEJARTY_WINDOWS_MODE: 'local_server' } }),
+    'https://tejarty-store.dockhosting.cloud',
+    'Local mode alone is insufficient to override the cloud client'
+  );
+  assert.equal(
+    getPackagedWindowsRemoteServerUrl({ isPackaged: true, platform: 'win32', env: { TEJARTY_WINDOWS_MODE: 'local_server', TEJARTY_ALLOW_LOCAL_SERVER: 'true' } }),
+    '',
+    'Local server requires explicit dual opt-in'
+  );
+  assert.equal(
+    getPackagedWindowsRemoteServerUrl({ isPackaged: false, platform: 'win32', env: {} }),
+    '',
+    'Development mode must retain existing startup behavior'
+  );
 
   // 8. All 6 Windows startup scenarios (Admin/Standard User, Service Up/Down/DB Down, Fresh Install)
   assert.equal(
@@ -1152,6 +1173,7 @@ try {
   assert.ok(mainSrc.includes('hasExternalProcessPgEnv'), 'electron/main.cjs must capture external PG env before loading runtime.env');
   assert.ok(mainSrc.includes('promptPostgresRecoveryDialog'), 'electron/main.cjs must offer interactive Smart Setup / Retry recovery on PG failures');
   assert.ok(mainSrc.includes('TEJARTY_ALLOW_LOCAL_SERVER'), 'Packaged Windows must require explicit opt-in before local-server mode can override DockHosting');
+  assert.ok(mainSrc.includes('getPackagedWindowsRemoteServerUrl'), 'Packaged cloud-client routing must happen before legacy --smart-setup argument handling');
   assert.ok(mainSrc.includes('https://tejarty-store.dockhosting.cloud'), 'Packaged Windows cloud-client default must target the configured DockHosting API');
   const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
   assert.ok(serviceHostSrc.includes('ensureLocalPostgresRunning'), 'electron/serviceHost.cjs must attempt starting local PG Windows service before timing out');
