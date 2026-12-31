@@ -395,7 +395,7 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
       const existing = merged.get(item.operationId);
       const existingUpdatedAt = String(existing?.updatedAt || existing?.createdAt || '');
       const incomingUpdatedAt = String(item.updatedAt || item.createdAt || '');
-      if (!existing || incomingUpdatedAt >= existingUpdatedAt) {
+      if (!existing || incomingUpdatedAt > existingUpdatedAt) {
         merged.set(item.operationId, item);
       }
     }
@@ -424,7 +424,12 @@ export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
     const current = await listSyncQueue(item.userId);
     const idx = current.findIndex((q) => q.operationId === item.operationId);
     if (idx >= 0) {
-      current[idx] = item;
+      const existing = current[idx];
+      const existingUpdatedAt = String(existing.updatedAt || existing.createdAt || '');
+      const incomingUpdatedAt = String(item.updatedAt || item.createdAt || '');
+      if (incomingUpdatedAt > existingUpdatedAt) {
+        current[idx] = item;
+      }
     } else {
       current.push(item);
     }
