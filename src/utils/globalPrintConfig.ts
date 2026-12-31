@@ -197,6 +197,8 @@ function resolveLayoutForRole(
       textAlign: sharedLayout.textAlign,
       numberAlign: sharedLayout.numberAlign,
       wrapText: sharedLayout.wrapText,
+      hiddenFields: sharedLayout.hiddenFields,
+      customElements: sharedLayout.customElements,
     };
   };
   if (central && typeof central === 'object') {
