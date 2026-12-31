@@ -675,7 +675,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                   </button>
                 )}
 
-                {canManageSales && ['pending', 'under_review'].includes(ord.status) && !ord.invoiceId && (
+                {canManageSales && ['pending', 'under_review', 'approved'].includes(ord.status) && !ord.invoiceId && (
                   <>
                     <button
                       type="button"
@@ -689,7 +689,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                       }}
                       className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
                     >
-                      {t('اعتماد وإصدار الفاتورة تلقائيًا', 'Approve & Create Invoice')}
+                      {t(ord.status === 'approved' ? 'إعادة محاولة إصدار الفاتورة' : 'اعتماد وإصدار الفاتورة تلقائيًا', ord.status === 'approved' ? 'Retry Invoice Creation' : 'Approve & Create Invoice')}
                     </button>
                     <button
                       type="button"
