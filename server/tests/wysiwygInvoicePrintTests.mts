@@ -321,6 +321,8 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
 await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS raster job before PDF fallback', () => {
   const printSrc = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(printSrc.includes('buildEscPosRasterFromJpeg'), 'Thermal USB path must encode the invoice as ESC/POS raster');
+  const electronSrc = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
+  assert.ok(electronSrc.includes('isXpQ808k'), 'Windows printer discovery must recognize XP-Q808K model names');
   assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
   assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
   assert.ok(printSrc.includes('selectedPrinter.isXprinter && selectedPrinter.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
