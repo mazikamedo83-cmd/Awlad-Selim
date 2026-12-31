@@ -3328,6 +3328,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
       totals: {
         count: rows.length,
         quantity: qtySum,
+        returnedQuantity: round3(rows.reduce((s, r) => s + Number(r.returnedQuantity || 0), 0)),
+        netQuantity: round3(rows.reduce((s, r) => s + Number(r.netQuantity || 0), 0)),
         priceOrTotal: priceSum,
         valueOrPaid: valueSum,
         remaining: remainingSum,
