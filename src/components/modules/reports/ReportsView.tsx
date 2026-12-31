@@ -184,6 +184,7 @@ function getReportProfitMarginPercent(row: { docType: string; productId?: string
   return Math.round((Number(row.profit || 0) / netSales) * 10000) / 100;
 }
 
+function formatReportMovementType(docType: string, t: (ar: string, en?: string) => string): string {
   const labels: Record<string, [string, string]> = {
     sales_invoice: ['فاتورة بيع', 'Sales Invoice'],
     purchase_invoice: ['فاتورة شراء', 'Purchase Invoice'],
