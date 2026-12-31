@@ -1834,6 +1834,15 @@ router.post(
             error: err.message,
           });
         } else {
+          if (businessEffectApplied) {
+            results.push({
+              operationId: op.operationId,
+              status: 'needs_review',
+              code: 'SYNC_RESULT_UNCONFIRMED',
+              error: 'تم تنفيذ أثر العملية، لكن تعذر تأكيد سجل المزامنة؛ لا تعاود إرسالها قبل مراجعة حالة العملية على السيرفر',
+            });
+            continue;
+          }
           const classified = classifyAndLogSyncError({
             err,
             route: 'POST /api/sync/push',
@@ -2330,6 +2339,15 @@ router.post(
             error: err.message,
           });
         } else {
+          if (businessEffectApplied) {
+            results.push({
+              operationId: op.operationId,
+              status: 'needs_review',
+              code: 'SYNC_RESULT_UNCONFIRMED',
+              error: 'تم تنفيذ أثر العملية، لكن تعذر تأكيد سجل المزامنة؛ لا تعاود إرسالها قبل مراجعة حالة العملية على السيرفر',
+            });
+            continue;
+          }
           const classified = classifyAndLogSyncError({
             err,
             route: 'POST /api/sync/send',
