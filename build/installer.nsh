@@ -39,19 +39,9 @@
   CreateDirectory "$APPDATA\TEJARTY STORE\backups"
   CreateDirectory "$APPDATA\TEJARTY STORE\bin"
 
-  ; Migration from older local-server installers:
-  ; stop and remove ONLY this application's scheduled tasks and firewall rule.
-  ; Never uninstall PostgreSQL or delete its data/database directories.
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "TEJARTY_STORE_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "TEJARTY_STORE_Central_Server" /F'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
-  Pop $0
+  ; This cloud-client installer does not execute shell commands or modify
+  ; scheduled tasks / firewall rules. Legacy local-server cleanup is handled
+  ; separately so installation remains least-privilege and predictable.
 
   ; Do not launch --smart-setup: the installed Windows app connects as a cloud client.
 !macroend
@@ -64,17 +54,8 @@
   Delete "$SMPROGRAMS\تجارتي ستور.lnk"
   Delete "$SMPROGRAMS\TEJARTY STORE.lnk"
 
-  ; Clean up only legacy TEJARTY-owned local-server tasks/rule.
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "TEJARTY_STORE_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "TEJARTY_STORE_Central_Server" /F'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /End /TN "AWLAD_SELIM_Central_Server"'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /TN "AWLAD_SELIM_Central_Server" /F'
-  Pop $0
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="TEJARTY STORE Central Server (TCP 3000)"'
-  Pop $0
+  ; Uninstall removes application shortcuts only. It does not execute
+  ; administrative shell commands or modify unrelated Windows configuration.
 
   ; Shared config, secrets, offline cache, backups, and PostgreSQL data are intentionally preserved.
 !macroend
