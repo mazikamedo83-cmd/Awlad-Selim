@@ -116,9 +116,15 @@ function lsGet<T>(fullKey: string): T | null {
 
 function lsSet(fullKey: string, value: any): void {
   try {
-    localStorage.setItem(`${LS_FALLBACK_PREFIX}${fullKey}`, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors
+    const serialized = JSON.stringify(value === undefined ? null : value);
+    if (typeof serialized !== 'string') {
+      throw new Error('Local storage value could not be serialized');
+    }
+    localStorage.setItem(`${LS_FALLBACK_PREFIX}${fullKey}`, serialized);
+  } catch (error) {
+    // A fallback write is still a persistence operation; never acknowledge it
+    // when quota, browser policy, or serialization prevented the data from landing.
+    throw new Error('Local offline storage write failed', { cause: error });
   }
 }
 
