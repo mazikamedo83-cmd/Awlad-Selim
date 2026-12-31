@@ -790,7 +790,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       };
       // A dispatch operation's claim, all nested store transactions, and its
       // sync ledger result commit or roll back together on PostgreSQL.
-      const outcome = await (await isPgMode()) ? withTransaction(executeOperation) : executeOperation();
+      const outcome = await ((await isPgMode()) ? withTransaction(executeOperation) : executeOperation());
       const { claim, result } = outcome;
       if (claim.state === 'deduplicated') {
         const prevRes = claim.record?.response_json || claim.record?.responseJson || {};
@@ -819,6 +819,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         result,
       });
     } catch (err) {
+      if (err?.pgTransactionRolledBack) businessEffectApplied = false;
       if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
         markPgUnavailable('dispatch_batch_op_connection_error');
         throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
