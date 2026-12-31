@@ -722,3 +722,9 @@
 - إذا لم يكن SQLite متاحًا، يظل marker محفوظًا ولا يُمحى خطأً. إعادة المحاولة تعتمد على استدعاء `getSnapshot` بعد تهيئة المحرك.
 - أضيف source regression guard رقم 16. لم يتم تشغيله.
 - لا يزال التطبيع متعدد chunks غير ذري بالكامل؛ آلية marker تتيح استكماله بإعادة تشغيل snapshot كامل، ولا تحول chunks إلى معاملة واحدة.
+
+## أخطاء تخزين Electron KV عند غياب SQLite — 31-12-2026
+
+- عندما لا يكون SQLite متاحًا، `getKV` يقرأ Electron KV قبل IndexedDB. كانت `setKV` و`removeKV` تبتلع أخطاء Electron أو تتجاهل `ok:false`، وقد تنجح نسخة IndexedDB بينما تظل القراءة اللاحقة ترى قيمة Electron قديمة.
+- أصبحت أخطاء كتابة/حذف Electron، وكذلك نتيجة `ok:false`، تصعد للمستدعي عندما لا يتوفر SQLite. إذا كان SQLite متاحًا يظل Electron نسخة legacy mirror best-effort ولا يحل محل المصدر الأساسي.
+- أضيف source regression guard رقم 17. لم يتم تشغيله.
