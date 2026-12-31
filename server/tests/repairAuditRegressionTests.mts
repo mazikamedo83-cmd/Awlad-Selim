@@ -579,7 +579,13 @@ async function runTests() {
       assert.equal((upsert.match(/item\.updatedAt \|\| nowIso\(\)/g) || []).length, 1);
       console.log('  [PASS] 12. Outbox conditional update compares against the exact persisted timestamp (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (12 groups; execution pending)!');
+    // 13. Outbox reads have deterministic tie-breaking for operations created in the same millisecond.
+    {
+      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      assert.ok(sqliteRepo.includes('ORDER BY created_at ASC, operation_id ASC'));
+      console.log('  [PASS] 13. Outbox reads use deterministic ordering when creation timestamps tie (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (13 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
