@@ -385,7 +385,8 @@ public class LocalSqlitePlugin extends Plugin {
             cv.put("key", key);
             cv.put("value_json", valueJson);
             cv.put("updated_at", nowIso());
-            db.insertWithOnConflict("kv_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            long rowId = db.insertWithOnConflict("kv_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            if (rowId == -1L) throw new SQLiteException("SQLite did not persist the KV value");
             JSObject ret = new JSObject();
             ret.put("ok", true);
             call.resolve(ret);
@@ -419,7 +420,8 @@ public class LocalSqlitePlugin extends Plugin {
             cv.put("media_key", mediaKey);
             cv.put("data_url", dataUrl);
             cv.put("updated_at", nowIso());
-            db.insertWithOnConflict("media_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            long rowId = db.insertWithOnConflict("media_store", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            if (rowId == -1L) throw new SQLiteException("SQLite did not persist the media value");
             JSObject ret = new JSObject();
             ret.put("ok", true);
             call.resolve(ret);
