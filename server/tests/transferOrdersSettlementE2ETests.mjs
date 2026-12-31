@@ -325,7 +325,7 @@ async function runSuite(label, isPg) {
       const receiveRes = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferOrder.id}/status`, {
         token: repToken,
         headers: { 'Idempotency-Key': `E2E-RCV-${label.replace(/\W+/g, '')}-01` },
-        body: { status: 'received' },
+        body: { status: 'received', receivedItems: [{ productId: prod1.id, unit: 'قطعة', actualReceivedQty: 20 }] },
       });
       assert.equal(receiveRes.status, 200, `receive failed: ${JSON.stringify(receiveRes.json)}`);
 
