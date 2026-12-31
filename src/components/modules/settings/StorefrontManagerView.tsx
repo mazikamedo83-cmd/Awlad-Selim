@@ -1877,15 +1877,15 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
                   categories={categories}
                   currency={t(settings.currency || 'ج.م')}
                   allowPriceView={true}
-                  favoriteIds={[]}
-                  cartItems={[]}
-                  selectedUnitsByProd={{}}
-                  onSelectUnit={() => {}}
-                  onAddToCart={() => {}}
-                  onUpdateCartItemQty={() => {}}
-                  onToggleFavorite={() => {}}
-                  onNavigateTab={() => {}}
-                  onOpenCategory={() => {}}
+                  favoriteIds={previewFavorites}
+                  cartItems={previewCart}
+                  selectedUnitsByProd={previewSelectedUnits}
+                  onSelectUnit={handlePreviewSelectUnit}
+                  onAddToCart={(product, unitName, qty) => handlePreviewAddToCart(product, unitName, qty)}
+                  onUpdateCartItemQty={handlePreviewCartQty}
+                  onToggleFavorite={handlePreviewFavorite}
+                  onNavigateTab={setPreviewActiveTab}
+                  onOpenCategory={() => setPreviewActiveTab('categories')}
                 />
               </div>
             </div>
