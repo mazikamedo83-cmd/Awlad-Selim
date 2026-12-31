@@ -933,3 +933,13 @@
 - Implementation commit: `7aab8ad2d33729e72c7e9cf2d80381e77195d358`.
 - Source guard commit: `7d171ecefe02f661457776c9c8a6c60c8a1c3865`.
 - لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
+
+
+## إصلاح 40 — توحيد ترتيب FIFO عند تساوي وقت إنشاء العملية
+
+- ترتيب outbox في SQLite كان يستخدم `created_at ASC, operation_id ASC`، بينما مسار KV القديم كان يرتب حسب `createdAt` فقط.
+- عند تساوي timestamp لعمليتين، كان ترتيب المسار القديم قد يختلف عن SQLite. أضفنا `operationId` كفاصل تعادل في قراءتي قائمة الانتظار من KV، ليطابق ترتيب SQLite ويكون ثابتًا عبر المحولات.
+- حارس المصدر رقم 38 في `server/tests/repairAuditRegressionTests.mts`.
+- Implementation commit: `cc3b769484a66c7943fa7f85d2b3cf6505af17f1`.
+- Source guard commit: `20187b906714888b2d1b8cff38b3688c8fe40cf8`.
+- لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
