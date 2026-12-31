@@ -748,8 +748,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   );
 
   const handleExportExcel = async () => {
-    const sourceReport =
-          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -771,7 +770,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
-                  });
+    });
     const secsToExport = sourceReport ? sourceReport.sections : processedSections;
     const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
 
@@ -870,8 +869,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   };
 
   const handleExportPdf = async () => {
-    const sourceReport =
-          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -1003,8 +1001,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   };
 
   const handleOpenThermalOrA4Print = async () => {
-    const sourceReport =
-          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
