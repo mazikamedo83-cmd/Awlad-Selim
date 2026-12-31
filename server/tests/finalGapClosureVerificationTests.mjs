@@ -760,6 +760,9 @@ async function runMode(mode) {
     ADMIN
   );
   const invFromOrd = conv.invoice || conv;
+  assert.ok(Array.isArray(invFromOrd.items) && invFromOrd.items.length > 0, 'Converted customer-order invoice must retain item rows');
+  assert.equal(invFromOrd.items.length, ord.items.length, 'Converted invoice must retain every customer-order item');
+  assert.equal(invFromOrd.items[0].productName, ord.items[0].productName, 'Converted invoice must retain the original product name');
   const stockAfterConvert = await getProductStock(mode, 'wh-main');
   const orderAfterConvert = await getOrderById(ord.id, { user: ADMIN });
   const trOrderLedger = await getTransferOrderLedger(trOrder.id, ADMIN);
