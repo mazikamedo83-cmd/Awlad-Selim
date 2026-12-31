@@ -158,6 +158,8 @@ await test('Offline retry backoff is honored for pending/local operations', asyn
   const syncEngine = fs.readFileSync(path.join(projectRoot, 'src/services/syncEngine.ts'), 'utf8');
   assert.ok(syncEngine.includes("if (item.status === 'pending' || item.status === 'local') {"));
   assert.ok(syncEngine.includes("if (forceAll) return true;\n            return !item.nextRetryAt || nowMs >= item.nextRetryAt;"));
+  assert.ok(syncEngine.includes("const lockKey = String(params.userId);"));
+  assert.ok(syncEngine.includes("One sync cycle per account at a time"));
 });
 
 console.log('\n--- Part B: Official Dispatch Statuses, 12 REFRESH Headers & Table Unification (Scenarios 15–17) ---');
