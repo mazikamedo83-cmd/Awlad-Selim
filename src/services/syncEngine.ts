@@ -428,7 +428,7 @@ async function executeSyncCycle(params: {
   if (mode !== 'receive_only') {
     if (dueOperations.length > 0) {
       const orderedOps = [...dueOperations].sort((a, b) =>
-        String(a.createdAt).localeCompare(String(b.createdAt))
+        String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId))
       );
       report(
         15,
@@ -901,7 +901,7 @@ async function executeAvailabilitySyncFlush(params: {
       }
       return item.status === 'pending' || item.status === 'local' || item.status === 'syncing' || item.status === 'failed';
     })
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
 
   if (dueOps.length === 0) {
     return {
@@ -1091,7 +1091,7 @@ async function executeManualSendSyncUnlocked(params: {
       if (selectedSet && !selectedSet.has(item.operationId)) return false;
       return true;
     })
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
 
   if (targetOps.length === 0) {
     try {
@@ -1671,7 +1671,7 @@ async function sendDispatchBatchToServerUnlocked(params: {
   const clientBatchUuid = existingDraftBatch?.clientBatchUuid || `CBU-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
   const idempotencyKey = existingDraftBatch?.idempotencyKey || clientBatchUuid;
   const draftId = existingDraftBatch?.id || `LOC-DSP-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
-  const orderedOps = [...selectedOperations].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const orderedOps = [...selectedOperations].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
 
   let salesCount = 0;
   let purchasesCount = 0;
@@ -2157,7 +2157,7 @@ async function executeTechnicalOutboxSync(params: {
       }
       return item.status === 'local' || item.status === 'pending' || item.status === 'syncing';
     })
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
 
   const storedIdMapObj = (await localDb.getMeta<Record<string, string>>(`local_id_map:${userId}`)) || {};
   const localIdMap = new Map<string, string>(Object.entries(storedIdMapObj));
