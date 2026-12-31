@@ -23,7 +23,7 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "LocalSqlite")
 public class LocalSqlitePlugin extends Plugin {
-    private static final int SCHEMA_VERSION = 2;
+    private static final int SCHEMA_VERSION = 3;
     private static final String DB_NAME = "tejarty_offline_local.sqlite";
 
     private DbHelper dbHelper;
@@ -80,8 +80,62 @@ public class LocalSqlitePlugin extends Plugin {
 
         @Override
         public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+            // Create missing tables first, then add missing columns without dropping or
+            // rebuilding existing tables. This preserves offline rows and pending outbox data.
             for (String ddl : SCHEMA_DDL) {
-                db.execSQL(ddl);
+                if (ddl.startsWith("CREATE TABLE IF NOT EXISTS ")) {
+                    db.execSQL(ddl);
+                }
+            }
+
+            for (String ddl : SCHEMA_DDL) {
+                if (!ddl.startsWith("CREATE TABLE IF NOT EXISTS ")) continue;
+                int open = ddl.indexOf('(');
+                int close = ddl.lastIndexOf(')');
+                if (open < 0 || close <= open) continue;
+
+                String tableName = ddl.substring("CREATE TABLE IF NOT EXISTS ".length(), open).trim();
+                String definitions = ddl.substring(open + 1, close);
+                java.util.HashSet<String> existingColumns = new java.util.HashSet<>();
+                try (Cursor cursor = db.rawQuery("PRAGMA table_info('" + tableName.replace("'", "''") + "')", null)) {
+                    while (cursor.moveToNext()) {
+                        existingColumns.add(cursor.getString(cursor.getColumnIndexOrThrow("name")).toLowerCase(Locale.ROOT));
+                    }
+                }
+
+                // Current DDL column declarations contain no nested comma expressions.
+                // Table-level constraints are intentionally skipped; existing primary keys
+                // and foreign keys are never rebuilt or replaced by this additive migration.
+                for (String definition : definitions.split(",")) {
+                    String columnDefinition = definition.trim();
+                    if (columnDefinition.isEmpty()) continue;
+                    String upper = columnDefinition.toUpperCase(Locale.ROOT);
+                    if (upper.startsWith("PRIMARY KEY") || upper.startsWith("FOREIGN KEY")
+                        || upper.startsWith("UNIQUE") || upper.startsWith("CHECK")) continue;
+
+                    String[] parts = columnDefinition.split("\\s+", 2);
+                    if (parts.length < 2) continue;
+                    String columnName = parts[0].replace("\"", "").replace("`", "");
+                    if (existingColumns.contains(columnName.toLowerCase(Locale.ROOT))) continue;
+
+                    // SQLite cannot add a NOT NULL column without a default to a populated
+                    // table. Keep the declared type/default but make legacy additions nullable.
+                    String additiveDefinition = parts[0] + " " + parts[1]
+                        .replaceAll("(?i)\\s+NOT\\s+NULL", "")
+                        .replaceAll("(?i)\\s+PRIMARY\\s+KEY", "")
+                        .replaceAll("(?i)\\s+UNIQUE", "")
+                        .replaceAll("(?i)\\s+REFERENCES\\s+[^ ]+(?:\\s+ON\\s+DELETE\\s+\\w+)?", "");
+                    db.execSQL("ALTER TABLE \"" + tableName.replace("\"", "\"\"")
+                        + "\" ADD COLUMN " + additiveDefinition);
+                    existingColumns.add(columnName.toLowerCase(Locale.ROOT));
+                }
+            }
+
+            // Recreate indexes only after every referenced column has been added.
+            for (String ddl : SCHEMA_DDL) {
+                if (ddl.startsWith("CREATE INDEX ") || ddl.startsWith("CREATE UNIQUE INDEX ")) {
+                    db.execSQL(ddl);
+                }
             }
         }
     }
