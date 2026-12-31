@@ -875,10 +875,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         priceOrTotal: sec.totals.priceOrTotal ?? '',
         valueOrPaid: sec.totals.valueOrPaid,
         movementOrRemaining: sec.totals.remaining ?? '',
-        profit: sec.totals.profit,
-        profitPercent: `${sec.totals.profitPercent}%`,
+        profit: isRepRole ? '' : sec.totals.profit,
+        profitPercent: isRepRole ? '' : `${sec.totals.profitPercent}%`,
         discount: sec.totals.discount,
-        totalCost: sec.totals.costValue,
+        totalCost: isRepRole ? '' : sec.totals.costValue,
       };
       rows.push(visibleColumns.map((column) => excelTotals[column.key] ?? ''));
     }
@@ -995,7 +995,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         businessDate: '',
         rawCreatedAt: '',
         entryDate: '',
-        profit: fmtMoney(sec.totals.profit),
+        profit: isRepRole ? '' : fmtMoney(sec.totals.profit),
         barcode: '',
         displayId: '',
         invoiceNumber: '',
@@ -1003,10 +1003,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         cashboxName: '',
         paymentMethod: '',
         notes: '',
-        profitPercent: `${sec.totals.profitPercent}%`,
+        profitPercent: isRepRole ? '' : `${sec.totals.profitPercent}%`,
         profitMarginPercent: '',
         discount: fmtMoney(sec.totals.discount),
-        unitCost: '', totalCost: fmtMoney(sec.totals.costValue), paidAmount: '', remainingAmount: '', paymentStatus: '', invoiceStatus: '', discountPercent: '',
+        unitCost: '', totalCost: isRepRole ? '' : fmtMoney(sec.totals.costValue), paidAmount: '', remainingAmount: '', paymentStatus: '', invoiceStatus: '', discountPercent: '',
       };
       rows.push(visibleColumns.map((col) => totalValues[col.key] ?? ''));
     }
