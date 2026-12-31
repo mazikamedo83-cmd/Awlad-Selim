@@ -1026,6 +1026,11 @@ async function runTests() {
       const syncSource = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
       assert.ok(syncSource.includes("entry.status === 'needs_review'"));
       assert.ok(syncSource.includes("WHERE sync_operation_logs.status IN ('failed','needs_review','processing')"));
+      assert.ok(syncSource.includes('error.pgTransactionOutcomeUnknown'));
+      assert.ok(syncSource.includes('!err?.pgTransactionRolledBack && !businessEffectApplied'));
+      const dispatchSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'), 'utf8');
+      assert.ok(dispatchSource.includes('error.pgTransactionOutcomeUnknown'));
+      assert.ok(dispatchSource.includes('!err?.pgTransactionRolledBack && !businessEffectApplied'));
       console.log('  [PASS] 51. Rollback and uncertain-commit paths are distinguished; review log never overwrites synced operations (source guard)');
     }
         console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (51 groups; execution pending)!');
