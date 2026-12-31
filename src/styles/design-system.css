@@ -755,7 +755,7 @@ html[dir='ltr'] .tejarty-brand-gradient {
      screens that do not yet declare .awlad-table-scroll. The table keeps a
      stable minimum working width and fixed layout so one long cell wraps
      inside its own column instead of widening every column. */
-  :where(*):has(> table):not(.print-container):not(.print-only) {
+  :where(*):has(> table):not(.print-container):not(.print-container *):not(.print-only):not(.print-only *) {
     max-width: 100%;
     overflow-x: auto;
     overflow-y: visible;
