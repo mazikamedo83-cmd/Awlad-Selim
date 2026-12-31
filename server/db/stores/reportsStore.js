@@ -1870,7 +1870,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       }
       const whereSql = `WHERE ${clauses.join(' AND ')}`;
       const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(i.grand_total),0) AS sum_total, COALESCE(SUM(i.paid_amount),0) AS sum_paid, COALESCE(SUM(i.remaining_amount),0) AS sum_rem, COALESCE(SUM(i.discount_total),0) AS sum_disc FROM invoices i ${whereSql}`,
+        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(i.grand_total),0) AS sum_total, COALESCE(SUM(i.paid_amount),0) AS sum_paid, COALESCE(SUM(i.remaining_amount),0) AS sum_rem, COALESCE(SUM(i.discount_total + COALESCE((SELECT SUM(ii.discount) FROM invoice_items ii WHERE ii.invoice_id = i.id), 0)),0) AS sum_disc FROM invoices i ${whereSql}`,
         params
       );
       totalUnpaginatedRows = Number(countRes.rows[0]?.cnt || 0);
@@ -1954,7 +1954,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           cashboxId: isRep ? '' : inv.cashboxId,
           cashboxName: isRep ? '-' : resolveCashboxName(inv.cashboxId),
           notes: `${inv.paymentType === 'cash' ? 'نقدي' : inv.paymentType === 'partial' ? 'سداد جزئي' : 'آجل'}${inv.notes ? ` - ${inv.notes}` : ''}`,
-          discount: round2(inv.discountTotal || 0),
+          discount: round2(Number(inv.discountTotal || 0) + (inv.items || []).reduce((sum, item) => sum + Number(item.discount || 0), 0)),
           profitPercent: isRep || !isSales ? 0 : calcProfitPctOnCost(invProfit, invCostSum),
           customerId: isSales ? inv.customerId : undefined,
           supplierId: !isSales ? inv.supplierId : undefined,
