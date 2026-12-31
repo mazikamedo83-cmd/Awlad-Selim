@@ -769,6 +769,59 @@ export function resetCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPri
  * 2) Local cache saved by Settings & Backup (`localStorage`)
  * 3) Approved defaults
  */
+const SHARED_INVOICE_DESIGNER_FIELDS = [
+  'fontFamily',
+  'marginTopMm',
+  'marginBottomMm',
+  'marginRightMm',
+  'marginLeftMm',
+  'fontSizePx',
+  'headerFontSizePx',
+  'metaFontSizePx',
+  'totalsFontSizePx',
+  'rowHeightPx',
+  'lineHeight',
+  'columnGapPx',
+  'spacingPx',
+  'tableToTotalsSpacingPx',
+  'textAlign',
+  'numberAlign',
+  'wrapText',
+  'logoSizePx',
+  'showTotalPieces',
+  'hiddenFields',
+  'customElements',
+  'sectionOffsets',
+  'sectionOrder',
+] as const;
+
+/** Merge the central visual designer while retaining each copy's table geometry. */
+export function applySharedInvoiceDesignerSettings(
+  target: InvoiceCopyPrintSettings,
+  source: InvoiceCopyPrintSettings
+): InvoiceCopyPrintSettings {
+  const mergeFields = (base: Record<string, any>, shared: Record<string, any>) => {
+    const merged = { ...base };
+    for (const key of SHARED_INVOICE_DESIGNER_FIELDS) {
+      if (shared[key] !== undefined) merged[key] = shared[key];
+    }
+    return merged;
+  };
+  const merged = mergeFields(target as unknown as Record<string, any>, source as unknown as Record<string, any>);
+  const paperLayouts = { ...(target.paperLayouts || {}) };
+  for (const format of ['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]) {
+    const sharedFormat = source.paperLayouts?.[format];
+    if (!sharedFormat || typeof sharedFormat !== 'object') continue;
+    const targetFormat = paperLayouts[format] || {};
+    paperLayouts[format] = mergeFields(
+      targetFormat as Record<string, any>,
+      sharedFormat as Record<string, any>
+    ) as Partial<Omit<InvoiceCopyPrintSettings, 'paperLayouts'>>;
+  }
+  if (Object.keys(paperLayouts).length > 0) merged.paperLayouts = paperLayouts;
+  return merged as unknown as InvoiceCopyPrintSettings;
+}
+
 export function resolveEffectiveCopyPrintSettings(
   role: 'customer' | 'rep',
   settings?: Partial<SystemSettings> | null
@@ -784,28 +837,7 @@ export function resolveEffectiveCopyPrintSettings(
     : loadCopyPrintSettings(role);
   if (!sharedSource || typeof sharedSource !== 'object') return roleLayout;
   const sharedLayout = normalizeCopyPrintSettings(sharedSource, allCopies?.customer ? 'customer' : 'rep');
-  return {
-    ...roleLayout,
-    marginTopMm: sharedLayout.marginTopMm,
-    marginBottomMm: sharedLayout.marginBottomMm,
-    marginRightMm: sharedLayout.marginRightMm,
-    marginLeftMm: sharedLayout.marginLeftMm,
-    fontSizePx: sharedLayout.fontSizePx,
-    headerFontSizePx: sharedLayout.headerFontSizePx,
-    metaFontSizePx: sharedLayout.metaFontSizePx,
-    totalsFontSizePx: sharedLayout.totalsFontSizePx,
-    lineHeight: sharedLayout.lineHeight,
-    rowHeightPx: sharedLayout.rowHeightPx,
-    columnGapPx: sharedLayout.columnGapPx,
-    spacingPx: sharedLayout.spacingPx,
-    tableToTotalsSpacingPx: sharedLayout.tableToTotalsSpacingPx,
-    logoSizePx: sharedLayout.logoSizePx,
-    textAlign: sharedLayout.textAlign,
-    numberAlign: sharedLayout.numberAlign,
-    wrapText: sharedLayout.wrapText,
-    hiddenFields: sharedLayout.hiddenFields,
-    customElements: sharedLayout.customElements,
-  };
+  return applySharedInvoiceDesignerSettings(roleLayout, sharedLayout);
 }
 
 export interface DualInvoiceBuildContext {
