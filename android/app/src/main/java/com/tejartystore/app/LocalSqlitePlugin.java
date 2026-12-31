@@ -331,16 +331,21 @@ public class LocalSqlitePlugin extends Plugin {
                 }
             }
             db.setTransactionSuccessful();
+            db.endTransaction();
+            transactionStarted = false;
             JSObject ret = new JSObject();
             ret.put("ok", true);
             ret.put("results", results);
             call.resolve(ret);
         } catch (Exception e) {
-            call.reject("SQLite transaction failed: " + e.getMessage(), e);
-        } finally {
             if (transactionStarted && db != null) {
-                db.endTransaction();
+                try {
+                    db.endTransaction();
+                } catch (Exception rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
             }
+            call.reject("SQLite transaction failed: " + e.getMessage(), e);
         }
     }
 
