@@ -304,7 +304,7 @@ await test('8. Wiring checks across electron/main.cjs, electron/preload.cjs, and
   const authCtxSrc = fs.readFileSync(path.resolve('src/context/AuthContext.tsx'), 'utf8');
 
   assert.ok(mainSrc.includes('resolveClientVaultDir('), 'main.cjs must use resolveClientVaultDir');
-  assert.ok(mainSrc.includes("ipcMain.handle('awlad:secure-vault-health'"), 'main.cjs must register awlad:secure-vault-health');
+  assert.ok(mainSrc.includes("handleMainIpc('awlad:secure-vault-health'"), 'main.cjs must register awlad:secure-vault-health through the guarded IPC wrapper');
   assert.ok(preloadSrc.includes("awlad:secure-vault-health"), 'preload.cjs must expose checkHealth IPC');
   assert.ok(authCtxSrc.includes('await checkElectronVaultHealth()'), 'AuthContext must run preflight vault health check');
   assert.ok(
