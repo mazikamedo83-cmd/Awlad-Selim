@@ -413,6 +413,7 @@ export async function bootstrapAdmin(
   const cleanNormalizedPhone = normalizePhoneDigits(cleanPhone).slice(0, 32);
   const cleanCompany = String(companyName || '').trim().slice(0, 200);
   const isProd = process.env.NODE_ENV === 'production';
+  const isGeneralManagerSetup = accountType === 'general_manager';
   const isElectronRuntime = readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true;
   const allowLanHttp = process.env.ALLOW_MOBILE_LAN_HTTP === 'true';
   const expectedSecret = String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim();
@@ -459,7 +460,10 @@ export async function bootstrapAdmin(
     !hasForwardedFor &&
     !internalProvidedToken;
 
-  if (expectedSecret) {
+  // The General Manager is created once through the trusted first-run application flow.
+  // Do not require the server deployment secret for this account; retain the
+  // independent Electron internal-token / explicitly enabled private-LAN gate below.
+  if (expectedSecret && !isGeneralManagerSetup) {
     const providedSecret = String(meta.bootstrapSecret || bootstrapSecret || '').trim();
     if (!constantTimeEqualSecret(providedSecret, expectedSecret)) {
       logBootstrapEvent('warn', 'bootstrap_admin_rejected', {
@@ -526,7 +530,6 @@ export async function bootstrapAdmin(
           await acquirePgTxAdvisoryLock(client, 849201, 1);
 
           currentStage = 'pg_check_existing_users';
-          const isGeneralManagerSetup = accountType === 'general_manager';
           const bootstrapLockId = isGeneralManagerSetup ? 'general-manager' : 'singleton';
           const existingUsers = await client.query(`SELECT id, role FROM users`);
           currentStage = 'pg_check_bootstrap_lock';
@@ -697,7 +700,6 @@ export async function bootstrapAdmin(
     }
 
     const created = await withJsonTransaction(async (db) => {
-      const isGeneralManagerSetup = accountType === 'general_manager';
       const hasAdmin = (db.users || []).some((u) => u?.role === 'admin');
       const hasExistingGeneralManager = Boolean(String(db.generalManagerUserId || '').trim());
       if (isGeneralManagerSetup ? hasExistingGeneralManager : (Boolean(String(db.serverAdminUserId || '').trim()) || (db.users.length > 0 && !hasExistingGeneralManager))) {
