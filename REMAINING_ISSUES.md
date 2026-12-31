@@ -303,3 +303,13 @@
 - الملفات: `scripts/ci-preflight.mjs` و`server/tests/ciPreflightTests.mjs`.
 - commits: `316dce644258a39398905bde259fe172c31347ba`، `30595ffbe7198205487c8f15d4da7c27bcffc691`، `cd813e95375b648a44798828334bab9ee2b9bf49`، `55751dd0e1ec47ef21d4c5755d8d64bfe79f5e83`.
 - **الحالة:** التغيير واختبار الانحدار موجودان على `main`. لم يتم تشغيل الاختبارات أو preflight أو أي build؛ سيظل ذلك مؤجلًا لمرحلة الاختبار الشامل المتفق عليها.
+
+## إصلاح أمان مثبت Windows — 2026-12-31
+
+- تم تحديد سبب مؤكد لرسالة SmartScreen المحتملة: إعداد Electron Builder السابق لم يكن يحدد هوية Authenticode، وكان Workflow Windows يبني ملفات EXE دون توقيع. لا يعني ذلك وحده أن الملف خبيث؛ SmartScreen يعتمد على سمعة الناشر وبصمة الملف.
+- أضيف مسار توقيع Windows باستخدام PFX مخزن حصريًا في GitHub Actions Secrets، مع التحقق من وجود المفتاح الخاص وصلاحية الشهادة وCode Signing EKU.
+- أصبح Workflow يتحقق من توقيع Setup وPortable النهائيين. ملفات CI غير الموقعة تُعلّم بوضوح أنها للاختبار فقط وغير صالحة للتوزيع. نشر Windows الإنتاجي يتوقف إذا لم تكن أسرار الشهادة موجودة أو لم تكن توقيعات EXE صالحة.
+- أضيف الدليل `WINDOWS_CODE_SIGNING_AND_DEFENDER.md` موضحًا أسماء الأسرار وسياسة التعامل مع Microsoft Defender دون تعطيل الحماية أو إضافة استثناءات.
+- **الحاجز المتبقي:** يجب على مالك المستودع توفير شهادة Authenticode حقيقية موثوقة وإضافة `WINDOWS_SIGNING_CERTIFICATE_BASE64` و`WINDOWS_SIGNING_CERTIFICATE_PASSWORD` في GitHub Actions Secrets. لا يمكنني شراء الشهادة أو إنشاء هوية ناشر موثوقة بدلًا من المالك.
+- **تشخيص Defender الحقيقي:** لم يتوفر اسم التهديد أو ملف EXE المحدد الذي أظهر رسالة الفيروس؛ لذلك لا أصف التنبيه بأنه false positive ولا أعتبره محلولًا نهائيًا. عند وجود كشف Defender فعلي، يجب إرسال نفس الملف وبصمته إلى Microsoft للمراجعة قبل إعادة توزيعه.
+- لم يتم تشغيل أي اختبار أو بناء أو Workflow ضمن هذه التعديلات.
