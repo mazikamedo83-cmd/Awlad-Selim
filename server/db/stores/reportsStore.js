@@ -2268,7 +2268,15 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
     }
     if (warehouseId) {
       retParams.push(warehouseId);
-      retClauses.push(`r.warehouse_id = $${retParams.length}`);
+      retClauses.push(`r.warehouse_id = ${retParams.length}`);
+    }
+    if (cashboxId && !isRep) {
+      retParams.push(cashboxId);
+      retClauses.push(`r.cashbox_id = ${retParams.length}`);
+    }
+    if (representativeId) {
+      retParams.push(representativeId);
+      retClauses.push(`r.original_invoice_id IN (SELECT id FROM invoices WHERE representative_id = ${retParams.length})`);
     }
     if (isSales && customerId) {
       retParams.push(customerId);
