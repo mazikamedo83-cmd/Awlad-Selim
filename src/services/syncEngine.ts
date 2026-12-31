@@ -1001,7 +1001,7 @@ async function executeAvailabilitySyncFlush(params: {
         updatedAt: updateTimestamp,
       };
     });
-    await localDb.saveSyncQueue(userId, updatedQueue).catch(() => {});
+    await localDb.saveSyncQueue(userId, updatedQueue);
 
     return {
       ok: false,
@@ -1362,7 +1362,7 @@ async function executeManualSendSyncUnlocked(params: {
         updatedAt: finishedIso,
       };
     });
-    await localDb.saveSyncQueue(userId, updatedOnFail).catch(() => {});
+    await localDb.saveSyncQueue(userId, updatedOnFail);
     await recordSyncRefreshSummary('last_send_summary', userId, {
       at: finishedIso,
       count: 0,
