@@ -483,7 +483,24 @@ async function executeSyncCycle(params: {
           });
 
           const chunkById = new Map(chunk.map((op) => [op.operationId, op]));
-          for (const r of Array.isArray(pushRes?.results) ? pushRes.results : []) {
+          const responseResults = Array.isArray(pushRes?.results) ? pushRes.results : [];
+          const responseIds = new Set<string>();
+          for (const result of responseResults) {
+            if (
+              !result ||
+              typeof result.operationId !== 'string' ||
+              !chunkById.has(result.operationId) ||
+              responseIds.has(result.operationId) ||
+              !['synced', 'failed', 'needs_review'].includes(result.status)
+            ) {
+              throw new Error('SYNC_RESPONSE_INVALID: server returned an unknown, duplicate, or invalid operation result');
+            }
+            responseIds.add(result.operationId);
+          }
+          if (responseIds.size !== chunk.length) {
+            throw new Error('SYNC_RESPONSE_INCOMPLETE: server did not confirm every submitted operation');
+          }
+          for (const r of responseResults) {
             resultMap.set(r.operationId, r);
             if (r.status === 'synced') {
               const createdId = extractCreatedServerId(r.result);
