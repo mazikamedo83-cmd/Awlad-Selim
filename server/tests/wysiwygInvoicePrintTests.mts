@@ -324,12 +324,26 @@ await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS rast
   const electronSrc = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(electronSrc.includes('isXpQ808k'), 'Windows printer discovery must recognize XP-Q808K model names');
   assert.match(electronSrc, /while \(offset < bytes\.Length\)[\s\S]*?offset \+= writtenNow;/, 'RAW spooler must retry partial WritePrinter writes until the complete raster is sent');
+  assert.match(electronSrc, /pageStarted && !EndPagePrinter\(hPrinter\)/, 'RAW spooler must detect EndPagePrinter failures');
+  assert.match(electronSrc, /docStarted && !EndDocPrinter\(hPrinter\)/, 'RAW spooler must detect EndDocPrinter failures');
+  assert.match(electronSrc, /!ClosePrinter\(hPrinter\)/, 'RAW spooler must detect ClosePrinter failures');
+  assert.match(electronSrc, /StartDocPrinter failed:[\s\S]*?StartPagePrinter failed:/, 'RAW spooler must report document/page startup failures');
   assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
   assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
   assert.ok(printSrc.includes('selectedPrinter.isXprinter && selectedPrinter.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
   assert.ok(printSrc.includes('confirmationLevel: \'raw_usb_sent\''), 'Successful direct RAW dispatch must be identified accurately');
   assert.ok(printSrc.includes('0x1d, 0x76, 0x30'), 'Raster output must use the ESC/POS GS v 0 command');
   assert.ok(printSrc.includes('0x1d, 0x56, 0x00'), 'Auto-cut must use the ESC/POS GS V command');
+});
+
+// Scenario 5c: invoice JPG sharing stays separate from print dispatch
+await test('5c. Invoice JPG share actions export JPEG and invoke the native share bridge', () => {
+  const printDocSrc = fs.readFileSync(path.join(root, 'src/components/common/PrintDocument.tsx'), 'utf8');
+  const dualInvoiceSrc = fs.readFileSync(path.join(root, 'src/components/common/DualInvoicePrintModal.tsx'), 'utf8');
+  const nativeSrc = fs.readFileSync(path.join(root, 'src/services/native.ts'), 'utf8');
+  assert.match(printDocSrc, /handleShareInvoiceImage[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?mimeType:\s*'image\/jpeg'[\s\S]*?saveAndShareDocument/);
+  assert.match(dualInvoiceSrc, /handleShareActiveInvoiceJpeg[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?mimeType:\s*'image\/jpeg'[\s\S]*?saveAndShareDocument/);
+  assert.match(nativeSrc, /Share\.share\([\s\S]*?url:\s*written\.uri/);
 });
 
 // Scenario 6: Blank-page guards across Web iframe, Electron, and Android
