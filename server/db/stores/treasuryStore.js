@@ -3409,7 +3409,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       let linkedRepTransferId = null;
       let linkedRepTransferNumber = '';
       if (invoiceId) {
-        const invRes = await client.query(`SELECT id, invoice_number, customer_id, type, status, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
+        const invRes = await client.query(`SELECT id, invoice_number, customer_id, representative_id, type, status, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
         const inv = invRes.rows[0];
         if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
         if (String(inv.customer_id || '') !== String(customer.id)) {
