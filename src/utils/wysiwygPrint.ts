@@ -1014,6 +1014,73 @@ export async function renderStandaloneHtmlToJpeg(
  * - Web / Browser: Properly sized off-screen iframe with deterministic readiness checks
  */
 
+
+/**
+ * Encodes a sanitized invoice JPEG as ESC/POS GS v 0 raster bytes.
+ * Arabic shaping and RTL are already rendered by Chromium; the printer receives
+ * a monochrome 576-dot bitmap, avoiding printer-codepage limitations.
+ */
+export async function buildEscPosRasterFromJpeg(
+  jpegBase64: string,
+  options: { widthDots?: number; threshold?: number; autoCut?: boolean } = {}
+): Promise<Uint8Array> {
+  if (typeof document === 'undefined') throw new Error('ESC/POS raster encoding requires a browser environment');
+  const widthDots = Math.max(384, Math.min(576, Math.floor(options.widthDots || 576)));
+  const threshold = Math.max(0, Math.min(255, Math.floor(options.threshold ?? 180)));
+  const image = new Image();
+  image.decoding = 'sync';
+  image.src = 'data:image/jpeg;base64,' + String(jpegBase64 || '').replace(/^data:image\/jpeg;base64,/i, '');
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('Unable to decode invoice image for ESC/POS'));
+  });
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('Invoice raster image has invalid dimensions');
+  const heightDots = Math.ceil(image.naturalHeight * widthDots / image.naturalWidth);
+  const rowBytes = Math.ceil(widthDots / 8);
+  if (heightDots < 1 || heightDots > 65535 || rowBytes * heightDots > 12 * 1024 * 1024) {
+    throw new Error('Invoice is too long for one ESC/POS raster job');
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = widthDots;
+  canvas.height = heightDots;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Unable to initialize ESC/POS raster surface');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, widthDots, heightDots);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(image, 0, 0, widthDots, heightDots);
+  const pixels = context.getImageData(0, 0, widthDots, heightDots).data;
+  const raster = new Uint8Array(rowBytes * heightDots);
+  for (let y = 0; y < heightDots; y++) {
+    for (let x = 0; x < widthDots; x++) {
+      const p = (y * widthDots + x) * 4;
+      const luminance = (pixels[p] * 299 + pixels[p + 1] * 587 + pixels[p + 2] * 114) / 1000;
+      if (pixels[p + 3] > 16 && luminance < threshold) {
+        raster[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  const header = new Uint8Array([0x1b, 0x40, 0x1d, 0x76, 0x30, 0x00,
+    rowBytes & 0xff, (rowBytes >> 8) & 0xff, heightDots & 0xff, (heightDots >> 8) & 0xff]);
+  const trailer = options.autoCut === false
+    ? new Uint8Array([0x1b, 0x64, 0x03])
+    : new Uint8Array([0x1b, 0x64, 0x03, 0x1d, 0x56, 0x00]);
+  const output = new Uint8Array(header.length + raster.length + trailer.length);
+  output.set(header, 0);
+  output.set(raster, header.length);
+  output.set(trailer, header.length + raster.length);
+  return output;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)));
+  }
+  return btoa(binary);
+}
+
 /** Creates a valid PDF file embedding the exact Chromium-rendered invoice image. */
 export function buildInvoicePdfFromJpeg(jpegBase64: string, pixelWidth: number, pixelHeight: number, paperWidthMm: number): string {
   const clean = String(jpegBase64 || '').replace(/^data:image\/jpeg;base64,/i, '').trim();
@@ -1108,6 +1175,45 @@ export async function dispatchStandaloneHtmlPrint(params: {
   }
 
   const copies = Math.max(1, Math.min(20, Math.floor(Number(params.copies || 1))));
+
+  // Preferred Windows path for USB Xprinter 80mm devices: send a 576-dot
+  // monochrome raster directly to the RAW spooler, bypassing PDF/driver scaling.
+  const desktopPrintBridge = typeof window !== 'undefined'
+    ? (window as any).tejartyDesktop || (window as any).awladDesktop
+    : null;
+  if (params.format === 'thermal80' && isWindowsDesktopApp() &&
+      desktopPrintBridge && typeof desktopPrintBridge.getPrinters === 'function' &&
+      typeof desktopPrintBridge.printRawEscPos === 'function') {
+    try {
+      const printerList = await desktopPrintBridge.getPrinters();
+      const availablePrinters = Array.isArray(printerList?.printers) ? printerList.printers : [];
+      const selectedPrinter = params.deviceName
+        ? availablePrinters.find((printer: any) => String(printer.name || '').toLowerCase() === String(params.deviceName).toLowerCase())
+        : availablePrinters.find((printer: any) => printer.isDefault && printer.isXprinter && printer.isUsb) ||
+          availablePrinters.find((printer: any) => printer.isXprinter && printer.isUsb);
+      if (selectedPrinter?.isXprinter && selectedPrinter?.isUsb) {
+        const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, { printableWidthMm: 72, quality: 0.98 });
+        const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
+          widthDots: 576,
+          autoCut: params.autoCut !== false,
+        });
+        const payload = bytesToBase64(rasterBytes);
+        for (let copy = 0; copy < copies; copy++) {
+          const rawResult = await desktopPrintBridge.printRawEscPos({
+            deviceName: String(selectedPrinter.name),
+            bytesBase64: payload,
+          });
+          if (!rawResult?.ok) {
+            return { ok: false, confirmationLevel: 'failed', error: rawResult?.error || 'Xprinter rejected the ESC/POS RAW job' };
+          }
+        }
+        return { ok: true, confirmationLevel: 'raw_usb_sent' };
+      }
+      // If no matching USB Xprinter is detected, retain the existing PDF path.
+    } catch (error: any) {
+      return { ok: false, confirmationLevel: 'failed', error: error?.message || String(error) };
+    }
+  }
   // Thermal receipts use the exact measured roll height in a single-page PDF.
   // A4 remains on the native HTML print path until paginated PDF generation is
   // available; sending one very tall PDF page to an A4 driver can scale or clip it.
