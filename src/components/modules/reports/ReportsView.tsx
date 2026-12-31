@@ -1881,10 +1881,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                           <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-2 py-1 border-e border-slate-300 dark:border-[#21375C]`} />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
+                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('اجمالى', 'Total')}</td>
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('مدفوع', 'Paid')}</td>
                           <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('آجل', 'Credit')}</td>
-                          <td colSpan={visibleColSpan - 6} className="px-2 py-1" />
+                          <td colSpan={visibleColSpan - 7} className="px-2 py-1" />
                         </tr>
                       )}
 
