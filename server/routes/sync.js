@@ -1738,16 +1738,15 @@ router.post(
         continue;
       }
 
-      const existing = await findSyncOpDeduplication(user.id, op.operationId);
-      if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
-        const existingResult = existing.response_json || existing.responseJson || {};
+      const claim = await claimSyncOperation(op, user, op.deviceId || req.auth.deviceId);
+      if (claim.state === 'deduplicated') {
+        const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
         registerCreatedLocalIdMapping(op, existingResult, localIdMap);
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          deduplicated: true,
-          result: existingResult,
-        });
+        results.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: existingResult });
+        continue;
+      }
+      if (claim.state !== 'claimed') {
+        results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
         continue;
       }
 
@@ -2225,15 +2224,15 @@ router.post(
       }
 
       const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-      const existing = await findSyncOpDeduplication(user.id, op.operationId);
-      if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
-        const existingResult = existing.response_json || existing.responseJson || {};
+      const claim = await claimSyncOperation(op, user, op.deviceId || req.auth.deviceId);
+      if (claim.state === 'deduplicated') {
+        const existingResult = claim.record?.response_json || claim.record?.responseJson || {};
         registerCreatedLocalIdMapping(op, existingResult, localIdMap);
-        results.push({
-          operationId: op.operationId,
-          status: 'synced',
-          deduplicated: true,
-        });
+        results.push({ operationId: op.operationId, status: 'synced', deduplicated: true });
+        continue;
+      }
+      if (claim.state !== 'claimed') {
+        results.push({ operationId: op.operationId, status: 'failed', code: 'SYNC_OPERATION_IN_PROGRESS', error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها' });
         continue;
       }
 
