@@ -1623,6 +1623,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
     const custodyEntry = custodyResult.entry || {};
     const response = {
       customerId,
+      customer: { id: customerId, currentBalance: Number(custodyResult.customerBalanceAfter || 0) },
       paymentMethod: cleanMethod,
       collectionLocation: 'rep',
       transactionId: custodyEntry.id,
