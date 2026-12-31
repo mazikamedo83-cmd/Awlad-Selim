@@ -805,7 +805,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         markPgUnavailable('dispatch_batch_op_connection_error');
         throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
       }
-      if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+      if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !deps.isConflictError(err)) {
         await deps.markSyncOperationFailed(user.id, op.operationId, err?.message);
       }
       if (deps.isConflictError(err)) {
