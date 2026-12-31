@@ -585,7 +585,15 @@ async function runTests() {
       assert.ok(sqliteRepo.includes('ORDER BY created_at ASC, operation_id ASC'));
       console.log('  [PASS] 13. Outbox reads use deterministic ordering when creation timestamps tie (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (13 groups; execution pending)!');
+    // 14. Normalized SQLite snapshot persistence errors are visible to the caller.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const saveSnapshot = localDb.slice(localDb.indexOf('export async function saveSnapshot'), localDb.indexOf('async function clearMigratedKvCopies'));
+      assert.ok(saveSnapshot.includes('await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);'));
+      assert.ok(!saveSnapshot.includes('syncSnapshotToNormalizedSqlite(snapshot.data.dbState).catch'));
+      console.log('  [PASS] 14. Normalized SQLite snapshot persistence failures are not silently swallowed (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (14 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
