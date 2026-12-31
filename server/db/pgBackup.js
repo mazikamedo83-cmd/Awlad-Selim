@@ -182,6 +182,8 @@ export async function createPostgreSqlBackup({
 
   // Newly created backup directories should not be readable by other local users on POSIX.
   fs.mkdirSync(outputDir, { recursive: true, mode: 0o700 });
+  // mkdir mode is ignored when the directory already exists; tighten it too.
+  try { fs.chmodSync(outputDir, 0o700); } catch { /* Best-effort on filesystems without POSIX modes. */ }
   // Keep every table read on one REPEATABLE READ snapshot.
   const backupClient = typeof pool.connect === 'function' ? await pool.connect() : pool;
   const ownsBackupClient = backupClient !== pool;
@@ -315,6 +317,17 @@ export async function createPostgreSqlBackup({
     if (pgDumpBin) {
       const dumpFilename = `tejarty-pg-dump-${stamp}-${backupId}.dump`;
       const dumpPath = path.join(outputDir, dumpFilename);
+      // Pre-create the dump with owner-only permissions; pg_dump truncates this file
+      // while preserving its mode instead of creating a broadly readable file.
+      let dumpFd = null;
+      try {
+        dumpFd = fs.openSync(dumpPath, 'wx', 0o600);
+        fs.closeSync(dumpFd);
+        dumpFd = null;
+      } catch (fileError) {
+        if (dumpFd !== null) fs.closeSync(dumpFd);
+        throw fileError;
+      }
       const dumpArgs = [
         '-h',
         String(pgConfig.host),
@@ -342,6 +355,8 @@ export async function createPostgreSqlBackup({
         try { fs.chmodSync(dumpPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
         pgDumpFile = dumpFilename;
       } else {
+        // Do not leave a partial dump behind after a failed pg_dump invocation.
+        try { fs.rmSync(dumpPath, { force: true }); } catch { /* Preserve the original pg_dump error. */ }
         const rawErr = String(dumpRes.stderr || dumpRes.error?.message || '').trim();
         pgDumpError = `pg_dump failed (status=${dumpRes.status ?? 'null'})${rawErr ? `: ${rawErr.slice(0, 300)}` : ''}`;
       }
