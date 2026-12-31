@@ -906,7 +906,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           r.discount,
           ...(!isRepRole ? [r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '', r.costValue ?? ''] : []),
           r.paidAmount ?? '', r.remainingAmount ?? '', formatReportPaymentStatus(r.paymentStatus, t), formatReportDocumentStatus(r.invoiceStatus, t),
-          Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
+          r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
         ];
         rows.push(baseRow);
       }
@@ -1008,7 +1008,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           paidAmount: r.paidAmount === undefined ? '' : fmtMoney(r.paidAmount),
           remainingAmount: r.remainingAmount === undefined ? '' : fmtMoney(r.remainingAmount),
           paymentStatus: formatReportPaymentStatus(r.paymentStatus, t), invoiceStatus: formatReportDocumentStatus(r.invoiceStatus, t),
-          discountPercent: Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '',
+          discountPercent: r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '',
         };
         rows.push(visibleColumns.map((col) => values[col.key] ?? ''));
       }
@@ -2112,7 +2112,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.remainingAmount === undefined ? '-' : fmtMoney(r.remainingAmount)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportPaymentStatus(r.paymentStatus, t)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportDocumentStatus(r.invoiceStatus, t)}</td>
-                              <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap">{Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '-'}</td>
+                              <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap">{r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '-'}</td>
                             </tr>
                           );
                         })
