@@ -451,4 +451,13 @@ await test('19. Android XP-Q808K discovery and safe explicit Xprinter selection'
   assert.ok(!dispatcher.includes("|| printers[0]"), 'Android direct print MUST NOT send invoice bytes to an arbitrary first USB thermal device');
 });
  
+// 20. SVG foreignObject sanitization must include the XHTML root element itself
+await test('20. Invoice raster sanitizer applies the resource allow-list to the XHTML root and descendants', () => {
+  const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
+  assert.ok(dispatcher.includes('[xhtmlRoot, ...Array.from(xhtmlRoot.querySelectorAll(\'*\'))].forEach((element) => {'),
+    'Root-level style/src/href attributes must not bypass the raster resource sanitizer');
+  assert.ok(dispatcher.includes('Final allow-list pass on the exact XHTML subtree'),
+    'Raster output must retain the final pre-serialization resource isolation pass');
+});
+
 console.log(`\nALL ${passed} XPRINTER XP-Q805K THERMAL PRINTING TESTS PASSED!`);
