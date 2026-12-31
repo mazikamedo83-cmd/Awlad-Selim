@@ -1096,6 +1096,7 @@ CREATE INDEX IF NOT EXISTS idx_order_advances_order ON order_advance_payments(or
 CREATE INDEX IF NOT EXISTS idx_order_advances_customer ON order_advance_payments(customer_id);
 CREATE INDEX IF NOT EXISTS idx_sync_conflicts_status ON sync_conflicts(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sync_ops_user_op ON sync_operation_logs(user_id, operation_id);
+CREATE INDEX IF NOT EXISTS idx_sync_ops_processing ON sync_operation_logs(status, created_at) WHERE status = 'processing';
 
 -- 44. سجل عمليات عهدة المندوب وتسليمها للعملاء والمرتجعات والتسويات (Representative Custody Operations)
 CREATE TABLE IF NOT EXISTS rep_custody_operations (
