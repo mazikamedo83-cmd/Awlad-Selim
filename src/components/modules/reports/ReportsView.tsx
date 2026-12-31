@@ -1948,6 +1948,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]`}>
                           {t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})
                         </td>
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
@@ -1959,7 +1960,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
                           {section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : ''}
                         </td>
-                        <td colSpan={5} className="px-1.5 py-1 border-e border-slate-300" />
+                        <td colSpan={4} className="px-1.5 py-1 border-e border-slate-300" />
                         {!isRepRole && (
                           <td className={`px-1.5 py-1 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
                             {fmtMoney(section.totals.profit)}
