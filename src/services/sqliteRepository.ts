@@ -52,7 +52,12 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
     }
 
     const group: SqliteTransactionStep[] = [steps[i++]];
-    while (i < steps.length && !/^INSERT\s+INTO\s+invoices\b/i.test(String(steps[i]?.sql || '').trim())) {
+    while (i < steps.length) {
+      const nextSql = String(steps[i]?.sql || '').trim();
+      const isInvoiceItemMutation =
+        /^DELETE\s+FROM\s+invoice_items\b/i.test(nextSql) ||
+        /^INSERT\s+INTO\s+invoice_items\b/i.test(nextSql);
+      if (!isInvoiceItemMutation) break;
       group.push(steps[i++]);
     }
     if (group.length > TX_CHUNK_SIZE) {
