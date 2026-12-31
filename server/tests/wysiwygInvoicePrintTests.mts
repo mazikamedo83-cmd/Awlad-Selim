@@ -344,6 +344,17 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
     wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
     'Print sanitizer must inspect the captured root element as well as descendants'
   );
+  assert.match(
+    wysiwygSrc,
+    /if \(params\.format !== 'a4'\)/,
+    'A4 must use the paginated native HTML path until multi-page PDF generation is implemented'
+  );
+
+  const recordsSrc = fs.readFileSync(path.join(root, 'server/routes/records.js'), 'utf8');
+  const invoiceHydrationAt = recordsSrc.indexOf("hydrateChildItemsBatch(pool, items, 'invoice_items', 'invoice_id')");
+  const hydratedRedactionAt = recordsSrc.indexOf('items = items.map((item) => redactCostFieldsDeep(item))', invoiceHydrationAt);
+  assert.ok(invoiceHydrationAt >= 0, 'Sales invoice API must hydrate persisted invoice_items');
+  assert.ok(hydratedRedactionAt > invoiceHydrationAt, 'Cost redaction must run after invoice child rows are hydrated');
 
   const mainCjs = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(mainCjs.includes('paintWhenInitiallyHidden: true'), 'Electron hidden print window must paint');
