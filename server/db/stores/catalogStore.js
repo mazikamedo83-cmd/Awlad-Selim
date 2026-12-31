@@ -28,6 +28,7 @@ import {
   hasGranularPermission,
 } from './mode.js';
 import { recordAuditLog, revokeAllUserSessions } from './authStore.js';
+import { recordCustodyCustomerCollection } from './treasuryStore.js';
 import {
   resolveProductImageInput,
   deleteStoredProductImageFiles,
@@ -1605,6 +1606,40 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
   const baseTxId = generateServerId('FIN');
   const endpoint = `POST /api/customers/${customerId}/payment`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+
+  // Representative collections must enter the representative cash-custody ledger,
+  // never the company drawer. The treasury flow also keeps invoice balances untouched.
+  if (actor?.role === 'representative') {
+    const custodyResult = await recordCustodyCustomerCollection({
+      customerId,
+      amount: payAmount,
+      paymentMethod: cleanMethod,
+      notes,
+      collectionDate: txDate,
+      invoiceId: invoiceId || undefined,
+      relatedDocType: invoiceId ? 'sales_invoice' : 'customer_receipt',
+      relatedDocId: invoiceId || undefined,
+    }, actor, { idempotencyKey });
+    const custodyEntry = custodyResult.entry || {};
+    const response = {
+      customerId,
+      paymentMethod: cleanMethod,
+      collectionLocation: 'rep',
+      transactionId: custodyEntry.id,
+      transactionNumber: custodyEntry.entryNumber,
+      allocatedInvoices: [],
+      unallocatedAmount: payAmount,
+      customerBalanceAfter: custodyResult.customerBalanceAfter,
+      cashboxBalance: custodyResult.custodyBalanceAfter,
+      custodyEntry,
+      isAdvanceCredit: Number(custodyResult.customerBalanceAfter || 0) < 0,
+      creditAmount: Number(custodyResult.customerBalanceAfter || 0) < 0
+        ? round2(Math.abs(Number(custodyResult.customerBalanceAfter || 0)))
+        : 0,
+    };
+    if (!canViewCashboxBalances(actor)) delete response.cashboxBalance;
+    return response;
+  }
 
   if (await isPgMode()) {
     const res = await withTransaction(async (client) => {
