@@ -403,10 +403,23 @@ test('7. DashboardView includes all 10 quick shortcuts, all 6 filter tabs, real 
     'balance-value-expenses',
     'balance-value-income',
     'balance-value-profits',
-    'balance-value-chart',
   ]) {
     assert.ok(dashboard.includes(`data-testid="${balId}"`), `Accounting indicator ${balId} must remain intact`);
   }
+  assert.equal(dashboard.includes('حركة المبيعات والمشتريات (آخر 7 أيام)'), false, 'The sales/purchases chart must be removed from the main dashboard');
+  assert.equal(dashboard.includes('data-testid="balance-value-chart"'), false, 'The removed chart must not leave a hidden placeholder');
+
+  const mobileShell = readSrc('src/components/modules/mobile/StaffMobileShell.tsx');
+  for (const sectionKey of ['sales', 'purchases', 'parties', 'inventory', 'operations', 'cashboxes']) {
+    assert.ok(mobileShell.includes(`key: '${sectionKey}'`), `Mobile dashboard missing grouped section ${sectionKey}`);
+  }
+  assert.ok(mobileShell.includes("label: t('العملاء والموردون والمناديب'"), 'Customers, suppliers and reps must be grouped together');
+  assert.ok(mobileShell.includes("key: 'reps'"), 'Representatives shortcut must be available on Android home');
+  assert.ok(mobileShell.includes('mobile-dashboard-section-'), 'Mobile dashboard must render grouped section headers');
+  assert.equal(mobileShell.includes('إعدادات السيرفر'), false, 'Manual server settings must be removed from the Android app header');
+
+  const desktopHeader = readSrc('src/components/layout/Header.tsx');
+  assert.equal(desktopHeader.includes('إعدادات السيرفر'), false, 'Manual server settings must be removed from the desktop app header');
 
   assert.ok(dashboard.includes('invoiceReturns'), 'Dashboard must read real invoiceReturns from DataContext');
   assert.ok(dashboard.includes('stockMovements'), 'Dashboard must read real stockMovements from DataContext');
