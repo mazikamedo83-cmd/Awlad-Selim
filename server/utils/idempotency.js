@@ -15,22 +15,14 @@ export function buildScopedIdemKey(endpoint, actor, rawKey) {
 
 export async function findPgIdempotency(client, scopedKey) {
   if (!scopedKey) return null;
-  // Reserve the key inside the caller's transaction. A concurrent insert for
-  // the same primary key waits; after the first transaction commits, this
-  // transaction locks and reads its completed response before doing any work.
-  // If the first transaction rolls back, this transaction can reserve the key.
-  await client.query(
-    `INSERT INTO idempotency_keys (key_id, endpoint, response_json)
-     VALUES ($1, 'pending', '{}'::jsonb)
-     ON CONFLICT (key_id) DO NOTHING`,
-    [scopedKey]
-  );
+  // Serialize the entire caller transaction without persisting a placeholder.
+  // This is safe for business paths that may return early without savePgIdempotency.
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [scopedKey]);
   const dup = await client.query(
-    'SELECT endpoint, response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE',
+    'SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1',
     [scopedKey]
   );
-  const row = dup.rows[0];
-  return !row || row.endpoint === 'pending' ? null : (row.response_json ?? {});
+  return dup.rows[0]?.response_json || null;
 }
 
 export async function savePgIdempotency(client, scopedKey, actor, endpoint, responseJson) {
