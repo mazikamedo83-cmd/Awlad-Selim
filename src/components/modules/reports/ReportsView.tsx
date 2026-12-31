@@ -841,6 +841,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       const excelTotals: Partial<Record<SortColumnKey, string | number>> = {
         operationLabel: t('الإجمالي', 'Total'),
         quantity: sec.totals.quantity,
+        returnedQuantity: sec.totals.returnedQuantity,
+        netQuantity: sec.totals.netQuantity,
         priceOrTotal: sec.totals.priceOrTotal ?? '',
         valueOrPaid: sec.totals.valueOrPaid,
         movementOrRemaining: sec.totals.remaining ?? '',
@@ -951,8 +953,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         partyName: '',
         movementType: '',
         quantity: fmtNum(sec.totals.quantity),
-        returnedQuantity: '',
-        netQuantity: '',
+        returnedQuantity: fmtNum(sec.totals.returnedQuantity),
+        netQuantity: fmtNum(sec.totals.netQuantity),
         unit: '',
         priceOrTotal: sec.totals.priceOrTotal === null ? '' : fmtMoney(sec.totals.priceOrTotal),
         valueOrPaid: fmtMoney(sec.totals.valueOrPaid),
@@ -2086,6 +2088,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                           let value: React.ReactNode = '';
                           if (col.key === 'operationLabel') value = <>{t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})</>;
                           else if (col.key === 'quantity') value = fmtNum(section.totals.quantity);
+                          else if (col.key === 'returnedQuantity') value = fmtNum(section.totals.returnedQuantity);
+                          else if (col.key === 'netQuantity') value = fmtNum(section.totals.netQuantity);
                           else if (col.key === 'priceOrTotal') value = section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : '';
                           else if (col.key === 'valueOrPaid') value = fmtMoney(section.totals.valueOrPaid);
                           else if (col.key === 'movementOrRemaining') value = section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : '';
