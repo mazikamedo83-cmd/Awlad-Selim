@@ -1240,7 +1240,9 @@ export function buildDualInvoiceDocuments(
 
     const repRow: RepPrepItemRow = {
       productId: item.productId,
-      productName: item.productName,
+      // App-originated invoice lines may omit the denormalized name while retaining a valid productId.
+      // Resolve the current catalog name as a safe fallback so the rep preparation copy never prints a blank item.
+      productName: String(item.productName || productMap.get(item.productId)?.name || (lang === 'en' ? 'Unnamed item' : 'صنف بدون اسم')),
       productCode: tax.code,
       barcode: tax.barcode,
       image: tax.image,
