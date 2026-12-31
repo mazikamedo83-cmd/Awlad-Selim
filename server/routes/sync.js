@@ -266,10 +266,9 @@ async function claimSyncOperation(op, user, deviceId = null) {
 }
 
 async function markSyncOperationFailed(userId, operationId, errorMessage) {
-  // A store handler can commit its business transaction and then throw while
-  // formatting/returning its response. Without a shared transaction context we
-  // cannot prove that every thrown error means "no business effect". Keep such
-  // outcomes out of the automatic failed->processing retry path.
+  // This helper is reserved for outcomes that cannot be proven rolled back
+  // (for example, a lost COMMIT acknowledgement). Never turn an uncertain
+  // financial/stock result into an automatically retryable failed claim.
   const responseJson = {
     error: String(errorMessage || 'Operation failed').slice(0, 500),
     requiresReview: true,
