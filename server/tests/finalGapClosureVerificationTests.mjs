@@ -725,6 +725,11 @@ async function runMode(mode) {
   )).order;
   await approveCustomerOrder(ord.id, { notes: 'موافقة الإدارة' }, ADMIN);
 
+  await assert.rejects(
+    () => createSalesInvoice({ customerId: 'cust-1', linkedCustomerOrderId: ord.id, items: [], paymentType: 'credit' }, ADMIN),
+    (e) => e.status === 400 && e.code === 'CUSTOMER_ORDER_ITEMS_REQUIRED'
+  );
+
   const trOrder = await createRepItemTransfer(
     {
       representativeId: 'rep-1',
