@@ -499,7 +499,7 @@ async function runTests() {
       assert.ok(outboxSave.includes('COALESCE(hold_for_dispatch_batch, 0) = 0'));
       assert.ok(outboxSave.includes('AND dispatch_batch_id IS NULL'));
       assert.ok(outboxSave.includes('Preserve all non-synced/held rows not'));
-      assert.ok(sqliteRepo.includes("COALESCE(updated_at, '') <= ?"));
+      assert.ok(sqliteRepo.includes("COALESCE(updated_at, '') < ?"));
       assert.ok(sqliteRepo.includes('INSERT OR IGNORE INTO sync_outbox'));
       assert.ok(sqliteRepo.includes('steps.push(...buildOutboxUpsertStep({ ...item, userId }));'));
       assert.ok(sqliteRepo.includes('steps.push(...buildOutboxUpsertStep(input.operation));'));
@@ -520,7 +520,23 @@ async function runTests() {
       console.log('  [PASS] 9. Manual sync channels share the account mutex and do not swallow outbox persistence errors (source guard)');
     }
 
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (9 groups; execution pending)!');
+    // 10. SQLite remains authoritative for conflict, dispatch-batch and sync-history records.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const conflicts = localDb.slice(localDb.indexOf('export async function listConflicts'), localDb.indexOf('export async function listDispatchBatches'));
+      const dispatches = localDb.slice(localDb.indexOf('export async function listDispatchBatches'), localDb.indexOf('export async function putDispatchBatch'));
+      const history = localDb.slice(localDb.indexOf('export async function listSendReceiveHistory'), localDb.indexOf('export const localDb ='));
+      for (const block of [conflicts, dispatches, history]) {
+        assert.ok(block.includes('if (sqlite) {'));
+        assert.ok(!block.includes('catch {'));
+      }
+      assert.ok(conflicts.includes('await saveConflictsSqlite(userId, clean);'));
+      assert.ok(dispatches.includes('await saveDispatchBatchesSqlite(userId, clean);'));
+      assert.ok(history.includes('return await appendSendReceiveHistorySqlite(userId, entry);'));
+      console.log('  [PASS] 10. Conflict, dispatch-batch and sync-history writes do not hide SQLite failures with KV fallback (source guard)');
+    }
+
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (10 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
