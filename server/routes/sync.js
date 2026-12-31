@@ -284,7 +284,7 @@ async function markSyncOperationFailed(userId, operationId, errorMessage) {
 async function recordSyncOpLog(entry) {
   const now = nowIso();
   if (await isPgMode()) {
-    await getPool().query(
+    const updated = await getPool().query(
       `UPDATE sync_operation_logs
        SET device_id = COALESCE($3, device_id), operation_type = $4, entity_type = $5,
            entity_id = COALESCE($6, entity_id), status = $7, response_json = $8, created_at = $9
@@ -292,11 +292,17 @@ async function recordSyncOpLog(entry) {
       [entry.userId, entry.operationId, entry.deviceId || null, entry.operationType, entry.entityType,
        entry.entityId || null, entry.status, JSON.stringify(entry.responseJson || {}), now]
     );
+    if (updated.rowCount !== 1) {
+      throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
+    }
     return;
   }
   await withJsonTransaction((db) => {
     const row = (db.syncOperationLogs || []).find((l) => l.userId === entry.userId && l.operationId === entry.operationId);
-    if (row && row.status === 'processing') Object.assign(row, { ...entry, createdAt: now });
+    if (!row || row.status !== 'processing') {
+      throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
+    }
+    Object.assign(row, { ...entry, createdAt: now });
   });
 }
 
