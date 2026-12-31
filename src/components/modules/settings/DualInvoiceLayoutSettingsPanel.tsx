@@ -897,7 +897,6 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
               ['issuedBy', t('المستخدم الذي أصدرها', 'Issued by')],
               ['warehouseName', t('المخزن', 'Warehouse')],
               ['statusLabel', t('حالة الفاتورة', 'Invoice status')],
-              ['saleChannelLabel', t('نوع البيع', 'Sale channel')],
               ['paymentTypeLabel', t('طريقة الدفع', 'Payment method')],
               ['itemsCount', t('عدد الأصناف', 'Items count')],
               ['totalPieces', t('إجمالي القطع', 'Total pieces')],
