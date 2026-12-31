@@ -39,6 +39,7 @@ const EXPECTED_HEADERS_AR = [
 // Extract TABLE_COLUMNS array entries
 const tableColsMatch = src.match(/const TABLE_COLUMNS:[\s\S]*?=\s*\[([\s\S]*?)\];/);
 assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx');
+assert.equal((src.match(/export const ReportsView:/g) || []).length, 1, 'ReportsView must have exactly one exported implementation');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
 assert.equal(labels.length, 28, `Expected exactly 28 columns, found ${labels.length}: ${labels.join(', ')}`);
@@ -50,6 +51,8 @@ assert.ok(src.includes('overflow-x-auto'), 'Horizontal scroll container overflow
 assert.ok(src.includes("label: 'الصنف'"), 'Product name must be a separate report column');
 assert.ok(src.includes("label: 'المجموعة'"), 'Product group must be a separate report column');
 assert.ok(src.includes("productName: t(r.productName"), 'Excel/PDF row mapping must include product name');
+assert.ok(src.includes("groupName: t(r.groupName"), 'Excel/PDF row mapping must include product group');
+assert.ok(src.includes("paymentMethod: formatReportPaymentMethod(r.paymentMethod)"), 'PDF export must include payment method');
 assert.ok(src.includes("label: 'العميل / المورد'"), 'Customer/supplier identity must be a separate report column');
 assert.ok(src.includes("label: 'نوع الحركة'"), 'Movement type must be a separate report column');
 assert.ok(src.includes("label: 'المندوب'"), 'Representative must be a report column');
