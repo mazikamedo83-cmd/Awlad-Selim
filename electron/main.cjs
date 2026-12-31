@@ -859,7 +859,8 @@ function registerIpcHandlers() {
     const combined = `${name} ${displayName} ${driverName}`.toLowerCase();
     const portLower = portName.toLowerCase();
     const isXpQ805k = /xp[-_\s]?q?805k|q805k/i.test(combined);
-    const isXprinter = isXpQ805k || /xprinter|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined);
+    const isXpQ808k = /xp[-_\s]?q?808k|q808k/i.test(combined);
+    const isXprinter = isXpQ805k || isXpQ808k || /xprinter|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined);
     const isVirtual = /microsoft print to pdf|xps document writer|onenote|fax|anydesk|foxit|pdf/i.test(`${combined} ${portLower}`);
     let connectionType = 'unknown';
     let isUsb = false;
