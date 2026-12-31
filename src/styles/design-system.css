@@ -751,8 +751,19 @@ html[dir='ltr'] .tejarty-brand-gradient {
     overflow-wrap: anywhere;
   }
 
-  /* A scroll surface is preferred on phones; tables stay horizontal and
-     retain usable column widths instead of collapsing into unreadable text. */
+  /* Every table gets the same horizontal scrolling surface, including legacy
+     screens that do not yet declare .awlad-table-scroll. The table keeps a
+     stable minimum working width and fixed layout so one long cell wraps
+     inside its own column instead of widening every column. */
+  :where(*):has(> table):not(.print-container):not(.print-only) {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+  }
+
   .awlad-table-scroll {
     max-width: 100%;
     overflow-x: auto;
@@ -761,17 +772,30 @@ html[dir='ltr'] .tejarty-brand-gradient {
     scrollbar-gutter: stable;
   }
 
+  :where(table):not(.print-container table):not(.print-only table),
   .awlad-table-scroll > table {
-    min-width: 560px;
-    width: 100%;
+    min-width: 760px;
+    width: max(100%, 760px);
+    max-width: none;
+    table-layout: fixed;
   }
 
-  /* Tables without the shared wrapper still remain reachable on small screens. */
-  @media (max-width: 767px) {
-    :where(table):not(.print-container table):not(.print-only table) {
-      min-width: 560px;
-    }
+  :where(table):not(.print-container table):not(.print-only table) :is(th, td) {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
 
+  /* Numbers may wrap at safe boundaries in narrow fixed-width columns. */
+  :where(table):not(.print-container table):not(.print-only table) :is(.num, .font-mono) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  @media (max-width: 767px) {
     :where(table):not(.print-container table):not(.print-only table) :is(th, td) {
       padding: 5px 7px;
     }
