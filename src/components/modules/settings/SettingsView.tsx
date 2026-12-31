@@ -3605,6 +3605,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
           });
         };
 
+        const moveCustomFieldTo = (sourceId: string, targetId: string) => {
+          if (!sourceId || !targetId || sourceId === targetId) return;
+          const sourceIndex = customFields.findIndex((field) => field.id === sourceId);
+          const targetIndex = customFields.findIndex((field) => field.id === targetId);
+          if (sourceIndex < 0 || targetIndex < 0) return;
+          const next = [...customFields];
+          const [moved] = next.splice(sourceIndex, 1);
+          next.splice(targetIndex, 0, moved);
+          setInvoiceTemplate({
+            ...invoiceTemplate,
+            customPrintFields: next.map((item, index) => ({ ...item, order: index + 1 })),
+          });
+        };
+
         const updateCustomField = (id: string, patch: Partial<CustomPrintField>) => {
           setInvoiceTemplate({
             ...invoiceTemplate,
@@ -3843,7 +3857,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               ) : (
                 <div className="divide-y divide-slate-200 dark:divide-[#1B2F52] border border-slate-200 dark:border-[#21375C] rounded-lg">
                   {customFields.map((field, idx) => (
-                    <div key={field.id} className="p-2 flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      key={field.id}
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', field.id);
+                      }}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        moveCustomFieldTo(event.dataTransfer.getData('text/plain'), field.id);
+                      }}
+                      className="p-2 flex flex-wrap items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                      title={t('اسحب الحقل لإعادة ترتيب موضعه في الطباعة', 'Drag field to reorder its print position')}
+                    >
                       <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
                         <label className="inline-flex items-center gap-1 cursor-pointer font-bold">
                           <input
