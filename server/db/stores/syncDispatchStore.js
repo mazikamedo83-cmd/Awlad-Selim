@@ -769,40 +769,47 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       continue;
     }
     const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
-    const claim = await deps.claimSyncOperation(op, user, op.deviceId || deviceId || authContext.deviceId);
-    if (claim.state === 'deduplicated') {
-      const prevRes = claim.record?.response_json || claim.record?.responseJson || {};
-      registerCreatedLocalIdMapping(op, prevRes, localIdMap);
-      succeededOps.push(op);
-      docSummary.push(summarizeOperationOutcome(op, prevRes, true));
-      opResults.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: prevRes });
-      continue;
-    }
-    if (claim.state !== 'claimed') {
-      opResults.push({
-        operationId: op.operationId,
-        status: 'failed',
-        code: 'SYNC_OPERATION_IN_PROGRESS',
-        error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها',
-      });
-      continue;
-    }
-
     let businessEffectApplied = false;
     try {
-      const result = await deps.applySingleOperation(op, authContext);
-      businessEffectApplied = true;
+      const executeOperation = async () => {
+        const claim = await deps.claimSyncOperation(op, user, op.deviceId || deviceId || authContext.deviceId);
+        if (claim.state !== 'claimed') return { claim, result: null };
+        const result = await deps.applySingleOperation(op, authContext);
+        businessEffectApplied = true;
+        await deps.recordSyncOpLog({
+          operationId: op.operationId,
+          userId: user.id,
+          deviceId: op.deviceId || deviceId || null,
+          operationType: op.operationType,
+          entityType: op.entityType || 'unknown',
+          entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
+          status: 'synced',
+          responseJson: result || {},
+        });
+        return { claim, result };
+      };
+      // A dispatch operation's claim, all nested store transactions, and its
+      // sync ledger result commit or roll back together on PostgreSQL.
+      const outcome = await (await isPgMode()) ? withTransaction(executeOperation) : executeOperation();
+      const { claim, result } = outcome;
+      if (claim.state === 'deduplicated') {
+        const prevRes = claim.record?.response_json || claim.record?.responseJson || {};
+        registerCreatedLocalIdMapping(op, prevRes, localIdMap);
+        succeededOps.push(op);
+        docSummary.push(summarizeOperationOutcome(op, prevRes, true));
+        opResults.push({ operationId: op.operationId, status: 'synced', deduplicated: true, result: prevRes });
+        continue;
+      }
+      if (claim.state !== 'claimed') {
+        opResults.push({
+          operationId: op.operationId,
+          status: 'failed',
+          code: 'SYNC_OPERATION_IN_PROGRESS',
+          error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها',
+        });
+        continue;
+      }
       registerCreatedLocalIdMapping(op, result, localIdMap);
-      await deps.recordSyncOpLog({
-        operationId: op.operationId,
-        userId: user.id,
-        deviceId: op.deviceId || deviceId || null,
-        operationType: op.operationType,
-        entityType: op.entityType || 'unknown',
-        entityId: op.entityId || result?.id || result?.order?.id || result?.invoice?.id,
-        status: 'synced',
-        responseJson: result || {},
-      });
       succeededOps.push(op);
       docSummary.push(summarizeOperationOutcome(op, result, false));
       opResults.push({
