@@ -204,33 +204,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { grossProfit: roundedGross, netProfit: roundedNet };
   }, [periodSales, productMap, totalIncome, totalExpenses]);
 
-  // Real last-7-days chart aggregation from confirmed invoices
-  const last7DaysChart = useMemo(() => {
-    const dayNames = language === 'en'
-      ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-      : ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const buckets: Array<{ day: string; dateStr: string; sales: number; purchases: number }> = [];
-    const now = new Date();
-    for (let offset = 6; offset >= 0; offset--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-      const dStr = formatYMD(d);
-      const daySales = confirmedSales
-        .filter(i => (i.date || '').slice(0, 10) === dStr)
-        .reduce((sum, i) => sum + i.grandTotal, 0);
-      const dayPurchases = confirmedPurchases
-        .filter(i => (i.date || '').slice(0, 10) === dStr)
-        .reduce((sum, i) => sum + i.grandTotal, 0);
-      buckets.push({
-        day: offset === 0 ? t('اليوم', 'Today') : dayNames[d.getDay()],
-        dateStr: dStr,
-        sales: daySales,
-        purchases: dayPurchases,
-      });
-    }
-    const maxVal = Math.max(1000, ...buckets.map(b => Math.max(b.sales, b.purchases)));
-    return { buckets, maxVal };
-  }, [confirmedSales, confirmedPurchases, language, t]);
-
   // Cashbox total
   const totalCashAndBanks = cashboxes.reduce((acc, c) => acc + (c.currentBalance ?? 0), 0);
 
@@ -264,7 +237,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const expensesHidden = isDashboardBalanceHidden('expenses');
   const incomeHidden = isDashboardBalanceHidden('income');
   const profitsHidden = isDashboardBalanceHidden('profits');
-  const chartHidden = isDashboardBalanceHidden('chart');
   const cashboxesTableHidden = isDashboardBalanceHidden('cashboxesTable');
   const invoicesTableHidden = isDashboardBalanceHidden('invoicesTable');
 
