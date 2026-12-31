@@ -422,7 +422,7 @@ function openLocalSqlite(options = {}) {
     try {
       return JSON.parse(row.value_json);
     } catch {
-      return null;
+      throw new Error('SQLite returned malformed stored KV JSON');
     }
   }
 
