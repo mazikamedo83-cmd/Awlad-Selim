@@ -2059,6 +2059,13 @@ router.get(
         items = await hydrateChildItemsBatch(pool, items, 'rep_custody_return_request_items', 'request_id');
       }
 
+      // Child rows are hydrated after the initial header mapping; apply the same
+      // recursive cost-field redaction to the completed invoice tree so customer
+      // responses never receive purchase-cost metadata from invoice_items.
+      if (shouldRedact) {
+        items = items.map((item) => redactCostFieldsDeep(item));
+      }
+
       const lastRaw = pageRows[pageRows.length - 1];
       const nextCursor =
         hasMore && lastRaw
