@@ -2501,7 +2501,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor);
       db.financialTransactions.push({
         id: generateServerId('FTX'),
-        transactionNumber: entry.entryNumber,
+        transactionNumber: transferNumber,
         date: transferDate,
         type: 'transfer',
         category: TRANSFER_TYPE_LABELS[transferType] || 'تحويل مالي',
