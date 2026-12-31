@@ -1139,7 +1139,7 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
       }
     : undefined;
 
-  const receiptNotes = String(body?.receiptNotes || discrepancyNote || '').trim();
+  const receiptNotes = String(body?.receiptNotes || body?.notes || discrepancyNote || '').trim();
   const now = nowIso();
 
   // IMPORTANT: Confirmation updates ONLY the dispatch batch receipt status & audit log.
