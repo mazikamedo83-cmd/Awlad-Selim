@@ -343,18 +343,15 @@ export async function listConflicts(userId: string): Promise<SyncConflictRecord[
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      const rows = await listConflictsSqlite(userId);
-      if (rows.length > 0) return rows;
-      const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        await saveConflictsSqlite(userId, legacy);
-        return legacy;
-      }
-      return [];
-    } catch {
-      // fallback
+    const rows = await listConflictsSqlite(userId);
+    if (rows.length > 0) return rows;
+    // One-time legacy migration is allowed only after a successful empty SQLite read.
+    const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      await saveConflictsSqlite(userId, legacy);
+      return legacy;
     }
+    return [];
   }
   const list = await getKV<SyncConflictRecord[]>('conflicts', userId);
   return Array.isArray(list) ? list : [];
@@ -365,12 +362,8 @@ export async function saveConflicts(userId: string, conflicts: SyncConflictRecor
   const clean = Array.isArray(conflicts) ? conflicts : [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      await saveConflictsSqlite(userId, clean);
-      return;
-    } catch {
-      // fallback
-    }
+    await saveConflictsSqlite(userId, clean);
+    return;
   }
   await setKV('conflicts', userId, clean);
 }
@@ -379,18 +372,15 @@ export async function listDispatchBatches(userId: string): Promise<SyncDispatchB
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      const rows = await listDispatchBatchesSqlite(userId);
-      if (rows.length > 0) return rows;
-      const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        await saveDispatchBatchesSqlite(userId, legacy);
-        return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      }
-      return [];
-    } catch {
-      // fallback
+    const rows = await listDispatchBatchesSqlite(userId);
+    if (rows.length > 0) return [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    // One-time legacy migration is allowed only after a successful empty SQLite read.
+    const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      await saveDispatchBatchesSqlite(userId, legacy);
+      return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     }
+    return [];
   }
   const list = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
   if (!Array.isArray(list)) return [];
@@ -402,12 +392,8 @@ export async function saveDispatchBatches(userId: string, batches: SyncDispatchB
   const clean = Array.isArray(batches) ? batches : [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      await saveDispatchBatchesSqlite(userId, clean);
-      return;
-    } catch {
-      // fallback
-    }
+    await saveDispatchBatchesSqlite(userId, clean);
+    return;
   }
   await setKV('dispatch_batches', userId, clean);
 }
@@ -463,20 +449,17 @@ export async function listSendReceiveHistory(userId: string): Promise<SendReceiv
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      const rows = await listSendReceiveHistorySqlite(userId);
-      if (rows.length > 0) return rows;
-      const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        for (const item of legacy) {
-          await appendSendReceiveHistorySqlite(userId, item);
-        }
-        return [...legacy].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+    const rows = await listSendReceiveHistorySqlite(userId);
+    if (rows.length > 0) return [...rows].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+    // One-time legacy migration is allowed only after a successful empty SQLite read.
+    const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      for (const item of legacy) {
+        await appendSendReceiveHistorySqlite(userId, item);
       }
-      return [];
-    } catch {
-      // fallback
+      return [...legacy].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
     }
+    return [];
   }
   const list = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
   if (!Array.isArray(list)) return [];
@@ -490,11 +473,7 @@ export async function appendSendReceiveHistory(
   if (!userId || !entry?.id) return [];
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
-    try {
-      return await appendSendReceiveHistorySqlite(userId, entry);
-    } catch {
-      // fallback
-    }
+    return await appendSendReceiveHistorySqlite(userId, entry);
   }
   const current = await listSendReceiveHistory(userId);
   const next = [entry, ...current.filter((e) => e.id !== entry.id)].slice(0, 100);
