@@ -28,11 +28,11 @@ function nowIso(): string {
 }
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
-  if (!raw) return fallback;
+  if (raw === null || raw === undefined || raw === '') return fallback;
   try {
     return JSON.parse(raw) as T;
   } catch {
-    return fallback;
+    throw new Error('Local SQLite contains malformed JSON data');
   }
 }
 
