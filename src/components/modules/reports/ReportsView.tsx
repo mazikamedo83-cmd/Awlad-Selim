@@ -2,8 +2,6 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   Search,
   RotateCcw,
-  ChevronDown,
-  ChevronUp,
   ArrowUpDown,
   Printer,
   FileSpreadsheet,
@@ -1863,17 +1861,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         </td>
                       </tr>
 
-                      {/* Secondary Sub-header for Invoice Sections (اجمالى / مدفوع / آجل) */}
+                      {/* Invoice value labels follow the actual visible column order. */}
                       {section.isInvoiceLayout && (
                         <tr className="bg-[#EEF3FA] dark:bg-[#132544] text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC] font-bold text-[11px] border-b border-slate-300 dark:border-[#21375C]">
-                          <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-2 py-1 border-e border-slate-300 dark:border-[#21375C]`} />
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C]" />
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('اجمالى', 'Total')}</td>
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('مدفوع', 'Paid')}</td>
-                          <td className="px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center bg-[#DCE6F5] dark:bg-[#1A3461]">{t('آجل', 'Credit')}</td>
-                          <td colSpan={visibleColSpan - 8} className="px-2 py-1" />
+                          {visibleColumns.map((col) => (
+                            <td
+                              key={col.key}
+                              className={`px-2 py-1 border-e border-slate-300 dark:border-[#21375C] text-center whitespace-nowrap ${['priceOrTotal', 'valueOrPaid', 'movementOrRemaining'].includes(col.key) ? 'bg-[#DCE6F5] dark:bg-[#1A3461]' : ''}`}
+                            >
+                              {col.key === 'priceOrTotal' ? t('الإجمالي', 'Total') : col.key === 'valueOrPaid' ? t('مدفوع', 'Paid') : col.key === 'movementOrRemaining' ? t('آجل', 'Credit') : ''}
+                            </td>
+                          ))}
                         </tr>
                       )}
 
@@ -2058,43 +2056,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         })
                       )}
 
-                      {/* Section Total Row (الإجمالي) */}
+                      {/* Totals are rendered against visible columns to keep every role aligned. */}
                       <tr className="bg-[#EEF3FA] dark:bg-[#132544] border-y-2 border-slate-300 dark:border-[#2A436E] font-black text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">
-                        <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]`}>
-                          {t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})
-                        </td>
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">
-                          {section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : ''}
-                        </td>
-                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono bg-[#DCE6F5] dark:bg-[#1A3461] text-[var(--tejarty-navy-950)] dark:text-[#EEF4FC]">
-                          {fmtMoney(section.totals.valueOrPaid)}
-                        </td>
-                        <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
-                          {section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : ''}
-                        </td>
-                        <td colSpan={7} className="px-1.5 py-1 border-e border-slate-300" />
-                        {!isRepRole && (
-                          <td className={`px-1.5 py-1 border-e border-slate-300 text-center font-mono ${section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
-                            {fmtMoney(section.totals.profit)}
-                          </td>
-                        )}
-                        <td colSpan={isRepRole ? 6 : 7} className="px-1.5 py-1 border-e border-slate-300" />
-                        {!isRepRole && (
-                          <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">({section.totals.profitPercent}%)</td>
-                        )}
-                        {!isRepRole && (
-                          <td className="px-1.5 py-1 border-e border-slate-300 text-center font-mono">
-                            {section.key.startsWith('sales') && Number(section.isInvoiceLayout ? section.totals.priceOrTotal : section.totals.valueOrPaid) > 0
-                              ? `(${Math.round((section.totals.profit / Number(section.isInvoiceLayout ? section.totals.priceOrTotal : section.totals.valueOrPaid)) * 10000) / 100}%)`
-                              : '-'}
-                          </td>
-                        )}
-                        <td className="px-1.5 py-1 text-center font-mono">{fmtMoney(section.totals.discount)}</td>
-                        <td colSpan={isRepRole ? 5 : 7} className="px-1.5 py-1 border-e border-slate-300" />
+                        {visibleColumns.map((col) => {
+                          let value: React.ReactNode = '';
+                          if (col.key === 'operationLabel') value = <>{t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})</>;
+                          else if (col.key === 'quantity') value = fmtNum(section.totals.quantity);
+                          else if (col.key === 'priceOrTotal') value = section.totals.priceOrTotal !== null ? fmtMoney(section.totals.priceOrTotal) : '';
+                          else if (col.key === 'valueOrPaid') value = fmtMoney(section.totals.valueOrPaid);
+                          else if (col.key === 'movementOrRemaining') value = section.totals.remaining !== null ? fmtMoney(section.totals.remaining) : '';
+                          else if (col.key === 'profit') value = fmtMoney(section.totals.profit);
+                          else if (col.key === 'profitPercent') value = `(${section.totals.profitPercent}%)`;
+                          else if (col.key === 'profitMarginPercent') {
+                            const netSales = Number(section.isInvoiceLayout ? section.totals.priceOrTotal : section.totals.valueOrPaid) || 0;
+                            value = section.key.startsWith('sales') && netSales > 0
+                              ? `(${Math.round((section.totals.profit / netSales) * 10000) / 100}%)`
+                              : '-';
+                          } else if (col.key === 'discount') value = fmtMoney(section.totals.discount);
+                          else if (col.key === 'totalCost') value = fmtMoney(section.totals.costValue);
+                          return (
+                            <td
+                              key={col.key}
+                              className={`px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono whitespace-nowrap ${col.key === 'operationLabel' ? `sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] text-start` : ''} ${col.key === 'profit' ? (section.totals.profit >= 0 ? 'text-emerald-800' : 'text-rose-700') : ''} ${col.key === 'valueOrPaid' ? 'bg-[#DCE6F5] dark:bg-[#1A3461]' : ''}`}
+                            >
+                              {value}
+                            </td>
+                          );
+                        })}
                       </tr>
                     </React.Fragment>
                   );
