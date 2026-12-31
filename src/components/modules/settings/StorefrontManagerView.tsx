@@ -43,7 +43,7 @@ import {
   resolveUnitRegularPrice,
 } from '../../../utils/storefront';
 import { Building2, FolderTree, ShieldCheck } from 'lucide-react';
-import { CustomerStorefrontHome } from '../mobile/CustomerStorefrontHome';
+import { CustomerCartItem, CustomerStorefrontHome } from '../mobile/CustomerStorefrontHome';
 import { UnifiedDataTable } from '../../common/UnifiedDataTable';
 import { MarketingOffersPanel } from './marketing/MarketingOffersPanel';
 import { MarketingCollectionsPanel } from './marketing/MarketingCollectionsPanel';
@@ -217,6 +217,32 @@ export const StorefrontManagerView: React.FC<StorefrontManagerViewProps> = ({ in
   const [isPublishing, setIsPublishing] = useState(false);
   const [showMobilePreview, setShowMobilePreview] = useState(initialShowMobilePreview);
   const [previewIncludeDrafts, setPreviewIncludeDrafts] = useState(true);
+  // Preview-only customer interactions; these never touch real carts or customer accounts.
+  const [previewFavorites, setPreviewFavorites] = useState<string[]>([]);
+  const [previewCart, setPreviewCart] = useState<CustomerCartItem[]>([]);
+  const [previewSelectedUnits, setPreviewSelectedUnits] = useState<Record<string, string>>({});
+  const [previewActiveTab, setPreviewActiveTab] = useState<'home' | 'categories' | 'offers' | 'favorites' | 'more' | 'cart' | 'orders' | 'account'>('home');
+  const handlePreviewSelectUnit = (productId: string, unitName: string) => {
+    setPreviewSelectedUnits((prev) => ({ ...prev, [productId]: unitName }));
+  };
+  const handlePreviewAddToCart = (product: Product, unitName?: string, qty = 1) => {
+    const unit = unitName || previewSelectedUnits[product.id] || product.baseUnit;
+    const safeQty = Math.max(1, Number(qty) || 1);
+    const unitData = (product.units || []).find((item) => item.name === unit);
+    const price = resolveUnitRegularPrice(product, unit);
+    setPreviewCart((prev) => {
+      const existing = prev.find((item) => item.product.id === product.id && item.unitName === unit);
+      if (existing) return prev.map((item) => item === existing ? { ...item, quantity: item.quantity + safeQty } : item);
+      return [...prev, { product, quantity: safeQty, unitName: unit, unitFactor: Number(unitData?.conversionFactor || 1), unitPrice: Number.isFinite(price) ? price : null }];
+    });
+  };
+  const handlePreviewCartQty = (productId: string, unitName: string, delta: number) => {
+    setPreviewCart((prev) => prev.map((item) => item.product.id === productId && item.unitName === unitName
+      ? { ...item, quantity: item.quantity + delta } : item).filter((item) => item.quantity > 0));
+  };
+  const handlePreviewFavorite = (productId: string) => {
+    setPreviewFavorites((prev) => prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId]);
+  };
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Add/Edit Banner form state
