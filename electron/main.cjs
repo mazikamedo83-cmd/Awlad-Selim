@@ -1228,7 +1228,7 @@ async function createMainWindow(startUrl, appRoot, options = {}) {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
