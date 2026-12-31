@@ -106,8 +106,8 @@ assert.ok(src.includes("label: 'الصافي'"), 'Net quantity must be a separat
 assert.ok(src.includes("returnedQuantity: r.returnedQuantity === undefined ? '-' : fmtNum(r.returnedQuantity)"), 'Export mapping must preserve returned quantity');
 assert.ok(src.includes("netQuantity: r.netQuantity === undefined ? '-' : fmtNum(r.netQuantity)"), 'Export mapping must preserve net quantity');
 const quantityCellAt = src.indexOf('{fmtNum(r.quantity)}');
-const returnedCellAt = src.indexOf('r.returnedQuantity === undefined');
-const netCellAt = src.indexOf('r.netQuantity === undefined');
+const returnedCellAt = src.lastIndexOf('r.returnedQuantity === undefined');
+const netCellAt = src.lastIndexOf('r.netQuantity === undefined');
 const unitCellAt = src.indexOf("r.unit ? t(r.unit)");
 assert.ok(quantityCellAt >= 0 && quantityCellAt < returnedCellAt && returnedCellAt < netCellAt && netCellAt < unitCellAt, 'Visible table cells must follow the same quantity/returned/net/unit header order');
 
