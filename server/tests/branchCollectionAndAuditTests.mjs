@@ -284,8 +284,19 @@ async function runSuite(label, isPg = false, pgPool = null) {
       const repDirectPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
         token: repToken,
         body: { amount: 150, paymentMethod: 'cash', date: '2026-11-22', notes: 'إيصال مستقل ثانٍ' },
+        headers: { 'Idempotency-Key': 'rep-custody-collection-retry-test' },
       });
       assert.equal(repDirectPay.status, 200);
+      const repDirectPayRetry = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
+        token: repToken,
+        body: { amount: 150, paymentMethod: 'cash', date: '2026-11-22', notes: 'إيصال مستقل ثانٍ' },
+        headers: { 'Idempotency-Key': 'rep-custody-collection-retry-test' },
+      });
+      assert.equal(repDirectPayRetry.status, 200);
+      assert.equal(repDirectPayRetry.json.transactionNumber, repDirectPay.json.transactionNumber,
+        'Retrying the same representative receipt must return the original receipt number');
+      assert.equal(Number(repDirectPayRetry.json.customer.currentBalance), 0,
+        'Retry must return the current customer balance without applying the collection twice');
       assert.equal(repDirectPay.json.collectionLocation, 'rep');
       assert.equal(repDirectPay.json.allocatedInvoices.length, 0);
       assert.notEqual(repDirectPay.json.transactionNumber, branchFifoPay.json.transactionNumber);
