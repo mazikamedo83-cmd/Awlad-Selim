@@ -400,6 +400,7 @@ await test('16. Windows Electron bridge supports Get-Printer metadata, winspool 
   assert.ok(mainCjs.toLowerCase().includes('winspool.drv'));
   assert.ok(mainCjs.includes('readWindowsPrinterMetaMap'));
   assert.ok(mainCjs.includes('contentHeightMm'));
+  assert.ok(mainCjs.includes("thermalFormat ? 1000 : 297"), 'Invalid thermal height must use a long-roll fallback, not A4 height');
   assert.ok(mainCjs.includes('copies'));
   assert.ok(mainCjs.includes('javascript: false'));
   assert.ok(mainCjs.includes('sandbox: true'));
@@ -419,6 +420,7 @@ await test('17. Android manifest & NativePrintPlugin support optional USB host, 
   assert.ok(java.includes('RECEIVER_NOT_EXPORTED'));
   assert.ok(java.includes('bulkTransfer'));
   assert.ok(java.includes('contentHeightMm'));
+  assert.ok(java.includes('? 1000 : 297'), 'Android thermal jobs must not default to A4 height');
 });
 
 // Extra: SettingsView mounts ThermalPrinterSettingsPanel with proper import
