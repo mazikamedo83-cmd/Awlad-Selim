@@ -1008,8 +1008,37 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     });
   };
 
-  const handleOpenThermalOrA4Print = () => {
-    const items = processedSections.flatMap((sec) =>
+  const handleOpenThermalOrA4Print = async () => {
+    const sourceReport =
+      exportScope === 'all'
+        ? await fetchComprehensiveReport({
+            reportType: 'all',
+            dateFrom: dateFrom || undefined,
+            dateTo: useDateTo && dateTo ? dateTo : undefined,
+            branchId: branchId || undefined,
+            warehouseId: warehouseId || undefined,
+            cashboxId: cashboxId || undefined,
+            productId: productId || undefined,
+            class1: class1 !== 'all' ? class1 : undefined,
+            class2: class2 !== 'all' ? class2 : undefined,
+            productSearch: debouncedTextFilters.productSearch.trim() || undefined,
+            barcode: debouncedTextFilters.barcode.trim() || undefined,
+            partyKey: partyKey !== 'all' ? partyKey : undefined,
+            customerId: partyKey.startsWith('customer:') ? partyKey.slice('customer:'.length) : undefined,
+            supplierId: partyKey.startsWith('supplier:') ? partyKey.slice('supplier:'.length) : undefined,
+            movementType: movementType !== 'all' ? movementType : undefined,
+            saleChannel: saleChannel !== 'all' ? saleChannel : undefined,
+            employeeId: employeeId || undefined,
+            userId: userId || undefined,
+            representativeId: representativeId || undefined,
+            invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
+            recordId: debouncedTextFilters.recordId.trim() || undefined,
+            search: debouncedTextFilters.search.trim() || undefined,
+          })
+        : null;
+    const sectionsToPrint = sourceReport?.sections || processedSections;
+    const summaryToPrint = sourceReport?.summary || reportData?.summary;
+    const items = sectionsToPrint.flatMap((sec) =>
       sec.rows.map((r) => ({
         name: `[${t(sec.title)}] ${t(r.operationLabel)}`,
         unit: t(r.unit),
@@ -1020,18 +1049,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       }))
     );
     setPrintModalData({
-      title: `${t('تقرير', 'Report')} ${getReportOptionLabel(activeReportOption)}`,
+      title: `${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       docNumber: `RPT-${todayYmd().replace(/-/g, '')}`,
       docType: 'كشف حساب',
       date: `${dateFrom || t('البداية', 'Start')} → ${useDateTo ? dateTo : t('الآن', 'Now')}`,
-      partyName: `${t('تقرير:', 'Report:')} ${getReportOptionLabel(activeReportOption)}`,
+      partyName: `${t('تقرير:', 'Report:')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       items,
-      grandTotal: isRepRole ? (reportData?.summary.filteredSalesNet ?? 0) : (reportData?.summary.reportBalance ?? 0),
-      paidAmount: isRepRole ? undefined : (reportData?.summary.drawerBalance ?? 0),
-      remainingAmount: isRepRole ? undefined : (reportData?.summary.reportProfit ?? 0),
+      grandTotal: isRepRole ? (summaryToPrint?.filteredSalesNet ?? 0) : (summaryToPrint?.reportBalance ?? 0),
+      paidAmount: isRepRole ? undefined : (summaryToPrint?.drawerBalance ?? 0),
+      remainingAmount: isRepRole ? undefined : (summaryToPrint?.reportProfit ?? 0),
       notes: isRepRole
-        ? `${t('صافي المبيعات:', 'Net Sales:')} ${fmtMoney(reportData?.summary.filteredSalesNet)} ${currency} | ${t('عدد الحركات:', 'Transactions:')} ${formatLocaleNumber(reportData?.summary.totalRows ?? 0)}`
-        : `${t('مرحل من الأمس:', 'Carried Forward:')} ${fmtMoney(reportData?.summary.carriedFromYesterday)} ${currency} | ${t('ربح التقرير:', 'Report Profit:')} ${fmtMoney(reportData?.summary.reportProfit)} ${currency}`,
+        ? `${t('صافي المبيعات:', 'Net Sales:')} ${fmtMoney(summaryToPrint?.filteredSalesNet)} ${currency} | ${t('عدد الحركات:', 'Transactions:')} ${formatLocaleNumber(summaryToPrint?.totalRows ?? 0)}`
+        : `${t('مرحل من الأمس:', 'Carried Forward:')} ${fmtMoney(summaryToPrint?.carriedFromYesterday)} ${currency} | ${t('ربح التقرير:', 'Report Profit:')} ${fmtMoney(summaryToPrint?.reportProfit)} ${currency}`,
       tableHeaders: [t('م', '#'), t('القسم / العملية', 'Section / Operation'), t('الوحدة', 'Unit'), t('الكمية', 'Qty'), t('السعر', 'Price'), t('الخصم', 'Discount'), t('القيمة', 'Value')],
     });
   };
