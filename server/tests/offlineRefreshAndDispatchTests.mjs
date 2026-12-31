@@ -799,7 +799,7 @@ async function runDualBackendSuite(label, isPg) {
         body: {
           hasDiscrepancy: true,
           discrepancyNote: 'نقص كرتونة واحدة عند التسليم',
-          receiptNotes: 'تم الاستلام مع إثبات الملاحظة',
+          notes: 'تم الاستلام مع إثبات الملاحظة',
         },
       });
       assert.equal(targetConfirm.status, 200);
@@ -808,6 +808,7 @@ async function runDualBackendSuite(label, isPg) {
       assert.equal(targetConfirm.json.batch.receivedDeviceId, 'DEV-REP-PHONE-99');
       assert.equal(targetConfirm.json.batch.discrepancyDetails?.hasDiscrepancy, true);
       assert.equal(targetConfirm.json.batch.discrepancyDetails?.note, 'نقص كرتونة واحدة عند التسليم');
+      assert.equal(targetConfirm.json.batch.receiptNotes, 'تم الاستلام مع إثبات الملاحظة', 'Route notes must be persisted as receipt notes');
     });
 
     await test(`${label} | Scenario 12B: Store-level RBAC blocks representative from stock adjustment, damaged stock & stock transfer approvals (403)`, async () => {
