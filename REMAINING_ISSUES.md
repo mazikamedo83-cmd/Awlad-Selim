@@ -885,3 +885,15 @@
 - مسار SQLite الأساسي لم يتغير، وما زالت PostgreSQL sync transaction atomicity وذرية استيراد snapshot بين الدفعات نقاطًا مفتوحة تتطلب تصميمًا أوسع.
 - أضيف source guard رقم 29. لم يتم تشغيل اختبارات أو builds أو Gradle.
 
+
+
+## إصلاح 36 — منع الرجوع إلى نسخة IndexedDB قديمة عند فشل قراءة Electron KV
+
+- في `src/services/localDb.ts`، وجود Electron offline DB يعني أن قراءة KV تمر من خلاله كمصدر التخزين النشط عند عدم وجود SQLite driver مباشر.
+- سابقًا كان فشل `electronDb.get` يُبتلع ثم تُقرأ IndexedDB؛ وقد يعيد ذلك قيمة قديمة سبق حذفها أو تحديثها في قاعدة Electron.
+- أصبحت قراءة Electron الفاشلة ترفض برسالة `Electron offline KV read failed` بدل الرجوع الصامت إلى IndexedDB.
+- يظل الرجوع إلى IndexedDB متاحًا عند غياب قيمة في Electron دون خطأ، لدعم مسار ترحيل النسخ القديمة.
+- حارس المصدر رقم 34 في `server/tests/repairAuditRegressionTests.mts` يغطي منع fallback عند فشل القراءة.
+- Implementation commit: `04d643b221586dfed44715f0155026643b47a594`.
+- Source guard commit: `b7ddfb31d8ce4f2ab9b784885fb1571466dd70cf`.
+- لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
