@@ -390,14 +390,23 @@ export async function createPostgreSqlBackup({
   // Backups contain credentials hashes, customer records, and financial data.
   // Use a unique exclusive temp file and restrictive POSIX permissions.
   const tempPath = `${snapshotPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(envelope, null, 2), {
-    encoding: 'utf8',
-    mode: 0o600,
-    flag: 'wx',
-  });
-  try { fs.chmodSync(tempPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
-  fs.renameSync(tempPath, snapshotPath);
-  try { fs.chmodSync(snapshotPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(envelope, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    try { fs.chmodSync(tempPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
+    fs.renameSync(tempPath, snapshotPath);
+    try { fs.chmodSync(snapshotPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
+  } catch (snapshotWriteError) {
+    // A failed snapshot must not leave sensitive temporary JSON or an orphaned pg_dump.
+    try { fs.rmSync(tempPath, { force: true }); } catch { /* Preserve the original write error. */ }
+    if (pgDumpFile) {
+      try { fs.rmSync(path.join(outputDir, pgDumpFile), { force: true }); } catch { /* Preserve the original write error. */ }
+    }
+    throw snapshotWriteError;
+  }
 
   return {
     ok: true,
