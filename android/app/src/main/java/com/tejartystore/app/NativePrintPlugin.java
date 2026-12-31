@@ -356,8 +356,11 @@ public class NativePrintPlugin extends Plugin {
                 settings.setAllowFileAccess(false);
                 settings.setAllowContentAccess(false);
                 settings.setDomStorageEnabled(false);
-                settings.setLoadWithOverviewMode(true);
-                settings.setUseWideViewPort(true);
+                // The WebView is already measured to the physical roll width (302px for 80mm,
+                // 219px for 58mm). Wide-viewport/overview scaling creates a 980px virtual page
+                // and shrinks or clips thermal content differently across Android devices.
+                settings.setLoadWithOverviewMode(false);
+                settings.setUseWideViewPort(false);
                 settings.setTextZoom(100);
 
                 final Runnable dispatchPrint = () -> {
