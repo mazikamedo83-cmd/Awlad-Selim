@@ -180,7 +180,8 @@ export async function createPostgreSqlBackup({
   if (!pool) throw new Error('PostgreSQL pool is required to create backup.');
   if (!outputDir) throw new Error('Backup output directory is required.');
 
-  fs.mkdirSync(outputDir, { recursive: true });
+  // Newly created backup directories should not be readable by other local users on POSIX.
+  fs.mkdirSync(outputDir, { recursive: true, mode: 0o700 });
   // Keep every table read on one REPEATABLE READ snapshot.
   const backupClient = typeof pool.connect === 'function' ? await pool.connect() : pool;
   const ownsBackupClient = backupClient !== pool;
@@ -338,6 +339,7 @@ export async function createPostgreSqlBackup({
         timeout: 120000,
       });
       if (dumpRes.status === 0 && fs.existsSync(dumpPath)) {
+        try { fs.chmodSync(dumpPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
         pgDumpFile = dumpFilename;
       } else {
         const rawErr = String(dumpRes.stderr || dumpRes.error?.message || '').trim();
@@ -370,9 +372,17 @@ export async function createPostgreSqlBackup({
     payload,
   };
 
-  const tempPath = `${snapshotPath}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(envelope, null, 2), 'utf8');
+  // Backups contain credentials hashes, customer records, and financial data.
+  // Use a unique exclusive temp file and restrictive POSIX permissions.
+  const tempPath = `${snapshotPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  fs.writeFileSync(tempPath, JSON.stringify(envelope, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+    flag: 'wx',
+  });
+  try { fs.chmodSync(tempPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
   fs.renameSync(tempPath, snapshotPath);
+  try { fs.chmodSync(snapshotPath, 0o600); } catch { /* Best-effort on filesystems without POSIX modes. */ }
 
   return {
     ok: true,
