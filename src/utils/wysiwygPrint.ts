@@ -1228,7 +1228,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
     try {
       const printerList = await desktopPrintBridge.getPrinters();
       const availablePrinters = Array.isArray(printerList?.printers) ? printerList.printers : [];
-      const normalizePrinterName = (value: unknown) => String(value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
+      const normalizePrinterName = (value: unknown) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
       const selectedPrinter = params.deviceName
         ? availablePrinters.find((printer: any) => normalizePrinterName(printer.name) === normalizePrinterName(params.deviceName))
         : availablePrinters.find((printer: any) => printer.isDefault && printer.isXprinter && printer.isUsb) ||
@@ -1276,7 +1276,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
     try {
       const discovery = await NativePrint.listPrinters();
       const printers = Array.isArray(discovery?.printers) ? discovery.printers : [];
-      const normalize = (value: unknown) => String(value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
+      const normalize = (value: unknown) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
       const selected = params.deviceName
         ? printers.find((printer: any) => normalize(printer.name) === normalize(params.deviceName))
         : printers.find((printer: any) => /xprinter|xp[- ]?q?808|xp[- ]?q?805/i.test(String(printer.displayName || printer.name || '')));
