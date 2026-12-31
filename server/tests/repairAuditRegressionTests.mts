@@ -51,6 +51,11 @@ async function runTests() {
   try {
     // 1. PostgreSQL Backup, Tamper Detection, Clean Restore, Preserve Upsert & Auto-Backup
     {
+      const backupSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'pgBackup.js'), 'utf8');
+      assert.ok(backupSource.includes('A failed snapshot must not leave sensitive temporary JSON or an orphaned pg_dump.'));
+      assert.ok(backupSource.includes("fs.rmSync(tempPath, { force: true })"));
+      assert.ok(backupSource.includes("fs.rmSync(path.join(outputDir, pgDumpFile), { force: true })"));
+
       const pool = createMockPgPool();
       const backupsDir = path.join(tmpRoot, 'pg-backups');
 
