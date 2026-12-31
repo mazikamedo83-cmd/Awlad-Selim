@@ -2906,6 +2906,8 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       relatedDocNumber: trf.relatedDocNumber || trf.transferNumber,
       description: `تحويل ${trf.transferNumber}: ${sourceCb.name} → ${targetCb.name}`,
       createdBy: actorName,
+      createdByUserId: actor?.id || null,
+      actingRole: actor?.role || null,
       createdAt: nowIso(),
     });
     return trf;
@@ -3641,6 +3643,11 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       cashboxName: repCb.name,
       customerId: customer.id,
       customerName: customer.name,
+      relatedEntityType: 'customer',
+      relatedEntityId: customer.id,
+      relatedEntityName: customer.name,
+      partyId: customer.id,
+      partyName: customer.name,
       paymentMethod,
       referenceId: entry.id,
       referenceType: 'rep_custody_collection',
