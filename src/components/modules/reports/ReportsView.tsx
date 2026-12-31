@@ -888,6 +888,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         '',
         ...(isRepRole ? [] : ['']),
         '',
+        '',
         ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
         ...(isRepRole ? [] : ['']),
         sec.totals.discount,
