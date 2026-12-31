@@ -894,7 +894,7 @@ export interface CustomerConsolidatedUnitQty {
 export interface CustomerConsolidatedRow {
   groupId: string;
   /** Individual product lines retained inside the customer group summary. */
-  itemDetails: Array<{ productName: string; quantity: number; unit: string }>;
+  itemDetails: Array<{ productName: string; quantity: number; unit: string; unitPrice: number; lineTotal: number; discount: number }>;
   groupName: string;
   /** Alias preserved for callers reading departmentId/departmentName */
   departmentId: string;
@@ -1209,7 +1209,7 @@ export function buildDualInvoiceDocuments(
       grossTotal: number;
       lineDiscountTotal: number;
       lineNetTotal: number;
-      itemDetails: Array<{ productName: string; quantity: number; unit: string }>;
+      itemDetails: Array<{ productName: string; quantity: number; unit: string; unitPrice: number; lineTotal: number; discount: number }>;
       unitQtyMap: Map<string, number>;
     }
   >();
@@ -1296,6 +1296,9 @@ export function buildDualInvoiceDocuments(
       productName: String(item.productName || productMap.get(item.productId)?.name || (lang === 'en' ? 'Unnamed item' : 'صنف بدون اسم')),
       quantity: qty,
       unit: unitKey,
+      unitPrice,
+      lineTotal: lineNet,
+      discount: lineDiscount,
     });
     agg.unitQtyMap.set(unitKey, round2((agg.unitQtyMap.get(unitKey) || 0) + qty));
   }
@@ -1930,7 +1933,7 @@ export function buildCustomerConsolidatedHtml(
           : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
       const itemDetailsHtml = (row.itemDetails || []).map((item) =>
-        `<div class="customer-item-detail">${escapeHtml(item.productName)} <span>${escapeHtml(formatTotalPiecesValue(item.quantity))} ${escapeHtml(item.unit)}</span></div>`
+        `<div class="customer-item-detail"><strong>${escapeHtml(item.productName)}</strong> <span>${escapeHtml(formatTotalPiecesValue(item.quantity))} ${escapeHtml(item.unit)}</span><small style="display:block;font-size:8px;line-height:1.35;">${lang === 'en' ? 'Unit price' : 'سعر الوحدة'}: ${Number(item.unitPrice || 0).toFixed(2)} ${cur} · ${lang === 'en' ? 'Line total' : 'إجمالي السطر'}: ${Number(item.lineTotal || 0).toFixed(2)} ${cur}${Number(item.discount || 0) > 0 ? ` · ${lang === 'en' ? 'Discount' : 'خصم'}: ${Number(item.discount).toFixed(2)} ${cur}` : ''}</small></div>`
       ).join('');
       const cells = [
         `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong>${itemDetailsHtml}</td>`,
