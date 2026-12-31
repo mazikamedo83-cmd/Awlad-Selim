@@ -442,4 +442,13 @@ await test('18. SettingsView properly imports and mounts ThermalPrinterSettingsP
   assert.ok(settingsSrc.includes('<ThermalPrinterSettingsPanel'));
 });
 
+// 19. Android XP-Q808K must be discoverable without ever selecting an unrelated first USB device
+await test('19. Android XP-Q808K discovery and safe explicit Xprinter selection', () => {
+  const java = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/tejartystore/app/NativePrintPlugin.java'), 'utf8');
+  const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
+  assert.ok(java.includes('name.contains("q808")'), 'Android USB discovery must recognize XP-Q808K product descriptors');
+  assert.ok(dispatcher.includes('/xprinter|xp[- ]?q?808|xp[- ]?q?805/i'), 'Android direct print must recognize Xprinter XP-Q808K');
+  assert.ok(!dispatcher.includes("|| printers[0]"), 'Android direct print MUST NOT send invoice bytes to an arbitrary first USB thermal device');
+});
+ 
 console.log(`\nALL ${passed} XPRINTER XP-Q805K THERMAL PRINTING TESTS PASSED!`);
