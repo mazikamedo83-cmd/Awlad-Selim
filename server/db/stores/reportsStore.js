@@ -1356,6 +1356,27 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
   ) {
     return null;
   }
+
+  // Keep filtered item-return totals on the canonical dataset path. The SQL
+  // fast path aggregates returns separately and does not apply all of the
+  // invoice_returns scoping rules used by loadFullReportDataset.
+  const hasReturnScopeFilters =
+    actor?.role === 'representative' ||
+    Boolean(filters.dateFrom || filters.dateTo) ||
+    Boolean(filters.warehouseId && filters.warehouseId !== 'all') ||
+    Boolean(filters.branchId && filters.branchId !== 'all') ||
+    Boolean(filters.cashboxId && filters.cashboxId !== 'all') ||
+    Boolean(filters.customerId && filters.customerId !== 'all') ||
+    Boolean(filters.supplierId && filters.supplierId !== 'all') ||
+    Boolean(filters.partyId && filters.partyId !== 'all') ||
+    Boolean(filters.representativeId && filters.representativeId !== 'all') ||
+    Boolean(String(filters.invoiceNumber || '').trim());
+  if (
+    (reportType === 'sales_items' || reportType === 'purchase_items') &&
+    hasReturnScopeFilters
+  ) {
+    return null;
+  }
   const pool = getPool();
   const settings = await getSystemSettingsSafe();
   const isRep = actor?.role === 'representative';
