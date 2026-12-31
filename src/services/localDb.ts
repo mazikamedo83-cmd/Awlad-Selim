@@ -27,6 +27,7 @@ import {
   queryInvoicesLocal,
   saveConflictsSqlite,
   saveDispatchBatchesSqlite,
+  saveSendReceiveHistorySqlite,
   saveOutboxOperationsSqlite,
   searchCustomersLocal,
   searchProductsLocal,
@@ -454,10 +455,10 @@ export async function listSendReceiveHistory(userId: string): Promise<SendReceiv
     // One-time legacy migration is allowed only after a successful empty SQLite read.
     const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
     if (Array.isArray(legacy) && legacy.length > 0) {
-      for (const item of legacy) {
-        await appendSendReceiveHistorySqlite(userId, item);
-      }
-      return [...legacy].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+      await saveSendReceiveHistorySqlite(userId, legacy);
+      return [...legacy]
+        .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
+        .slice(0, 100);
     }
     return [];
   }
