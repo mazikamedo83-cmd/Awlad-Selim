@@ -131,6 +131,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   const [advanceNotes, setAdvanceNotes] = useState('');
 
   const [collectStageOrder, setCollectStageOrder] = useState<CustomerItemOrderRequest | null>(null);
+  const [collectMode, setCollectMode] = useState<'cash' | 'credit' | 'partial'>('cash');
   const [collectAmount, setCollectAmount] = useState<number>(0);
   const [collectCashboxId, setCollectCashboxId] = useState<string>(() => defaultCashboxId);
   const [collectMethod, setCollectMethod] = useState<'cash' | 'bank' | 'cheque'>('cash');
@@ -888,6 +889,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                         onClick={() => {
                           setSavedCollectSnap(null);
                           setCollectStageOrder(selectedOrder);
+                          setCollectMode('cash');
                           setCollectAmount(Number(selectedOrder.invoiceRemainingAmount ?? selectedOrder.remainingAmount ?? 0));
                           setCollectCashboxId(defaultCashboxId);
                           setCollectMethod('cash');
@@ -1200,15 +1202,35 @@ export const CustomerRepOrdersView: React.FC = () => {
         >
           <fieldset disabled={Boolean(savedCollectSnap) || busy} className="space-y-2">
             <div>
+              <label className="block font-bold text-slate-700 mb-0.5">{t('طريقة السداد عند التسليم:', 'Payment at delivery:')}</label>
+              <select
+                value={collectMode}
+                onChange={(e) => {
+                  const mode = e.target.value as 'cash' | 'credit' | 'partial';
+                  setCollectMode(mode);
+                  const remaining = Number(collectStageOrder?.invoiceRemainingAmount ?? collectStageOrder?.remainingAmount ?? 0);
+                  setCollectAmount(mode === 'cash' ? remaining : 0);
+                  setCollectMethod('cash');
+                }}
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
+              >
+                <option value="cash">{t('نقدي — تحصيل كامل المتبقي', 'Cash — collect full balance')}</option>
+                <option value="credit">{t('آجل — بدون تحصيل نقدي', 'Credit — no cash collected')}</option>
+                <option value="partial">{t('تحصيل جزئي — أدخل المبلغ الفعلي', 'Partial — enter actual amount')}</option>
+              </select>
+            </div>
+            <div>
               <label className="block font-bold text-slate-700 mb-0.5">{t(`المبلغ المحصل (${t(settings.currency)}):`, `Collected Amount (${t(settings.currency)}):`)}</label>
               <input
                 type="number"
                 min={0}
                 step="0.01"
                 required
+                max={Number(collectStageOrder?.invoiceRemainingAmount ?? collectStageOrder?.remainingAmount ?? 0)}
+                disabled={collectMode === 'credit' || collectMode === 'cash'}
                 value={Number.isFinite(collectAmount) ? collectAmount : 0}
                 onChange={(e) => setCollectAmount(e.target.value === '' ? 0 : Number(e.target.value))}
-                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold"
+                className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 font-mono font-bold disabled:bg-slate-100"
               />
             </div>
             <div className={hasTreasuryAccess ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
@@ -1226,18 +1248,7 @@ export const CustomerRepOrdersView: React.FC = () => {
                   </select>
                 </div>
               )}
-              <div>
-                <label className="block font-bold text-slate-700 mb-0.5">{t('طريقة الدفع:', 'Payment Method:')}</label>
-                <select
-                  value={collectMethod}
-                  onChange={(e) => setCollectMethod(e.target.value as any)}
-                  className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
-                >
-                  <option value="cash">{t('نقدي', 'Cash')}</option>
-                  <option value="bank">{t('تحويل بنكي', 'Bank Transfer')}</option>
-                  <option value="cheque">{t('شيك', 'Cheque')}</option>
-                </select>
-              </div>
+              <div className="text-[11px] text-slate-500 self-end pb-1">{t('يُسجل النظام النقدية الفعلية فقط في عهدة المندوب، ولا تُسجل قيمة الآجل كتحصيل.', 'Only actual cash is posted to representative custody; credit is never recorded as collected.')}</div>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-0.5">{t('ملاحظات:', 'Notes:')}</label>
