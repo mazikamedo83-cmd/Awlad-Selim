@@ -442,8 +442,7 @@ for (const g of EGYPT_GOVERNORATES) {
       name: distName,
       displayName: g.legacyDistrictWarnings?.[distName] || (() => {
         const sourceName = sourceDistrict?.[1] || distName;
-        const normalizedSourceName = normalizeGeoName(sourceName);
-        const unitMatch = sourceName.match(/^(مركز|قسم)\\s*(اول|أول|ثان|ثاني|ثالث)?\\s*(.*)$/u);
+        const unitMatch = sourceName.match(/^(مركز|قسم)\s*(اول|أول|ثان|ثاني|ثالث)?\s*(.*)$/u);
         if (!unitMatch) return sourceName;
         const unitType = unitMatch[1] === 'مركز' ? 'المركز' : 'القسم';
         const order = unitMatch[2] ? ` ${unitMatch[2].replace('اول', 'أول').replace('ثاني', 'ثان')}` : '';
