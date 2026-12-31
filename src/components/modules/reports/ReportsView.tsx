@@ -748,7 +748,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   );
 
   const handleExportExcel = async () => {
-    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchComprehensiveReport({
+      reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -771,8 +772,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
     });
-    const secsToExport = sourceReport ? sourceReport.sections : processedSections;
-    const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
+    const secsToExport = sourceReport.sections;
+    const sumToExport = sourceReport.summary;
 
     const headers = visibleColumns.map((c) => t(c.label, c.labelEn));
     const rows: Array<Array<string | number>> = [];
@@ -1024,8 +1025,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
                   });
-    const sectionsToPrint = sourceReport?.sections || processedSections;
-    const summaryToPrint = sourceReport?.summary || reportData?.summary;
+    const sectionsToPrint = sourceReport.sections;
+    const summaryToPrint = sourceReport.summary;
     const items = sectionsToPrint.flatMap((sec) =>
       sec.rows.map((r) => ({
         name: `[${t(sec.title)}] ${t(r.operationLabel)}`,
@@ -1041,7 +1042,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       docNumber: `RPT-${todayYmd().replace(/-/g, '')}`,
       docType: 'كشف حساب',
       date: `${dateFrom || t('البداية', 'Start')} → ${useDateTo ? dateTo : t('الآن', 'Now')}`,
-      partyName: `${t('تقرير:', 'Report:')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
+      partyName: `${t('تقرير:', 'Report:')} ${exportScope === 'all' ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       items,
       grandTotal: isRepRole ? (summaryToPrint?.filteredSalesNet ?? 0) : (summaryToPrint?.reportBalance ?? 0),
       paidAmount: isRepRole ? undefined : (summaryToPrint?.drawerBalance ?? 0),
