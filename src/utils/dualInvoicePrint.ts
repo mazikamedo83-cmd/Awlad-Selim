@@ -1571,6 +1571,7 @@ function basePrintCss(
     .status-banner.draft { background: #fffbeb; border: 1.5px dashed #d97706; color: #92400e; }
     .meta-grid { transform: translate(${ps?.sectionOffsets?.meta?.x || 0}px, ${ps?.sectionOffsets?.meta?.y || 0}px); display: grid; grid-template-columns: ${isThermal ? '1fr' : 'repeat(3, 1fr)'}; gap: ${isThermal ? '2px' : '5px 10px'}; background: #f8fafc; border: 1px solid #94a3b8; border-radius: 4px; padding: ${isThermal ? '5px' : '7px 10px'}; margin-bottom: ${sectionGap}px; font-size: ${metaFontPx}px; }
     .meta-item { display: flex; gap: 4px; flex-wrap: wrap; }
+    .meta-pair { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; grid-column: 1 / -1; }
     .meta-label { color: #475569; font-weight: 700; }
     .dept-section { margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.75))}px; }
     .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
@@ -1784,15 +1785,18 @@ export function buildRepPreparationHtml(
   </div>
 
   <div class="meta-grid">
-    ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
-    ${doc.issueTime && !repPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
-    ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
-    ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    <div class="meta-pair">
+      ${!repPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+      ${doc.issueTime && !repPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
+    </div>
+    <div class="meta-pair">
+      ${!repPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+      ${doc.customerPhone && !repPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'هاتف العميل:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    </div>
     ${doc.customerAddress && !repPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
     ${doc.representativeName && !repPs?.hiddenFields?.includes('repName') ? `<div class="meta-item" data-field="repName"><span class="meta-label">${lang === 'en' ? 'Rep:' : 'المندوب:'}</span> <strong>${escapeHtml(doc.representativeName)}</strong></div>` : ''}
     ${doc.issuedBy && !repPs?.hiddenFields?.includes('issuedBy') ? `<div class="meta-item" data-field="issuedBy"><span class="meta-label">${lang === 'en' ? 'User:' : 'المستخدم:'}</span> <strong>${escapeHtml(doc.issuedBy)}</strong></div>` : ''}
     ${doc.warehouseName && !repPs?.hiddenFields?.includes('warehouseName') ? `<div class="meta-item" data-field="warehouseName"><span class="meta-label">${lang === 'en' ? 'Warehouse:' : 'المخزن:'}</span> <strong>${escapeHtml(doc.warehouseName)}</strong></div>` : ''}
-    ${!repPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
@@ -1992,12 +1996,15 @@ export function buildCustomerConsolidatedHtml(
   </div>
 
   <div class="meta-grid">
-    ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
-    ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    <div class="meta-pair">
+      ${!custPs?.hiddenFields?.includes('customerName') ? `<div class="meta-item" data-field="customerName"><span class="meta-label">${lang === 'en' ? 'Customer:' : 'العميل:'}</span> <strong>${escapeHtml(doc.customerName)}</strong></div>` : ''}
+      ${doc.customerPhone && !custPs?.hiddenFields?.includes('customerPhone') ? `<div class="meta-item" data-field="customerPhone"><span class="meta-label">${lang === 'en' ? 'Phone:' : 'الهاتف:'}</span> <strong dir="ltr">${escapeHtml(doc.customerPhone)}</strong></div>` : ''}
+    </div>
      ${doc.customerAddress && !custPs?.hiddenFields?.includes('customerAddress') ? `<div class="meta-item" data-field="customerAddress"><span class="meta-label">${lang === 'en' ? 'Address:' : 'العنوان:'}</span> <strong>${escapeHtml(doc.customerAddress)}</strong></div>` : ''}
-    ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
-    ${doc.issueTime && !custPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
-    ${!custPs?.hiddenFields?.includes('saleChannelLabel') ? `<div class="meta-item" data-field="saleChannelLabel"><span class="meta-label">${lang === 'en' ? 'Sale Type:' : 'نوع البيع:'}</span> <strong>${escapeHtml(doc.saleChannelLabel)}</strong></div>` : ''}
+    <div class="meta-pair">
+      ${!custPs?.hiddenFields?.includes('invoiceDate') ? `<div class="meta-item" data-field="invoiceDate"><span class="meta-label">${lang === 'en' ? 'Date:' : 'التاريخ:'}</span> <strong>${escapeHtml(doc.date)}</strong></div>` : ''}
+      ${doc.issueTime && !custPs?.hiddenFields?.includes('invoiceTime') ? `<div class="meta-item" data-field="invoiceTime"><span class="meta-label">${lang === 'en' ? 'Time:' : 'الوقت:'}</span> <strong>${escapeHtml(doc.issueTime)}</strong></div>` : ''}
+    </div>
     ${!custPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     ${!custPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
      ${!custPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
