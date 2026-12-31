@@ -781,7 +781,8 @@ export function runSyncCycle(params: {
   silent?: boolean;
   onProgress?: (progress: SyncProgressUpdate) => void;
 }): Promise<SyncCycleOutcome> {
-  const lockKey = `${params.userId}:${params.mode || 'full'}:${params.silent ? 'silent' : 'active'}`;
+  // One sync cycle per account at a time: mode/silent-specific locks allowed overlapping writes to the same local queue.
+  const lockKey = String(params.userId);
   const existing = activeLocks.get(lockKey);
   if (existing) return existing;
 
