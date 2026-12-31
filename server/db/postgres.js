@@ -756,11 +756,20 @@ export async function withTransaction(callback, customPool = null) {
     }
   }
 
+  let callbackCompleted = false;
   try {
     const result = await transactionContext.run({ pool: activePool, client }, () => callback(client));
+    callbackCompleted = true;
     await client.query('COMMIT');
     return result;
   } catch (error) {
+    if (callbackCompleted) {
+      // COMMIT was sent but its acknowledgement failed: the server outcome is unknown.
+      error.pgTransactionOutcomeUnknown = true;
+    } else {
+      // COMMIT was never sent; PostgreSQL cannot have committed this transaction.
+      error.pgTransactionRolledBack = true;
+    }
     if (isPgConnectionError(error)) {
       notifyPgConnectionFailure(error?.code || 'transaction_error');
       if (!customPool && !injectedPool) {
