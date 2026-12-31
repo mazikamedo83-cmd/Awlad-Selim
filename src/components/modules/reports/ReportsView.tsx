@@ -747,8 +747,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
       if (sortCol) {
         rows = [...rows].sort((a, b) => {
-          const av = sortCol === 'entryDate' ? formatEntryDateSlash(a.rawCreatedAt, a.businessDate) : sortCol === 'profitMarginPercent' ? getReportProfitMarginPercent(a) : a[sortCol];
-          const bv = sortCol === 'entryDate' ? formatEntryDateSlash(b.rawCreatedAt, b.businessDate) : sortCol === 'profitMarginPercent' ? getReportProfitMarginPercent(b) : b[sortCol];
+          const av = sortCol === 'entryDate' ? formatEntryDateSlash(a.rawCreatedAt, a.businessDate) : sortCol === 'profitMarginPercent' ? getReportProfitMarginPercent(a) : (a as any)[sortCol];
+          const bv = sortCol === 'entryDate' ? formatEntryDateSlash(b.rawCreatedAt, b.businessDate) : sortCol === 'profitMarginPercent' ? getReportProfitMarginPercent(b) : (b as any)[sortCol];
           let cmp = 0;
           if (typeof av === 'number' && typeof bv === 'number') {
             cmp = av - bv;
