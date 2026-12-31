@@ -920,51 +920,69 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     const headers = visibleColumns.map((c) => t(c.label, c.labelEn));
     const rows: Array<Array<string | number>> = [];
     for (const sec of secsToExport) {
-      rows.push([
-        `[ ${t(sec.title)} (${sec.totals.count}) ]`,
-        fmtNum(sec.totals.quantity),
-        '',
-        sec.totals.priceOrTotal !== null ? fmtMoney(sec.totals.priceOrTotal) : '-',
-        fmtMoney(sec.totals.valueOrPaid),
-        sec.totals.remaining !== null ? fmtMoney(sec.totals.remaining) : '-',
-        '',
-        '',
-        '',
-        '',
-        ...(isRepRole ? [] : [fmtMoney(sec.totals.profit)]),
-        '',
-        '',
-        '',
-        '',
-        ...(isRepRole ? [] : ['']),
-        '',
-        ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
-        fmtMoney(sec.totals.discount),
-      ]);
+      rows.push([`[ ${t(sec.title)} (${sec.totals.count}) ]`]);
       for (const r of sec.rows) {
-        rows.push([
-          t(r.operationLabel),
-          fmtNum(r.quantity),
-          t(r.unit),
-          fmtMoney(r.priceOrTotal),
-          fmtMoney(r.valueOrPaid),
-          typeof r.movementOrRemaining === 'number' ? fmtMoney(r.movementOrRemaining) : t(String(r.movementOrRemaining)),
-          r.employeeName,
-          r.businessDate,
-          r.actualDateTime,
-          formatEntryDateSlash(r.rawCreatedAt, r.businessDate),
-          ...(isRepRole ? [] : [fmtMoney(r.profit)]),
-          r.barcode,
-          r.displayId,
-          r.invoiceNumber,
-          t(r.branchName),
-          ...(isRepRole ? [] : [t(r.cashboxName)]),
-          t(formatReportPaymentMethod(r.paymentMethod)),
-          r.notes,
-          ...(isRepRole ? [] : [`${r.profitPercent}%`]),
-          fmtMoney(r.discount),
-        ]);
+        const values: Record<SortColumnKey, string | number> = {
+          operationLabel: t(r.operationLabel),
+          partyName: r.partyName || '-',
+          movementType: formatReportMovementType(r.docType, t),
+          quantity: fmtNum(r.quantity),
+          unit: t(r.unit || ''),
+          priceOrTotal: fmtMoney(r.priceOrTotal),
+          valueOrPaid: fmtMoney(r.valueOrPaid),
+          movementOrRemaining: typeof r.movementOrRemaining === 'number'
+            ? fmtMoney(r.movementOrRemaining)
+            : t(String(r.movementOrRemaining ?? '')),
+          employeeName: r.employeeName || '-',
+          representativeName: r.representativeName || '-',
+          warehouseName: r.warehouseName || '-',
+          userName: r.userName || '-',
+          businessDate: r.businessDate,
+          rawCreatedAt: r.actualDateTime,
+          entryDate: formatEntryDateSlash(r.rawCreatedAt, r.businessDate),
+          profit: fmtMoney(r.profit),
+          barcode: r.barcode || '-',
+          displayId: r.displayId || '-',
+          invoiceNumber: r.invoiceNumber || '-',
+          branchName: t(r.branchName || '-'),
+          cashboxName: t(r.cashboxName || '-'),
+          paymentMethod: formatReportPaymentMethod(r.paymentMethod),
+          notes: r.notes || '',
+          profitPercent: `${r.profitPercent}%`,
+          profitMarginPercent: getReportProfitMarginPercent(r) === null ? '-' : `${getReportProfitMarginPercent(r)}%`,
+          discount: fmtMoney(r.discount),
+        };
+        rows.push(visibleColumns.map((col) => values[col.key] ?? ''));
       }
+      const totalValues: Record<SortColumnKey, string | number> = {
+        operationLabel: `${t('الإجمالي', 'Total')} (${formatLocaleNumber(sec.totals.count)})`,
+        partyName: '',
+        movementType: '',
+        quantity: fmtNum(sec.totals.quantity),
+        unit: '',
+        priceOrTotal: sec.totals.priceOrTotal === null ? '' : fmtMoney(sec.totals.priceOrTotal),
+        valueOrPaid: fmtMoney(sec.totals.valueOrPaid),
+        movementOrRemaining: sec.totals.remaining === null ? '' : fmtMoney(sec.totals.remaining),
+        employeeName: '',
+        representativeName: '',
+        warehouseName: '',
+        userName: '',
+        businessDate: '',
+        rawCreatedAt: '',
+        entryDate: '',
+        profit: fmtMoney(sec.totals.profit),
+        barcode: '',
+        displayId: '',
+        invoiceNumber: '',
+        branchName: '',
+        cashboxName: '',
+        paymentMethod: '',
+        notes: '',
+        profitPercent: `${sec.totals.profitPercent}%`,
+        profitMarginPercent: '',
+        discount: fmtMoney(sec.totals.discount),
+      };
+      rows.push(visibleColumns.map((col) => totalValues[col.key] ?? ''));
     }
 
     exportTableToPdf(`${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`, headers, rows, {
