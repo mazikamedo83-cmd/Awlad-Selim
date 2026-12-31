@@ -1754,12 +1754,6 @@ export function buildRepPreparationHtml(
   const elsAfterTable = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'after_table');
   const elsTotals = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'totals');
   const elsFooter = renderDesignerElementsHtml(repPs?.customElements, designerAlign, dataCtx, 'footer');
-  // Customer price history is intentionally printed on the representative
-  // preparation copy only; the customer-consolidated copy never receives it.
-  const lastThreePricesHtml = repPs?.showLastThreePrices === true
-    ? renderLastThreePricesHtml(doc.lastThreePricesByProduct, lang, doc.currencyLabel)
-    : '';
-
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
 <head>
@@ -1831,7 +1825,6 @@ export function buildRepPreparationHtml(
   })()}
 
   ${elsTotals}
-  ${lastThreePricesHtml}
 
   ${!isThermal ? `
     <div class="sigs">
