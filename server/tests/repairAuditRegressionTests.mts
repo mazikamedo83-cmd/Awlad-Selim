@@ -804,7 +804,17 @@ async function runTests() {
       assert.ok(!set.includes("lsSet"));
       console.log('  [PASS] 32. IndexedDB primary failures cannot silently expose stale localStorage values (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (32 groups; execution pending)!');
+    // 33. Snapshot chunking must keep each invoice header and its item replacement in one transaction.
+    {
+      const repository = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const chunker = repository.slice(repository.indexOf('async function runChunkedSteps'), repository.indexOf('export function buildOutboxUpsertStep'));
+      assert.ok(chunker.includes('/^INSERT\\\\s+INTO\\\\s+invoices\\\\b/i'));
+      assert.ok(chunker.includes('group.length > TX_CHUNK_SIZE'));
+      assert.ok(chunker.includes('chunk.length + group.length > TX_CHUNK_SIZE'));
+      assert.ok(chunker.includes('await driver.runTransaction(group') === false);
+      console.log('  [PASS] 33. Invoice snapshot rows are not split across chunk commits (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (33 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
