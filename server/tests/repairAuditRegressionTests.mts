@@ -423,7 +423,21 @@ async function runTests() {
       console.log('  [PASS] 5. Scoped PostgreSQL idempotency uses an atomic transaction-bound reservation (source guard)');
     }
 
-    console.log('\nREPAIR AUDIT REGRESSION TESTS DEFINED (5 groups; execution pending)!');
+    // 6. Offline sync routes claim an operation durably before executing it.
+    {
+      const syncRoute = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
+      const dispatchStore = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'), 'utf8');
+      assert.ok(syncRoute.includes("VALUES ($1,$2,$3,$4,$5,$6,$7,'processing','{}'::jsonb,NOW())"));
+      assert.ok(syncRoute.includes("ON CONFLICT (user_id, operation_id) DO NOTHING"));
+      assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'"));
+      assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
+      assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
+      assert.ok(dispatchStore.includes('deps.claimSyncOperation(op, user'));
+      assert.ok(dispatchStore.includes('deps.markSyncOperationFailed(user.id, op.operationId'));
+      console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
+    }
+
+    console.log('\nREPAIR AUDIT REGRESSION TESTS DEFINED (6 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
