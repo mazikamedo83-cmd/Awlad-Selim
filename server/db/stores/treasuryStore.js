@@ -350,6 +350,7 @@ function mapPgCustodyEntry(r) {
     entryType: r.entry_type,
     direction: r.direction,
     amount: round2(Number(r.amount || 0)),
+    paymentMethod: r.payment_method || 'cash',
     balanceAfter: round2(Number(r.balance_after || 0)),
     status: r.status || 'posted',
     affectsPnl: Boolean(r.affects_pnl),
@@ -1000,7 +1001,7 @@ async function insertPgCustodyLedger(client, payload) {
   const res = await client.query(
     `INSERT INTO rep_custody_ledger (
       id, entry_number, source_key, client_uuid, representative_id, representative_name,
-      custody_cashbox_id, entry_type, direction, amount, balance_after, status, affects_pnl,
+      custody_cashbox_id, entry_type, direction, amount, payment_method, balance_after, status, affects_pnl,
       related_transfer_id, related_transfer_number, related_invoice_id, related_invoice_number,
       related_customer_id, related_customer_name, related_expense_id, related_settlement_id,
       linked_rep_transfer_id, linked_rep_transfer_number,
@@ -1008,11 +1009,11 @@ async function insertPgCustodyLedger(client, payload) {
       related_doc_type, related_doc_id, related_doc_number
     ) VALUES (
       $1,$2,$3,$4,$5,$6,
-      $7,$8,$9,$10,$11,$12,$13,
-      $14,$15,$16,$17,
+      $7,$8,$9,$10,$11,$12,$13,$14,
+      $15,$16,$17,$18,
       $18,$19,$20,$21,
-      $22,$23,
-      $24,$25,$26,$27,$28,$29,$30
+      $23,$24,
+      $25,$26,$27,$28,$29,$30,$31
     ) ON CONFLICT (source_key) DO NOTHING
     RETURNING *`,
     [
@@ -1026,6 +1027,7 @@ async function insertPgCustodyLedger(client, payload) {
       payload.entryType,
       payload.direction,
       round2(payload.amount),
+      ['cash', 'bank', 'cheque'].includes(payload.paymentMethod) ? payload.paymentMethod : 'cash',
       round2(payload.balanceAfter),
       payload.status || 'posted',
       Boolean(payload.affectsPnl),
@@ -1071,6 +1073,7 @@ function pushJsonCustodyLedger(db, payload) {
     entryType: payload.entryType,
     direction: payload.direction,
     amount: round2(payload.amount),
+    paymentMethod: ['cash', 'bank', 'cheque'].includes(payload.paymentMethod) ? payload.paymentMethod : 'cash',
     balanceAfter: round2(payload.balanceAfter),
     status: payload.status || 'posted',
     affectsPnl: Boolean(payload.affectsPnl),
