@@ -193,7 +193,7 @@ export function classifyPrinterInfo(
   const isXpQ805k = /xp[-_\s]?q?805k|q805k/i.test(combined);
   const isXprinter =
     isXpQ805k ||
-    /xprinter|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined) ||
+    /xprinter|xp[-_\s]?q?808k?|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined) ||
     raw.vendorId === 0x0483 ||
     raw.vendorId === 0x0416 ||
     raw.vendorId === 0x1fc9 ||
