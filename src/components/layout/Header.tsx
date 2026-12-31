@@ -6,7 +6,6 @@ import {
   Bell,
   ArrowLeftRight,
   AlertTriangle,
-  Server,
   Settings,
   Users,
   UserPlus,
@@ -29,7 +28,6 @@ import { OfflineIndicator } from './OfflineIndicator';
 import { NavItemKey } from './Sidebar';
 import { MobileNotificationItem, UserPermissions } from '../../types';
 import { MobileNotificationsSheet } from '../modules/mobile/MobileNotificationsSheet';
-import { MobileServerModal } from '../modules/mobile/MobileServerModal';
 import { CloudSyncButton } from '../common/CloudSyncButton';
 import { SyncStatusIndicator } from '../common/SyncStatusIndicator';
 import { canUserAccessSync } from '../../utils/syncPermissions';
@@ -69,7 +67,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
 
   useEffect(() => {
     if (!showLogoutModal) return;
@@ -361,16 +358,6 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => setIsServerModalOpen(true)}
-                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md bg-white/10 hover:bg-white/20 text-blue-50 hover:text-white transition-colors cursor-pointer shrink-0"
-                title={t('عنوان وإعدادات السيرفر المركزي', 'Central Server Address & Settings')}
-                aria-label={t('إعدادات السيرفر', 'Server Settings')}
-              >
-                <Server className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setIsAccountSwitcherOpen(true)}
                 className="relative min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md bg-white/10 hover:bg-white/20 text-blue-50 hover:text-white transition-colors cursor-pointer shrink-0"
                 title={t('الحسابات المحفوظة وتبديل الحساب', 'Saved Accounts & Switcher')}
@@ -485,15 +472,6 @@ export const Header: React.FC<HeaderProps> = ({
           void markAllAdminNotificationsRead();
         }}
         onSelectNotification={handleSelectNotification}
-      />
-
-      <MobileServerModal
-        isOpen={isServerModalOpen}
-        onClose={() => setIsServerModalOpen(false)}
-        onSaved={async () => {
-          await refreshAuthContext();
-          await refreshData();
-        }}
       />
 
       {/* Logout Confirmation Modal */}
