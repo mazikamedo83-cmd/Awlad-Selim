@@ -286,9 +286,16 @@ const handleAdvanceOrderStage = asyncHandler(async (req, res) => {
   if (rawBodyIdem !== undefined && rawBodyIdem !== null && typeof rawBodyIdem !== 'string') {
     return res.status(400).json({ ok: false, code: 'INVALID_IDEMPOTENCY_KEY', error: 'مفتاح منع التكرار غير صالح' });
   }
-  const idempotencyKey = typeof headerIdem === 'string' && headerIdem.trim()
+  const suppliedIdempotencyKey = typeof headerIdem === 'string' && headerIdem.trim()
     ? headerIdem.trim()
     : (typeof rawBodyIdem === 'string' ? rawBodyIdem.trim() : '');
+  // Delivery confirmation is a one-time lifecycle transition. Derive a stable key
+  // when older clients omit one so a network retry cannot post the same receipt twice.
+  const idempotencyKey = suppliedIdempotencyKey || (
+    String(bodyObj.stage ?? bodyObj.status ?? '').trim().toLowerCase() === 'collected'
+      ? `delivery-confirm-${orderId}`
+      : ''
+  );
   const result = await advanceOrderStage(
     orderId,
     { ...bodyObj, idempotencyKey },
