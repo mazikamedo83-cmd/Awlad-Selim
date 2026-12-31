@@ -4019,6 +4019,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             <Smartphone className="w-4 h-4 text-[#003589]" />
             <span>{t('إعدادات بوابة الموبايل (تطبيق العملاء وتطبيق المناديب)', 'Mobile Portal Settings (Customer App & Rep App)')}</span>
           </h3>
+          <div className="rounded-lg border border-[#D8E2F0] bg-[#F5F8FC] p-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-black text-[#0B224C]">{t('معاينة تطبيق العملاء', 'Customer App Preview')}</div>
+              <p className="text-[11px] text-slate-600 mt-0.5">{t('افتح المعاينة التفاعلية لتصفح واجهة المتجر ومراجعة تعديلات المسودة مباشرة.', 'Open the interactive preview to browse the storefront and review draft changes live.')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('storefront-manager')}
+              className="px-3 py-2 rounded-md bg-[#0B224C] text-white text-xs font-black hover:bg-[#173B75] cursor-pointer"
+            >
+              {t('فتح المعاينة التفاعلية', 'Open Interactive Preview')}
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="flex items-center gap-2 p-2 bg-slate-50 rounded-md border cursor-pointer">
               <input type="checkbox" checked={mobileConfig.enableCustomerApp} onChange={(e) => setMobileConfig({ ...mobileConfig, enableCustomerApp: e.target.checked })} />
