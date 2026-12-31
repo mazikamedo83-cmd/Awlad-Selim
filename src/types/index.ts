@@ -3570,6 +3570,10 @@ export interface ComprehensiveReportRow {
   class2?: string;
   operationLabel: string;
   quantity: number;
+  returnedQuantity?: number;
+  netQuantity?: number;
+  returnedBaseQuantity?: number;
+  netBaseQuantity?: number;
   baseQuantity?: number;
   unit: string;
   priceOrTotal: number;
