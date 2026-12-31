@@ -919,7 +919,19 @@ async function runTests() {
       assert.ok((syncEngine.split(deterministicOrder).length - 1) >= 5);
       console.log('  [PASS] 41. Sync-engine FIFO ordering is deterministic when creation timestamps tie (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (41 groups; execution pending)!');
+    // 42. All main-window IPC handlers reject calls from any other renderer.
+    {
+      const mainProcess = fs.readFileSync(path.join(projectRoot, 'electron', 'main.cjs'), 'utf8');
+      const registerStart = mainProcess.indexOf('function registerIpcHandlers()');
+      const registerEnd = mainProcess.indexOf('\\nfunction ', registerStart + 10);
+      const registerBlock = mainProcess.slice(registerStart, registerEnd);
+      assert.ok(registerBlock.includes('const handleMainIpc = (channel, handler) => ipcMain.handle'));
+      assert.ok(registerBlock.includes("event.sender !== mainWindow.webContents"));
+      assert.ok(!registerBlock.includes("ipcMain.handle('awlad:"));
+      assert.ok((registerBlock.match(/handleMainIpc\\('/g) || []).length >= 29);
+      console.log('  [PASS] 42. All main-window IPC channels enforce renderer ownership (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (42 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
