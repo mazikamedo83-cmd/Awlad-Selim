@@ -1427,7 +1427,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         aria-label={t('فلاتر البحث والتصفية للتقارير', 'Report Search & Filter Controls')}
         className="w-full bg-[#F8FAFC] dark:bg-[#0E1C36] border-x border-b border-slate-300 dark:border-[#21375C] px-1.5 py-1 text-xs"
       >
-        <div className="awlad-filter-row" data-testid="reports-single-filter-row">
+        <div className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 gap-2 items-center" data-testid="reports-two-row-filter-grid">
           {/* بحث عام */}
           <div className="relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
             <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
