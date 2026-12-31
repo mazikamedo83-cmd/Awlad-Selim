@@ -978,15 +978,50 @@ export async function renderStandaloneHtmlToJpeg(
     for (const child of Array.from(target.childNodes)) {
       xhtmlRoot.appendChild(document.importNode(child, true));
     }
+
+    // Final allow-list pass on the exact XHTML subtree that will be embedded in
+    // the SVG. Sanitizing the source document alone is insufficient because
+    // imported SVG/HTML descendants and CSS resource references can survive
+    // serialization differently across Chromium and Android WebView versions.
+    const isSafeRasterDataUrl = (value: string) =>
+      /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(value.trim());
+    const sanitizeCssResources = (value: string) =>
+      value
+        .replace(/@import\\s+[^;]+;?/gi, '')
+        .replace(/url\\s*\\(\\s*(['"]?)(?!#)[^)]*\\)/gi, 'none')
+        .replace(/(?:-webkit-)?image-set\\s*\\([^)]*\\)/gi, 'none');
+    xhtmlRoot.querySelectorAll('*').forEach((element) => {
+      for (const attribute of Array.from(element.attributes)) {
+        const name = attribute.name.toLowerCase();
+        const value = attribute.value.trim();
+        if (name === 'style') {
+          element.setAttribute(attribute.name, sanitizeCssResources(value));
+        } else if (name === 'src' || name === 'poster') {
+          if (!isSafeRasterDataUrl(value)) element.removeAttribute(attribute.name);
+        } else if (name === 'srcset' || name === 'imagesrcset') {
+          element.removeAttribute(attribute.name);
+        } else if (name === 'href' || name === 'xlink:href') {
+          if (!value.startsWith('#') && !isSafeRasterDataUrl(value)) {
+            element.removeAttribute(attribute.name);
+          }
+        } else if (name === 'background' && value && !value.startsWith('#')) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+    });
+    xhtmlRoot.querySelectorAll('style').forEach((style) => {
+      style.textContent = sanitizeCssResources(style.textContent || '');
+    });
     foreignObject.appendChild(xhtmlRoot);
     svgNode.appendChild(foreignObject);
     const svg = new XMLSerializer().serializeToString(svgNode);
     const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const image = new Image();
+      image.crossOrigin = 'anonymous';
       await new Promise<void>((resolve, reject) => {
         image.onload = () => resolve();
-        image.onerror = () => reject(new Error('Unable to rasterize invoice preview'));
+        image.onerror = () => reject(new Error('تعذر تحويل معاينة الفاتورة إلى صورة. تم منع أي موارد خارجية غير آمنة؛ راجع شعار المنشأة أو صور الأصناف ثم أعد المحاولة.'));
         image.src = svgUrl;
       });
       const canvas = document.createElement('canvas');
@@ -997,7 +1032,12 @@ export async function renderStandaloneHtmlToJpeg(
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, measuredWidth, measuredHeight);
       context.drawImage(image, 0, 0, measuredWidth, measuredHeight);
-      const dataUrl = canvas.toDataURL('image/jpeg', Math.max(0.65, Math.min(0.95, Number(options.quality) || 0.88)));
+      let dataUrl: string;
+      try {
+        dataUrl = canvas.toDataURL('image/jpeg', Math.max(0.65, Math.min(0.95, Number(options.quality) || 0.88)));
+      } catch (error) {
+        throw new Error('تعذر تصدير صورة الفاتورة لأن عنصرًا بصريًا خارجيًا ما زال يلوث لوحة الرسم. تم عزل روابط الصور والخلفيات قبل التحويل؛ أعد المحاولة بعد تحديث صور الفاتورة. تفاصيل المتصفح: ' + (error instanceof Error ? error.message : String(error)));
+      }
       if (!dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Invoice JPEG encoding failed');
       return dataUrl.slice('data:image/jpeg;base64,'.length);
     } finally {
