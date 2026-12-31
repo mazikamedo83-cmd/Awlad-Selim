@@ -661,7 +661,7 @@ export async function listOutboxOperationsSqlite(userId: string): Promise<SyncQu
   const driver = getActiveSqliteDriver();
   if (!driver || !userId) return [];
   const rows = await driver.query(
-    `SELECT * FROM sync_outbox WHERE user_id = ? ORDER BY created_at ASC`,
+    `SELECT * FROM sync_outbox WHERE user_id = ? ORDER BY created_at ASC, operation_id ASC`,
     [userId]
   );
   return rows.map((r) => ({
