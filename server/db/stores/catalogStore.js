@@ -1770,7 +1770,11 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
         : null;
 
     // Independent receipt against the customer's overall balance; invoices remain unchanged.
-    const desc = `تحصيل (${methodLabel}) من العميل: ${cust.name}${Number(cust.currentBalance || 0) < 0 ? ' (رصيد دائن / مقدم)' : ''}`;
+    const nextCustomerBalance = round2(Number(cust.currentBalance || 0) - payAmount);
+    const nextCashboxBalance = round2(Number(cb.currentBalance || 0) + payAmount);
+    cust.currentBalance = nextCustomerBalance;
+    cb.currentBalance = nextCashboxBalance;
+    const desc = `تحصيل (${methodLabel}) من العميل: ${cust.name}${nextCustomerBalance < 0 ? ' (رصيد دائن / مقدم)' : ''}`;
     db.financialTransactions.unshift({
       id: baseTxId,
       transactionNumber: baseTxNumber,
@@ -1779,7 +1783,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
       amount: payAmount,
       cashboxId: cb.id,
       cashboxName: cb.name,
-      balanceAfter: cb.currentBalance,
+      balanceAfter: nextCashboxBalance,
       paymentMethod: cleanMethod,
       category: `تحصيل من عميل (${methodLabel})`,
       relatedDocType: 'customer_receipt',
@@ -1804,7 +1808,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
 
     const payloadOut = {
       customer: cust,
-      cashboxBalance: cb.currentBalance,
+      cashboxBalance: nextCashboxBalance,
       paymentMethod: cleanMethod,
       collectionLocation,
       transactionId: finalTxId,
