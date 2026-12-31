@@ -284,7 +284,13 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     }
   };
 
+  const hasInvoiceItems = Array.isArray(invoice?.items) && invoice.items.length > 0;
+
   const handleShareActiveInvoiceJpeg = async () => {
+    if (!hasInvoiceItems) {
+      setShareError(t('لا يمكن مشاركة الفاتورة: بيانات الأصناف غير موجودة. أعد تحميل الفاتورة ومراجعة الطلب قبل الطباعة.', 'Cannot share this invoice: item details are missing. Reload and verify the order before printing.'));
+      return;
+    }
     if (!activeHtml || isSharingJpeg || isPrinting) return;
     setIsSharingJpeg(true);
     setShareError(null);
@@ -311,6 +317,10 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   };
 
   const handlePrintBoth = async () => {
+    if (!hasInvoiceItems) {
+      setShareError(t('تم إيقاف الطباعة لأن الفاتورة لا تحتوي على بيانات أصناف. أعد تحميل الفاتورة ومراجعة الطلب.', 'Printing was blocked because this invoice has no item details. Reload and verify the order.'));
+      return;
+    }
     if (!bundle || isPrinting || printClickGuardRef.current) return;
     printClickGuardRef.current = true;
     setIsPrinting(true);
@@ -355,6 +365,10 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   };
 
   const handleReprintSingle = async (role: PrintDocRole) => {
+    if (!hasInvoiceItems) {
+      setShareError(t('تم إيقاف الطباعة لأن الفاتورة لا تحتوي على بيانات أصناف. أعد تحميل الفاتورة ومراجعة الطلب.', 'Printing was blocked because this invoice has no item details. Reload and verify the order.'));
+      return;
+    }
     if (!bundle || isPrinting || printClickGuardRef.current) return;
     printClickGuardRef.current = true;
     setIsPrinting(true);
@@ -534,7 +548,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             <button
               type="button"
               data-testid="share-invoice-jpeg-btn"
-              disabled={isPrinting || isSharingJpeg || !activeHtml}
+              disabled={isPrinting || isSharingJpeg || !activeHtml || !hasInvoiceItems}
               onClick={() => void handleShareActiveInvoiceJpeg()}
               className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-900/40 px-2.5 py-1.5 text-[11.5px] font-bold text-amber-800 dark:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -544,7 +558,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             <button
               type="button"
               data-testid="print-rep-only-btn"
-              disabled={isPrinting}
+              disabled={isPrinting || !hasInvoiceItems}
               onClick={() => void handleReprintSingle('rep')}
               className="inline-flex items-center gap-1 rounded-md border border-[#003589]/40 dark:border-[#60A5FA]/50 bg-[#EEF3FA] hover:bg-[#DCE6F5] dark:bg-[#132544] dark:hover:bg-[#1A3461] px-2.5 py-1.5 text-[11.5px] font-bold text-[#011E58] dark:text-[#85B8FF] transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -554,7 +568,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             <button
               type="button"
               data-testid="print-customer-only-btn"
-              disabled={isPrinting}
+              disabled={isPrinting || !hasInvoiceItems}
               onClick={() => void handleReprintSingle('customer')}
               className="inline-flex items-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 px-2.5 py-1.5 text-[11.5px] font-bold text-emerald-800 dark:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -564,7 +578,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
             <button
               type="button"
               data-testid="dual-invoice-print-btn"
-              disabled={isPrinting}
+              disabled={isPrinting || !hasInvoiceItems}
               onClick={handlePrintBoth}
               className="inline-flex items-center gap-1.5 rounded-md bg-[#003589] hover:bg-[#011E58] px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
@@ -584,6 +598,11 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       }
     >
       <div className="space-y-3 text-xs">
+        {!hasInvoiceItems && (
+          <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+            {t('لا توجد أصناف مسجلة داخل هذه الفاتورة؛ تم إيقاف الطباعة والمشاركة حتى لا تصدر فاتورة بالمبلغ فقط.', 'No invoice items are recorded; printing and sharing are blocked to prevent issuing a totals-only invoice.')}
+          </div>
+        )}
         {shareError && (
           <div role="alert" className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
             {shareError}
