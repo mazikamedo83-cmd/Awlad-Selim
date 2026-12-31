@@ -569,7 +569,17 @@ async function runTests() {
       assert.ok(preview.includes('Real orders and account data are never loaded'));
       console.log('  [PASS] 11. Storefront preview navigation renders local-only tab content (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (11 groups; execution pending)!');
+    // 12. Outbox conditional update and stored timestamp share one captured value.
+    {
+      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const upsert = sqliteRepo.slice(sqliteRepo.indexOf('export function buildOutboxUpsertStep'), sqliteRepo.indexOf('export function buildProductUpsertStep'));
+      assert.ok(upsert.includes('const updatedAt = item.updatedAt || nowIso();'));
+      assert.ok(upsert.includes('    updatedAt,\n  ];'));
+      assert.ok(upsert.includes('        updatedAt,\n      ],'));
+      assert.equal((upsert.match(/item\.updatedAt \|\| nowIso\(\)/g) || []).length, 1);
+      console.log('  [PASS] 12. Outbox conditional update compares against the exact persisted timestamp (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (12 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
