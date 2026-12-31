@@ -899,6 +899,10 @@ async function runOrderStageSuite(label) {
       assert.equal(autoApproval.status, 200);
       assert.equal(autoApproval.json.invoiceCreated, true, 'Management approval must create the sales invoice automatically');
       assert.ok(autoApproval.json.invoice?.id, 'Approval response must include the created sales invoice');
+      assert.equal(autoApproval.json.invoice.items?.length, 1, 'Automatic invoice must preserve the customer order item lines');
+      assert.equal(autoApproval.json.invoice.items?.[0]?.productId, prodId, 'Automatic invoice must preserve the ordered product');
+      assert.equal(Number(autoApproval.json.invoice.items?.[0]?.quantity), 1, 'Automatic invoice must preserve the ordered quantity');
+      assert.equal(autoApproval.json.invoice.items?.[0]?.unit, 'كرتونة', 'Automatic invoice must preserve the selected sales unit');
       assert.equal(autoApproval.json.invoice.paymentType, 'credit', 'Customer-app COD invoice must start as credit until cash is collected');
       assert.equal(Number(autoApproval.json.invoice.paidAmount), 0, 'Invoice approval must not create fictitious cash collection');
       assert.equal(autoApproval.json.order.status, 'invoiced');
