@@ -3403,10 +3403,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         if (String(inv.customer_id || '') !== String(customer.id)) {
           throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
         }
-        const invoiceRemaining = round2(Math.max(0, Number(inv.remaining_amount ?? (Number(inv.grand_total || 0) - Number(inv.paid_amount || 0)))));
-        if (amount > invoiceRemaining) {
-          throw new AppError(400, 'مبلغ التحصيل يتجاوز المتبقي على الفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
-        }
+        // Invoice selection is an optional reference only; it must never allocate or update invoice balances.
         invoiceNumber = inv.invoice_number;
         if (inv.linked_rep_transfer_id) {
           linkedRepTransferId = inv.linked_rep_transfer_id;
@@ -3417,14 +3414,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
           linkedRepTransferId = explicitLink.id;
           linkedRepTransferNumber = explicitLink.requestNumber;
         }
-        const nextPaid = round2(Number(inv.paid_amount || 0) + amount);
-        const nextRem = round2(Math.max(0, Number(inv.grand_total || 0) - nextPaid));
-        await client.query(`UPDATE invoices SET paid_amount = $1, remaining_amount = $2, updated_at = NOW() WHERE id = $3`, [nextPaid, nextRem, invoiceId]);
-        await client.query(
-          `INSERT INTO invoice_payments (id, invoice_id, invoice_number, amount, date, payment_method, cashbox_id, cashbox_name, notes, collection_location, created_by, created_by_user_id, linked_rep_transfer_id, linked_rep_transfer_number)
-           VALUES ($1,$2,$3,$4,$5,'cash',$6,$7,$8,'rep',$9,$10,$11,$12)`,
-          [generateServerId('PAY'), invoiceId, invoiceNumber, amount, entryDate, lockedCb.id, lockedCb.name, notes || 'تحصيل بعهدة المندوب', actorName, actor?.id || null, linkedRepTransferId, linkedRepTransferNumber]
-        );
+        // Keep invoice paid/remaining amounts and invoice_payments untouched for independent customer receipts.
       } else {
         const explicitLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
         if (explicitLink.id) {
