@@ -909,3 +909,15 @@
 - Implementation commit: `eaed95542b556e6f1e833a57a6eaedc695a32b62`.
 - Source guard commit: `e21046f2186e637bf6a1d702b1aaf4b200be0e35`.
 - لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
+
+
+## إصلاح 38 — تسلسل إضافة عمليات المزامنة مع دورة المزامنة
+
+- كان `runSyncCycle` يأخذ snapshot لقائمة العمليات ثم يحفظ نسخة محدثة كاملة منها، بينما `enqueueSyncOperation` يكتب عملية جديدة دون المرور بقفل الحساب نفسه.
+- هذا يفتح نافذة سباق: عملية تُضاف بعد قراءة snapshot وقبل حفظ القائمة المحدثة قد تختفي من قائمة الانتظار عند كتابة snapshot الأقدم.
+- أصبحت `enqueueSyncOperation` تستخدم `withAccountSyncLock(userId)` نفسه، فتنتظر انتهاء دورة المزامنة قبل إضافة العملية، أو تسبق الدورة وتحضر في snapshot الخاص بها.
+- هذا الإصلاح يخص هذا المسار العام للإضافة؛ لا يُعد إثباتًا أن كل منتجي العمليات في التطبيق يستخدمونه، وما زال تتبع مسارات `commitOfflineAtomic` والكتابة المباشرة في المستودع مطلوبًا.
+- حارس المصدر رقم 36 في `server/tests/repairAuditRegressionTests.mts`.
+- Implementation commit: `83ed8380d064aa91e4f22cc05c273bf0c0050a69`.
+- Source guard commit: `7e2b52feffef60d8604b9ea977f6292d2fb30fa8`.
+- لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
