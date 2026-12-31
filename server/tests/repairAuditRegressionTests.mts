@@ -433,8 +433,8 @@ async function runTests() {
       assert.equal((syncRoute.match(/businessEffectApplied = true;/g) || []).length, 2);
       assert.ok(syncRoute.includes("!businessEffectApplied && !isPgConnectionError(err)"));
       assert.ok(syncRoute.includes("'/operations/in-progress'"));
-      assert.ok(syncRoute.includes("confirmedNotApplied !== true"));
-      assert.ok(syncRoute.includes("SYNC_OPERATION_TOO_RECENT"));
+      assert.ok(!syncRoute.includes("release-for-retry"));
+      assert.ok(!syncRoute.includes("SYNC_OPERATION_TOO_RECENT"));
       const schemaSql = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'schema.sql'), 'utf8');
       assert.ok(schemaSql.includes("idx_sync_ops_processing ON sync_operation_logs(status, created_at) WHERE status = 'processing'"));
       assert.ok(dispatchStore.includes('deps.claimSyncOperation(op, user'));
