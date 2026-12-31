@@ -12,6 +12,7 @@ const {
   determineFreshDatabaseState,
   getWindowsProgramDataPaths,
   resolveWindowsPackagedStartupPlan,
+  getPackagedWindowsRemoteServerUrl,
   hasExplicitPgCredentials,
 } = require('./dataBootstrap.cjs');
 const {
@@ -1803,6 +1804,18 @@ async function promptPostgresRecoveryDialog({
 
 async function bootstrapApplication() {
   const appRoot = getAppRoot();
+  // Cloud-client mode wins over stale installer arguments such as
+  // --smart-setup --installer. Those flags were used by older local-server
+  // installers and must not launch PostgreSQL provisioning on this device.
+  const packagedRemoteUrl = getPackagedWindowsRemoteServerUrl({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    env: process.env,
+  });
+  if (packagedRemoteUrl) {
+    await launchMainApplicationFlow(appRoot);
+    return;
+  }
   const argv = process.argv.slice(1);
   const isSmartSetupMode = argv.includes('--smart-setup');
   const isSilentSetup = argv.includes('--silent') || argv.includes('/S');
