@@ -1051,7 +1051,31 @@ function registerIpcHandlers() {
       fs.writeFileSync(filePath, bytes);
       printWin = new BrowserWindow({ show: false, backgroundColor: '#ffffff', width: format === 'thermal58' ? 320 : format === 'thermal80' ? 420 : 900, height: 1200, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
       await printWin.loadFile(filePath);
-      await new Promise(resolve => setTimeout(resolve, 500));
+      // loadFile resolves after navigation; wait for Chromium's loading state to settle
+      // before invoking the PDF viewer's print pipeline. Keep a bounded timeout so a
+      // stalled viewer returns control to the caller instead of hanging the print action.
+      if (printWin.webContents.isLoading()) {
+        await new Promise((resolve, reject) => {
+          const loadTimeout = setTimeout(() => reject(new Error('PDF viewer did not finish loading')), 15000);
+          const finishLoading = () => {
+            clearTimeout(loadTimeout);
+            resolve();
+          };
+          printWin.webContents.once('did-stop-loading', finishLoading);
+          printWin.webContents.once('did-fail-load', (_event, code, description) => {
+            clearTimeout(loadTimeout);
+            reject(new Error(description || `PDF viewer load failed (${code})`));
+          });
+          if (!printWin || printWin.isDestroyed()) {
+            clearTimeout(loadTimeout);
+            reject(new Error('PDF print window was closed during loading'));
+          } else if (!printWin.webContents.isLoading()) {
+            finishLoading();
+          }
+        });
+      }
+      // Let the PDF plugin commit its final compositor frame after load completion.
+      await new Promise(resolve => setTimeout(resolve, 350));
       if (deviceName && mainWindow && !mainWindow.isDestroyed()) {
         const printers = await mainWindow.webContents.getPrintersAsync();
         if (!(printers || []).some(p => String(p.name || '').toLowerCase() === deviceName.toLowerCase() || String(p.displayName || '').toLowerCase() === deviceName.toLowerCase())) {
