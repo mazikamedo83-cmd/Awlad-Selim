@@ -826,6 +826,26 @@ export async function listSendReceiveHistorySqlite(userId: string): Promise<Send
     .filter(Boolean) as SendReceiveHistoryEntry[];
 }
 
+export async function saveSendReceiveHistorySqlite(
+  userId: string,
+  entries: SendReceiveHistoryEntry[]
+): Promise<void> {
+  const driver = getActiveSqliteDriver();
+  if (!driver || !userId) return;
+  const normalized = [...(Array.isArray(entries) ? entries : [])]
+    .filter((entry) => Boolean(entry?.id))
+    .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
+    .slice(0, 100);
+  if (normalized.length === 0) return;
+  const steps: SqliteTransactionStep[] = normalized.map((entry) => ({
+    kind: 'execute',
+    sql: `INSERT OR IGNORE INTO send_receive_history (id, user_id, entry_type, finished_at, raw_json)
+      VALUES (?, ?, ?, ?, ?)`,
+    params: [entry.id, userId, (entry as any).direction || '', entry.finishedAt || nowIso(), JSON.stringify(entry)],
+  }));
+  await driver.runTransaction(steps);
+}
+
 export async function appendSendReceiveHistorySqlite(
   userId: string,
   entry: SendReceiveHistoryEntry
