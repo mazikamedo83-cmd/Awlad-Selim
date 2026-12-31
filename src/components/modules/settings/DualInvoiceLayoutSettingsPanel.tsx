@@ -1079,7 +1079,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
                           {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['repName', 'issuedBy', 'warehouseName'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
                         </optgroup>
                         <optgroup label={t('بيانات الفاتورة', 'Invoice record')}>
-                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['invoiceNumber','invoiceDate','invoiceTime','saleChannelLabel','paymentTypeLabel','itemsCount','totalPieces','subtotal','discountTotal','grandTotal','paidAmount','remainingAmount','previousBalance','currentBalance','notes'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
+                          {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['invoiceNumber','invoiceDate','invoiceTime','paymentTypeLabel','itemsCount','totalPieces','subtotal','discountTotal','grandTotal','paidAmount','remainingAmount','previousBalance','currentBalance','notes'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
                         </optgroup>
                         <optgroup label={t('بيانات المنشأة', 'Company record')}>
                           {INVOICE_DESIGNER_DATA_SOURCES.filter((d) => ['companyName','companyPhones','companyAddress'].includes(d.value)).map((d) => <option key={d.value} value={d.value}>{isEn ? d.labelEn : d.labelAr}</option>)}
