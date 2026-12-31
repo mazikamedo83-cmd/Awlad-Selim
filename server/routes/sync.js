@@ -2328,6 +2328,7 @@ router.post(
         registerCreatedLocalIdMapping(op, result, localIdMap);
         results.push({ operationId: op.operationId, status: 'synced', result });
       } catch (err) {
+        if (err?.pgTransactionRolledBack) businessEffectApplied = false;
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_send_connection_error');
           throw createDatabaseUnavailableError('sync_send_connection_error');
