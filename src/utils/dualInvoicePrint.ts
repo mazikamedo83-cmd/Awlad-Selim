@@ -814,8 +814,8 @@ export function applySharedInvoiceDesignerSettings(
     if (!sharedFormat || typeof sharedFormat !== 'object') continue;
     const targetFormat = paperLayouts[format] || {};
     paperLayouts[format] = mergeFields(
-      targetFormat as Record<string, any>,
-      sharedFormat as Record<string, any>
+      targetFormat as unknown as Record<string, any>,
+      sharedFormat as unknown as Record<string, any>
     ) as Partial<Omit<InvoiceCopyPrintSettings, 'paperLayouts'>>;
   }
   if (Object.keys(paperLayouts).length > 0) merged.paperLayouts = paperLayouts;
