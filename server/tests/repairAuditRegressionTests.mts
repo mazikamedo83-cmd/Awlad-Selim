@@ -411,7 +411,16 @@ async function runTests() {
       console.log('  [PASS] 4. Pre-migration backup gate blocks migration on failure & preserves existing data cleanly');
     }
 
-    console.log('\nALL REPAIR AUDIT REGRESSION TESTS PASSED (4 groups)!');
+    // 5. PostgreSQL idempotency keys serialize concurrent check/write sequences.
+    {
+      const idempotencySource = fs.readFileSync(path.join(projectRoot, 'server', 'utils', 'idempotency.js'), 'utf8');
+      assert.ok(idempotencySource.includes("pg_advisory_xact_lock(hashtextextended($1, 0))"));
+      assert.ok(idempotencySource.indexOf('pg_advisory_xact_lock') < idempotencySource.indexOf("SELECT response_json FROM idempotency_keys"));
+      assert.ok(idempotencySource.includes('transaction-scoped locks release on commit/rollback'));
+      console.log('  [PASS] 5. Scoped PostgreSQL idempotency check is protected by transaction advisory lock (source guard)');
+    }
+
+    console.log('\nREPAIR AUDIT REGRESSION TESTS DEFINED (5 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
