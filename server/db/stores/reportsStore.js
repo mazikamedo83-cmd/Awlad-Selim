@@ -2035,6 +2035,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       const pageParams = [...params, pageSize, offset];
       const pageItemRes = await pool.query(
         `SELECT it.*, i.invoice_number, i.date, i.created_at, i.created_by, i.warehouse_id, i.warehouse_name, i.cashbox_id, i.customer_id, i.customer_name, i.supplier_id, i.supplier_name, i.representative_id, i.representative_name, i.notes, i.status AS inv_status, i.paid_amount AS inv_paid, i.remaining_amount AS inv_rem, i.grand_total AS inv_total,
+                SUM(COALESCE(it.quantity, 0) * COALESCE(it.unit_factor, 1)) OVER (PARTITION BY it.invoice_id, it.product_id) AS inv_product_base_qty,
                 (SELECT COALESCE(SUM(COALESCE(all_it.total, COALESCE(all_it.unit_price, 0) * COALESCE(all_it.quantity, 0) - COALESCE(all_it.discount, 0))), 0)
                  FROM invoice_items all_it
                  WHERE all_it.invoice_id = it.invoice_id) AS inv_items_gross
@@ -2076,7 +2077,11 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
         const qty = Number(r.quantity || 0);
         const unitFactor = Number(r.unit_factor || resolveUnitFactor(prod, r.unit) || 1);
         const baseQty = round3(qty * unitFactor);
-        const returnedBaseQuantity = returnedBaseQtyByInvoiceProduct.get(`${r.invoice_id}::${r.product_id}`) || 0;
+        const returnedProductBaseQty = returnedBaseQtyByInvoiceProduct.get(`${r.invoice_id}::${r.product_id}`) || 0;
+        const totalProductBaseQty = Math.max(0, Number(r.inv_product_base_qty || 0));
+        const returnedBaseQuantity = totalProductBaseQty > 0
+          ? Math.min(baseQty, round3(returnedProductBaseQty * (baseQty / totalProductBaseQty)))
+          : 0;
         const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
         const netQuantity = round3(Math.max(0, qty - returnedQuantity));
         const lineBeforeExtraInvDisc = round2(r.total ?? Number(r.unit_price || 0) * qty - Number(r.discount || 0));
@@ -2621,6 +2626,14 @@ export async function getComprehensiveReport(filters = {}, actor) {
 
     // Distribute any invoice-level extra discount proportionally across items so sum(item net) === invoice grandTotal
     const itemsList = inv.items || [];
+    const invoiceProductBaseQty = new Map();
+    for (const line of itemsList) {
+      const lineProduct = productMap.get(line.productId);
+      const lineFactor = Number(line.unitFactor || resolveUnitFactor(lineProduct, line.unit) || 1);
+      const lineBaseQty = Math.max(0, Number(line.quantity || 0) * lineFactor);
+      const productKey = String(line.productId || '');
+      invoiceProductBaseQty.set(productKey, (invoiceProductBaseQty.get(productKey) || 0) + lineBaseQty);
+    }
     const itemsGrossSum = itemsList.reduce(
       (s, it) => s + Number(it.total ?? Number(it.unitPrice || 0) * Number(it.quantity || 0) - Number(it.discount || 0)),
       0
@@ -2638,7 +2651,11 @@ export async function getComprehensiveReport(filters = {}, actor) {
       const qty = Number(it.quantity || 0);
       const baseQty = round3(qty * unitFactor);
       const expectedReturnType = isSales ? 'sales_return' : 'purchase_return';
-      const returnedBaseQuantity = returnedBaseQtyByInvoiceProduct.get(`${inv.id}::${it.productId}::${expectedReturnType}`) || 0;
+      const totalProductBaseQty = invoiceProductBaseQty.get(String(it.productId || '')) || 0;
+      const returnedProductBaseQty = returnedBaseQtyByInvoiceProduct.get(`${inv.id}::${it.productId}::${expectedReturnType}`) || 0;
+      const returnedBaseQuantity = totalProductBaseQty > 0
+        ? Math.min(baseQty, round3(returnedProductBaseQty * (baseQty / totalProductBaseQty)))
+        : 0;
       const returnedQuantity = round3(returnedBaseQuantity / Math.max(0.000001, unitFactor));
       const netQuantity = round3(Math.max(0, qty - returnedQuantity));
       const unitPrice = round2(it.unitPrice || 0);
