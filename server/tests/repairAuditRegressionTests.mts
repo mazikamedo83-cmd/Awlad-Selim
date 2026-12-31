@@ -435,6 +435,9 @@ async function runTests() {
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
       assert.ok(syncRoute.includes("if (updated.rowCount !== 1)"));
+      assert.equal((syncRoute.match(/if \(operations\.length > 200\)/g) || []).length, 2);
+      assert.equal((syncRoute.match(/'SYNC_BATCH_TOO_LARGE'/g) || []).length, 2);
+      assert.ok(!syncRoute.includes('req.body.operations.slice(0, 200)'));
       assert.ok(syncRoute.includes("SYNC_OPERATION_CLAIM_LOST"));
       assert.equal((syncRoute.match(/status: 'needs_review',[\s\S]{0,260}responseJson: \{ conflictId: conflict.id \}/g) || []).length, 2);
       assert.ok(syncRoute.includes("&& !isConflictError(err)"));
