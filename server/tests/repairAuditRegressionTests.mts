@@ -593,7 +593,22 @@ async function runTests() {
       assert.ok(!saveSnapshot.includes('syncSnapshotToNormalizedSqlite(snapshot.data.dbState).catch'));
       console.log('  [PASS] 14. Normalized SQLite snapshot persistence failures are not silently swallowed (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (14 groups; execution pending)!');
+    // 15. SQLite KV errors must not fall through to stale legacy copies or be swallowed.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const getBlock = localDb.slice(localDb.indexOf('export async function getKV'), localDb.indexOf('export async function setKV'));
+      const setBlock = localDb.slice(localDb.indexOf('export async function setKV'), localDb.indexOf('export async function removeKV'));
+      const removeBlock = localDb.slice(localDb.indexOf('export async function removeKV'), localDb.indexOf('export async function getMeta'));
+      assert.ok(getBlock.includes('catch (error)'));
+      assert.ok(getBlock.includes('throw error;'));
+      assert.ok(!getBlock.includes('// fall through'));
+      assert.ok(setBlock.includes('await sqlite.kvSet(namespace, key, value);'));
+      assert.ok(!setBlock.includes('sqlite.kvSet(namespace, key, value).catch'));
+      assert.ok(removeBlock.includes('await sqlite.kvRemove(namespace, key);'));
+      assert.ok(!removeBlock.includes('sqlite.kvRemove(namespace, key).catch'));
+      console.log('  [PASS] 15. Authoritative SQLite KV failures are propagated (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (15 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
