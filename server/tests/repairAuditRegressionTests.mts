@@ -476,7 +476,25 @@ async function runTests() {
       console.log('  [PASS] 7. All local sync queue writers share the per-account mutex with type-safe job reuse (source guard)');
     }
 
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (7 groups; execution pending)!');
+    // 8. An available SQLite outbox is authoritative; failures must not silently fall back to stale KV.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const listBlock = localDb.slice(localDb.indexOf('export async function listSyncQueue'), localDb.indexOf('export async function saveSyncQueue'));
+      const saveBlock = localDb.slice(localDb.indexOf('export async function saveSyncQueue'), localDb.indexOf('export async function putSyncOperation'));
+      const putBlock = localDb.slice(localDb.indexOf('export async function putSyncOperation'), localDb.indexOf('export async function deleteSyncOperation'));
+      const deleteBlock = localDb.slice(localDb.indexOf('export async function deleteSyncOperation'), localDb.indexOf('export async function commitOfflineAtomic'));
+      assert.ok(listBlock.includes('if (sqlite) {'));
+      assert.ok(!listBlock.includes('catch {'));
+      assert.ok(saveBlock.includes('await saveOutboxOperationsSqlite(userId, queue);'));
+      assert.ok(!saveBlock.includes('catch {'));
+      assert.ok(putBlock.includes('await putOutboxOperationSqlite(item);'));
+      assert.ok(!putBlock.includes('catch {'));
+      assert.ok(deleteBlock.includes('await deleteOutboxOperationSqlite(userId, operationId);'));
+      assert.ok(!deleteBlock.includes('catch {'));
+      console.log('  [PASS] 8. SQLite outbox errors cannot silently fall back to stale KV queue state (source guard)');
+    }
+
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (8 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
