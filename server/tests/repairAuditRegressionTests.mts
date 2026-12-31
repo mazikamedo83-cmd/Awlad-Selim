@@ -645,6 +645,7 @@ async function runTests() {
     // 19. Offline media persistence must not hide authoritative SQLite/Electron failures.
     {
       const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const sqliteDriver = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
       const writeMedia = localDb.slice(localDb.indexOf('export async function writeMedia'), localDb.indexOf('export async function readMedia'));
       const readMedia = localDb.slice(localDb.indexOf('export async function readMedia'), localDb.indexOf('export async function listSendReceiveHistory'));
       assert.ok(writeMedia.includes('await sqlite.writeMedia(mediaKey, dataUrl);'));
@@ -653,6 +654,8 @@ async function runTests() {
       assert.ok(readMedia.includes('const val = await sqlite.readMedia(mediaKey);'));
       assert.ok(!readMedia.includes('sqlite.readMedia(mediaKey).catch'));
       assert.ok(readMedia.includes("if (!res?.ok) throw new Error('Electron offline media read failed')"));
+      assert.ok(sqliteDriver.includes("if (!res?.ok) throw new Error('Electron SQLite media write failed')"));
+      assert.ok(sqliteDriver.includes("if (!res?.ok) throw new Error('Electron SQLite media read failed')"));
       console.log('  [PASS] 19. Authoritative offline media storage errors are propagated (source guard)');
     }
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (19 groups; execution pending)!');
