@@ -460,7 +460,20 @@ async function runTests() {
       console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
     }
 
-    console.log('\nREPAIR AUDIT REGRESSION TESTS DEFINED (6 groups; execution pending)!');
+    // 7. Local sync writers serialize per account without returning another job's result type.
+    {
+      const syncEngine = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'syncEngine.ts'), 'utf8');
+      assert.ok(syncEngine.includes('const accountSyncLocks = new Map<string, Promise<void>>();'));
+      assert.ok(syncEngine.includes('const accountSyncCycleJobs = new Map<string, Promise<SyncCycleOutcome>>();'));
+      assert.ok(syncEngine.includes('const availabilitySyncJobs = new Map<string, Promise<AvailabilitySyncOutcome>>();'));
+      assert.ok(syncEngine.includes('async function withAccountSyncLock<T>(userId: string, task: () => Promise<T>)'));
+      assert.ok(syncEngine.includes('withAccountSyncLock(key, () => executeSyncCycle(params))'));
+      assert.ok(syncEngine.includes('withAccountSyncLock(key, () => executeAvailabilitySyncFlush(params))'));
+      assert.ok(!syncEngine.includes('if (existing) return existing;\\n\\n  const job = executeAvailabilitySyncFlush(params)'));
+      console.log('  [PASS] 7. Local sync cycles and availability flushes serialize per account with type-safe job reuse (source guard)');
+    }
+
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (7 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
