@@ -262,59 +262,49 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(branchTargetedPay.status, 200);
       assert.equal(branchTargetedPay.json.collectionLocation, 'branch');
       assert.equal(Number(branchTargetedPay.json.customer.currentBalance), 600);
-      assert.equal(branchTargetedPay.json.allocatedInvoices.length, 1);
-      assert.equal(branchTargetedPay.json.allocatedInvoices[0].invoiceId, repInv1Id);
-      assert.equal(Number(branchTargetedPay.json.allocatedInvoices[0].remainingAmountAfter), 300);
-
-      // Verify cbBranch2Id rose to 5200 while cbMainId stayed 1000
+      assert.equal(branchTargetedPay.json.allocatedInvoices.length, 0);
+      assert.equal(Number(branchTargetedPay.json.unallocatedAmount), 200);
+      assert.ok(branchTargetedPay.json.transactionNumber);
       let boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 200);
       assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0);
-      const updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
-      assert.equal(updatedInv1.representativeId, repId, 'Rep attribution on invoice must be preserved after branch collection');
-      assert.equal(updatedInv1.payments[0].collectionLocation, 'branch');
+      let updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
+      assert.equal(updatedInv1.representativeId, repId);
+      assert.equal(Number(updatedInv1.paidAmount || 0), 0, 'Customer balance receipt must not alter invoice paid amount');
+      assert.equal(Number(updatedInv1.remainingAmount), 500, 'Customer balance receipt must not alter invoice remaining amount');
 
-      // 2b. Branch collects 450 without invoiceId -> FIFO settles inv1 remaining (300) + 150 of inv2
+      // Separate same-day receipts reduce the customer balance only; invoices remain untouched.
       const branchFifoPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
         token: adminToken,
-        body: {
-          amount: 450,
-          cashboxId: cbBranch2Id,
-          paymentMethod: 'cash',
-          date: '2026-11-22',
-          notes: 'تحصيل بالفرع بدون تحديد فاتورة (FIFO)',
-        },
+        body: { amount: 450, cashboxId: cbBranch2Id, paymentMethod: 'cash', date: '2026-11-22', notes: 'إيصال مستقل أول' },
       });
       assert.equal(branchFifoPay.status, 200);
-      assert.equal(branchFifoPay.json.collectionLocation, 'branch');
-      assert.equal(branchFifoPay.json.allocatedInvoices.length, 2);
-      assert.equal(branchFifoPay.json.allocatedInvoices[0].invoiceId, repInv1Id);
-      assert.equal(Number(branchFifoPay.json.allocatedInvoices[0].remainingAmountAfter), 0);
-      assert.equal(branchFifoPay.json.allocatedInvoices[1].invoiceId, repInv2Id);
-      assert.equal(Number(branchFifoPay.json.allocatedInvoices[1].remainingAmountAfter), 150);
+      assert.equal(branchFifoPay.json.allocatedInvoices.length, 0);
       assert.equal(Number(branchFifoPay.json.customer.currentBalance), 150);
-
-      // 2c. Rep collects remaining 150 directly
       const repDirectPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
         token: repToken,
-        body: {
-          amount: 150,
-          paymentMethod: 'cash',
-          date: '2026-11-22',
-          notes: 'تحصيل المندوب المباشر',
-        },
+        body: { amount: 150, paymentMethod: 'cash', date: '2026-11-22', notes: 'إيصال مستقل ثانٍ' },
       });
       assert.equal(repDirectPay.status, 200);
       assert.equal(repDirectPay.json.collectionLocation, 'rep');
+      assert.equal(repDirectPay.json.allocatedInvoices.length, 0);
+      assert.notEqual(repDirectPay.json.transactionNumber, branchFifoPay.json.transactionNumber);
       assert.equal(Number(repDirectPay.json.customer.currentBalance), 0);
-      assert.equal(repDirectPay.json.allocatedInvoices.length, 1);
-      assert.equal(repDirectPay.json.allocatedInvoices[0].invoiceId, repInv2Id);
-      assert.equal(Number(repDirectPay.json.allocatedInvoices[0].remainingAmountAfter), 0);
-
-      // New cashboxes start at zero; balances reflect only recorded collections (150 and 650).
       boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 650);
       assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 150);
+      updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
+      const updatedInv2 = boot.invoices.find((i) => i.id === repInv2Id);
+      assert.equal(Number(updatedInv1.paidAmount || 0), 0);
+      assert.equal(Number(updatedInv1.remainingAmount), 500);
+      assert.equal(Number(updatedInv2.paidAmount || 0), 0);
+      assert.equal(Number(updatedInv2.remainingAmount), 300);
+      const receiptRows = (boot.financialTransactions || []).filter((tx) =>
+        tx.type === 'customer_payment' && tx.relatedEntityId === custFifoId
+      );
+      assert.ok(receiptRows.some((tx) => tx.transactionNumber === branchTargetedPay.json.transactionNumber));
+      assert.ok(receiptRows.some((tx) => tx.transactionNumber === branchFifoPay.json.transactionNumber));
+      assert.ok(receiptRows.some((tx) => tx.transactionNumber === repDirectPay.json.transactionNumber));
 
       // 2d. Branch collects 250 advance overpayment on zero-balance customer
       const advPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
@@ -349,40 +339,28 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(invRes.status, 201);
       openingInvId = invRes.json.invoice.id;
 
-      // Branch pays 500 without invoiceId -> 400 settles openingBalance, 100 allocates to openingInvId (200 left)
+      // Each receipt is independent and does not allocate to the invoice.
       const pay1 = await req(baseUrl, 'POST', `/api/customers/${custOpeningId}/payment`, {
         token: adminToken,
-        body: {
-          amount: 500,
-          cashboxId: cbBranch2Id,
-          date: '2026-11-23',
-          notes: 'سداد افتتاحي + جزء من الفاتورة',
-        },
+        body: { amount: 500, cashboxId: cbBranch2Id, date: '2026-11-23', notes: 'إيصال مستقل أول' },
       });
       assert.equal(pay1.status, 200);
-      assert.equal(Number(pay1.json.unallocatedAmount), 400, '400 opening balance must be settled first');
-      assert.equal(pay1.json.allocatedInvoices.length, 1);
-      assert.equal(pay1.json.allocatedInvoices[0].invoiceId, openingInvId);
-      assert.equal(Number(pay1.json.allocatedInvoices[0].allocatedAmount), 100);
-      assert.equal(Number(pay1.json.allocatedInvoices[0].remainingAmountAfter), 200);
+      assert.equal(Number(pay1.json.unallocatedAmount), 500);
+      assert.equal(pay1.json.allocatedInvoices.length, 0);
       assert.equal(Number(pay1.json.customer.currentBalance), 200);
-
-      // Second payment of 200 -> opening balance is now 0 remaining, so full 200 allocates to openingInvId
       const pay2 = await req(baseUrl, 'POST', `/api/customers/${custOpeningId}/payment`, {
         token: adminToken,
-        body: {
-          amount: 200,
-          cashboxId: cbBranch2Id,
-          date: '2026-11-23',
-          notes: 'استكمال الفاتورة بعد تصفية الافتتاحي',
-        },
+        body: { amount: 200, cashboxId: cbBranch2Id, date: '2026-11-23', notes: 'إيصال مستقل ثانٍ' },
       });
       assert.equal(pay2.status, 200);
-      assert.equal(Number(pay2.json.unallocatedAmount), 0);
-      assert.equal(pay2.json.allocatedInvoices.length, 1);
-      assert.equal(Number(pay2.json.allocatedInvoices[0].allocatedAmount), 200);
-      assert.equal(Number(pay2.json.allocatedInvoices[0].remainingAmountAfter), 0);
+      assert.equal(Number(pay2.json.unallocatedAmount), 200);
+      assert.equal(pay2.json.allocatedInvoices.length, 0);
+      assert.notEqual(pay1.json.transactionNumber, pay2.json.transactionNumber);
       assert.equal(Number(pay2.json.customer.currentBalance), 0);
+      const finalBoot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      const unchangedOpeningInvoice = finalBoot.invoices.find((i) => i.id === openingInvId);
+      assert.equal(Number(unchangedOpeningInvoice.paidAmount || 0), 0);
+      assert.equal(Number(unchangedOpeningInvoice.remainingAmount), 300);
     });
 
     await test(`${label} | 4. getRepDetailedReport splits collectedByRep vs collectedByBranch accurately`, async () => {
