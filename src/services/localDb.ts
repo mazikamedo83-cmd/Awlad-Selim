@@ -326,6 +326,24 @@ async function clearMigratedKvCopies(namespace: string, userId: string): Promise
   await idbRemove(STORE_KV, `${namespace}::${userId}`);
 }
 
+const syncQueueFallbackLocks = new Map<string, Promise<void>>();
+
+async function withSyncQueueFallbackLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const key = String(userId);
+  const previous = syncQueueFallbackLocks.get(key) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  const tail = previous.catch(() => undefined).then(() => current);
+  syncQueueFallbackLocks.set(key, tail);
+  await previous.catch(() => undefined);
+  try {
+    return await task();
+  } finally {
+    release();
+    if (syncQueueFallbackLocks.get(key) === tail) syncQueueFallbackLocks.delete(key);
+  }
+}
+
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   if (!userId) return [];
   const sqlite = getActiveSqliteDriver();
@@ -359,11 +377,13 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
     await saveOutboxOperationsSqlite(userId, queue);
     return;
   }
-  const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
-  const recentRegularSynced = queue
-    .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
-    .slice(-40);
-  await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
+  await withSyncQueueFallbackLock(userId, async () => {
+    const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
+    const recentRegularSynced = queue
+      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
+      .slice(-40);
+    await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
+  });
 }
 
 export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
@@ -373,14 +393,20 @@ export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
     await putOutboxOperationSqlite(item);
     return;
   }
-  const current = await listSyncQueue(item.userId);
-  const idx = current.findIndex((q) => q.operationId === item.operationId);
-  if (idx >= 0) {
-    current[idx] = item;
-  } else {
-    current.push(item);
-  }
-  await saveSyncQueue(item.userId, current);
+  await withSyncQueueFallbackLock(item.userId, async () => {
+    const current = await listSyncQueue(item.userId);
+    const idx = current.findIndex((q) => q.operationId === item.operationId);
+    if (idx >= 0) {
+      current[idx] = item;
+    } else {
+      current.push(item);
+    }
+    const nonSyncedOrBatched = current.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
+    const recentRegularSynced = current
+      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
+      .slice(-40);
+    await setKV('sync_queue', item.userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
+  });
 }
 
 export async function deleteSyncOperation(userId: string, operationId: string): Promise<void> {
@@ -390,11 +416,15 @@ export async function deleteSyncOperation(userId: string, operationId: string): 
     await deleteOutboxOperationSqlite(userId, operationId);
     return;
   }
-  const current = await listSyncQueue(userId);
-  await saveSyncQueue(
-    userId,
-    current.filter((q) => q.operationId !== operationId)
-  );
+  await withSyncQueueFallbackLock(userId, async () => {
+    const current = await listSyncQueue(userId);
+    const next = current.filter((q) => q.operationId !== operationId);
+    const nonSyncedOrBatched = next.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
+    const recentRegularSynced = next
+      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
+      .slice(-40);
+    await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
+  });
 }
 
 export async function commitOfflineAtomic(payload: OfflineAtomicCommitPayload): Promise<void> {
