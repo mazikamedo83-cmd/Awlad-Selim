@@ -48,17 +48,25 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       async query(sql: string, params: any[] = []) {
         const res = await bridge.query(sql, params);
         if (!res?.ok) throw new Error(res?.error || 'Electron SQLite query failed');
-        return Array.isArray(res.rows) ? res.rows : [];
+        if (!Array.isArray(res.rows)) throw new Error('Electron SQLite query returned an invalid result');
+        return res.rows;
       },
       async queryOne(sql: string, params: any[] = []) {
         const res = await bridge.queryOne(sql, params);
         if (!res?.ok) throw new Error(res?.error || 'Electron SQLite queryOne failed');
+        if (!Object.prototype.hasOwnProperty.call(res, 'row')) {
+          throw new Error('Electron SQLite queryOne returned an invalid result');
+        }
         return res.row ?? null;
       },
       async execute(sql: string, params: any[] = []) {
         const res = await bridge.execute(sql, params);
         if (!res?.ok) throw new Error(res?.error || 'Electron SQLite execute failed');
-        return { changes: Number(res.changes || 0) };
+        const changes = Number(res.changes);
+        if (!Number.isFinite(changes) || changes < 0) {
+          throw new Error('Electron SQLite execute returned an invalid change count');
+        }
+        return { changes };
       },
       async runTransaction(steps: SqliteTransactionStep[]) {
         const res = await bridge.runTransaction(steps);
@@ -70,7 +78,11 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await bridge.kvGet(namespace, key);
-        return res?.ok && res.value !== undefined && res.value !== null ? (res.value as T) : null;
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite kvGet failed');
+        if (!Object.prototype.hasOwnProperty.call(res, 'value')) {
+          throw new Error('Electron SQLite kvGet returned an invalid result');
+        }
+        return res.value === undefined || res.value === null ? null : (res.value as T);
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
         const res = await bridge.kvSet(namespace, key, value);
@@ -86,14 +98,20 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async readMedia(mediaKey: string): Promise<string | null> {
         const res = await bridge.readMedia(mediaKey);
-        if (!res?.ok) throw new Error('Electron SQLite media read failed');
-        return res.dataUrl ?? null;
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite media read failed');
+        if (res.dataUrl === undefined || res.dataUrl === null || res.dataUrl === '') return null;
+        if (typeof res.dataUrl !== 'string') throw new Error('Electron SQLite media read returned an invalid result');
+        return res.dataUrl;
       },
       async getDiagnostics(): Promise<SqliteDiagnostics> {
         const res = await bridge.getDiagnostics();
+        if (!res?.ok) throw new Error(res?.error || 'Electron SQLite diagnostics failed');
+        if (!res.diagnostics || typeof res.diagnostics !== 'object' || Array.isArray(res.diagnostics)) {
+          throw new Error('Electron SQLite diagnostics returned an invalid result');
+        }
         return {
           engine: 'electron:sqlite',
-          ...(res?.diagnostics || {}),
+          ...res.diagnostics,
         };
       },
     };
