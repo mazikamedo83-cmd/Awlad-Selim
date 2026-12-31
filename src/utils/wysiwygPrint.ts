@@ -1279,7 +1279,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
       const normalize = (value: unknown) => String(value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
       const selected = params.deviceName
         ? printers.find((printer: any) => normalize(printer.name) === normalize(params.deviceName))
-        : printers.find((printer: any) => /xprinter|xp[- ]?q?808|xp[- ]?q?805/i.test(String(printer.displayName || printer.name || ''))) || printers[0];
+        : printers.find((printer: any) => /xprinter|xp[- ]?q?808|xp[- ]?q?805/i.test(String(printer.displayName || printer.name || '')));
       if (params.deviceName && !selected) {
         return { ok: false, confirmationLevel: 'failed', error: 'الطابعة المحددة غير متصلة عبر USB OTG. وصل الطابعة ثم أعد المحاولة.' };
       }
