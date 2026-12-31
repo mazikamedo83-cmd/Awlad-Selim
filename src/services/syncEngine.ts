@@ -471,6 +471,7 @@ async function executeSyncCycle(params: {
             results: Array<{
               operationId: string;
               status: 'synced' | 'failed' | 'needs_review';
+              code?: string;
               error?: string;
               result?: any;
               conflict?: SyncConflictRecord;
@@ -533,6 +534,16 @@ async function executeSyncCycle(params: {
               attempts: (item.attempts || 0) + 1,
               lastError: res.error || res.conflict?.conflictReason || tr('تعارض يحتاج مراجعة يدوية', 'Conflict requires manual review'),
               conflictId: res.conflictId || res.conflict?.id || item.conflictId,
+              nextRetryAt: undefined,
+              updatedAt: updateTimestamp,
+            };
+          } else if (res.code === 'SYNC_OPERATION_IN_PROGRESS') {
+            // The server has a durable processing/uncertain claim. Retrying this
+            // operation automatically can never safely resolve it and only loops.
+            updatedQueue[i] = {
+              ...item,
+              status: 'needs_review',
+              lastError: res.error || tr('العملية لها حجز معالجة على السيرفر وتحتاج مراجعة قبل إعادة المحاولة', 'The server has a processing claim; review is required before retrying.'),
               nextRetryAt: undefined,
               updatedAt: updateTimestamp,
             };
