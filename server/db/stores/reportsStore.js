@@ -479,6 +479,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
         if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push(`entry_date >= ${params.length}`); }
         if (!hintProd && hintDateTo) { params.push(hintDateTo); clauses.push(`entry_date <= ${params.length}`); }
         if (hintCustomerId) { params.push(hintCustomerId); clauses.push(`related_customer_id = ${params.length}`); }
+        if (hintCashboxId) { params.push(hintCashboxId); clauses.push(`custody_cashbox_id = ${params.length}`); }
         if (isRep && repProfile?.id) { params.push(repProfile.id); clauses.push(`representative_id = ${params.length}`); }
         else if (isRep) clauses.push('1 = 0');
         else if (hintRepId) { params.push(hintRepId); clauses.push(`representative_id = ${params.length}`); }
@@ -5416,43 +5417,43 @@ export async function getRepDetailedReport(filters = {}, actor) {
   }
 
   if (opType === 'all' || opType === 'collection' || opType === 'sales') {
-    for (const entry of data.repCustodyLedger || []) {
-      if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
-    if (requestedRepId && entry.representativeId !== requestedRepId &&
-      !((data.representatives || []).some((rep) => rep.id === requestedRepId && rep.userId === entry.createdByUserId))) continue;
-    if (!inDateRange(entry.date)) continue;
-    if (customerId && entry.partyId !== customerId) continue;
-    if (supplierId || productId) continue;
-    if (invoiceNumber && !String(entry.relatedDocNumber || entry.entryNumber || '').toLowerCase().includes(invoiceNumber)) continue;
-    if (search && ![entry.entryNumber, entry.relatedDocNumber, entry.partyName, entry.representativeName, entry.createdBy, entry.notes].filter(Boolean).join(' ').toLowerCase().includes(search)) continue;
-    collections.push({
-      id: entry.id,
-      transactionNumber: entry.entryNumber,
-      date: entry.date,
-      amount: round2(entry.amount || 0),
-      partyId: entry.partyId || undefined,
-      partyName: entry.partyName || 'عميل',
-      paymentMethod: entry.paymentMethod || 'cash',
-      cashboxId: entry.cashboxId || undefined,
-      cashboxName: entry.cashboxName || '',
-      relatedDocId: entry.relatedDocId || undefined,
-      relatedDocNumber: entry.relatedDocNumber || entry.entryNumber || undefined,
-      remainingAfter: undefined,
-      isInvoiceLinked: false,
-      collectionLocation: 'rep',
-      collectedByRep: true,
-      collectedByBranch: false,
-      representativeId: entry.representativeId,
-      representativeName: entry.representativeName,
-      collectorName: entry.createdBy || entry.representativeName || '',
-      collectorRole: 'representative',
-      createdBy: entry.createdBy || entry.representativeName || '',
-      notes: entry.notes || '',
-      sourceType: 'rep_custody_collection',
-      });
+      for (const entry of data.repCustodyLedger || []) {
+        if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
+      if (requestedRepId && entry.representativeId !== requestedRepId &&
+        !((data.representatives || []).some((rep) => rep.id === requestedRepId && rep.userId === entry.createdByUserId))) continue;
+      if (!inDateRange(entry.date)) continue;
+      if (customerId && entry.partyId !== customerId) continue;
+      if (supplierId || productId) continue;
+      if (invoiceNumber && !String(entry.relatedDocNumber || entry.entryNumber || '').toLowerCase().includes(invoiceNumber)) continue;
+      if (search && ![entry.entryNumber, entry.relatedDocNumber, entry.partyName, entry.representativeName, entry.createdBy, entry.notes].filter(Boolean).join(' ').toLowerCase().includes(search)) continue;
+      collections.push({
+        id: entry.id,
+        transactionNumber: entry.entryNumber,
+        date: entry.date,
+        amount: round2(entry.amount || 0),
+        partyId: entry.partyId || undefined,
+        partyName: entry.partyName || 'عميل',
+        paymentMethod: entry.paymentMethod || 'cash',
+        cashboxId: entry.cashboxId || undefined,
+        cashboxName: entry.cashboxName || '',
+        relatedDocId: entry.relatedDocId || undefined,
+        relatedDocNumber: entry.relatedDocNumber || entry.entryNumber || undefined,
+        remainingAfter: undefined,
+        isInvoiceLinked: false,
+        collectionLocation: 'rep',
+        collectedByRep: true,
+        collectedByBranch: false,
+        representativeId: entry.representativeId,
+        representativeName: entry.representativeName,
+        collectorName: entry.createdBy || entry.representativeName || '',
+        collectorRole: 'representative',
+        createdBy: entry.createdBy || entry.representativeName || '',
+        notes: entry.notes || '',
+        sourceType: 'rep_custody_collection',
+        });
+      }
     }
-  }
-
+  
   const confirmedSales = invoices.filter((i) => i.type === 'sales' && i.status === 'confirmed');
   const confirmedPurchases = canPurchase ? invoices.filter((i) => i.type === 'purchase' && i.status === 'confirmed') : [];
   const salesReturns = scopedReturns.filter((r) => r.type === 'sales_return');
