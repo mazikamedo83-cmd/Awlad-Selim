@@ -160,6 +160,16 @@ export const CustomerRepOrdersView: React.FC = () => {
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [customerItemOrders]);
 
+  const assignableRepTransfers = useMemo(
+    () => repItemTransfers.filter(
+      (tr) =>
+        !['rejected', 'cancelled'].includes(tr.status) &&
+        (!assignRepId || tr.representativeId === assignRepId) &&
+        (!tr.linkedCustomerOrderId || tr.linkedCustomerOrderId === assignModalOrder?.id)
+    ),
+    [repItemTransfers, assignRepId, assignModalOrder?.id]
+  );
+
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return customerItemOrders
@@ -1445,18 +1455,17 @@ export const CustomerRepOrdersView: React.FC = () => {
                 className="w-full h-8 py-1 px-2 rounded-md border border-slate-300 bg-white font-bold"
               >
                 <option value="">{t('-- بدون ربط بأمر تحويل --', '-- No transfer order link --')}</option>
-                {repItemTransfers
-                  .filter(
-                    (tr) =>
-                      !['rejected', 'cancelled'].includes(tr.status) &&
-                      (!assignRepId || tr.representativeId === assignRepId) &&
-                      (!tr.linkedCustomerOrderId || tr.linkedCustomerOrderId === assignModalOrder?.id)
-                  )
-                  .map((tr) => (
+                {assignableRepTransfers.length === 0 ? (
+                  <option value="" disabled>
+                    {t('لا توجد أوامر تحويل متاحة لهذا المندوب حالياً', 'No available transfer orders for this representative')}
+                  </option>
+                ) : (
+                  assignableRepTransfers.map((tr) => (
                     <option key={tr.id} value={tr.id}>
                       {tr.requestNumber} - {tr.representativeName}
                     </option>
-                  ))}
+                  ))
+                )}
               </select>
             </div>
           )}
