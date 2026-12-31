@@ -428,6 +428,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       retRes,
       retItemRes,
       ftRes,
+      clRes,
       smRes,
       scRes,
       scItemRes,
@@ -472,6 +473,17 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
         retParams
       ),
       pool.query(`SELECT * FROM financial_transactions ${ftFilter.whereSql} ORDER BY date DESC, created_at DESC`, ftFilter.params),
+      (() => {
+        const clauses = ["entry_type = 'collection_in'", "status = 'posted'"];
+        const params = [];
+        if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push(`entry_date >= ${params.length}`); }
+        if (!hintProd && hintDateTo) { params.push(hintDateTo); clauses.push(`entry_date <= ${params.length}`); }
+        if (hintCustomerId) { params.push(hintCustomerId); clauses.push(`related_customer_id = ${params.length}`); }
+        if (isRep && repProfile?.id) { params.push(repProfile.id); clauses.push(`representative_id = ${params.length}`); }
+        else if (isRep) clauses.push('1 = 0');
+        else if (hintRepId) { params.push(hintRepId); clauses.push(`representative_id = ${params.length}`); }
+        return pool.query(`SELECT * FROM rep_custody_ledger WHERE ${clauses.join(' AND ')} ORDER BY entry_date DESC, created_at DESC`, params);
+      })(),
       pool.query(`SELECT * FROM stock_movements ${smWhereSql} ORDER BY date DESC, created_at DESC`, smParams),
       Promise.resolve({ rows: [] }),
       Promise.resolve({ rows: [] }),
@@ -786,6 +798,29 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       invoiceReturns,
       purchaseReturnRequests,
       salesReturnRequests,
+      repCustodyLedger: clRes.rows.map((row) => ({
+        id: row.id,
+        entryNumber: row.entry_number,
+        representativeId: row.representative_id,
+        representativeName: row.representative_name || '',
+        entryType: row.entry_type,
+        amount: Number(row.amount || 0),
+        date: isoDateOnly(row.entry_date),
+        partyId: row.related_customer_id || undefined,
+        partyName: row.related_customer_name || '',
+        cashboxId: row.custody_cashbox_id,
+        cashboxName: row.custody_cashbox_name || '',
+        status: row.status,
+        relatedDocType: row.related_doc_type || '',
+        relatedDocId: row.related_doc_id || '',
+        relatedDocNumber: row.related_doc_number || '',
+        linkedRepTransferId: row.linked_rep_transfer_id || undefined,
+        linkedRepTransferNumber: row.linked_rep_transfer_number || undefined,
+        createdBy: row.created_by_name || '',
+        createdByUserId: row.created_by_user_id || undefined,
+        notes: row.notes || '',
+        createdAt: isoTimestamp(row.created_at),
+      })),
       financialTransactions: ftRes.rows
         .filter((f) => {
           if (!isRep) return true;
@@ -1039,6 +1074,37 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
     purchaseReturnRequests,
     salesReturnRequests,
     financialTransactions,
+    repCustodyLedger: (db.repCustodyLedger || []).filter((entry) =>
+      entry.entryType === 'collection_in' &&
+      entry.status === 'posted' &&
+      (!isRep || (repProfile && entry.representativeId === repProfile.id)) &&
+      (!filterHints.representativeId || filterHints.representativeId === 'all' || entry.representativeId === filterHints.representativeId) &&
+      (!filterHints.customerId || filterHints.customerId === 'all' || entry.relatedCustomerId === filterHints.customerId) &&
+      (!filterHints.dateFrom || String(entry.entryDate || entry.date || '').slice(0, 10) >= String(filterHints.dateFrom).slice(0, 10)) &&
+      (!filterHints.dateTo || String(entry.entryDate || entry.date || '').slice(0, 10) <= String(filterHints.dateTo).slice(0, 10))
+    ).map((entry) => ({
+      id: entry.id,
+      entryNumber: entry.entryNumber,
+      representativeId: entry.representativeId,
+      representativeName: entry.representativeName || '',
+      entryType: entry.entryType,
+      amount: Number(entry.amount || 0),
+      date: entry.entryDate || entry.date || '',
+      partyId: entry.relatedCustomerId || undefined,
+      partyName: entry.relatedCustomerName || entry.partyName || '',
+      cashboxId: entry.custodyCashboxId,
+      cashboxName: entry.custodyCashboxName || '',
+      status: entry.status,
+      relatedDocType: entry.relatedDocType || '',
+      relatedDocId: entry.relatedDocId || '',
+      relatedDocNumber: entry.relatedDocNumber || '',
+      linkedRepTransferId: entry.linkedRepTransferId || undefined,
+      linkedRepTransferNumber: entry.linkedRepTransferNumber || undefined,
+      createdBy: entry.createdByName || entry.createdBy || '',
+      createdByUserId: entry.createdByUserId || undefined,
+      notes: entry.notes || '',
+      createdAt: entry.createdAt || '',
+    })),
     stockMovements,
     stockCounts: [],
     stockTransferRequests: [],
@@ -5342,6 +5408,40 @@ export async function getRepDetailedReport(filters = {}, actor) {
         notes: tx.notes || '',
       });
     }
+  }
+
+  for (const entry of data.repCustodyLedger || []) {
+    if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
+    if (requestedRepId && entry.representativeId !== requestedRepId &&
+      !((data.representatives || []).some((rep) => rep.id === requestedRepId && rep.userId === entry.createdByUserId))) continue;
+    if (!inDateRange(entry.date)) continue;
+    if (customerId && entry.partyId !== customerId) continue;
+    if (supplierId || productId) continue;
+    if (invoiceNumber && !String(entry.relatedDocNumber || entry.entryNumber || '').toLowerCase().includes(invoiceNumber)) continue;
+    if (search && ![entry.entryNumber, entry.relatedDocNumber, entry.partyName, entry.representativeName, entry.createdBy, entry.notes].filter(Boolean).join(' ').toLowerCase().includes(search)) continue;
+    collections.push({
+      id: entry.id,
+      transactionNumber: entry.entryNumber,
+      date: entry.date,
+      amount: round2(entry.amount || 0),
+      partyId: entry.partyId || undefined,
+      partyName: entry.partyName || 'عميل',
+      paymentMethod: entry.paymentMethod || 'cash',
+      relatedDocId: entry.relatedDocId || undefined,
+      relatedDocNumber: entry.relatedDocNumber || entry.entryNumber || undefined,
+      remainingAfter: undefined,
+      isInvoiceLinked: false,
+      collectionLocation: 'rep',
+      collectedByRep: true,
+      collectedByBranch: false,
+      representativeId: entry.representativeId,
+      representativeName: entry.representativeName,
+      collectorName: entry.createdBy || entry.representativeName || '',
+      collectorRole: 'representative',
+      createdBy: entry.createdBy || entry.representativeName || '',
+      notes: entry.notes || '',
+      sourceType: 'rep_custody_collection',
+    });
   }
 
   const confirmedSales = invoices.filter((i) => i.type === 'sales' && i.status === 'confirmed');
