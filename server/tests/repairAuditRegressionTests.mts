@@ -658,7 +658,19 @@ async function runTests() {
       assert.ok(sqliteDriver.includes("if (!res?.ok) throw new Error('Electron SQLite media read failed')"));
       console.log('  [PASS] 19. Authoritative offline media storage errors are propagated (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (19 groups; execution pending)!');
+    // 20. Native SQLite transaction bridges must reject malformed steps rather than silently skip them.
+    {
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const electronTx = electronSqlite.slice(electronSqlite.indexOf('  function runTransaction'), electronSqlite.indexOf('  function kvGet'));
+      const androidTx = androidSqlite.slice(androidSqlite.indexOf('public void runTransaction'), androidSqlite.indexOf('@PluginMethod', androidSqlite.indexOf('public void runTransaction')));
+      assert.ok(electronTx.includes('Invalid SQLite transaction step at index'));
+      assert.ok(electronTx.includes("!['execute', 'query', 'queryOne'].includes(kind)"));
+      assert.ok(androidTx.includes('Invalid SQLite transaction step at index'));
+      assert.ok(!androidTx.includes('if (step == null) continue;'));
+      console.log('  [PASS] 20. Native SQLite transaction bridges reject malformed steps (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (20 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
