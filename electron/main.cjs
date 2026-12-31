@@ -1043,9 +1043,12 @@ function registerIpcHandlers() {
     const silent = Boolean(payload?.silent);
     const copies = Math.max(1, Math.min(20, Math.floor(Number(payload?.copies || 1))));
     const requestedHeightMm = Number(payload?.contentHeightMm);
+    // Thermal rolls must never silently fall back to A4 height: a missing/invalid
+    // measurement can otherwise truncate a long invoice in the native print spooler.
+    const thermalFormat = format === 'thermal80' || format === 'thermal58';
     const dynamicHeightMm = Number.isFinite(requestedHeightMm) && requestedHeightMm >= 40
       ? Math.min(3000, Math.ceil(requestedHeightMm))
-      : 297;
+      : (thermalFormat ? 1000 : 297);
 
     if (!html.trim()) {
       return { ok: false, error: 'Empty HTML document' };
