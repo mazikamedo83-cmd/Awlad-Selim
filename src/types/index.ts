@@ -3636,6 +3636,8 @@ export interface ComprehensiveReportSection {
   totals: {
     count: number;
     quantity: number;
+    returnedQuantity: number;
+    netQuantity: number;
     priceOrTotal: number | null;
     valueOrPaid: number;
     remaining: number | null;
