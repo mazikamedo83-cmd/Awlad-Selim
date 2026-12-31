@@ -502,7 +502,19 @@ async function runTests() {
       console.log('  [PASS] 8. SQLite outbox snapshot pruning is atomic and cannot delete active/held operations (source guard)');
     }
 
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (8 groups; execution pending)!');
+    // 9. Manual sync entry points serialize with the automatic and technical sync channels.
+    {
+      const syncEngine = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'syncEngine.ts'), 'utf8');
+      assert.ok(syncEngine.includes('async function executeManualSendSyncUnlocked(params:'));
+      assert.ok(syncEngine.includes('return withAccountSyncLock(key, () => executeManualSendSyncUnlocked(params));'));
+      assert.ok(syncEngine.includes('async function executeManualReceiveConfirmUnlocked(params:'));
+      assert.ok(syncEngine.includes('return withAccountSyncLock(key, () => executeManualReceiveConfirmUnlocked(params));'));
+      assert.ok(syncEngine.includes('async function sendDispatchBatchToServerUnlocked(params:'));
+      assert.ok(syncEngine.includes('return withAccountSyncLock(key, () => sendDispatchBatchToServerUnlocked(params));'));
+      console.log('  [PASS] 9. Manual send, receive-confirm and dispatch send share the per-account sync mutex (source guard)');
+    }
+
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (9 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
