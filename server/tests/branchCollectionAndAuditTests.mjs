@@ -292,7 +292,11 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(Number(repDirectPay.json.customer.currentBalance), 0);
       boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       assert.equal(Number(boot.cashboxes.find((c) => c.id === cbBranch2Id).currentBalance), 650);
-      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 150);
+      assert.equal(Number(boot.cashboxes.find((c) => c.id === cbMainId).currentBalance), 0,
+        'Representative collection must never increase the company main cashbox');
+      assert.ok((boot.repCustodyLedger || []).some((entry) =>
+        entry.entryNumber === repDirectPay.json.transactionNumber && entry.representativeId === repId
+      ), 'Representative collection must be stored in the rep custody ledger');
       updatedInv1 = boot.invoices.find((i) => i.id === repInv1Id);
       const updatedInv2 = boot.invoices.find((i) => i.id === repInv2Id);
       assert.equal(Number(updatedInv1.paidAmount || 0), 0);
@@ -304,7 +308,9 @@ async function runSuite(label, isPg = false, pgPool = null) {
       );
       assert.ok(receiptRows.some((tx) => tx.transactionNumber === branchTargetedPay.json.transactionNumber));
       assert.ok(receiptRows.some((tx) => tx.transactionNumber === branchFifoPay.json.transactionNumber));
-      assert.ok(receiptRows.some((tx) => tx.transactionNumber === repDirectPay.json.transactionNumber));
+      assert.ok((boot.repCustodyLedger || []).some((entry) =>
+        entry.entryNumber === repDirectPay.json.transactionNumber && entry.paymentMethod === 'cash'
+      ), 'Rep custody receipt must remain separately visible with its payment method');
 
       // 2d. Branch collects 250 advance overpayment on zero-balance customer
       const advPay = await req(baseUrl, 'POST', `/api/customers/${custFifoId}/payment`, {
