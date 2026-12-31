@@ -250,7 +250,17 @@ async function claimSyncOperation(op, user, deviceId = null) {
     } else {
       outcome = { state: 'in_progress', record: existing };
     }
-    if (db.syncOperationLogs.length > 5000) db.syncOperationLogs.length = 5000;
+    if (db.syncOperationLogs.length > 5000) {
+      // Never evict active claims: doing so would allow an in-flight operation ID to execute twice.
+      const excess = db.syncOperationLogs.length - 5000;
+      for (let index = db.syncOperationLogs.length - 1; index >= 0 && excess > 0; index -= 1) {
+        const status = db.syncOperationLogs[index]?.status;
+        if (status === 'synced' || status === 'deduplicated' || status === 'failed') {
+          db.syncOperationLogs.splice(index, 1);
+          excess -= 1;
+        }
+      }
+    }
   });
   return outcome;
 }
