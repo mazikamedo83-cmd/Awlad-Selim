@@ -728,36 +728,6 @@ export function renderDesignerElementsHtml(
     .join('');
 }
 
-function renderLastThreePricesHtml(
-  lastThreePricesByProduct: Record<string, LastThreePriceEntry[]> | undefined,
-  lang: 'ar' | 'en',
-  currencyLabel: string
-): string {
-  if (!lastThreePricesByProduct || typeof lastThreePricesByProduct !== 'object') return '';
-  const entries = Object.entries(lastThreePricesByProduct).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
-  if (entries.length === 0) return '';
-  const rows = entries
-    .map(([prodKey, list]) =>
-      list
-        .slice(0, 3)
-        .sort((a, b) => Number(a.unitPrice || 0) - Number(b.unitPrice || 0))
-        .map(
-          (e) =>
-            `<tr><td>${escapeHtml(prodKey)}</td><td class="num">${escapeHtml(e.date)}</td><td class="num">${Number(e.unitPrice || 0).toFixed(2)} ${escapeHtml(currencyLabel)}</td><td class="num">${escapeHtml(e.quantity)} ${escapeHtml(e.unit || '')}</td><td class="num">${escapeHtml(e.invoiceNumber)}</td></tr>`
-        )
-        .join('')
-    )
-    .join('');
-  if (!rows) return '';
-  return `<div class="dept-section" style="margin-top:6px;">
-    <div class="dept-title"><span>${lang === 'en' ? 'Last 3 Actual Selling Prices' : 'آخر 3 أسعار بيع فعلية'}</span></div>
-    <table class="invoice-table">
-      <thead><tr><th>${lang === 'en' ? 'Item' : 'الصنف'}</th><th class="num">${lang === 'en' ? 'Date' : 'التاريخ'}</th><th class="num">${lang === 'en' ? 'Price' : 'السعر'}</th><th class="num">${lang === 'en' ? 'Qty' : 'الكمية'}</th><th class="num">${lang === 'en' ? 'Invoice #' : 'الفاتورة'}</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-  </div>`;
-}
-
 export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -1444,7 +1414,6 @@ export function buildDualInvoiceDocuments(
       itemsCount,
       totalPieces,
       notes: invoice.notes || undefined,
-      lastThreePricesByProduct: context.lastThreePricesByProduct,
     },
     customerInvoice: {
       kind: 'customer_consolidated',
