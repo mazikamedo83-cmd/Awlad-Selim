@@ -555,7 +555,7 @@ async function executeSyncCycle(params: {
               nextRetryAt: undefined,
               updatedAt: updateTimestamp,
             };
-          } else if (res.code === 'SYNC_OPERATION_IN_PROGRESS') {
+          } else if ((res as typeof res & { code?: string }).code === 'SYNC_OPERATION_IN_PROGRESS') {
             // The server has a durable processing/uncertain claim. Retrying this
             // operation automatically can never safely resolve it and only loops.
             updatedQueue[i] = {
