@@ -1998,14 +1998,19 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
       if (representativeId) returnFilterSpecs.push({ expression: 'ret.original_invoice_id IN (SELECT id FROM invoices WHERE representative_id = VALUE)', value: representativeId });
       if (productId) returnFilterSpecs.push({ expression: 'EXISTS (SELECT 1 FROM invoice_return_items rfi WHERE rfi.return_id = ret.id AND rfi.product_id = VALUE)', value: productId });
       if (invoiceNumber) returnFilterSpecs.push({ expression: "(LOWER(ret.return_number) LIKE LOWER(VALUE) OR LOWER(COALESCE(ret.original_invoice_number, '')) LIKE LOWER(VALUE))", value: `%${invoiceNumber}%` });
+      const countParams = [...params];
       const countReturnFilterSql = returnFilterSpecs.map((spec) => {
-        const parameter = '
-        params.push(spec.value);
+        const parameter = String.fromCharCode(36) + (countParams.length + 1);
+        countParams.push(spec.value);
         return spec.expression.replaceAll('VALUE', parameter);
       });
       const countReturnFilterClause = countReturnFilterSql.length ? ` AND ${countReturnFilterSql.join(' AND ')}` : '';
-      const pageReturnFilterSql = returnFilterSpecs.map((spec, index) => spec.expression.replaceAll('VALUE', ');
+      const pageReturnFilterSql = returnFilterSpecs.map((spec, index) =>
+        spec.expression.replaceAll('VALUE', String.fromCharCode(36) + (index + 3))
+      );
       const pageReturnFilterClause = pageReturnFilterSql.length ? ` AND ${pageReturnFilterSql.join(' AND ')}` : '';
+      const returnFilterValues = returnFilterSpecs.map((spec) => spec.value);
+'';
       const returnFilterValues = returnFilterSpecs.map((spec) => spec.value);
 
       const countRes = await pool.query(
