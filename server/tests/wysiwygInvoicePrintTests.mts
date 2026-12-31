@@ -370,6 +370,8 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(wysiwygSrc.includes('waitForElementAssetsReady'));
   assert.ok(wysiwygSrc.includes('afterprint'));
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
+  assert.ok(wysiwygSrc.includes('Invoice image export blocked'), 'Invoice image export must report unsafe/unavailable images instead of silently replacing them with transparent pixels');
+  assert.ok(wysiwygSrc.includes('could not be embedded safely'), 'Invoice image export failure must explain the image embedding problem');
   assert.ok(
     wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
     'Print sanitizer must inspect the captured root element as well as descendants'
