@@ -9,24 +9,25 @@ const EXPECTED_HEADERS_AR = [
   'الصنف / المستند',
   'العميل / المورد',
   'نوع الحركة',
-  'المندوب',
-  'المخزن',
-  'اسم المستخدم',
   'الكمية',
   'الوحدة',
   'السعر',
   'القيمة',
-  'الحركة',
+  'الحركة / المتبقي',
   'الموظف',
+  'المندوب',
+  'المخزن',
+  'اسم المستخدم',
   'اليومية',
   'التاريخ الفعلي',
   'التاريخ',
   'الربح',
   'الباركود',
   'ID',
-  'رقم الفاتورة',
+  'رقم الفاتورة / الإيصال',
   'الفرع',
   'الخزنة',
+  'طريقة الدفع',
   'ملاحظات',
   'نسبة الربح من التكلفة',
   'هامش الربح',
@@ -38,7 +39,7 @@ const tableColsMatch = src.match(/const TABLE_COLUMNS:[\s\S]*?=\s*\[([\s\S]*?)\]
 assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
-assert.equal(labels.length, 25, `Expected exactly 25 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.equal(labels.length, 26, `Expected exactly 26 columns, found ${labels.length}: ${labels.join(', ')}`);
 assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
 
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
@@ -58,4 +59,4 @@ for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس'
   assert.ok(src.includes(footerLabel), `Missing required footer label: ${footerLabel}`);
 }
 
-console.log('ALL UNIFIED 25-COLUMN REPORTS TESTS PASSED!');
+console.log('ALL UNIFIED 26-COLUMN REPORTS TESTS PASSED!');
