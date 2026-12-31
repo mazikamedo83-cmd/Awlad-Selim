@@ -533,6 +533,13 @@ async function runTests() {
       assert.ok(conflicts.includes('await saveConflictsSqlite(userId, clean);'));
       assert.ok(dispatches.includes('await saveDispatchBatchesSqlite(userId, clean);'));
       assert.ok(history.includes('return await appendSendReceiveHistorySqlite(userId, entry);'));
+      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const conflictSave = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveConflictsSqlite'), sqliteRepo.indexOf('export async function listDispatchBatchesSqlite'));
+      const dispatchSave = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveDispatchBatchesSqlite'), sqliteRepo.indexOf('export async function listSendReceiveHistorySqlite'));
+      assert.ok(conflictSave.includes('await driver.runTransaction(steps);'));
+      assert.ok(!conflictSave.includes('await runChunkedSteps(steps);'));
+      assert.ok(dispatchSave.includes('await driver.runTransaction(steps);'));
+      assert.ok(!dispatchSave.includes('await runChunkedSteps(steps);'));
       assert.ok(history.includes('await saveSendReceiveHistorySqlite(userId, legacy);'));
       const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
       const historyMigration = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveSendReceiveHistorySqlite'), sqliteRepo.indexOf('export async function appendSendReceiveHistorySqlite'));
