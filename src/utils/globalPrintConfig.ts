@@ -10,6 +10,7 @@ import {
   DEFAULT_REP_PRINT_SETTINGS,
   loadCopyPrintSettings,
   normalizeCopyPrintSettings,
+  applySharedInvoiceDesignerSettings,
   type DualPrintFormat,
   type InvoiceCopyPrintSettings,
 } from './dualInvoicePrint';
@@ -176,32 +177,12 @@ function resolveLayoutForRole(
     : null;
   const applySharedPageLayout = (roleLayout: InvoiceCopyPrintSettings): InvoiceCopyPrintSettings => {
     if (!sharedLayout) return roleLayout;
-    // Content structure stays role-specific (columns/custom elements), while page-fit
-    // controls are a single shared setting so every document prints with the same geometry.
-    return {
-      ...roleLayout,
-      marginTopMm: sharedLayout.marginTopMm,
-      marginBottomMm: sharedLayout.marginBottomMm,
-      marginRightMm: sharedLayout.marginRightMm,
-      marginLeftMm: sharedLayout.marginLeftMm,
-      fontSizePx: sharedLayout.fontSizePx,
-      headerFontSizePx: sharedLayout.headerFontSizePx,
-      metaFontSizePx: sharedLayout.metaFontSizePx,
-      totalsFontSizePx: sharedLayout.totalsFontSizePx,
-      lineHeight: sharedLayout.lineHeight,
-      rowHeightPx: sharedLayout.rowHeightPx,
-      columnGapPx: sharedLayout.columnGapPx,
-      spacingPx: sharedLayout.spacingPx,
-      tableToTotalsSpacingPx: sharedLayout.tableToTotalsSpacingPx,
-      logoSizePx: sharedLayout.logoSizePx,
-      textAlign: sharedLayout.textAlign,
-      numberAlign: sharedLayout.numberAlign,
-      wrapText: sharedLayout.wrapText,
-      ...(role === 'admin' ? {} : {
-        hiddenFields: sharedLayout.hiddenFields,
-        customElements: sharedLayout.customElements,
-      }),
-    };
+    // Invoice copies share the central designer, while admin reports retain their
+    // own visibility and never inherit invoice-only custom elements.
+    const designerSource = role === 'admin'
+      ? { ...sharedLayout, hiddenFields: roleLayout.hiddenFields, customElements: [] }
+      : sharedLayout;
+    return applySharedInvoiceDesignerSettings(roleLayout, designerSource);
   };
   if (central && typeof central === 'object') {
     const normalized = normalizeCopyPrintSettings(central, role === 'rep' ? 'rep' : 'customer');
