@@ -461,6 +461,10 @@ async function runTests() {
       assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_TOO_DEEP'"));
       assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_INVALID'"));
       assert.ok(dispatchStore.includes('while (localIdMap.has(current))'));
+      assert.ok(dispatchStore.includes("if (rawOps.length > 300)"));
+      assert.ok(dispatchStore.includes("'DISPATCH_BATCH_TOO_LARGE'"));
+      assert.ok(dispatchStore.includes('const rawOps = Array.isArray(body?.operations) ? body.operations : [];'));
+      assert.ok(!dispatchStore.includes('body.operations.slice(0, 300)'));
       console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
     }
 
