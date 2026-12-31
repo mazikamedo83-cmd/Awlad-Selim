@@ -347,8 +347,9 @@ const MIME_TYPES_BY_EXT = {
   '.ico': 'image/x-icon',
 };
 
-function startOfflineUiShell(distDir, { remoteApiBaseUrl = '' } = {}) {
+function startOfflineUiShell(distDir, { remoteApiBaseUrl = '', offlineIdentityUrl = '', forceOfflineMode = false } = {}) {
   const remoteBase = String(remoteApiBaseUrl || '').trim().replace(/\/+$/, '');
+  const offlineIdentity = String(offlineIdentityUrl || '').trim().replace(/\/+$/, '');
   if (remoteBase) {
     let parsed;
     try { parsed = new URL(remoteBase); } catch { throw new Error('Invalid remote API URL'); }
@@ -377,9 +378,11 @@ function startOfflineUiShell(distDir, { remoteApiBaseUrl = '' } = {}) {
       if (ext === '.html') {
         res.setHeader('Cache-Control', 'no-store');
       }
-      if (ext === '.html' && remoteBase) {
+      if (ext === '.html' && (remoteBase || forceOfflineMode)) {
         const html = fs.readFileSync(fullPath, 'utf8');
-        const bootstrap = `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});}catch(e){}</script>`;
+        const bootstrap = remoteBase
+          ? `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});localStorage.removeItem('awlad_selim_force_offline_mode');localStorage.removeItem('awlad_selim_offline_server_identity');}catch(e){}</script>`
+          : `<script>try{localStorage.setItem('awlad_selim_force_offline_mode','1');localStorage.setItem('awlad_selim_offline_server_identity',${JSON.stringify(offlineIdentity)});}catch(e){}</script>`;
         res.end(html.includes('</head>') ? html.replace('</head>', `${bootstrap}</head>`) : `${bootstrap}${html}`);
         return;
       }
@@ -1501,7 +1504,10 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           return;
         }
         if (choice.response === 0) {
-          const shellSrv = await startOfflineUiShell(distDir);
+          const shellSrv = await startOfflineUiShell(distDir, {
+            offlineIdentityUrl: startupPlan.remoteServerUrl,
+            forceOfflineMode: true,
+          });
           offlineUiServer = shellSrv.server;
           desktopState.distDir = distDir;
           desktopState.uiEntry = distIndexPath;
