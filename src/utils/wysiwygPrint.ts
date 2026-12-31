@@ -1188,10 +1188,20 @@ export async function dispatchStandaloneHtmlPrint(params: {
     try {
       const printerList = await desktopPrintBridge.getPrinters();
       const availablePrinters = Array.isArray(printerList?.printers) ? printerList.printers : [];
+      const normalizePrinterName = (value: unknown) => String(value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
       const selectedPrinter = params.deviceName
-        ? availablePrinters.find((printer: any) => String(printer.name || '').toLowerCase() === String(params.deviceName).toLowerCase())
+        ? availablePrinters.find((printer: any) => normalizePrinterName(printer.name) === normalizePrinterName(params.deviceName))
         : availablePrinters.find((printer: any) => printer.isDefault && printer.isXprinter && printer.isUsb) ||
           availablePrinters.find((printer: any) => printer.isXprinter && printer.isUsb);
+      // If the user explicitly selected a printer, never silently downgrade to
+      // PDF/driver printing when that exact device is missing or is not a USB
+      // Xprinter. Report the mismatch so the user can correct the selection.
+      if (params.deviceName && !selectedPrinter) {
+        return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${params.deviceName}" is not currently available. Reconnect it or select an available printer.` };
+      }
+      if (params.deviceName && selectedPrinter && (!selectedPrinter.isXprinter || !selectedPrinter.isUsb)) {
+        return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${selectedPrinter.name}" is not a detected USB Xprinter; direct 80mm ESC/POS printing was not sent.` };
+      }
       if (selectedPrinter?.isXprinter && selectedPrinter?.isUsb) {
         const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, { printableWidthMm: 72, quality: 0.98 });
         const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
