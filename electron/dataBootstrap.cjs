@@ -363,7 +363,10 @@ function getPackagedWindowsRemoteServerUrl({
     String(env?.TEJARTY_WINDOWS_MODE || '').trim().toLowerCase() === 'local_server' &&
     String(env?.TEJARTY_ALLOW_LOCAL_SERVER || '').trim().toLowerCase() === 'true'
   ) return '';
-  const candidate = String(env?.TEJARTY_REMOTE_SERVER_URL || 'https://tejarty-store.dockhosting.cloud').trim();
+  const configuredUrl = env && Object.prototype.hasOwnProperty.call(env, 'TEJARTY_REMOTE_SERVER_URL')
+    ? env.TEJARTY_REMOTE_SERVER_URL
+    : 'https://tejarty-store.dockhosting.cloud';
+  const candidate = String(configuredUrl || '').trim();
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
