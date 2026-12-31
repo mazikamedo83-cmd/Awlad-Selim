@@ -834,9 +834,9 @@ export async function renderStandaloneHtmlToJpeg(
   // still taint the raster canvas on the primary thermal PDF path.
   const inlinedHtml = await inlineHtmlImages(html);
   const rasterSafeHtml = inlinedHtml
-    .replace(/url\\(\\s*(['"]?)(?:https?:)?\\/\\/[^)]*?\\1\\s*\\)/gi, 'none')
-    .replace(/<link\\b[^>]*rel\\s*=\\s*(['"])stylesheet\\1[^>]*>/gi, '')
-    .replace(/(<(?:image|use)\\b[^>]*(?:href|xlink:href)\\s*=\\s*)(['"])(?:https?:)?\\/\\/[^'"]*\\2/gi, '$1$2$2');
+    .replace(/url\(\s*(['"]?)(?:https?:)?\/\/[^)]*?\1\s*\)/gi, 'none')
+    .replace(/<link\b[^>]*rel\s*=\s*(['"])stylesheet\1[^>]*>/gi, '')
+    .replace(/(<(?:image|use)\b[^>]*(?:href|xlink:href)\s*=\s*)(['"])(?:https?:)?\/\/[^'"]*\2/gi, '$1$2$2');
   const widthPx = Math.max(320, Math.min(1600, Math.round((Number(options.printableWidthMm) || 72) * 96 / 25.4)));
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
