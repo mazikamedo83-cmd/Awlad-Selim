@@ -382,7 +382,10 @@ async function executeSyncCycle(params: {
           if (!includeHeldBatches && item.holdForDispatchBatch === true && !item.dispatchBatchId) {
             return false;
           }
-          if (item.status === 'pending' || item.status === 'local') return true;
+          if (item.status === 'pending' || item.status === 'local') {
+            if (forceAll) return true;
+            return !item.nextRetryAt || nowMs >= item.nextRetryAt;
+          }
           if (item.status === 'syncing') return true;
           if (item.status === 'failed') {
             if (forceAll) return true;
