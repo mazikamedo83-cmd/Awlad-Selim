@@ -77,6 +77,7 @@ for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس'
 console.log('ALL UNIFIED 35-COLUMN REPORTS TESTS PASSED!');
 
 assert.ok(src.includes("label: 'تكلفة الوحدة'"), 'Unit cost must be a separate report column');
+assert.ok(src.includes("r.costValue !== undefined && (r.baseQuantity || r.quantity)"), 'Unit cost must stay blank when the source cost is unavailable');
 assert.ok(src.includes("label: 'إجمالي التكلفة'"), 'Total cost must be a separate report column');
 assert.ok(src.includes("label: 'حالة السداد'"), 'Payment status must be a separate report column');
 assert.ok(src.includes("label: 'حالة المستند'"), 'Document status must be a separate report column');
