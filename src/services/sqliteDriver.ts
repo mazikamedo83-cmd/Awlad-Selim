@@ -155,7 +155,11 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await androidPlugin.kvGet({ namespace, key });
         if (!res?.ok) throw new Error('Android SQLite kvGet failed');
+        if (!Object.prototype.hasOwnProperty.call(res, 'valueJson')) {
+          throw new Error('Android SQLite kvGet returned an invalid result');
+        }
         if (res.valueJson === undefined || res.valueJson === null || res.valueJson === '') return null;
+        if (typeof res.valueJson !== 'string') throw new Error('Android SQLite kvGet returned an invalid value');
         try {
           return JSON.parse(res.valueJson) as T;
         } catch {
@@ -164,13 +168,16 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
         const valueJson = JSON.stringify(value === undefined ? null : value);
-        await androidPlugin.kvSet({ namespace, key, valueJson });
+        const res = await androidPlugin.kvSet({ namespace, key, valueJson });
+        if (!res?.ok) throw new Error('Android SQLite kvSet failed');
       },
       async kvRemove(namespace: string, key: string): Promise<void> {
-        await androidPlugin.kvRemove({ namespace, key });
+        const res = await androidPlugin.kvRemove({ namespace, key });
+        if (!res?.ok) throw new Error('Android SQLite kvRemove failed');
       },
       async writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
-        await androidPlugin.writeMedia({ mediaKey, dataUrl });
+        const res = await androidPlugin.writeMedia({ mediaKey, dataUrl });
+        if (!res?.ok) throw new Error('Android SQLite media write failed');
       },
       async readMedia(mediaKey: string): Promise<string | null> {
         const res = await androidPlugin.readMedia({ mediaKey });
@@ -181,6 +188,12 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async getDiagnostics(): Promise<SqliteDiagnostics> {
         const res = await androidPlugin.getDiagnostics();
+        if (!res?.ok) throw new Error('Android SQLite diagnostics failed');
+        if (typeof res.dbPath !== 'string' || !res.dbPath
+          || !Number.isFinite(Number(res.schemaVersion)) || !Number.isFinite(Number(res.sizeBytes))
+          || !Number.isFinite(Number(res.pendingOutbox))) {
+          throw new Error('Android SQLite diagnostics returned an invalid result');
+        }
         return {
           engine: 'android:sqlite',
           dbPath: res?.dbPath,
