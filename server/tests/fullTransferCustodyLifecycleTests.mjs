@@ -420,6 +420,14 @@ async function runSuite(label, isPg) {
         assert.equal(colRes.json.entry?.relatedDocNumber, `SOURCE-SALE-${i}`);
         collectionIds.push(colRes.json.entry?.id || colRes.json.id);
       }
+      const afterIndependentCollections = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      for (const saleId of createdSaleIds.slice(1)) {
+        const untouchedSale = afterIndependentCollections.invoices.find((inv) => inv.id === saleId);
+        assert.ok(untouchedSale, `expected source invoice ${saleId}`);
+        assert.equal(Number(untouchedSale.paidAmount || 0), 0, 'rep customer-balance collection must not update invoice paid amount');
+        assert.equal(Number(untouchedSale.remainingAmount || 0), Number(untouchedSale.grandTotal || 0), 'rep customer-balance collection must not update invoice remaining amount');
+        assert.equal((untouchedSale.payments || []).length, 0, 'rep customer-balance collection must not create invoice payment rows');
+      }
 
       // 1 sales return (cash refund on sale 1: 1 carton prod1 = 120)
       const srRes = await req(baseUrl, 'POST', '/api/invoices/returns', {
