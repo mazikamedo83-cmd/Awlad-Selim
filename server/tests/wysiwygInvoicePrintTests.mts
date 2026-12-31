@@ -372,6 +372,9 @@ await test('7. DualInvoicePrintModal wires exact preview HTML and format key cle
   assert.ok(modalSrc.includes('key={`${activeTab}-${format}-${invoice.id}`}'));
   assert.ok(!modalSrc.includes('dual-group-by-company'), 'Company-grouping toggle must be removed');
   assert.ok(modalSrc.includes('tejarty:print-active-document'));
+  assert.ok(modalSrc.includes('hasInvoiceItems'), 'Dual invoice modal must verify that invoice item details exist');
+  assert.ok(modalSrc.includes('Printing was blocked because this invoice has no item details'), 'Totals-only invoices must not be printed');
+  assert.ok(modalSrc.includes('disabled={isPrinting || !hasInvoiceItems}'), 'Single-copy print actions must be disabled when item details are missing');
 
   const printDocumentSrc = fs.readFileSync(path.join(root, 'src/components/common/PrintDocument.tsx'), 'utf8');
   assert.ok(printDocumentSrc.includes('Math.abs(Number(n || 0)).toFixed(2)'), 'PrintDocument money amounts must render as positive magnitudes');
