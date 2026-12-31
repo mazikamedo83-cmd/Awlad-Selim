@@ -484,7 +484,7 @@ export interface DataContextType extends DatabaseState {
   confirmRepTransferReceipt: (transferId: string, note?: string) => Promise<{ success: boolean; queuedOffline?: boolean; error?: string }>;
   rejectRepTransfer: (transferId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
   createRepItemTransfer: (transferData: Omit<RepItemTransferRequest, 'id' | 'requestNumber' | 'createdAt' | 'status' | 'createdBy'> & { autoDispatch?: boolean }) => Promise<{ success: boolean; queuedOffline?: boolean; request?: RepItemTransferRequest; error?: string }>;
-  updateRepItemTransferStatus: (requestId: string, newStatus: RepItemTransferStatus, approvedItems?: RepTransferItem[], notes?: string, receivedItems?: Array<{ productId: string; actualReceivedQty?: number; receivedQty?: number }>) => Promise<{ success: boolean; queuedOffline?: boolean; discrepancies?: any[]; error?: string }>;
+  updateRepItemTransferStatus: (requestId: string, newStatus: RepItemTransferStatus, approvedItems?: RepTransferItem[], notes?: string, receivedItems?: Array<{ id?: string; productId: string; unit?: string; actualReceivedQty?: number; receivedQty?: number }>) => Promise<{ success: boolean; queuedOffline?: boolean; discrepancies?: any[]; error?: string }>;
   repCustodyOperations: RepCustodyOperation[];
   repCustodyReturnRequests: RepCustodyReturnRequest[];
   recordRepCustodyDelivery: (payload: { representativeId?: string; customerId?: string; customerName?: string; productId: string; quantity: number; unit?: string; unitFactor?: number; date?: string; notes?: string; idempotencyKey?: string }) => Promise<{ success: boolean; operation?: RepCustodyOperation; queuedOffline?: boolean; error?: string }>;
