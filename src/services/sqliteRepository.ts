@@ -45,39 +45,58 @@ async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
   }
 }
 
-export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionStep {
-  return {
-    kind: 'execute',
-    // INSERT OR REPLACE is supported by older Android SQLite engines; the newer
-    // ON CONFLICT ... DO UPDATE syntax fails on devices without UPSERT support.
-    sql: `INSERT OR REPLACE INTO sync_outbox (
-        operation_id, user_id, device_id, operation_type, entity_type, entity_id, local_id,
-        summary_ar, payload_json, status, hold_for_dispatch_batch, dispatch_batch_id,
-        dispatch_stage, attempts, last_error, conflict_id, next_retry_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`,
-    params: [
-      item.operationId,
-      item.userId,
-      item.deviceId || '',
-      item.operationType,
-      item.entityType,
-      item.entityId ?? null,
-      item.localId ?? null,
-      item.summaryAr || '',
-      JSON.stringify(item.payload || {}),
-      item.status,
-      item.holdForDispatchBatch ? 1 : 0,
-      item.dispatchBatchId ?? null,
-      item.dispatchStage ?? null,
-      Number(item.attempts || 0),
-      item.lastError ?? null,
-      item.conflictId ?? null,
-      typeof item.nextRetryAt === 'number' ? item.nextRetryAt : null,
-      item.createdAt || nowIso(),
-      item.updatedAt || nowIso(),
-    ],
-  };
+export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionStep[] {
+  const values = [
+    item.operationId,
+    item.userId,
+    item.deviceId || '',
+    item.operationType,
+    item.entityType,
+    item.entityId ?? null,
+    item.localId ?? null,
+    item.summaryAr || '',
+    JSON.stringify(item.payload || {}),
+    item.status,
+    item.holdForDispatchBatch ? 1 : 0,
+    item.dispatchBatchId ?? null,
+    item.dispatchStage ?? null,
+    Number(item.attempts || 0),
+    item.lastError ?? null,
+    item.conflictId ?? null,
+    typeof item.nextRetryAt === 'number' ? item.nextRetryAt : null,
+    item.createdAt || nowIso(),
+    item.updatedAt || nowIso(),
+  ];
+  const updateSql = `UPDATE sync_outbox SET
+      device_id = ?, operation_type = ?, entity_type = ?, entity_id = ?, local_id = ?,
+      summary_ar = ?, payload_json = ?, status = ?, hold_for_dispatch_batch = ?,
+      dispatch_batch_id = ?, dispatch_stage = ?, attempts = ?, last_error = ?,
+      conflict_id = ?, next_retry_at = ?, created_at = ?, updated_at = ?
+    WHERE operation_id = ? AND user_id = ?
+      AND COALESCE(updated_at, '') <= ?`;
+  return [
+    {
+      kind: 'execute',
+      // Conditional UPDATE followed by INSERT OR IGNORE avoids newer UPSERT syntax
+      // while ensuring an older snapshot cannot overwrite a newer operation state.
+      sql: updateSql,
+      params: [
+        ...values.slice(2, 19),
+        item.operationId,
+        item.userId,
+        item.updatedAt || nowIso(),
+      ],
+    },
+    {
+      kind: 'execute',
+      sql: `INSERT OR IGNORE INTO sync_outbox (
+          operation_id, user_id, device_id, operation_type, entity_type, entity_id, local_id,
+          summary_ar, payload_json, status, hold_for_dispatch_batch, dispatch_batch_id,
+          dispatch_stage, attempts, last_error, conflict_id, next_retry_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: values,
+    },
+  ];
 }
 
 export function buildProductUpsertStep(product: Product): SqliteTransactionStep {
@@ -711,7 +730,7 @@ export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueu
 export async function putOutboxOperationSqlite(item: SyncQueueItem): Promise<void> {
   const driver = getActiveSqliteDriver();
   if (!driver || !item?.operationId || !item?.userId) return;
-  await driver.runTransaction([buildOutboxUpsertStep(item)]);
+  await driver.runTransaction(buildOutboxUpsertStep(item));
 }
 
 export async function deleteOutboxOperationSqlite(userId: string, operationId: string): Promise<void> {
