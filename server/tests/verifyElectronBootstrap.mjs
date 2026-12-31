@@ -171,7 +171,7 @@ const childScript2 = `
     const srv = await startStandaloneServer({ port: 0, host: '0.0.0.0' });
     const statusRes = await fetch(srv.localUrl + '/api/auth/status');
     const statusJson = await statusRes.json();
-    if (statusJson.needsAdminSetup !== false || statusJson.usersCount !== 1) {
+    if (statusJson.serverAdminInitialized !== true || statusJson.usersCount !== 1) {
       throw new Error('Data did not persist across restart: ' + JSON.stringify(statusJson));
     }
     const loginRes = await fetch(srv.localUrl + '/api/auth/login', {
