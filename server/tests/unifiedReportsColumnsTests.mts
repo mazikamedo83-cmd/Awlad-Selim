@@ -6,7 +6,8 @@ const reportsPath = path.resolve(process.cwd(), 'src/components/modules/reports/
 const src = fs.readFileSync(reportsPath, 'utf8');
 
 const EXPECTED_HEADERS_AR = [
-  'الصنف / المستند',
+  'المستند',
+  'الصنف',
   'المجموعة',
   'العميل / المورد',
   'نوع الحركة',
@@ -40,7 +41,7 @@ const tableColsMatch = src.match(/const TABLE_COLUMNS:[\s\S]*?=\s*\[([\s\S]*?)\]
 assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
-assert.equal(labels.length, 27, `Expected exactly 27 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.equal(labels.length, 28, `Expected exactly 28 columns, found ${labels.length}: ${labels.join(', ')}`);
 assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
 
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
@@ -61,4 +62,4 @@ for (const footerLabel of ['ربح التقرير', 'مرحّل من الأمس'
   assert.ok(src.includes(footerLabel), `Missing required footer label: ${footerLabel}`);
 }
 
-console.log('ALL UNIFIED 27-COLUMN REPORTS TESTS PASSED!');
+console.log('ALL UNIFIED 28-COLUMN REPORTS TESTS PASSED!');
