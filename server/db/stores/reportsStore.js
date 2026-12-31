@@ -482,7 +482,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
         if (isRep && repProfile?.id) { params.push(repProfile.id); clauses.push(`representative_id = ${params.length}`); }
         else if (isRep) clauses.push('1 = 0');
         else if (hintRepId) { params.push(hintRepId); clauses.push(`representative_id = ${params.length}`); }
-        return pool.query(`SELECT * FROM rep_custody_ledger WHERE ${clauses.join(' AND ')} ORDER BY entry_date DESC, created_at DESC`, params);
+        return pool.query(`SELECT rcl.*, cb.name AS custody_cashbox_name FROM rep_custody_ledger rcl LEFT JOIN cashboxes cb ON cb.id = rcl.custody_cashbox_id WHERE ${clauses.map((clause) => clause.replace(/\\b(entry_type|status|entry_date|related_customer_id|representative_id)\\b/g, 'rcl.$1')).join(' AND ')} ORDER BY rcl.entry_date DESC, rcl.created_at DESC`, params);
       })(),
       pool.query(`SELECT * FROM stock_movements ${smWhereSql} ORDER BY date DESC, created_at DESC`, smParams),
       Promise.resolve({ rows: [] }),
@@ -1096,7 +1096,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       partyId: entry.relatedCustomerId || undefined,
       partyName: entry.relatedCustomerName || entry.partyName || '',
       cashboxId: entry.custodyCashboxId,
-      cashboxName: entry.custodyCashboxName || '',
+      cashboxName: entry.custodyCashboxName || (db.cashboxes || []).find((cb) => cb.id === entry.custodyCashboxId)?.name || '',
       status: entry.status,
       relatedDocType: entry.relatedDocType || '',
       relatedDocId: entry.relatedDocId || '',
