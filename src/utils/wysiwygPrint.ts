@@ -793,15 +793,34 @@ export async function renderStandaloneHtmlToJpeg(
     if (measuredHeight > 18000 || measuredWidth * measuredHeight > 18000000) {
       throw new Error('Invoice is too long to share as one image; use print or PDF instead');
     }
-    const styles = Array.from(frameDoc.querySelectorAll('style')).map((node) => node.textContent || '').join('\n');
-    const targetClass = String(target.className || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    const targetDir = String(target.getAttribute('dir') || 'rtl').replace(/"/g, '&quot;');
-    const targetStyle = String(target.getAttribute('style') || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="' + measuredWidth + '" height="' + measuredHeight + '" viewBox="0 0 ' + measuredWidth + ' ' + measuredHeight + '">' +
-      '<foreignObject x="0" y="0" width="100%" height="100%">' +
-      '<xhtml:div class="' + targetClass + '" dir="' + targetDir + '" style="' + targetStyle + ';width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden">' +
-      '<xhtml:style>' + styles + '</xhtml:style>' + target.innerHTML +
-      '</xhtml:div></foreignObject></svg>';
+    // Build the SVG as a real XML DOM instead of concatenating HTML into an SVG
+    // string. Invoice markup contains HTML void tags (img/br/input, etc.) that are
+    // legal in HTML but invalidate XML when inserted into foreignObject text; Chromium
+    // then fires Image.onerror and the user sees "Unable to rasterize invoice preview".
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const xhtmlNs = 'http://www.w3.org/1999/xhtml';
+    const svgNode = document.createElementNS(svgNs, 'svg');
+    svgNode.setAttribute('width', String(measuredWidth));
+    svgNode.setAttribute('height', String(measuredHeight));
+    svgNode.setAttribute('viewBox', '0 0 ' + measuredWidth + ' ' + measuredHeight);
+    const foreignObject = document.createElementNS(svgNs, 'foreignObject');
+    foreignObject.setAttribute('x', '0');
+    foreignObject.setAttribute('y', '0');
+    foreignObject.setAttribute('width', '100%');
+    foreignObject.setAttribute('height', '100%');
+    const xhtmlRoot = frameDoc.createElementNS(xhtmlNs, 'div');
+    xhtmlRoot.setAttribute('class', String(target.className || ''));
+    xhtmlRoot.setAttribute('dir', String(target.getAttribute('dir') || 'rtl'));
+    xhtmlRoot.setAttribute('style', String(target.getAttribute('style') || '') + ';width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden');
+    const styleNode = frameDoc.createElementNS(xhtmlNs, 'style');
+    styleNode.textContent = Array.from(frameDoc.querySelectorAll('style')).map((node) => node.textContent || '').join('\n');
+    xhtmlRoot.appendChild(styleNode);
+    for (const child of Array.from(target.childNodes)) {
+      xhtmlRoot.appendChild(document.importNode(child, true));
+    }
+    foreignObject.appendChild(xhtmlRoot);
+    svgNode.appendChild(foreignObject);
+    const svg = new XMLSerializer().serializeToString(svgNode);
     const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const image = new Image();
