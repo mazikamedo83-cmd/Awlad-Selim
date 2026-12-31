@@ -254,7 +254,7 @@ export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   if (!snapshot?.userId) return;
   await setKV('snapshots', snapshot.userId, snapshot);
   if (snapshot.data?.dbState) {
-    await syncSnapshotToNormalizedSqlite(snapshot.data.dbState).catch(() => {});
+    await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
   }
 }
 
