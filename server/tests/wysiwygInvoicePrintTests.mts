@@ -372,6 +372,8 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
   assert.ok(wysiwygSrc.includes('Invoice image export blocked'), 'Invoice image export must report unsafe/unavailable images instead of silently replacing them with transparent pixels');
   assert.ok(wysiwygSrc.includes('could not be embedded safely'), 'Invoice image export failure must explain the image embedding problem');
+  assert.ok(wysiwygSrc.includes('a preview canvas contains cross-origin content'), 'Tainted preview canvases must fail explicitly instead of being silently replaced by transparent pixels');
+  assert.ok(!/catch\s*\{\s*const img = doc\.createElement\('img'\);\s*img\.setAttribute\('src', transparentPixel\)/s.test(wysiwygSrc), 'Tainted canvases must never be silently replaced with transparent pixels');
   assert.ok(
     wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
     'Print sanitizer must inspect the captured root element as well as descendants'
