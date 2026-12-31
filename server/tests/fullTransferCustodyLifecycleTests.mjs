@@ -311,7 +311,7 @@ async function runSuite(label, isPg) {
       // Rep 2 cannot receive Rep 1's transfer (RBAC)
       const rbacBad = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferOrder.id}/status`, {
         token: rep2Token,
-        body: { status: 'received', receivedItems: [{ productId: prod1.id, unit: 'كرتونة', actualReceivedQty: 30 }, { productId: prod2.id, unit: 'كرتونة', actualReceivedQty: 20 }] },
+        body: { status: 'received' },
       });
       assert.equal(rbacBad.status, 403);
 
@@ -319,7 +319,7 @@ async function runSuite(label, isPg) {
       const rec = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferOrder.id}/status`, {
         token: rep1Token,
         headers: { 'Idempotency-Key': `REC-TR-${label}` },
-        body: { status: 'received' },
+        body: { status: 'received', receivedItems: [{ productId: prod1.id, unit: 'كرتونة', actualReceivedQty: 30 }, { productId: prod2.id, unit: 'كرتونة', actualReceivedQty: 20 }] },
       });
       assert.equal(rec.status, 200, JSON.stringify(rec.json));
 
