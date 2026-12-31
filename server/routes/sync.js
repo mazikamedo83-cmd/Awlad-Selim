@@ -369,6 +369,24 @@ async function executeClaimedSyncOperation({ op, user, authContext, deviceId, re
   return (await isPgMode()) ? withTransaction(execute) : execute();
 }
 
+async function persistSyncConflict({ op, user, conflictReason, serverSnapshot, deviceId }) {
+  const persist = async () => {
+    const conflict = await createConflictRecord({ op, user, conflictReason, serverSnapshot });
+    await recordSyncOpLog({
+      operationId: op.operationId,
+      userId: user.id,
+      deviceId,
+      operationType: op.operationType,
+      entityType: op.entityType || 'unknown',
+      entityId: op.entityId || null,
+      status: 'needs_review',
+      responseJson: { conflictId: conflict.id },
+    });
+    return conflict;
+  };
+  return (await isPgMode()) ? withTransaction(persist) : persist();
+}
+
 async function createConflictRecord({ op, user, conflictReason, serverSnapshot }) {
   const redactCosts = user?.role === 'representative';
   const safeLocalPayload = sanitizeSyncPayload(op.payload || {}, { redactCosts });
@@ -1852,21 +1870,10 @@ router.post(
           await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
-          const conflict = await createConflictRecord({
-            op,
-            user,
-            conflictReason: err.message,
+          const conflict = await persistSyncConflict({
+            op, user, conflictReason: err.message,
             serverSnapshot: err.details?.serverSnapshot || {},
-          });
-          await recordSyncOpLog({
-            operationId: op.operationId,
-            userId: user.id,
             deviceId: op.deviceId || req.auth.deviceId,
-            operationType: op.operationType,
-            entityType: op.entityType || 'unknown',
-            entityId: op.entityId || null,
-            status: 'needs_review',
-            responseJson: { conflictId: conflict.id },
           });
           results.push({
             operationId: op.operationId,
@@ -2351,21 +2358,10 @@ router.post(
           await markSyncOperationFailed(user.id, op.operationId, err?.message);
         }
         if (isConflictError(err)) {
-          const conflict = await createConflictRecord({
-            op,
-            user,
-            conflictReason: err.message,
+          const conflict = await persistSyncConflict({
+            op, user, conflictReason: err.message,
             serverSnapshot: err.details?.serverSnapshot || {},
-          });
-          await recordSyncOpLog({
-            operationId: op.operationId,
-            userId: user.id,
             deviceId: op.deviceId || req.auth.deviceId,
-            operationType: op.operationType,
-            entityType: op.entityType || 'unknown',
-            entityId: op.entityId || null,
-            status: 'needs_review',
-            responseJson: { conflictId: conflict.id },
           });
           results.push({
             operationId: op.operationId,
