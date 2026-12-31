@@ -32,7 +32,7 @@ try {
 }
 
 const transactionContext = new AsyncLocalStorage();
-const transactionAwarePools = new WeakSet();
+const transactionAwarePools = new WeakMap();
 
 let pool = null;
 let poolConfigSignature = '';
@@ -484,24 +484,35 @@ function resolveConfiguredPgSchema() {
 }
 
 function makeTransactionAwarePool(targetPool) {
-  if (!targetPool || transactionAwarePools.has(targetPool)) return targetPool;
-  const originalQuery = targetPool.query;
-  if (typeof originalQuery !== 'function') return targetPool;
-  // Keep pg-mem and custom pool query methods bound to their owning pool.
-  // Pool implementations may delegate through `this.query`; forwarding a
-  // borrowed receiver can recursively invoke this wrapper during transactions.
-  const callOriginalQuery = originalQuery.bind(targetPool);
-  targetPool.query = function transactionAwareQuery(...args) {
-    const active = transactionContext.getStore();
-    if (active?.pool === targetPool) {
-      return active.client.query(...args);
-    }
-    return callOriginalQuery(...args);
-  };
-  transactionAwarePools.add(targetPool);
-  return targetPool;
-}
+  if (!targetPool || typeof targetPool !== 'object') return targetPool;
+  const existing = transactionAwarePools.get(targetPool);
+  if (existing) return existing;
+  if (typeof targetPool.query !== 'function') return targetPool;
 
+  // Never monkey-patch the injected/driver Pool itself. Some pg-compatible
+  // pools (notably pg-mem) implement Pool.query through internal delegation
+  // that can re-enter a replaced query method and overflow the call stack.
+  // A facade keeps transaction routing outside the driver's own object.
+  const query = targetPool.query.bind(targetPool);
+  const connect = typeof targetPool.connect === 'function'
+    ? targetPool.connect.bind(targetPool)
+    : undefined;
+  const facade = {
+    query(...args) {
+      const active = transactionContext.getStore();
+      if (active?.pool === facade) {
+        return active.client.query(...args);
+      }
+      return query(...args);
+    },
+    ...(connect ? { connect: (...args) => connect(...args) } : {}),
+    ...(typeof targetPool.end === 'function'
+      ? { end: (...args) => targetPool.end(...args) }
+      : {}),
+  };
+  transactionAwarePools.set(targetPool, facade);
+  return facade;
+}
 export function getPool() {
   if (injectedPool) return makeTransactionAwarePool(injectedPool);
   const config = getPostgresConfig();
