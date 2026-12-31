@@ -1169,7 +1169,7 @@ function resolveCustomerGroupBucket(
  * Pure builder producing BOTH linked documents from ONE single sales invoice:
  * 1) repInvoice (Representative Preparation Invoice) — full item details (name, flavor, brand, unit, qty, price, total).
  * 2) customerInvoice (Customer Consolidated Invoice) — strictly grouped by product group (المجموعة)
- *    showing group totals plus every original product name, quantity, and unit.
+ *    showing group totals plus every original product name, quantity, and unit beneath its group.
  *    Per-item selling prices remain hidden on the customer copy; no company-price override.
  */
 export function buildDualInvoiceDocuments(
@@ -1833,9 +1833,9 @@ export function buildRepPreparationHtml(
 
 /**
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
- * FINAL APPROVED RULE: Grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
+ * Customer-facing layout: grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
  *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
- * Zero individual product names, zero flavors/types, zero brand names, zero unit prices,
+ * Each group also lists its original item names, quantities, and units; brand names and per-item unit prices stay hidden,
  * zero last-3-prices section, and zero merging of incompatible units into a single misleading number.
  */
 export function buildCustomerConsolidatedHtml(
