@@ -508,6 +508,12 @@ try {
   }
 
   const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
+  const releaseWorkflow = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'tejarty-test.yml'), 'utf8');
+  assert.ok(releaseWorkflow.includes('WINDOWS_SIGNING_CERTIFICATE_BASE64'), 'Windows release workflow must load the Authenticode certificate from protected secrets');
+  assert.ok(releaseWorkflow.includes('Get-AuthenticodeSignature'), 'Windows release workflow must verify final Authenticode signatures');
+  assert.ok(releaseWorkflow.includes('TEJARTY STORE.exe'), 'Windows release workflow must verify the packaged application executable, not only the installer wrapper');
+  assert.ok(releaseWorkflow.includes('TimeStamperCertificate'), 'Windows publication must require trusted timestamps so signatures remain valid after certificate expiry');
+  assert.ok(releaseWorkflow.includes('different publisher certificates'), 'All Windows release executables must use one consistent publisher identity');
   assert.ok(mainSrc.includes('probeLocalHealth'), 'electron/main.cjs must probe and attach to running background service');
   assert.ok(mainSrc.includes('attachedToService = true'));
   assert.ok(mainSrc.includes('--smart-setup'));
