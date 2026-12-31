@@ -751,8 +751,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     [t]
   );
 
+  const fetchCompleteReport = async (params: Record<string, string | number | undefined>) => {
+    const pageSize = 200;
+    const firstPage = await fetchComprehensiveReport({ ...params, page: 1, pageSize });
+    if (!firstPage.pagination?.enabled || !firstPage.pagination.hasNextPage) return firstPage;
+
+    const sectionsByKey = new Map(firstPage.sections.map((section) => [section.key, { ...section, rows: [...section.rows] }]));
+    let currentPage = firstPage.pagination.page;
+    let hasNextPage = firstPage.pagination.hasNextPage;
+    while (hasNextPage) {
+      const nextPage = await fetchComprehensiveReport({ ...params, page: currentPage + 1, pageSize });
+      for (const section of nextPage.sections) {
+        const existing = sectionsByKey.get(section.key);
+        if (existing) {
+          existing.rows.push(...section.rows);
+        } else {
+          sectionsByKey.set(section.key, { ...section, rows: [...section.rows] });
+        }
+      }
+      currentPage = nextPage.pagination?.page ?? currentPage + 1;
+      hasNextPage = Boolean(nextPage.pagination?.hasNextPage);
+    }
+
+    return { ...firstPage, sections: [...sectionsByKey.values()] };
+  };
+
   const handleExportExcel = async () => {
-    const sourceReport = await fetchComprehensiveReport({
+    const sourceReport = await fetchCompleteReport({
       reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
@@ -876,7 +901,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   };
 
   const handleExportPdf = async () => {
-    const sourceReport = await fetchComprehensiveReport({
+    const sourceReport = await fetchCompleteReport({
       reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
@@ -1009,7 +1034,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   };
 
   const handleOpenThermalOrA4Print = async () => {
-    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchCompleteReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
