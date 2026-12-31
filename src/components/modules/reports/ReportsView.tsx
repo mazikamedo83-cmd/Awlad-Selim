@@ -749,9 +749,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   const handleExportExcel = async () => {
     const sourceReport =
-      exportScope === 'all'
-        ? await fetchComprehensiveReport({
-            reportType: 'all',
+          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -773,8 +771,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
-          })
-        : null;
+                  });
     const secsToExport = sourceReport ? sourceReport.sections : processedSections;
     const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
 
@@ -784,7 +781,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     // Header info rows for Excel clarity
     rows.push([
       resolveDisplayCompanyName(settings.companyName, language),
-      `${t('نوع التقرير:', 'Report Type:')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
+      `${t('نوع التقرير:', 'Report Type:')} ${exportScope === 'all' ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       `${t('الفترة:', 'Period:')} ${dateFrom || t('البداية', 'Start')} ${t('إلى', 'to')} ${useDateTo ? dateTo : t('الآن', 'Now')}`,
       `${t('تاريخ الاستخراج:', 'Exported At:')} ${formatLocaleDateTime(new Date())}`,
     ]);
@@ -874,9 +871,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   const handleExportPdf = async () => {
     const sourceReport =
-      exportScope === 'all'
-        ? await fetchComprehensiveReport({
-            reportType: 'all',
+          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -898,8 +893,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
-          })
-        : null;
+                  });
     const secsToExport = sourceReport ? sourceReport.sections : processedSections;
     const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
 
@@ -986,7 +980,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       rows.push(visibleColumns.map((col) => totalValues[col.key] ?? ''));
     }
 
-    exportTableToPdf(`${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`, headers, rows, {
+    exportTableToPdf(`${t('تقرير', 'Report')} ${exportScope === 'all' ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`, headers, rows, {
       printRole: isRepRole ? 'rep' : 'admin',
       docTypeCategory: 'all',
       companyName: resolveDisplayCompanyName(settings.companyName, language),
@@ -1010,9 +1004,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   const handleOpenThermalOrA4Print = async () => {
     const sourceReport =
-      exportScope === 'all'
-        ? await fetchComprehensiveReport({
-            reportType: 'all',
+          const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -1034,8 +1026,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
-          })
-        : null;
+                  });
     const sectionsToPrint = sourceReport?.sections || processedSections;
     const summaryToPrint = sourceReport?.summary || reportData?.summary;
     const items = sectionsToPrint.flatMap((sec) =>
@@ -1049,7 +1040,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       }))
     );
     setPrintModalData({
-      title: `${t('تقرير', 'Report')} ${sourceReport ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
+      title: `${t('تقرير', 'Report')} ${exportScope === 'all' ? t('الكل (شامل)', 'All (Comprehensive)') : getReportOptionLabel(activeReportOption)}`,
       docNumber: `RPT-${todayYmd().replace(/-/g, '')}`,
       docType: 'كشف حساب',
       date: `${dateFrom || t('البداية', 'Start')} → ${useDateTo ? dateTo : t('الآن', 'Now')}`,
