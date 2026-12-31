@@ -114,7 +114,11 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async runTransaction(steps: SqliteTransactionStep[]) {
         const res = await androidPlugin.runTransaction({ steps });
-        return Array.isArray(res?.results) ? res.results : [];
+        if (!res?.ok) throw new Error('Android SQLite transaction failed');
+        if (!Array.isArray(res.results)) {
+          throw new Error('Android SQLite transaction returned an invalid result');
+        }
+        return res.results;
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await androidPlugin.kvGet({ namespace, key });
