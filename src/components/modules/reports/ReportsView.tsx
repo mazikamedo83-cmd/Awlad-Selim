@@ -1857,11 +1857,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
               {isLoading && <span className="text-[11px] opacity-90 shrink-0">{t('جاري التحديث...', 'Updating...')}</span>}
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+              {reportData?.pagination?.enabled && (
+                <span className="text-[10px] font-normal opacity-80 whitespace-nowrap">
+                  {t('داخل الصفوف المحمّلة فقط', 'Loaded rows only')}
+                </span>
+              )}
               <input
                 type="text"
                 value={inlineTableSearch}
                 onChange={(e) => setInlineTableSearch(e.target.value)}
                 placeholder={t('تصفية سريعة داخل الجدول...', 'Quick filter in table...')}
+                aria-label={t('بحث داخل الصفوف المعروضة حاليًا فقط', 'Search currently loaded rows only')}
                 className="h-7 px-2 rounded-md bg-white dark:bg-[#10203D] text-slate-900 dark:text-[#EEF4FC] placeholder-slate-400 dark:placeholder-[#849BBF] border border-transparent dark:border-[#2A436E] text-[11px] font-normal w-full sm:w-44 shrink-0 focus:outline-none"
               />
             </div>
