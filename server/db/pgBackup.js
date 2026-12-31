@@ -181,7 +181,16 @@ export async function createPostgreSqlBackup({
   if (!outputDir) throw new Error('Backup output directory is required.');
 
   fs.mkdirSync(outputDir, { recursive: true });
-  const { tableOrder, sequences } = await inspectPgTableSnapshotOrder(pool, schema);
+  // Keep every table read on one REPEATABLE READ snapshot.
+  const backupClient = typeof pool.connect === 'function' ? await pool.connect() : pool;
+  const ownsBackupClient = backupClient !== pool;
+  let snapshotTransactionStarted = false;
+  try {
+    if (ownsBackupClient) {
+      await backupClient.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      snapshotTransactionStarted = true;
+    }
+  const { tableOrder, sequences } = await inspectPgTableSnapshotOrder(backupClient, schema);
 
   const tables = {};
   const tableCounts = {};
@@ -192,7 +201,7 @@ export async function createPostgreSqlBackup({
   for (const tbl of tableOrder) {
     let columns = [];
     try {
-      const colRes = await pool.query(
+      const colRes = await backupClient.query(
         `SELECT column_name, data_type, udt_name
          FROM information_schema.columns
          WHERE table_schema = $1 AND table_name = $2
@@ -210,7 +219,7 @@ export async function createPostgreSqlBackup({
 
     let pkColumns = [];
     try {
-      const pkRes = await pool.query(
+      const pkRes = await backupClient.query(
         `SELECT kcu.column_name
          FROM information_schema.table_constraints tc
          JOIN information_schema.key_column_usage kcu
@@ -227,7 +236,7 @@ export async function createPostgreSqlBackup({
       pkColumns = [];
     }
 
-    const rowRes = await pool.query(`SELECT * FROM ${quoteIdent(schema)}.${quoteIdent(tbl)}`);
+    const rowRes = await backupClient.query(`SELECT * FROM ${quoteIdent(schema)}.${quoteIdent(tbl)}`);
     const rawRows = rowRes.rows || [];
     if (columns.length === 0 && rawRows.length > 0) {
       columns = Object.keys(rawRows[0]).map((name) => ({ name, dataType: '', udtName: '' }));
@@ -251,7 +260,7 @@ export async function createPostgreSqlBackup({
   const sequenceValues = {};
   for (const seq of sequences) {
     try {
-      const seqRes = await pool.query(
+      const seqRes = await backupClient.query(
         `SELECT last_value, is_called FROM ${quoteIdent(schema)}.${quoteIdent(seq)}`
       );
       if (seqRes.rows?.[0]) {
@@ -262,7 +271,7 @@ export async function createPostgreSqlBackup({
       }
     } catch {
       try {
-        const nextCheck = await pool.query(`SELECT last_value FROM ${quoteIdent(schema)}.${quoteIdent(seq)}`);
+        const nextCheck = await backupClient.query(`SELECT last_value FROM ${quoteIdent(schema)}.${quoteIdent(seq)}`);
         if (nextCheck.rows?.[0]) {
           sequenceValues[seq] = {
             lastValue: Number(nextCheck.rows[0].last_value || 1),
@@ -273,6 +282,11 @@ export async function createPostgreSqlBackup({
         // Some test adapters don't expose sequence relation select; ignore non-fatally
       }
     }
+  }
+
+  if (snapshotTransactionStarted) {
+    await backupClient.query('COMMIT');
+    snapshotTransactionStarted = false;
   }
 
   const backupId = crypto.randomBytes(6).toString('hex');
@@ -360,8 +374,13 @@ export async function createPostgreSqlBackup({
     tableCounts,
     sha256,
   };
+  } finally {
+    if (snapshotTransactionStarted) {
+      await backupClient.query('ROLLBACK').catch(() => {});
+    }
+    if (ownsBackupClient) backupClient.release();
+  }
 }
-
 export function verifyPostgreSqlBackupFile(backupPath) {
   if (!backupPath || !fs.existsSync(backupPath)) {
     throw new Error(`ملف النسخة الاحتياطية غير موجود: ${backupPath || '(empty)'}`);
