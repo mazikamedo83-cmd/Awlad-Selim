@@ -3086,7 +3086,9 @@ export async function getComprehensiveReport(filters = {}, actor) {
       : null;
     const linkedWarehouseId = linkedInv?.warehouseId || linkedRet?.warehouseId || undefined;
     const txActorInfo = resolveRowActorInfo(tx, empId || null, linkedInv?.representativeId, linkedInv?.representativeName || '');
-    const invNo = tx.relatedDocNumber || tx.transactionNumber || '-';
+    const invNo = tx.type === 'receipt'
+      ? (tx.transactionNumber || tx.relatedDocNumber || '-')
+      : (tx.relatedDocNumber || tx.transactionNumber || '-');
 
     const row = {
       rowId: `FT-${tx.id}`,
