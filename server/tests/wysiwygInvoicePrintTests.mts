@@ -326,6 +326,11 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.equal(hasPrintableContent('<html><body><img src="data:image/png;base64,AAAA" /></body></html>'), true);
 
   const wysiwygSrc = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
+  assert.ok(wysiwygSrc.includes('renderStandaloneHtmlToJpeg'), 'Android fallback must rasterize invoice HTML to JPEG');
+  assert.ok(wysiwygSrc.includes("mimeType: 'image/jpeg'"), 'Android invoice share must use the JPEG MIME type');
+  assert.ok(wysiwygSrc.includes("'.jpg'"), 'Android invoice share must use a .jpg filename');
+  assert.ok(!wysiwygSrc.includes("mimeType: 'text/html;charset=utf-8'"), 'Android invoice share must never fall back to sharing raw HTML');
+
   assert.ok(!wysiwygSrc.includes("width = '0'"), 'Web print iframe must never have width: 0');
   assert.ok(!wysiwygSrc.includes("height = '0'"), 'Web print iframe must never have height: 0');
   assert.ok(!wysiwygSrc.includes("opacity = '0'"), 'Web print iframe must never have opacity: 0');
