@@ -461,6 +461,33 @@ for (const g of EGYPT_GOVERNORATES) {
   }
 }
 
+// Preserve every source district as its own selectable city record. The curated
+// display-name normalization above intentionally merges legacy aliases, but
+// administrative districts with ordinal prefixes (قسم أول/ثان/ثالث) must not
+// collapse into one city because their source IDs and shiyakhas are distinct.
+for (const row of SOURCE_DISTRICTS) {
+  const [sourceId, localName, englishName, sourceGovernorateId, latitude, longitude] = row;
+  if (sourceDistrictIdToCityId.has(sourceId)) continue;
+  const governorate = govByIdMap.get(sourceGovernorateId);
+  if (!governorate) continue;
+  const cityId = stableGeoId('city', governorate.code, sourceId);
+  const city = {
+    id: cityId,
+    sourceId,
+    governorateId: governorate.id,
+    name: getBaseDistrictName(localName) || String(localName || '').trim(),
+    nameEn: englishName || undefined,
+    displayName: String(localName || '').trim(),
+    latitude: latitude ?? undefined,
+    longitude: longitude ?? undefined,
+  };
+  GEO_CITIES.push(city);
+  cityByIdMap.set(cityId, city);
+  cityByIdMap.set(sourceId, city);
+  sourceDistrictIdToCityId.set(sourceId, cityId);
+  neighborhoodNamesByCity.set(cityId, new Set());
+}
+
 // Add the full source shiyakha catalog while retaining curated legacy neighborhood IDs.
 for (const row of SOURCE_SHIYAKHAS) {
   const [sourceId, localName, englishName, districtSourceId, latitude, longitude] = row;
