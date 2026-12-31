@@ -838,8 +838,10 @@ export async function renderStandaloneHtmlToJpeg(
 
 /** Creates a valid PDF file embedding the exact Chromium-rendered invoice image. */
 export function buildInvoicePdfFromJpeg(jpegBase64: string, pixelWidth: number, pixelHeight: number, paperWidthMm: number): string {
-  const clean = String(jpegBase64 || '').replace(/^data:image\\/jpeg;base64,/i, '').trim();
-  if (!clean || !Number.isFinite(pixelWidth) || !Number.isFinite(pixelHeight) || pixelWidth < 1 || pixelHeight < 1 || pixelWidth * pixelHeight > 18000000) throw new Error('Invalid invoice image dimensions or data');
+  const clean = String(jpegBase64 || '').replace(/^data:image\/jpeg;base64,/i, '').trim();
+  if (!clean || !Number.isFinite(pixelWidth) || !Number.isFinite(pixelHeight) || pixelWidth < 1 || pixelHeight < 1 || pixelWidth * pixelHeight > 18000000) {
+    throw new Error('Invalid invoice image dimensions or data');
+  }
   const binary = atob(clean);
   const jpeg = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) jpeg[i] = binary.charCodeAt(i);
@@ -849,26 +851,43 @@ export function buildInvoicePdfFromJpeg(jpegBase64: string, pixelWidth: number, 
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [0];
   let length = 0;
-  const push = (part: Uint8Array | string) => { const bytes = typeof part === 'string' ? encoder.encode(part) : part; chunks.push(bytes); length += bytes.length; };
-  const object = (id: number, body: string) => { offsets[id] = length; push(id + ' 0 obj\\n' + body + '\\nendobj\\n'); };
-  push('%PDF-1.4\\n%TEJARTY\\n');
+  const push = (part: Uint8Array | string) => {
+    const bytes = typeof part === 'string' ? encoder.encode(part) : part;
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+  const object = (id: number, body: string) => {
+    offsets[id] = length;
+    push(id + ' 0 obj\n' + body + '\nendobj\n');
+  };
+  push('%PDF-1.4\n%TEJARTY\n');
   object(1, '<< /Type /Catalog /Pages 2 0 R >>');
   object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
   object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + widthPt.toFixed(3) + ' ' + heightPt.toFixed(3) + '] /Resources << /XObject << /Invoice 4 0 R >> >> /Contents 5 0 R >>');
   offsets[4] = length;
-  push('4 0 obj\\n<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\\nstream\\n');
-  push(jpeg); push('\\nendstream\\nendobj\\n');
-  const draw = encoder.encode('q\\n' + widthPt.toFixed(3) + ' 0 0 ' + heightPt.toFixed(3) + ' 0 0 cm\\n/Invoice Do\\nQ\\n');
+  push('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
+  push(jpeg);
+  push('\nendstream\nendobj\n');
+  const draw = encoder.encode('q\n' + widthPt.toFixed(3) + ' 0 0 ' + heightPt.toFixed(3) + ' 0 0 cm\n/Invoice Do\nQ\n');
   offsets[5] = length;
-  push('5 0 obj\\n<< /Length ' + draw.length + ' >>\\nstream\\n'); push(draw); push('endstream\\nendobj\\n');
+  push('5 0 obj\n<< /Length ' + draw.length + ' >>\nstream\n');
+  push(draw);
+  push('endstream\nendobj\n');
   const xrefOffset = length;
-  push('xref\\n0 6\\n0000000000 65535 f \\n');
-  for (let id = 1; id <= 5; id++) push(String(offsets[id]).padStart(10, '0') + ' 00000 n \\n');
-  push('trailer\\n<< /Size 6 /Root 1 0 R >>\\nstartxref\\n' + xrefOffset + '\\n%%EOF');
-  const pdf = new Uint8Array(length); let cursor = 0;
-  for (const chunk of chunks) { pdf.set(chunk, cursor); cursor += chunk.length; }
-  let result = ''; const step = 0x8000;
-  for (let i = 0; i < pdf.length; i += step) result += String.fromCharCode(...pdf.subarray(i, Math.min(pdf.length, i + step)));
+  push('xref\n0 6\n0000000000 65535 f \n');
+  for (let id = 1; id <= 5; id++) push(String(offsets[id]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF');
+  const pdf = new Uint8Array(length);
+  let cursor = 0;
+  for (const chunk of chunks) {
+    pdf.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  let result = '';
+  const step = 0x8000;
+  for (let i = 0; i < pdf.length; i += step) {
+    result += String.fromCharCode(...pdf.subarray(i, Math.min(pdf.length, i + step)));
+  }
   return btoa(result);
 }
 
