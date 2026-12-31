@@ -928,7 +928,7 @@ async function runTests() {
       assert.ok(registerBlock.includes('const handleMainIpc = (channel, handler) => ipcMain.handle'));
       assert.ok(registerBlock.includes("event.sender !== mainWindow.webContents"));
       assert.ok(!registerBlock.includes("ipcMain.handle('awlad:"));
-      assert.ok((registerBlock.match(/handleMainIpc\\('/g) || []).length >= 29);
+      assert.ok((registerBlock.match(/handleMainIpc\('/g) || []).length >= 29);
       console.log('  [PASS] 42. All main-window IPC channels enforce renderer ownership (source guard)');
     }
     // 43. Smart setup IPC commands are bound to the live setup renderer.
@@ -939,7 +939,7 @@ async function runTests() {
       const setupBlock = setupMain.slice(setupStart, setupEnd);
       assert.ok(setupBlock.includes("event.sender !== setupWin.webContents"));
       assert.ok(!setupBlock.includes("ipcMain.handle('awlad-setup:"));
-      assert.equal((setupBlock.match(/handleSetupIpc\\('/g) || []).length, 8);
+      assert.equal((setupBlock.match(/handleSetupIpc\('/g) || []).length, 8);
       console.log('  [PASS] 43. Smart setup IPC channels enforce setup-window ownership (source guard)');
     }
     // 44. Electron renderer processes must keep Chromium's OS sandbox enabled.
