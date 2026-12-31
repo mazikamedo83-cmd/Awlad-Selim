@@ -326,6 +326,13 @@ jobs:
           } finally {
             if ($extractedApp -and (Test-Path $unpackedApp)) { Remove-Item -Recurse -Force $unpackedApp }
           }
+      - name: Remove temporary Windows signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:CSC_LINK) -and (Test-Path $env:CSC_LINK)) {
+            Remove-Item -LiteralPath $env:CSC_LINK -Force
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}
