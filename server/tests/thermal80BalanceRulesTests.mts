@@ -406,8 +406,8 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(custHtml.includes('إجمالي الكمية'));
   assert.ok(custHtml.includes('الوحدة'));
   assert.ok(custHtml.includes('إجمالي القيمة'));
-  assert.ok(!custHtml.includes('بسكويت كريمة شوكولاتة'), 'Customer copy must hide individual item names');
-  assert.ok(!custHtml.includes('شوكولاتة'), 'Customer copy must hide flavors');
+  assert.ok(custHtml.includes('بسكويت كريمة شوكولاتة فاخرة عائلي 24 عبوة'), 'Customer copy must show individual item names within their group');
+  assert.ok(custHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'), 'Customer copy must retain every product name');
   assert.ok(!custHtml.includes('سعر الوحدة'), 'Customer copy must hide unit prices');
 
   // Rep invoice: keeps full details + 7 tuned columns
