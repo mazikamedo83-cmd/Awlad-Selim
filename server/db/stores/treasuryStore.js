@@ -1009,9 +1009,10 @@ async function insertPgCustodyLedger(client, payload) {
       related_doc_type, related_doc_id, related_doc_number
     ) VALUES (
       $1,$2,$3,$4,$5,$6,
+      $1,$2,$3,$4,$5,$6,
       $7,$8,$9,$10,$11,$12,$13,$14,
       $15,$16,$17,$18,
-      $18,$19,$20,$21,
+      $19,$20,$21,$22,
       $23,$24,
       $25,$26,$27,$28,$29,$30,$31
     ) ON CONFLICT (source_key) DO NOTHING
@@ -3354,6 +3355,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
   const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
   const scopedIdem = buildScopedIdemKey('POST:/api/treasury/custody/collections', actor, rawIdem);
   const notes = cleanStr(input.notes, 1000);
+  const paymentMethod = ['cash', 'bank', 'cheque'].includes(input.paymentMethod) ? input.paymentMethod : 'cash';
   const requestedRelatedDocType = cleanStr(input.relatedDocType, 64);
   const requestedRelatedDocId = cleanStr(input.relatedDocId, 64);
   const requestedRelatedDocNumber = cleanStr(input.relatedDocNumber, 64);
@@ -3456,6 +3458,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         entryType: 'collection_in',
         direction: 'in',
         amount,
+        paymentMethod,
         balanceAfter: lockedCb.currentBalance,
         status: 'posted',
         affectsPnl: false, // STRICT: collection is NOT new revenue!
@@ -3620,6 +3623,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       entryType: 'collection_in',
       direction: 'in',
       amount,
+      paymentMethod,
       balanceAfter: repCb.currentBalance,
       status: 'posted',
       affectsPnl: false,
