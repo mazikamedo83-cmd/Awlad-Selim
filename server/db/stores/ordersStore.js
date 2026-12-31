@@ -3441,6 +3441,9 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
       });
       const usingCustomItems = !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0;
       const itemsForInvoice = usingCustomItems ? safePayload.items : mappedOrderItems;
+      if (!Array.isArray(itemsForInvoice) || itemsForInvoice.length === 0) {
+        throw new AppError(400, 'لا يمكن إصدار فاتورة لهذا الطلب لأن تفاصيل الأصناف غير موجودة. راجع الطلب قبل التحويل.', 'CUSTOMER_ORDER_ITEMS_REQUIRED');
+      }
       const orderCartDiscount = usingCustomItems ? 0 : round2(Number(ord.cart_offer_discount || 0));
       const orderItemDiscounts = usingCustomItems
         ? 0
@@ -3651,6 +3654,9 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
     });
     const usingCustomItems = !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0;
     const itemsForInvoice = usingCustomItems ? safePayload.items : mappedOrderItems;
+    if (!Array.isArray(itemsForInvoice) || itemsForInvoice.length === 0) {
+      throw new AppError(400, 'لا يمكن إصدار فاتورة لهذا الطلب لأن تفاصيل الأصناف غير موجودة. راجع الطلب قبل التحويل.', 'CUSTOMER_ORDER_ITEMS_REQUIRED');
+    }
     const orderCartDiscount = usingCustomItems ? 0 : round2(Number(ord.cartOfferDiscount || 0));
     const orderItemDiscounts = usingCustomItems
       ? 0
