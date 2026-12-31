@@ -2248,7 +2248,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
       if (status === 'completed') {
         await recordTransferCustodyEffectPg(client, transfer, sourceCb, targetCb, actor);
         const ftxId = generateServerId('FTX');
-        const ftxNo = formatYearDocNo('FTX', await nextPgSeq(client, 'seq_fin_tx_no'));
+        const ftxNo = entry.entryNumber;
         await client.query(
           `INSERT INTO financial_transactions (
             id, transaction_number, date, type, amount, cashbox_id, cashbox_name, balance_after,
@@ -3382,7 +3382,18 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
           if (String(dup.rows[0].representative_id) !== String(representativeId)) {
             throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
           }
-          return { duplicated: true, entry: mapPgCustodyEntry(dup.rows[0]) };
+          const duplicateEntry = mapPgCustodyEntry(dup.rows[0]);
+          const [customerBalanceRes, custodyBalanceRes] = await Promise.all([
+            client.query('SELECT current_balance FROM customers WHERE id = $1', [customerId]),
+            client.query('SELECT current_balance FROM cashboxes WHERE id = $1', [duplicateEntry.custodyCashboxId]),
+          ]);
+          return {
+            duplicated: true,
+            entry: duplicateEntry,
+            customerBalanceAfter: Number(customerBalanceRes.rows[0]?.current_balance || 0),
+            custodyBalanceAfter: Number(custodyBalanceRes.rows[0]?.current_balance || 0),
+            affectsPnl: false,
+          };
         }
       }
 
@@ -3540,7 +3551,15 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         if (String(dup.representativeId) !== String(representativeId)) {
           throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
         }
-        return { duplicated: true, entry: dup };
+        const duplicateCustomer = db.customers.find((item) => item.id === customerId);
+        const duplicateCashbox = db.cashboxes.find((item) => item.id === dup.custodyCashboxId);
+        return {
+          duplicated: true,
+          entry: dup,
+          customerBalanceAfter: Number(duplicateCustomer?.currentBalance || 0),
+          custodyBalanceAfter: Number(duplicateCashbox?.currentBalance || 0),
+          affectsPnl: false,
+        };
       }
     }
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
