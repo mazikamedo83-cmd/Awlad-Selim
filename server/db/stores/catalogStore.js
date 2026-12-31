@@ -1605,7 +1605,6 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
   const baseTxId = generateServerId('FIN');
   const endpoint = `POST /api/customers/${customerId}/payment`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
-  const requestedInvoiceId = invoiceId ? String(invoiceId).trim() : '';
 
   if (await isPgMode()) {
     const res = await withTransaction(async (client) => {
@@ -1680,17 +1679,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
         );
       });
 
-      if (requestedInvoiceId) {
-        const checkTarget = openInvRes.rows.find((r) => r.id === requestedInvoiceId);
-        if (!checkTarget) {
-          const existsAny = (await client.query(`SELECT id, customer_id, status FROM invoices WHERE id = $1 LIMIT 1`, [requestedInvoiceId])).rows[0];
-          if (!existsAny || existsAny.customer_id !== customerId) {
-            throw new AppError(404, 'الفاتورة المحددة غير موجودة لهذا العميل', 'INVOICE_NOT_FOUND');
-          }
-        } else if (actor?.role === 'representative' && !openInvoices.some((o) => o.id === requestedInvoiceId)) {
-          throw new AppError(403, 'غير مصرح للمندوب بالتحصيل على فاتورة لا تخصه', 'FORBIDDEN_REP_INVOICE_ACCESS');
-        }
-      }
+      // Receipts are customer-balance transactions, never invoice allocations.
 
       await client.query('UPDATE customers SET current_balance = $1, updated_at = $2 WHERE id = $3', [
         nextCustBalance,
