@@ -846,6 +846,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       rows.push([
         t('الإجمالي', 'Total'),
         '',
+        '',
         sec.totals.quantity,
         '',
         sec.totals.priceOrTotal ?? '',
@@ -1997,6 +1998,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                         <td className={`sticky ${isRtl ? 'right-0' : 'left-0'} z-10 bg-[#EEF3FA] dark:bg-[#132544] px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]`}>
                           {t('الإجمالي', 'Total')} ({formatLocaleNumber(section.totals.count)})
                         </td>
+                        <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E] text-center font-mono">{fmtNum(section.totals.quantity)}</td>
                         <td className="px-1.5 py-1 border-e border-slate-300 dark:border-[#2A436E]" />
