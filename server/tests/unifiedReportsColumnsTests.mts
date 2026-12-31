@@ -2,6 +2,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const reportsStorePath = path.resolve(process.cwd(), 'server/db/stores/reportsStore.js');
+const reportsStore = fs.readFileSync(reportsStorePath, 'utf8');
+assert.ok(reportsStore.length < 400_000, 'reportsStore must not accumulate superseded duplicate report implementations');
+for (const declaration of [
+  'function buildBranchResolvers(data)',
+  'function parseUnifiedPartyFilter(filters = {})',
+  'function normalizeMovementTypeFilter(rawMovement)',
+  'async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, pageSize)',
+  'export async function getComprehensiveReport(filters = {}, actor)',
+  'function makeSection(key, title, theme, isInvoiceLayout, rows, options = {})',
+  'function buildProductLifecycleHistory(productId, data, resolvers, filterOpts = {})',
+  'function buildProductsPnlAnalysis(data, filterOpts = {})',
+  'export async function getSourceDocumentForReport(docType, docId, actor)',
+  'export async function getRepDetailedReport(filters = {}, actor)',
+]) {
+  assert.equal(reportsStore.split(declaration).length - 1, 1, `Expected one reportsStore declaration: ${declaration}`);
+}
+
 const reportsPath = path.resolve(process.cwd(), 'src/components/modules/reports/ReportsView.tsx');
 const src = fs.readFileSync(reportsPath, 'utf8');
 
