@@ -759,7 +759,20 @@ async function runTests() {
       assert.ok(androidAdapter.includes("Android SQLite diagnostics returned an invalid result"));
       console.log('  [PASS] 28. Android SQLite validates KV/media acknowledgements and diagnostics (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (28 groups; execution pending)!');
+    // 29. Legacy KV sync queue read-modify-write operations are serialized per account.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const queueLock = localDb.slice(localDb.indexOf('const syncQueueFallbackLocks'), localDb.indexOf('export async function listSyncQueue'));
+      const put = localDb.slice(localDb.indexOf('export async function putSyncOperation'), localDb.indexOf('export async function deleteSyncOperation'));
+      const del = localDb.slice(localDb.indexOf('export async function deleteSyncOperation'), localDb.indexOf('export async function commitOfflineAtomic'));
+      const save = localDb.slice(localDb.indexOf('export async function saveSyncQueue'), localDb.indexOf('export async function putSyncOperation'));
+      assert.ok(queueLock.includes('withSyncQueueFallbackLock'));
+      assert.ok(put.includes('await withSyncQueueFallbackLock(item.userId'));
+      assert.ok(del.includes('await withSyncQueueFallbackLock(userId'));
+      assert.ok(save.includes('await withSyncQueueFallbackLock(userId'));
+      console.log('  [PASS] 29. Legacy sync queue mutations serialized per account (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (29 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
