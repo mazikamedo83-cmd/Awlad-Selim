@@ -1736,7 +1736,7 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
     if (order.customerId) {
       await emitCentralNotification({
         recipientRole: 'customer',
-        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientUserId: customerUserId || (order.requesterType === 'customer' ? order.userId || null : null),
         recipientCustomerId: order.customerId,
         type: 'order_status_updated',
         severity: 'info',
@@ -3981,6 +3981,30 @@ function parseOptionalStringField(rawValue, code, errorMessage, maxLength = 2000
 
 async function notifyCustomerOrderDeliveryStage(order, stage) {
   if (!order?.customerId || !['out_for_delivery', 'delivered', 'delivery_failed'].includes(stage)) return;
+
+  // Resolve the customer's own account, not the representative who may have created the order.
+  let customerUserId = '';
+  let orderAlertsEnabled = true;
+  if (await isPgMode()) {
+    const result = await getPool().query(
+      `SELECT c.user_id, u.notification_preferences
+       FROM customers c
+       LEFT JOIN users u ON u.id = c.user_id
+       WHERE c.id = $1::varchar
+       LIMIT 1`,
+      [order.customerId]
+    );
+    customerUserId = String(result.rows[0]?.user_id || '');
+    orderAlertsEnabled = result.rows[0]?.notification_preferences?.orderAlerts !== false;
+  } else {
+    const db = readJsonDatabase();
+    const customer = (db.customers || []).find((item) => String(item.id) === String(order.customerId));
+    customerUserId = String(customer?.userId || '');
+    const customerUser = (db.users || []).find((item) => String(item.id) === customerUserId);
+    orderAlertsEnabled = customerUser?.notificationPreferences?.orderAlerts !== false;
+  }
+  if (!orderAlertsEnabled) return;
+
   const messages = {
     out_for_delivery: {
       title: `طلبك خرج للتوصيل (${order.requestNumber || order.id})`,
