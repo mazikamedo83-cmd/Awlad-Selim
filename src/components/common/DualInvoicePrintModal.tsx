@@ -284,7 +284,15 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
     }
   };
 
-  const hasInvoiceItems = Array.isArray(invoice?.items) && invoice.items.length > 0;
+  const hasInvoiceItems = Array.isArray(invoice?.items) &&
+    invoice.items.length > 0 &&
+    invoice.items.every((item) => {
+      const hasProductIdentity =
+        Boolean(String(item.productName || '').trim()) ||
+        products.some((product) => product.id === item.productId);
+      const quantity = Number(item.quantity);
+      return hasProductIdentity && Number.isFinite(quantity) && quantity > 0;
+    });
 
   const handleShareActiveInvoiceJpeg = async () => {
     if (!hasInvoiceItems) {
