@@ -295,10 +295,23 @@ jobs:
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $($file.Name) | $sizeMb MB | $hash | Authenticode: $($signature.Status) — CI only, do not distribute |"
             }
           }
+          $mainExecutable = "dist-electron/win-unpacked/TEJARTY STORE.exe"
+          if (-not (Test-Path $mainExecutable) -or (Get-Item $mainExecutable).Length -le 0) { throw "Missing packaged TEJARTY STORE application executable." }
+          $mainSignature = Get-AuthenticodeSignature -FilePath $mainExecutable
+          if ($mainSignature.Status -eq "Valid") {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $([IO.Path]::GetFileName($mainExecutable)) | $([Math]::Round((Get-Item $mainExecutable).Length / 1MB, 2)) MB | $((Get-FileHash $mainExecutable -Algorithm SHA256).Hash.ToLowerInvariant()) | Authenticode: Valid ($($mainSignature.SignerCertificate.Subject)) |"
+          } elseif ($releaseRequested -or $signingConfigured) {
+            throw "Packaged TEJARTY STORE.exe is not Authenticode-signed and valid: $($mainSignature.Status)"
+          }
           if ($releaseRequested) {
             $installerSignature = Get-AuthenticodeSignature -FilePath $expectedInstaller
             $portableSignature = Get-AuthenticodeSignature -FilePath $expectedPortable
-            if ($installerSignature.Status -ne "Valid" -or $portableSignature.Status -ne "Valid") { throw "Both Windows EXEs must have valid Authenticode signatures before publication." }
+            if ($installerSignature.Status -ne "Valid" -or $portableSignature.Status -ne "Valid" -or $mainSignature.Status -ne "Valid") { throw "The installer, portable EXE, and packaged application EXE must all have valid Authenticode signatures before publication." }
+            $subjects = @($installerSignature.SignerCertificate.Subject, $portableSignature.SignerCertificate.Subject, $mainSignature.SignerCertificate.Subject) | Select-Object -Unique
+            if ($subjects.Count -ne 1) { throw "Windows release artifacts were signed by different publisher certificates." }
+            foreach ($signature in @($installerSignature, $portableSignature, $mainSignature)) {
+              if (-not $signature.TimeStamperCertificate) { throw "A trusted timestamp is required for every Windows release executable." }
+            }
           }
           $resources = "dist-electron/win-unpacked/resources"
           $unpackedApp = Join-Path $resources "app"
