@@ -335,7 +335,7 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(!wysiwygSrc.includes("height = '0'"), 'Web print iframe must never have height: 0');
   assert.ok(!wysiwygSrc.includes("opacity = '0'"), 'Web print iframe must never have opacity: 0');
   assert.ok(wysiwygSrc.includes("opacity = '1'"));
-  assert.match(wysiwygSrc, /\.print-sheet\.a4-sheet\\s*\\{[^}]*width:\\s*100%\\s*!important;[^}]*max-width:\\s*100%\\s*!important;/s, 'A4 print sheet must fit inside printable page width');
+  assert.match(wysiwygSrc, /\.print-sheet\.a4-sheet\s*\{[^}]*width:\s*100%\s*!important;[^}]*max-width:\s*100%\s*!important;/s, 'A4 print sheet must fit inside printable page width');
   assert.ok(wysiwygSrc.includes('waitForElementAssetsReady'));
   assert.ok(wysiwygSrc.includes('afterprint'));
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
