@@ -527,7 +527,7 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
   assert.notDeepEqual(admin.layout.customElements, customer.layout.customElements, 'admin reports must not inherit invoice designer elements');
   const settingsUi = fs.readFileSync(path.join(ROOT, 'src/components/modules/settings/SettingsView.tsx'), 'utf8');
   assert.ok(settingsUi.includes('const activeSharedDesigner = previewRole'), 'the active Settings & Backup preview must be the one shared designer');
-  assert.ok(settingsUi.includes('applySharedInvoiceDesigner(repLayoutDraft, sharedDesigner)') && settingsUi.includes('applySharedInvoiceDesigner(customerLayoutDraft, sharedDesigner)'), 'saving either preview must apply the same designer to both invoice copies');
+  assert.ok(settingsUi.includes('applySharedInvoiceDesignerSettings(repLayoutDraft, sharedDesigner)') && settingsUi.includes('applySharedInvoiceDesignerSettings(customerLayoutDraft, sharedDesigner)'), 'saving either preview must apply the same designer to both invoice copies');
 });
 
 // 6. A4 mode uses @page margins once and sets body padding: 0 in @media print
