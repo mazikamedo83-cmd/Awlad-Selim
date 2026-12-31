@@ -332,11 +332,12 @@ async function recordSyncOpLog(entry) {
   });
 }
 
-async function executeClaimedSyncOperation({ op, user, authContext, deviceId, responseJson }) {
+async function executeClaimedSyncOperation({ op, user, authContext, deviceId, responseJson, onEffectApplied }) {
   const execute = async () => {
     const claim = await claimSyncOperation(op, user, deviceId);
     if (claim.state !== 'claimed') return { claim, result: null };
     const result = await applySingleOperation(op, authContext);
+    if (typeof onEffectApplied === 'function') onEffectApplied();
     await recordSyncOpLog({
       operationId: op.operationId,
       userId: user.id,
@@ -1812,6 +1813,7 @@ router.post(
         const outcome = await executeClaimedSyncOperation({
           op, user, authContext: req.auth, deviceId: op.deviceId || req.auth.deviceId,
           responseJson: (result) => result || {},
+          onEffectApplied: () => { businessEffectApplied = true; },
         });
         const { claim, result } = outcome;
         if (claim.state === 'deduplicated') {
@@ -1828,6 +1830,7 @@ router.post(
         registerCreatedLocalIdMapping(op, result, localIdMap);
         results.push({ operationId: op.operationId, status: 'synced', result });
       } catch (err) {
+        if (err?.pgTransactionRolledBack) businessEffectApplied = false;
         if (isStrictPostgresMode() && (isPgConnectionError(err) || err?.code === 'DATABASE_UNAVAILABLE')) {
           markPgUnavailable('sync_push_connection_error');
           throw createDatabaseUnavailableError('sync_push_connection_error');
@@ -2308,6 +2311,7 @@ router.post(
         const outcome = await executeClaimedSyncOperation({
           op, user, authContext: req.auth, deviceId: op.deviceId || req.auth.deviceId,
           responseJson: (result) => ({ ...(result || {}), sentAt }),
+          onEffectApplied: () => { businessEffectApplied = true; },
         });
         const { claim, result } = outcome;
         if (claim.state === 'deduplicated') {
