@@ -270,7 +270,7 @@ export async function getSnapshot(userId: string): Promise<LocalDbSnapshot | nul
 
   // A previous interrupted normalization is retried from the durable snapshot.
   const pending = await getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId);
-  if (pending) {
+  if (pending && pending.cachedAt === snapshot.cachedAt) {
     const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
     if (normalized) await removeKV('snapshot_normalization_pending', userId);
   }
@@ -279,11 +279,14 @@ export async function getSnapshot(userId: string): Promise<LocalDbSnapshot | nul
 
 export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   if (!snapshot?.userId) return;
+  if (snapshot.data?.dbState) {
+    // Write the target version first. A crash before the snapshot write leaves
+    // a marker that cannot accidentally replay the previous snapshot version.
+    await setKV('snapshot_normalization_pending', snapshot.userId, { cachedAt: snapshot.cachedAt });
+  }
   await setKV('snapshots', snapshot.userId, snapshot);
   if (snapshot.data?.dbState) {
-    // Persist a recovery marker before touching normalized tables. If a process
-    // stops between chunks, getSnapshot can replay the complete snapshot later.
-    await setKV('snapshot_normalization_pending', snapshot.userId, { cachedAt: snapshot.cachedAt });
+    // If the process stops between chunks, getSnapshot replays this exact version.
     const normalized = await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
     if (normalized) await removeKV('snapshot_normalization_pending', snapshot.userId);
   }
