@@ -446,8 +446,8 @@ for (const g of EGYPT_GOVERNORATES) {
         if (!unitMatch) return sourceName;
         const unitType = unitMatch[1] === 'مركز' ? 'المركز' : 'القسم';
         const order = unitMatch[2] ? ` ${unitMatch[2].replace('اول', 'أول').replace('ثاني', 'ثان')}` : '';
-        const baseName = unitMatch[3].trim() || sourceName;
-        const qualifier = unitMatch[1] === 'قسم' && order ? ` (${unitType} ${order.trim()})` : ` (${unitType})`;
+        const baseName = (unitMatch[3].trim() || sourceName).replace(/^مدينة\\s*/u, '');
+        const qualifier = unitMatch[1] === 'قسم' && order ? ` (قسم ${order.trim()})` : ` (${unitType})`;
         return `${baseName}${qualifier}`;
       })(),
       latitude: sourceDistrict?.[4] ?? undefined,
