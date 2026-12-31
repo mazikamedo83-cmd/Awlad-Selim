@@ -3119,6 +3119,7 @@ export async function getComprehensiveReport(filters = {}, actor) {
       warehouseId: linkedWarehouseId,
       cashboxId: tx.cashboxId,
       cashboxName,
+      paymentMethod: tx.paymentMethod || 'cash',
       notes: tx.notes || tx.description || '',
       discount: 0,
       profitPercent: 0,
