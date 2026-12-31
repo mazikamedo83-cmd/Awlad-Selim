@@ -805,10 +805,16 @@ try {
   assert.ok(fs.existsSync(scenario5Paths.runtimeEnvPath), 'Network failure must preserve existing runtime.env');
   console.log('  [PASS] 11. Scenario 5 (Internet/SHA-256 failure): cleanly aborts stage, rejects corrupt binary & preserves existing vault/env');
 
-  // 12. Scenario 6 & NSIS --installer non-blocking handoff: Cold-start server with DPAPI vault + /api/health + admin bootstrap + login
-  assert.ok(nshSrc.includes('--smart-setup --installer'), 'build/installer.nsh must pass --smart-setup --installer');
-  assert.ok(mainSrc.includes('isInstallerInvocation'), 'electron/main.cjs must spawn main window detached in --installer mode');
-  assert.ok(mainSrc.includes('releaseSingleInstanceLock'), 'electron/main.cjs must release single-instance lock before detached spawn');
+  // 12. Scenario 6 & cloud-client installer contract: packaged Windows installs must
+  // launch the remote DockHosting client directly and must never invoke legacy local
+  // PostgreSQL provisioning through NSIS command-line flags.
+  assert.ok(nshSrc.includes('cloud-client installer does not execute shell commands'), 'build/installer.nsh must retain the cloud-client no-shell-execution contract');
+  assert.ok(!nshSrc.includes('--smart-setup') && !nshSrc.includes('--installer'), 'build/installer.nsh must not invoke legacy local smart-setup flags');
+  const remoteClientGuardIndex = mainSrc.indexOf('if (packagedRemoteUrl) {');
+  const legacySetupArgsIndex = mainSrc.indexOf("const isSmartSetupMode = argv.includes('--smart-setup');");
+  assert.ok(remoteClientGuardIndex >= 0 && legacySetupArgsIndex > remoteClientGuardIndex, 'electron/main.cjs must route packaged cloud clients before evaluating legacy local setup arguments');
+  assert.ok(mainSrc.includes('isInstallerInvocation'), 'electron/main.cjs must retain legacy installer handoff support outside packaged cloud-client mode');
+  assert.ok(mainSrc.includes('releaseSingleInstanceLock'), 'electron/main.cjs must release single-instance lock before detached legacy installer handoff');
 
   const scenario6Root = path.join(sandbox, 'Scenario6_Reboot_PD');
   const scenario6Paths = resolveProgramDataPaths({ programDataRoot: scenario6Root });
