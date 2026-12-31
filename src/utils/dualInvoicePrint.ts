@@ -1565,6 +1565,8 @@ function basePrintCss(
      table.invoice-table th { background: #001868; color: #fff; padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #001868; text-align: ${textAlign}; font-size: ${Math.max(6.8, Math.round(basePx * (isThermal ? 0.86 : 0.88) * fontScale * 10) / 10)}px; font-weight: 800; line-height: 1.3; ${wrapRule} }
     table.invoice-table td { padding: ${rowPadV}px ${cellPadH}px; border: 1px solid #94a3b8; text-align: ${textAlign}; vertical-align: middle; font-size: ${fontSize}; line-height: ${lineHeight}; ${ps ? `min-height: ${ps.rowHeightPx}px;` : ''} ${wrapRule} }
     table.invoice-table tbody tr:nth-child(even) td { background: #f8fafc; }
+    .customer-item-detail { margin-top: 2px; font-size: 0.92em; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+    .customer-item-detail span { display: inline-block; margin-inline-start: 3px; font-weight: 700; white-space: normal; }
     .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: ${numberAlign} !important; direction: ltr; unicode-bidi: isolate; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
     ${isThermal ? '.total-row .num { white-space: normal !important; word-break: break-word !important; overflow-wrap: anywhere !important; }' : '.total-row .num, .dept-title .num { white-space: nowrap !important; word-break: keep-all !important; }'}
     table.invoice-table td.num, table.invoice-table th.num { ${isThermal ? 'padding-left: 1.5px; padding-right: 1.5px; white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; word-break: keep-all; overflow-wrap: normal;'} }
