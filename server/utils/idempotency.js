@@ -15,6 +15,10 @@ export function buildScopedIdemKey(endpoint, actor, rawKey) {
 
 export async function findPgIdempotency(client, scopedKey) {
   if (!scopedKey) return null;
+  // Serialize the complete check -> business write -> save sequence for this key.
+  // The caller must invoke this helper inside the same PostgreSQL transaction
+  // that later calls savePgIdempotency; transaction-scoped locks release on commit/rollback.
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [scopedKey]);
   const dup = await client.query('SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1', [scopedKey]);
   return dup.rows[0]?.response_json || null;
 }
