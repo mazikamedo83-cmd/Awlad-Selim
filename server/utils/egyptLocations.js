@@ -357,8 +357,8 @@ const SOURCE_GOV_BY_LEGACY_ID = new Map(
 
 function getBaseDistrictName(raw) {
   return String(raw || '')
-    .replace(/^\\s*(?:مركز|قسم)(?:\\s+(?:اول|أول|ثان|ثاني|ثالث))?\\s*/u, '')
-    .replace(/^مدينة\\s*/u, '')
+    .replace(/^\s*(?:مركز|قسم)(?:\s+(?:اول|أول|ثان|ثاني|ثالث))?\s*/u, '')
+    .replace(/^مدينة\s*/u, '')
     .trim();
 }
 
