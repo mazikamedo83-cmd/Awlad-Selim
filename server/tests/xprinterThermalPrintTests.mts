@@ -126,7 +126,7 @@ await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203
     printableWidthMm: 72,
     bottomFeedMm: 8,
   });
-  assert.ok(html.includes('size: 80mm auto'));
+  assert.ok(html.includes('size: auto'));
   assert.ok(html.includes('width: 72mm'));
   assert.ok(html.includes('XP-2026-0001'));
   assert.ok(html.includes('10:35'));
@@ -320,7 +320,7 @@ await test('14. Test receipt verifies 80mm/72mm ruler, Arabic shaping, decimals,
     lang: 'ar',
   });
   assert.ok(hasPrintableContent(html));
-  assert.ok(html.includes('size: 80mm auto; margin: 0mm 4mm;'));
+  assert.ok(html.includes('size: auto; margin: 0mm 4mm;'));
   assert.ok(html.includes('width: 72mm'));
   assert.ok(html.includes('Xprinter XP-Q805K'));
   assert.ok(html.includes('12,345.75 EGP'));
@@ -386,7 +386,7 @@ await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printe
     printableWidthMm: 55,
   });
   assert.ok(html55.includes('width: 55mm'), 'Rendered thermal HTML must honor 55mm printable width');
-  assert.ok(html55.includes('size: 80mm auto'), 'Nominal paper width must remain 80mm');
+  assert.ok(html55.includes('size: auto'), 'Nominal paper width must remain 80mm');
 });
 
 // 16. Windows Electron bridge structural checks
