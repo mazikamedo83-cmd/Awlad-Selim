@@ -15,12 +15,22 @@ export function buildScopedIdemKey(endpoint, actor, rawKey) {
 
 export async function findPgIdempotency(client, scopedKey) {
   if (!scopedKey) return null;
-  // Serialize the complete check -> business write -> save sequence for this key.
-  // The caller must invoke this helper inside the same PostgreSQL transaction
-  // that later calls savePgIdempotency; transaction-scoped locks release on commit/rollback.
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [scopedKey]);
-  const dup = await client.query('SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1', [scopedKey]);
-  return dup.rows[0]?.response_json || null;
+  // Reserve the key inside the caller's transaction. A concurrent insert for
+  // the same primary key waits; after the first transaction commits, this
+  // transaction locks and reads its completed response before doing any work.
+  // If the first transaction rolls back, this transaction can reserve the key.
+  await client.query(
+    `INSERT INTO idempotency_keys (key_id, endpoint, response_json)
+     VALUES ($1, 'pending', '{}'::jsonb)
+     ON CONFLICT (key_id) DO NOTHING`,
+    [scopedKey]
+  );
+  const dup = await client.query(
+    'SELECT response_json FROM idempotency_keys WHERE key_id = $1 FOR UPDATE',
+    [scopedKey]
+  );
+  const response = dup.rows[0]?.response_json || null;
+  return response && Object.keys(response).length > 0 ? response : null;
 }
 
 export async function savePgIdempotency(client, scopedKey, actor, endpoint, responseJson) {
@@ -28,9 +38,9 @@ export async function savePgIdempotency(client, scopedKey, actor, endpoint, resp
   const safeEndpoint = String(endpoint || '').slice(0, 128);
   const safeJson = JSON.stringify(responseJson ?? {});
   await client.query(
-    `INSERT INTO idempotency_keys (key_id, user_id, endpoint, response_json)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (key_id) DO NOTHING`,
+    `UPDATE idempotency_keys
+     SET user_id = $2, endpoint = $3, response_json = $4
+     WHERE key_id = $1`,
     [scopedKey, actor?.id || null, safeEndpoint, safeJson]
   );
 }
