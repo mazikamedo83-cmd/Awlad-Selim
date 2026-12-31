@@ -508,6 +508,8 @@ try {
   }
 
   const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.cjs'), 'utf8');
+  const apiClientSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'services', 'api.ts'), 'utf8');
+  const offlineAuthSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'services', 'offlineAuth.ts'), 'utf8');
   const releaseWorkflow = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'tejarty-test.yml'), 'utf8');
   assert.ok(releaseWorkflow.includes('WINDOWS_SIGNING_CERTIFICATE_BASE64'), 'Windows release workflow must load the Authenticode certificate from protected secrets');
   assert.ok(releaseWorkflow.includes('Get-AuthenticodeSignature'), 'Windows release workflow must verify final Authenticode signatures');
@@ -1188,6 +1190,11 @@ try {
   assert.ok(mainSrc.includes('hasCachedOfflineAuthOrData()'), 'Packaged cloud clients must detect an existing local SQLite/offline session cache');
   assert.ok(mainSrc.includes('central host is unavailable') || mainSrc.includes('السيرفر المركزي غير متاح حاليًا'), 'Packaged cloud clients must offer cached offline mode when central API is unavailable');
   assert.ok(mainSrc.includes('startOfflineUiShell(distDir)'), 'Cached offline mode must start the local static shell without a remote API proxy');
+  assert.ok(mainSrc.includes('awlad_selim_force_offline_mode'), 'Offline shell must explicitly disable the restored remote API URL');
+  assert.ok(mainSrc.includes('awlad_selim_offline_server_identity'), 'Offline shell must preserve the central API identity for cached login');
+  assert.ok(apiClientSrc.includes("localStorage.getItem('awlad_selim_force_offline_mode') === '1'"), 'API client must stay local while cached offline mode is active');
+  assert.ok(offlineAuthSrc.includes("localStorage.getItem('awlad_selim_offline_server_identity')"), 'Offline credential validation must use the original central server identity');
+  assert.ok(apiClientSrc.includes('if (isElectronDesktop())') && apiClientSrc.includes('const value = await getPref(key)'), 'Electron must restore persistent server/installation preferences across ephemeral local shell origins');
   assert.ok(mainSrc.includes('https://tejarty-store.dockhosting.cloud'), 'Packaged Windows cloud-client default must target the configured DockHosting API');
   const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
   assert.ok(serviceHostSrc.includes('ensureLocalPostgresRunning'), 'electron/serviceHost.cjs must attempt starting local PG Windows service before timing out');
