@@ -887,7 +887,20 @@ async function runTests() {
       assert.equal(listBlock.split(expectedOrder).length - 1, 2);
       console.log('  [PASS] 38. Legacy outbox FIFO ties use the same operation-id ordering as SQLite (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (38 groups; execution pending)!');
+    // 39. Legacy KV outbox snapshots must merge concurrent work and retain newer per-operation state.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const saveStart = localDb.indexOf('export async function saveSyncQueue');
+      const saveEnd = localDb.indexOf('export async function putSyncOperation', saveStart);
+      const saveBlock = localDb.slice(saveStart, saveEnd);
+      assert.ok(saveBlock.includes('const current = await listSyncQueue(userId);'));
+      assert.ok(saveBlock.includes('const merged = new Map<string, SyncQueueItem>();'));
+      assert.ok(saveBlock.includes('incomingUpdatedAt >= existingUpdatedAt'));
+      assert.ok(saveBlock.includes('q.status !== \'synced\' || q.holdForDispatchBatch || q.dispatchBatchId'));
+      assert.ok(saveBlock.includes('await setKV(\'sync_queue\', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);'));
+      console.log('  [PASS] 39. Legacy outbox snapshot saves preserve concurrent pending work and newer operation state (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (39 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
