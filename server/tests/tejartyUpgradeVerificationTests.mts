@@ -683,7 +683,7 @@ async function runBackendSuite(modeLabel: string, usePg: boolean) {
       });
       assert.equal(adv.status, 200, JSON.stringify(adv.json));
       assert.equal(adv.json.order.customerDisplayStatus, 'reviewed');
-      assert.equal(adv.json.order.customerDisplayLabel, 'تمت المراجعة');
+      assert.equal(adv.json.order.customerDisplayLabel, 'تم اعتماد طلبك');
 
       // Invoiced -> customer sees تم اعتماد الفاتورة
       assert.equal(getCustomerSimplifiedOrderStatus('preparing').labelAr, 'تم اعتماد الفاتورة');
