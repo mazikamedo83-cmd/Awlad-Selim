@@ -870,7 +870,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   };
 
   const handleExportPdf = async () => {
-    const sourceReport = await fetchComprehensiveReport({            reportType: exportScope === 'all' ? 'all' : reportType,
+    const sourceReport = await fetchComprehensiveReport({
+      reportType: exportScope === 'all' ? 'all' : reportType,
             dateFrom: dateFrom || undefined,
             dateTo: useDateTo && dateTo ? dateTo : undefined,
             branchId: branchId || undefined,
@@ -893,8 +894,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             recordId: debouncedTextFilters.recordId.trim() || undefined,
             search: debouncedTextFilters.search.trim() || undefined,
                   });
-    const secsToExport = sourceReport ? sourceReport.sections : processedSections;
-    const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
+    const secsToExport = sourceReport.sections;
+    const sumToExport = sourceReport.summary;
 
     const headers = visibleColumns.map((c) => t(c.label, c.labelEn));
     const rows: Array<Array<string | number>> = [];
