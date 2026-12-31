@@ -360,6 +360,15 @@ function buildPageSizeCss(
       background: #ffffff !important;
       overflow: visible !important;
     }
+    /* A4 preview nodes are 210mm wide on screen; fit the captured sheet to
+       the printable page area after @page margins are applied. */
+    .print-sheet.a4-sheet {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+    }
     .tejarty-wysiwyg-sheet {
       width: ${sheetWidth} !important;
       max-width: ${sheetWidth} !important;
