@@ -809,6 +809,8 @@ async function runTests() {
       const repository = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
       const chunker = repository.slice(repository.indexOf('async function runChunkedSteps'), repository.indexOf('export function buildOutboxUpsertStep'));
       assert.ok(chunker.includes('/^INSERT\\s+INTO\\s+invoices\\b/i'));
+      assert.ok(chunker.includes('/^DELETE\\s+FROM\\s+invoice_items\\b/i'));
+      assert.ok(chunker.includes('/^INSERT\\s+INTO\\s+invoice_items\\b/i'));
       assert.ok(chunker.includes('group.length > TX_CHUNK_SIZE'));
       assert.ok(chunker.includes('chunk.length + group.length > TX_CHUNK_SIZE'));
       console.log('  [PASS] 33. Invoice snapshot rows are not split across chunk commits (source guard)');
