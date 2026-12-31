@@ -1653,7 +1653,7 @@ export function buildRepPreparationHtml(
   const format: DualPrintFormat =
     rawFormat === 'a4' || rawFormat === 'thermal58' || rawFormat === 'thermal80' ? rawFormat : 'thermal80';
   const isThermal = format !== 'a4';
-  const rawRepPs = options.printSettings || settings?.extraSettings?.dualInvoicePrintSettings?.rep;
+  const rawRepPs = options.printSettings || resolveEffectiveCopyPrintSettings('rep', settings);
   const repPs = rawRepPs ? resolveCopyPrintSettingsForFormat(rawRepPs, 'rep', format) : null;
   const resolvedCssOpts: ThermalLayoutCssOptions = {
     paperWidthMm: options.paperWidthMm ?? centralThermal?.paperWidthMm,
@@ -1882,7 +1882,7 @@ export function buildCustomerConsolidatedHtml(
   const format: DualPrintFormat =
     rawFormat === 'a4' || rawFormat === 'thermal58' || rawFormat === 'thermal80' ? rawFormat : 'thermal80';
   const isThermal = format !== 'a4';
-  const rawCustPs = options.printSettings || settings?.extraSettings?.dualInvoicePrintSettings?.customer;
+  const rawCustPs = options.printSettings || resolveEffectiveCopyPrintSettings('customer', settings);
   const custPs = rawCustPs ? resolveCopyPrintSettingsForFormat(rawCustPs, 'customer', format) : null;
   const resolvedCssOpts: ThermalLayoutCssOptions = {
     paperWidthMm: options.paperWidthMm ?? centralThermal?.paperWidthMm,
