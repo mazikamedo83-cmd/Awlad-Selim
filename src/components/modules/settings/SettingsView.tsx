@@ -58,6 +58,7 @@ import {
   DEFAULT_REP_PRINT_SETTINGS,
   DEFAULT_CUSTOMER_PRINT_SETTINGS,
   resolveEffectiveCopyPrintSettings,
+  applySharedInvoiceDesignerSettings,
   saveCopyPrintSettings,
   buildDualInvoiceDocuments,
   buildRepPreparationHtml,
@@ -67,34 +68,6 @@ import {
 } from '../../../utils/dualInvoicePrint';
 import { dispatchStandaloneHtmlPrint } from '../../../utils/wysiwygPrint';
 import { ThemeAppearancePanel } from './ThemeAppearancePanel';
-
-function applySharedInvoiceDesigner(
-  target: InvoiceCopyPrintSettings,
-  source: InvoiceCopyPrintSettings
-): InvoiceCopyPrintSettings {
-  return {
-    ...target,
-    marginTopMm: source.marginTopMm,
-    marginBottomMm: source.marginBottomMm,
-    marginRightMm: source.marginRightMm,
-    marginLeftMm: source.marginLeftMm,
-    fontSizePx: source.fontSizePx,
-    headerFontSizePx: source.headerFontSizePx,
-    metaFontSizePx: source.metaFontSizePx,
-    totalsFontSizePx: source.totalsFontSizePx,
-    lineHeight: source.lineHeight,
-    rowHeightPx: source.rowHeightPx,
-    columnGapPx: source.columnGapPx,
-    spacingPx: source.spacingPx,
-    tableToTotalsSpacingPx: source.tableToTotalsSpacingPx,
-    logoSizePx: source.logoSizePx,
-    textAlign: source.textAlign,
-    numberAlign: source.numberAlign,
-    wrapText: source.wrapText,
-    hiddenFields: source.hiddenFields,
-    customElements: source.customElements,
-  };
-}
 
 export type SettingsTabKey =
   | 'account'
@@ -778,8 +751,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   // Whichever side of the central preview is being edited becomes the one
   // shared designer; only the two invoice table geometries remain role-specific.
   const activeSharedDesigner = previewRole === 'rep' ? rawPreviewRepLayout : rawPreviewCustomerLayout;
-  const effectivePreviewRepLayout = applySharedInvoiceDesigner(rawPreviewRepLayout, activeSharedDesigner);
-  const effectivePreviewCustomerLayout = applySharedInvoiceDesigner(rawPreviewCustomerLayout, activeSharedDesigner);
+  const effectivePreviewRepLayout = applySharedInvoiceDesignerSettings(rawPreviewRepLayout, activeSharedDesigner);
+  const effectivePreviewCustomerLayout = applySharedInvoiceDesignerSettings(rawPreviewCustomerLayout, activeSharedDesigner);
 
   const livePreviewHtml = useMemo(() => {
     const commonOpts = {
@@ -869,8 +842,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       });
       const sharedDesigner = previewRole === 'rep' ? repLayoutDraft : customerLayoutDraft;
       const nextDualLayouts = {
-        rep: applySharedInvoiceDesigner(repLayoutDraft, sharedDesigner),
-        customer: applySharedInvoiceDesigner(customerLayoutDraft, sharedDesigner),
+        rep: applySharedInvoiceDesignerSettings(repLayoutDraft, sharedDesigner),
+        customer: applySharedInvoiceDesignerSettings(customerLayoutDraft, sharedDesigner),
       };
       const mergedExtra: ExtraSettingsConfig = {
         ...(settings.extraSettings || {}),
