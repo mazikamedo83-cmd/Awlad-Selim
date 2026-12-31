@@ -488,11 +488,11 @@ async function runTests() {
       assert.ok(listBlock.includes('if (sqlite) {'));
       assert.ok(!listBlock.includes('catch {'));
       assert.ok(listBlock.includes('await saveOutboxOperationsSqlite(userId, legacy);'));
-      assert.ok(listBlock.includes('await clearMigratedSyncQueueCopies(userId);'));
-      const legacyQueueCleanup = localDb.slice(localDb.indexOf('async function clearMigratedSyncQueueCopies'), localDb.indexOf('export async function listSyncQueue'));
-      assert.ok(legacyQueueCleanup.includes("await sqlite.kvRemove('sync_queue', userId);"));
-      assert.ok(legacyQueueCleanup.includes("await electronDb.remove('sync_queue', userId);"));
-      assert.ok(legacyQueueCleanup.includes('await idbRemove(STORE_KV, `sync_queue::${userId}`);'));
+      assert.ok(listBlock.includes('await clearMigratedKvCopies('sync_queue', userId);'));
+      const legacyQueueCleanup = localDb.slice(localDb.indexOf('async function clearMigratedKvCopies'), localDb.indexOf('export async function listSyncQueue'));
+      assert.ok(legacyQueueCleanup.includes('await sqlite.kvRemove(namespace, userId);'));
+      assert.ok(legacyQueueCleanup.includes('await electronDb.remove(namespace, userId);'));
+      assert.ok(legacyQueueCleanup.includes('await idbRemove(STORE_KV, `${namespace}::${userId}`);'));
       assert.ok(saveBlock.includes('await saveOutboxOperationsSqlite(userId, queue);'));
       assert.ok(!saveBlock.includes('catch {'));
       assert.ok(putBlock.includes('await putOutboxOperationSqlite(item);'));
@@ -547,6 +547,9 @@ async function runTests() {
       assert.ok(dispatchSave.includes('await driver.runTransaction(steps);'));
       assert.ok(!dispatchSave.includes('await runChunkedSteps(steps);'));
       assert.ok(history.includes('await saveSendReceiveHistorySqlite(userId, legacy);'));
+      assert.ok(conflicts.includes("await clearMigratedKvCopies('conflicts', userId);"));
+      assert.ok(dispatches.includes("await clearMigratedKvCopies('dispatch_batches', userId);"));
+      assert.ok(history.includes("await clearMigratedKvCopies('send_receive_history', userId);"));
       const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
       const historyMigration = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveSendReceiveHistorySqlite'), sqliteRepo.indexOf('export async function appendSendReceiveHistorySqlite'));
       assert.ok(historyMigration.includes('await driver.runTransaction(steps);'));
