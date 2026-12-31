@@ -1033,7 +1033,16 @@ async function runTests() {
       assert.ok(dispatchSource.includes('!err?.pgTransactionRolledBack && !businessEffectApplied'));
       console.log('  [PASS] 51. Rollback and uncertain-commit paths are distinguished; review log never overwrites synced operations (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (51 groups; execution pending)!');
+    // 52. Conflict evidence and needs-review operation status are committed together.
+    {
+      const syncSource = fs.readFileSync(path.join(projectRoot, 'server', 'routes', 'sync.js'), 'utf8');
+      const dispatchSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'stores', 'syncDispatchStore.js'), 'utf8');
+      assert.ok(syncSource.includes('async function persistSyncConflict'));
+      assert.ok(syncSource.includes('return (await isPgMode()) ? withTransaction(persist) : persist()'));
+      assert.ok(dispatchSource.includes('withTransaction(persistConflict)'));
+      console.log('  [PASS] 52. Sync conflicts and needs-review ledger rows are atomic in push/send/dispatch (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (52 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
