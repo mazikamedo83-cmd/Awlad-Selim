@@ -1429,7 +1429,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       >
         <div className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-4 gap-2 items-center" data-testid="reports-two-row-filter-grid">
           {/* بحث عام */}
-          <div className="relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
+          <div className="order-last relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
             <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="rpt-filter-search"
@@ -1463,7 +1463,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </button>
 
           {/* من تاريخ */}
-          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+          <div className="order-last h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
             <Calendar className="w-3 h-3 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] shrink-0" />
             <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
             <button
@@ -1507,7 +1507,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </div>
 
           {/* إلى تاريخ */}
-          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+          <div className="order-last h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
             <label htmlFor="rpt-filter-use-date-to" className="flex items-center gap-0.5 text-[10px] font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer whitespace-nowrap">
               <input
                 id="rpt-filter-use-date-to"
@@ -1614,7 +1614,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
           {/* نوع الحركة */}
           {filterVisibility.showMovementType && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-movement-type"
                 inlinePrefix={t('الحركة', 'Movement')}
@@ -1632,7 +1632,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showWarehouse && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-warehouse"
                 inlinePrefix={t('المخزن', 'Warehouse')}
@@ -1650,7 +1650,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showCashbox && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-cashbox"
                 inlinePrefix={t('الخزنة', 'Cashbox')}
@@ -1668,7 +1668,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showRepresentative && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-rep"
                 inlinePrefix={t('المندوب', 'Rep')}
@@ -1686,7 +1686,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showEmployee && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-employee"
                 inlinePrefix={t('الموظف', 'Employee')}
@@ -1742,7 +1742,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
           {filterVisibility.showProductFilters && (
             <>
-              <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
+              <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-product"
                   inlinePrefix={t('الصنف', 'Product')}
@@ -1791,7 +1791,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 className="flex-[0.75] min-w-[55px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
               />
 
-              <div className="flex-1 min-w-0">
+              <div className="order-last flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class1"
                   inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -1808,7 +1808,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 />
               </div>
 
-              <div className="flex-1 min-w-0">
+              <div className="order-last flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class2"
                   inlinePrefix={t('تصنيف 2', 'Class 2')}
