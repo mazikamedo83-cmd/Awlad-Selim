@@ -6,7 +6,6 @@ import {
   Wallet,
   Menu,
   Bell,
-  Server,
   RefreshCw,
   LogOut,
   X,
@@ -122,7 +121,7 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
   onOpenCashOp,
   children,
 }) => {
-  const { currentUser, hasPermission, logout, refreshAuthContext, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
+  const { currentUser, hasPermission, logout, setIsAccountSwitcherOpen, savedAccounts } = useAuth();
   const data = useData();
   const { t, dir, isRtl, language } = usePreferences();
   const shortcuts = useOptionalShortcuts();
