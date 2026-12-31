@@ -1501,7 +1501,9 @@ function basePrintCss(
   const fontScale = Number.isFinite(Number(opts.fontScale))
     ? Math.max(0.6, Math.min(2.0, Number(opts.fontScale)))
     : 1;
-  const pageSize = isThermal ? `${paperMm}mm auto` : 'A4';
+  // The native Windows/Android bridges define thermal roll width and dynamic height.
+  // A CSS descriptor such as "80mm auto" is invalid and can trigger Chromium's A4 fallback.
+  const pageSize = isThermal ? 'auto' : 'A4';
   const pageMargin = isThermal
     ? `0mm ${sideMarginMm}mm`
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
