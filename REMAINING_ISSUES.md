@@ -990,3 +990,10 @@
 - تم تطبيق تحقق مستقل على قنوات نافذة التثبيت والتجهيز الثماني؛ لا تُقبل أوامر إعادة المحاولة أو حفظ مفتاح الخرائط أو فتح الملفات أو تشغيل التطبيق إلا من renderer نافذة التجهيز نفسها.
 - حارس المصدر رقم 43 في `server/tests/repairAuditRegressionTests.mts`.
 - لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
+
+
+## إصلاح 46 — تفعيل Chromium sandbox في نوافذ Electron
+
+- تم تفعيل `sandbox: true` لكل من نافذة البرنامج الرئيسية ونافذة التجهيز؛ كلاهما يستخدم preload محدودًا عبر Electron bridge مع `contextIsolation: true` و`nodeIntegration: false`.
+- حارس المصدر رقم 44 في `server/tests/repairAuditRegressionTests.mts`.
+- يلزم التحقق في مرحلة الاختبار النهائي من توافق preload مع بيئة Electron المعبأة؛ لم يتم تشغيل build أو الاختبارات الآن.
