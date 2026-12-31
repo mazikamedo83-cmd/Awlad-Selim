@@ -295,7 +295,11 @@ export const CustomerRepOrdersView: React.FC = () => {
         meta: {
           docNumber: updatedOrd.invoiceNumber || updatedOrd.requestNumber,
           docTypeLabel: t('تحصيل دفعة طلب', 'Order Collection'),
-          statusLabel: t('تم التحصيل', 'Collected'),
+          statusLabel: collectMode === 'credit'
+            ? t('تم التسليم — آجل بدون تحصيل', 'Delivered — credit, no collection')
+            : collectMode === 'partial'
+              ? t('تم التسليم والتحصيل الجزئي', 'Delivered with partial collection')
+              : t('تم التسليم والتحصيل بالكامل', 'Delivered and fully collected'),
         },
         printData: buildOrderPrintData(updatedOrd),
       });
