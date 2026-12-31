@@ -58,7 +58,7 @@ public class NativePrintPlugin extends Plugin {
         if (vid == 0x0483 || vid == 0x0416 || vid == 0x1FC9 || vid == 0x0FE6) return true;
         String name = (device.getProductName() != null ? device.getProductName() : "").toLowerCase();
         String mfg = (device.getManufacturerName() != null ? device.getManufacturerName() : "").toLowerCase();
-        if (name.contains("xprinter") || name.contains("q805") || name.contains("xp-80") || name.contains("printer") || mfg.contains("xprinter")) {
+        if (name.contains("xprinter") || name.contains("q808") || name.contains("q805") || name.contains("xp-80") || name.contains("printer") || mfg.contains("xprinter")) {
             return true;
         }
         for (int i = 0; i < device.getInterfaceCount(); i++) {
