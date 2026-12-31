@@ -54,6 +54,7 @@ export function getProductMediaDir() {
 function assertSafeMediaDirectory(dir, code, create = false) {
   const { dataDir } = getDataPaths();
   const mediaRoot = path.join(dataDir, 'media');
+  if (create && !fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const targetDir = path.resolve(dir);
   const expectedParent = path.resolve(mediaRoot);
   if (path.dirname(targetDir) !== expectedParent) {
