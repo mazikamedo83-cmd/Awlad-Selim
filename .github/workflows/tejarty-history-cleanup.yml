@@ -55,7 +55,7 @@ jobs:
           sha256sum "$RUNNER_TEMP/tejarty-pre-rewrite.bundle" | tee "$RUNNER_TEMP/tejarty-pre-rewrite.bundle.sha256"
 
       - name: Upload recoverable Git history backup
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tejarty-git-history-backup-${{ github.run_id }}
           path: |
@@ -252,7 +252,7 @@ jobs:
 
       - name: Upload sanitized findings summary
         if: ${{ always() && inputs.mode == 'rewrite' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tejarty-safe-gitleaks-summary-${{ github.run_id }}
           path: |
