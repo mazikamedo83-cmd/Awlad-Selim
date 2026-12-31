@@ -900,7 +900,19 @@ async function runTests() {
       assert.ok(saveBlock.includes('await setKV(\'sync_queue\', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);'));
       console.log('  [PASS] 39. Legacy outbox snapshot saves preserve concurrent pending work and newer operation state (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (39 groups; execution pending)!');
+    // 40. Equal/older KV outbox snapshots cannot overwrite a newer operation state.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const saveStart = localDb.indexOf('export async function saveSyncQueue');
+      const putStart = localDb.indexOf('export async function putSyncOperation', saveStart);
+      const putEnd = localDb.indexOf('export async function deleteSyncOperation', putStart);
+      const saveBlock = localDb.slice(saveStart, putStart);
+      const putBlock = localDb.slice(putStart, putEnd);
+      assert.ok(saveBlock.includes('incomingUpdatedAt > existingUpdatedAt'));
+      assert.ok(putBlock.includes('if (incomingUpdatedAt > existingUpdatedAt)'));
+      console.log('  [PASS] 40. Fallback outbox writes reject equal-time or stale operation snapshots (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (40 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
