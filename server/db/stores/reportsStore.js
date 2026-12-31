@@ -3275,6 +3275,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
           docId: r.productId,
           unit: byUnit ? r.unit : (r.baseUnit || r.unit),
           quantity: 0,
+          returnedQuantity: 0,
+          netQuantity: 0,
           valueOrPaid: 0,
           costValue: 0,
           profit: 0,
@@ -3286,6 +3288,8 @@ export async function getComprehensiveReport(filters = {}, actor) {
       const agg = g.rowsMap.get(itemKey);
       const qtyToAdd = byUnit ? Number(r.quantity || 0) : Number(r.baseQuantity || r.quantity || 0);
       agg.quantity = round3(agg.quantity + qtyToAdd);
+      agg.returnedQuantity = round3(agg.returnedQuantity + Number(r.returnedQuantity || 0));
+      agg.netQuantity = round3(agg.netQuantity + Number(r.netQuantity ?? r.quantity ?? 0));
       agg.valueOrPaid = round2(agg.valueOrPaid + Number(r.valueOrPaid || 0));
       agg.costValue = round2(agg.costValue + Number(r.costValue || 0));
       agg.profit = round2(agg.profit + Number(r.profit || 0));
