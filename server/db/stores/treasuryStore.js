@@ -3350,7 +3350,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
   const amount = posAmount(input.amount, 'مبلغ التحصيل');
   const customerId = cleanStr(input.customerId, 64);
   if (!customerId) throw new AppError(400, 'يجب اختيار العميل', 'VALIDATION_ERROR');
-  const invoiceId = cleanStr(input.invoiceId, 64) || null;
+  const invoiceId = null; // Standalone customer collections are never allocated to an invoice.
   const entryDate = cleanStr(input.collectionDate || input.entryDate || todayIso(), 16);
   const clientUuid = cleanStr(input.clientUuid, 128) || null;
   const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
@@ -3405,50 +3405,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       const customer = custRes.rows[0];
       if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
 
-      let invoiceNumber = '';
-      let linkedRepTransferId = null;
-      let linkedRepTransferNumber = '';
-      if (invoiceId) {
-        const invRes = await client.query(`SELECT id, invoice_number, customer_id, representative_id, type, status, paid_amount, remaining_amount, grand_total, linked_rep_transfer_id, linked_rep_transfer_number FROM invoices WHERE id = $1 FOR UPDATE`, [invoiceId]);
-        const inv = invRes.rows[0];
-        if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
-        if (String(inv.customer_id || '') !== String(customer.id)) {
-          throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
-        }
-        const invoiceRemaining = round2(Number(inv.remaining_amount ?? Math.max(0, Number(inv.grand_total || 0) - Number(inv.paid_amount || 0))));
-        if (amount > invoiceRemaining + 0.0001) {
-          throw new AppError(400, 'مبلغ التحصيل أكبر من الرصيد المتبقي بالفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
-        }
-        if (
-          actor?.role === 'representative' &&
-          inv.representative_id &&
-          String(inv.representative_id) !== String(representativeId)
-        ) {
-          throw new AppError(403, 'لا يمكنك تسجيل تحصيل على فاتورة تخص مندوبًا آخر', 'FORBIDDEN_INVOICE_OWNER');
-        }
-        // Invoice selection is an optional reference only; it must never allocate or update invoice balances.
-        invoiceNumber = inv.invoice_number;
-        if (inv.linked_rep_transfer_id) {
-          linkedRepTransferId = inv.linked_rep_transfer_id;
-          linkedRepTransferNumber = inv.linked_rep_transfer_number || '';
-        }
-        const explicitLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
-        if (explicitLink.id) {
-          linkedRepTransferId = explicitLink.id;
-          linkedRepTransferNumber = explicitLink.requestNumber;
-        }
-        // Keep invoice paid/remaining amounts and invoice_payments untouched for independent customer receipts.
-      } else {
-        const explicitLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
-        if (explicitLink.id) {
-          linkedRepTransferId = explicitLink.id;
-          linkedRepTransferNumber = explicitLink.requestNumber;
-        }
-      }
-
-      const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
-      const sourceDocId = requestedRelatedDocId || invoiceId || null;
-      const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || '';
+      // Standalone receipt: never read, validate, link, or mutate an invoice.
+      const linkedRepTransfer = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
+      const linkedRepTransferId = linkedRepTransfer.id || null;
+      const linkedRepTransferNumber = linkedRepTransfer.requestNumber || '';
+      const sourceDocType = 'rep_custody_collection';
+      const sourceDocId = null;
+      const sourceDocNumber = '';
 
       // Reduce customer receivable debt (NOT new revenue!)
       const newCustBalance = round2(Number(customer.current_balance || 0) - amount);
@@ -3475,8 +3438,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         balanceAfter: lockedCb.currentBalance,
         status: 'posted',
         affectsPnl: false, // STRICT: collection is NOT new revenue!
-        relatedInvoiceId: invoiceId,
-        relatedInvoiceNumber: invoiceNumber,
+        relatedInvoiceId: null,
+        relatedInvoiceNumber: '',
         relatedDocType: sourceDocType,
         relatedDocId: sourceDocId,
         relatedDocNumber: sourceDocNumber,
@@ -3577,49 +3540,13 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
     const customer = db.customers.find((c) => c.id === customerId);
     if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
 
-    let invoiceNumber = '';
-    let linkedRepTransferId = null;
-    let linkedRepTransferNumber = '';
-    if (invoiceId) {
-      const inv = db.invoices.find((i) => i.id === invoiceId);
-      if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
-      if (String(inv.customerId || '') !== String(customer.id)) {
-        throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
-      }
-      const invoiceRemaining = round2(Number(inv.remainingAmount ?? Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0))));
-      if (amount > invoiceRemaining + 0.0001) {
-        throw new AppError(400, 'مبلغ التحصيل أكبر من الرصيد المتبقي بالفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
-      }
-      if (
-        actor?.role === 'representative' &&
-        inv.representativeId &&
-        String(inv.representativeId) !== String(representativeId)
-      ) {
-        throw new AppError(403, 'لا يمكنك تسجيل تحصيل على فاتورة تخص مندوبًا آخر', 'FORBIDDEN_INVOICE_OWNER');
-      }
-      // Optional document reference only; customer receipts are not capped or allocated to invoice balance.
-      invoiceNumber = inv.invoiceNumber;
-      if (inv.linkedRepTransferId) {
-        linkedRepTransferId = inv.linkedRepTransferId;
-        linkedRepTransferNumber = inv.linkedRepTransferNumber || '';
-      }
-      const explicitLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
-      if (explicitLink.id) {
-        linkedRepTransferId = explicitLink.id;
-        linkedRepTransferNumber = explicitLink.requestNumber;
-      }
-      // Optional invoice reference only. Keep the invoice and its payment history unchanged.
-    } else {
-      const explicitLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
-      if (explicitLink.id) {
-        linkedRepTransferId = explicitLink.id;
-        linkedRepTransferNumber = explicitLink.requestNumber;
-      }
-    }
-
-    const sourceDocType = requestedRelatedDocType || (invoiceId ? 'sales' : 'rep_custody_collection');
-    const sourceDocId = requestedRelatedDocId || invoiceId || null;
-    const sourceDocNumber = requestedRelatedDocNumber || invoiceNumber || '';
+    // Standalone receipt: never read, validate, link, or mutate an invoice.
+    const linkedRepTransfer = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
+    const linkedRepTransferId = linkedRepTransfer.id || null;
+    const linkedRepTransferNumber = linkedRepTransfer.requestNumber || '';
+    const sourceDocType = 'rep_custody_collection';
+    const sourceDocId = null;
+    const sourceDocNumber = '';
 
     customer.currentBalance = round2(Number(customer.currentBalance || 0) - amount);
     repCb.currentBalance = round2(Number(repCb.currentBalance || 0) + amount);
@@ -3638,8 +3565,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       balanceAfter: repCb.currentBalance,
       status: 'posted',
       affectsPnl: false,
-      relatedInvoiceId: invoiceId,
-      relatedInvoiceNumber: invoiceNumber,
+      relatedInvoiceId: null,
+      relatedInvoiceNumber: '',
       relatedDocType: sourceDocType,
       relatedDocId: sourceDocId,
       relatedDocNumber: sourceDocNumber,

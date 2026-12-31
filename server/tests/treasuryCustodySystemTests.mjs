@@ -315,22 +315,13 @@ async function runSuiteForMode(mode) {
   assert.equal(colRes.custodyBalanceAfter, 15000);
   assert.equal(colRes.customerBalanceAfter, 7000);
   assert.equal(await getCustBal(mode, 'cust-1'), 7000);
-  await assert.rejects(
-    () => recordCustodyCustomerCollection(
-      { representativeId: 'rep-1', customerId: 'cust-2', invoiceId: 'inv-1', amount: 100 },
-      REP_USER
-    ),
-    (e) => e.code === 'INVOICE_CUSTOMER_MISMATCH'
+  const independentReceipt = await recordCustodyCustomerCollection(
+    { representativeId: 'rep-1', customerId: 'cust-2', invoiceId: 'inv-1', amount: 100, clientUuid: 'uuid-col-independent-2' },
+    REP_USER
   );
-  await assert.rejects(
-    () => recordCustodyCustomerCollection(
-      { representativeId: 'rep-1', customerId: 'cust-1', invoiceId: 'inv-1', amount: 7001 },
-      REP_USER
-    ),
-    (e) => e.code === 'COLLECTION_EXCEEDS_INVOICE_BALANCE'
-  );
-  assert.equal(await getCustBal(mode, 'cust-1'), 7000, 'Rejected cross-customer/over-balance collection must not mutate debt');
-  console.log('  [PASS] 4. Customer collection updates debt; invoice ownership and remaining balance are enforced');
+  assert.equal(independentReceipt.customerBalanceAfter, 4900, 'Standalone receipt applies to the selected customer overall balance, not the referenced invoice');
+  assert.equal(await getCustBal(mode, 'cust-1'), 7000, 'Standalone collection must not change the other customer balance');
+  console.log('  [PASS] 4. Customer collections are independent of invoice ownership and invoice remaining balance');
 
   // TEST 8: Duplicate collection / handover with same idempotency key does NOT double-post
   await recordCustodyCustomerCollection(
@@ -383,12 +374,12 @@ async function runSuiteForMode(mode) {
   // TEST 7: Final remaining custody = 6,000 EGP (10,000 + 5,000 - 1,000 - 8,000)
   const finalStmt = await getRepFinancialCustodyStatement(ADMIN, { representativeId: 'rep-1' });
   assert.equal(finalStmt.summary.handoversIn, 10000);
-  assert.equal(finalStmt.summary.collectionsIn, 5000);
+  assert.equal(finalStmt.summary.collectionsIn, 5100);
   assert.equal(finalStmt.summary.expensesOut, 1000);
   assert.equal(finalStmt.summary.depositsOut, 8000);
-  assert.equal(finalStmt.summary.closingBalance, 6000);
-  assert.equal(finalStmt.currentCashboxBalance, 6000);
-  console.log('  [PASS] 7. Final remaining rep custody equals EXACTLY 6,000 EGP');
+  assert.equal(finalStmt.summary.closingBalance, 6100);
+  assert.equal(finalStmt.currentCashboxBalance, 6100);
+  console.log('  [PASS] 7. Final remaining rep custody equals EXACTLY 6,100 EGP');
 
   // TEST 10: Cancel completed transfer posts documented reversal journal entries
   const trfRev = await cancelTreasuryTransfer(trf1.id, ADMIN, 'خطأ في رقم الخزينة');

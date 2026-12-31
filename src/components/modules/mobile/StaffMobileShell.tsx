@@ -748,13 +748,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
           onClick: () => onNavigate('installments'),
         },
         {
-          key: 'reps',
-          label: t('المندوبون', 'Reps'),
-          icon: RepsFleetIcon,
-          allowed: checkPerm('canManageReps'),
-          onClick: () => onNavigate('reps'),
-        },
-        {
           key: 'refresh-sync',
           label: t('إرسال واستلام', 'Send & Receive'),
           icon: RefreshCloudIcon,

@@ -847,7 +847,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
       for (const r of sec.rows) {
         const baseValues: Record<SortColumnKey, string | number> = {
           operationLabel: t(r.operationLabel),
-          productName: t(r.productName || (r.productId ? r.operationLabel : '') || ''),
+          productName: t(r.productName || ''),
           groupName: t(r.groupName || r.categoryName || ''),
           partyName: r.partyName || '',
           movementType: formatReportMovementType(r.docType, t),

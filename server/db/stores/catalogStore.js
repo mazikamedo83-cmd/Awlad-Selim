@@ -4649,7 +4649,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     }));
 
     const txRes = await pool.query(
-      `SELECT * FROM financial_transactions WHERE related_entity_id = $1 AND type = 'customer_payment' ORDER BY date ASC, created_at ASC`,
+      `SELECT * FROM financial_transactions WHERE related_entity_id = $1 AND (type = 'customer_payment' OR (type = 'receipt' AND (related_doc_type = 'rep_custody_collection' OR category = 'تحصيل عميل بعهدة مندوب'))) ORDER BY date ASC, created_at ASC`,
       [customerId]
     );
     paymentTxs = txRes.rows.map((r) => ({
@@ -4657,6 +4657,9 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       transactionNumber: r.transaction_number,
       date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : String(r.date || '').split('T')[0],
       amount: Number(r.amount || 0),
+      paymentMethod: r.payment_method || 'cash',
+      receiptNumber: r.transaction_number || '',
+      transactionType: r.type || '',
       relatedDocType: r.related_doc_type,
       relatedDocId: r.related_doc_id,
       description: r.description || '',
@@ -4707,7 +4710,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       .filter((r) => r.partyId === customerId && r.type === 'sales_return')
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     paymentTxs = (db.financialTransactions || [])
-      .filter((tx) => (tx.relatedEntityId === customerId || tx.partyId === customerId) && tx.type === 'customer_payment')
+      .filter((tx) => (tx.relatedEntityId === customerId || tx.partyId === customerId) && (tx.type === 'customer_payment' || (tx.type === 'receipt' && (tx.referenceType === 'rep_custody_collection' || tx.relatedDocType === 'rep_custody_collection' || tx.category === 'تحصيل عميل بعهدة مندوب'))))
       .sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')));
     orders = (db.customerItemOrders || [])
       .filter((o) => o.customerId === customerId)
@@ -4780,6 +4783,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
           (tx.relatedDocType === 'order_advance' &&
             tx.relatedDocId &&
             (scopedOrderIds.has(tx.relatedDocId) || tx.createdByUserId === actor.id)) ||
+          (tx.relatedDocType === 'rep_custody_collection' && tx.createdByUserId === actor.id) ||
           (!tx.relatedDocId && tx.createdByUserId === actor.id)
       )
     : paymentTxs;
@@ -4859,8 +4863,11 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       sortKey: `${tx.date || ''}-${tx.createdAt || tx.id}`,
       docNumber: tx.transactionNumber || tx.id,
       type: isOrderAdv ? 'order_advance' : 'customer_payment',
-      label: isOrderAdv ? 'دفعة مقدمة على طلب (غير مفوترة بعد)' : 'سند تحصيل / دفعة حساب',
-      description: tx.description || 'سداد نقدي من العميل',
+      label: isOrderAdv ? 'دفعة مقدمة على طلب (غير مفوترة بعد)' : (tx.receiptNumber || tx.transactionNumber ? `إيصال تحصيل ${tx.receiptNumber || tx.transactionNumber}` : 'سند تحصيل / دفعة حساب'),
+      paymentMethod: tx.paymentMethod || 'cash',
+      receiptNumber: tx.receiptNumber || tx.transactionNumber || tx.id,
+      createdAt: tx.createdAt || '',
+      description: `${tx.description || 'سداد من العميل'} · ${tx.paymentMethod === 'bank' ? 'تحويل بنكي' : tx.paymentMethod === 'cheque' ? 'شيك' : 'نقدي'}`,
       debit: 0,
       credit: round2(tx.amount || 0),
       paidAmount: round2(tx.amount || 0),
