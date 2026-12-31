@@ -104,6 +104,7 @@ const REPORT_TYPE_EN_LABELS: Record<ComprehensiveReportTypeKey, string> = {
 type SortColumnKey =
   | 'operationLabel'
   | 'partyName'
+  | 'movementType'
   | 'representativeName'
   | 'warehouseName'
   | 'userName'
@@ -129,6 +130,7 @@ type SortColumnKey =
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
   { key: 'operationLabel', label: 'الصنف / المستند', labelEn: 'Item / Document', align: 'right' },
   { key: 'partyName', label: 'العميل / المورد', labelEn: 'Customer / Supplier', align: 'right' },
+  { key: 'movementType', label: 'نوع الحركة', labelEn: 'Movement Type', align: 'right' },
   { key: 'representativeName', label: 'المندوب', labelEn: 'Representative', align: 'right' },
   { key: 'warehouseName', label: 'المخزن', labelEn: 'Warehouse', align: 'right' },
   { key: 'userName', label: 'اسم المستخدم', labelEn: 'Username', align: 'right' },
@@ -172,6 +174,24 @@ const fmtMoney = (v: number | null | undefined) => {
   const n = Number(v);
   return Number.isInteger(n) ? formatLocaleNumber(n) : formatLocaleNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
+
+function formatReportMovementType(docType: string, t: (ar: string, en?: string) => string): string {
+  const labels: Record<string, [string, string]> = {
+    sales_invoice: ['فاتورة بيع', 'Sales Invoice'],
+    purchase_invoice: ['فاتورة شراء', 'Purchase Invoice'],
+    sales_return: ['مرتجع بيع', 'Sales Return'],
+    purchase_return: ['مرتجع شراء', 'Purchase Return'],
+    sales_return_invoice: ['مستند مرتجع بيع', 'Sales Return Document'],
+    purchase_return_invoice: ['مستند مرتجع شراء', 'Purchase Return Document'],
+    damaged_voucher: ['بضاعة تالفة', 'Damaged Stock'],
+    cash_payment: ['سند قبض / تحصيل', 'Cash Receipt / Collection'],
+    cash_withdrawal: ['سند صرف', 'Cash Withdrawal'],
+    expense: ['مصروف', 'Expense'],
+    income: ['إيراد', 'Income'],
+  };
+  const label = labels[String(docType || '').toLowerCase()];
+  return label ? t(label[0], label[1]) : (docType || '-');
+}
 
 const fmtNum = (v: number | null | undefined) => {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '0';
@@ -798,6 +818,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         const baseRow: Array<string | number> = [
           t(r.operationLabel),
           t(r.partyName || ''),
+          formatReportMovementType(r.docType, t),
           r.quantity,
           t(r.unit),
           r.priceOrTotal,
@@ -1860,7 +1881,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
                                 {r.partyName || '-'}
                               </td>
-                              {/* 3. الكمية */}
+                              {/* 3. نوع الحركة */}
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
+                                {formatReportMovementType(r.docType, t)}
+                              </td>
+                              {/* 4. الكمية */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] text-center font-mono font-bold whitespace-nowrap">
                                 {fmtNum(r.quantity)}
                               </td>
