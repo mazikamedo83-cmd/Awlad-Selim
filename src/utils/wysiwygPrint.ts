@@ -303,12 +303,11 @@ function buildPageSizeCss(
       : isThermal
       ? `${Math.round(fontScale * 100)}%`
       : 'inherit';
-  const pageSize =
-    format === 'thermal80'
-      ? `${paperMm}mm auto`
-      : format === 'thermal58'
-      ? `${paperMm}mm auto`
-      : 'A4';
+  // The native print bridge supplies the exact roll media dimensions (including
+  // the measured dynamic receipt height). "80mm auto" is not a valid CSS page
+  // size descriptor and is silently ignored by Chromium, which can fall back
+  // to A4 and cause the thermal driver to scale/crop the receipt.
+  const pageSize = isThermal ? 'auto' : 'A4';
   // Thermal media uses a zero-margin physical page and starts the fixed-width
   // printable sheet at the driver's print origin. On common 80mm thermal drivers,
   // the 72mm head width is left-origin aligned; centering it in the 80mm media adds
