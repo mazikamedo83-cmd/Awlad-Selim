@@ -1758,11 +1758,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
           class1: normalizeClassification1(prod),
           class2: normalizeClassification2(prod),
           operationLabel: r.product_name || prod?.name || '',
+          // A return row's quantity already represents the returned movement.
+          // Returned/net quantity columns belong to the original invoice item row only.
           quantity: qty,
-          returnedQuantity,
-          netQuantity,
-          returnedBaseQuantity: round3(returnedBaseQuantity),
-          netBaseQuantity: round3(Math.max(0, baseQty - returnedBaseQuantity)),
           baseQuantity: baseQty,
           unit: r.unit || prod?.baseUnit || 'قطعة',
           priceOrTotal: unitPrice,
