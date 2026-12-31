@@ -541,6 +541,25 @@ export async function captureElementAsStandaloneHtml(
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       const val = String(attr.value || '').trim();
+      if (name === 'style' && /url\s*\(/i.test(val)) {
+        const safeStyle = val.replace(
+          /url\(\s*(['"]?)(https?:\/\/[^)'"]+)\1\s*\)/gi,
+          (match, _quote: string, url: string) => {
+            try {
+              return new URL(url, window.location.href).origin === window.location.origin ? match : 'none';
+            } catch {
+              return 'none';
+            }
+          }
+        );
+        el.setAttribute(attr.name, safeStyle);
+        continue;
+      }
+      if ((el.tagName.toLowerCase() === 'image' || el.tagName.toLowerCase() === 'use') &&
+          (name === 'href' || name === 'xlink:href') && /^https?:\/\//i.test(val)) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
       if (name.startsWith('on') || name === 'srcdoc') {
         el.removeAttribute(attr.name);
         continue;
