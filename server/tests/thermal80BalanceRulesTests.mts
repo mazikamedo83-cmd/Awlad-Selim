@@ -418,7 +418,8 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(repHtml.includes('شوكولاتة'));
   assert.ok(repHtml.includes('مانجو'));
   assert.ok(repHtml.includes('white-space: nowrap !important; word-break: keep-all !important;'));
-  assert.ok(repHtml.includes('size: 80mm auto'));
+  assert.ok(repHtml.includes('size: auto'));
+  assert.ok(!repHtml.includes('80mm auto'), 'Thermal invoice HTML must not contain an invalid CSS page-size descriptor');
   assert.ok(repHtml.includes('width: 72mm'));
 
   // Legacy 5-column saved customer layout auto-migrates cleanly to 4 columns
