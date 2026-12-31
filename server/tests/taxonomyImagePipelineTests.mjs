@@ -353,8 +353,19 @@ try {
     assert.ok(ctx.includes('res?.productGroup') && ctx.includes('res?.category'), 'DataContext must immediately patch created/updated groups and categories');
   });
 
-  await test('6. Product media pipeline untouched check', () => {
+  await test('6. Product and taxonomy media reject symlinked parent directories', () => {
     const productMedia = read('server/utils/productMedia.js');
+    const taxonomyMedia = read('server/utils/taxonomyMedia.js');
+    const marketingMedia = read('server/utils/marketingMedia.js');
+    for (const [label, source] of [
+      ['product', productMedia],
+      ['taxonomy', taxonomyMedia],
+      ['marketing', marketingMedia],
+    ]) {
+      assert.ok(source.includes('assertSafeMediaDirectory'), `${label} media must validate its directory chain`);
+      assert.ok(source.includes('stat.isSymbolicLink()'), `${label} media must reject symlinked directories`);
+      assert.ok(source.includes("path.join(dataDir, 'media')"), `${label} media must validate the shared media root`);
+    }
     assert.ok(productMedia.includes('resolveProductImageInput') && productMedia.includes('findStoredProductImageFile'));
   });
 
