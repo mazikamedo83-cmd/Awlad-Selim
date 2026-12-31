@@ -219,6 +219,9 @@ await test('1a. App invoice item without snapshot name resolves its catalog name
   assert.equal(bundle.repInvoice.sections[0].items[0].productName, products.find((product) => product.id === 'p-1')?.name);
   assert.ok(buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' }).includes(products.find((product) => product.id === 'p-1')!.name));
   assert.equal(bundle.customerInvoice.rows[0].itemDetails[0].productName, products.find((product) => product.id === 'p-1')?.name);
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(customerHtml.includes(products.find((product) => product.id === 'p-1')!.name), 'customer copy HTML must render the recovered product name, not only retain it in the data model');
+  assert.ok(customerHtml.includes('2 قطعة'), 'customer copy HTML must render the line quantity and unit');
 });
 
 await test('2. Multiple items in the same department consolidate into ONE customer row', () => {
