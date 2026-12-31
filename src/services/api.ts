@@ -221,13 +221,28 @@ export async function initSecureTokenCache(): Promise<void> {
 }
 
 export async function hydrateServerUrlFromNative(): Promise<void> {
-  await hydrateNativePreferences([
+  const preferenceKeys = [
     SERVER_URL_KEY,
     CONNECTION_PROFILES_KEY,
     FALLBACK_ENDPOINTS_KEY,
     DEVICE_ID_STORAGE_KEY,
     INSTALLATION_ID_KEY,
-  ]);
+  ];
+  await hydrateNativePreferences(preferenceKeys);
+  // Electron uses its encrypted/local SQLite preference bridge rather than
+  // Capacitor Preferences. Rehydrate these values when the local shell gets a
+  // fresh ephemeral localhost origin (including cached offline startup).
+  if (isElectronDesktop()) {
+    for (const key of preferenceKeys) {
+      try {
+        if (localStorage.getItem(key)) continue;
+        const value = await getPref(key);
+        if (value) localStorage.setItem(key, value);
+      } catch {
+        // Keep startup resilient if one optional preference cannot be restored.
+      }
+    }
+  }
   await initSecureTokenCache();
   getOrCreatePersistentDeviceId();
 }
