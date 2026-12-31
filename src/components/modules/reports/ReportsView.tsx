@@ -856,8 +856,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   const handleExportExcel = async () => {
     const sourceReport =
-      exportScope === 'all' && (inlineTableSearch || reportType !== 'all')
-        ? await fetchComprehensiveReport({ reportType: 'all' })
+      exportScope === 'all'
+        ? await fetchComprehensiveReport({
+            reportType: 'all',
+            dateFrom: dateFrom || undefined,
+            dateTo: useDateTo && dateTo ? dateTo : undefined,
+            branchId: branchId || undefined,
+            warehouseId: warehouseId || undefined,
+            cashboxId: cashboxId || undefined,
+            productId: productId || undefined,
+            class1: class1 !== 'all' ? class1 : undefined,
+            class2: class2 !== 'all' ? class2 : undefined,
+            productSearch: debouncedTextFilters.productSearch.trim() || undefined,
+            barcode: debouncedTextFilters.barcode.trim() || undefined,
+            partyKey: partyKey !== 'all' ? partyKey : undefined,
+            customerId: partyKey.startsWith('customer:') ? partyKey.slice('customer:'.length) : undefined,
+            supplierId: partyKey.startsWith('supplier:') ? partyKey.slice('supplier:'.length) : undefined,
+            movementType: movementType !== 'all' ? movementType : undefined,
+            saleChannel: saleChannel !== 'all' ? saleChannel : undefined,
+            employeeId: employeeId || undefined,
+            userId: userId || undefined,
+            representativeId: representativeId || undefined,
+            invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
+            recordId: debouncedTextFilters.recordId.trim() || undefined,
+            search: debouncedTextFilters.search.trim() || undefined,
+          })
         : null;
     const secsToExport = sourceReport ? sourceReport.sections : processedSections;
     const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
@@ -916,36 +939,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         ];
         rows.push(baseRow);
       }
-      rows.push([
-        t('الإجمالي', 'Total'),
-        '',
-        '',
-        '',
-        '',
-        sec.totals.quantity,
-        '',
-        sec.totals.priceOrTotal ?? '',
-        sec.totals.valueOrPaid,
-        sec.totals.remaining ?? '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        ...(isRepRole ? [] : [sec.totals.profit]),
-        '',
-        '',
-        '',
-        '',
-        ...(isRepRole ? [] : ['']),
-        '',
-        '',
-        ...(isRepRole ? [] : [`${sec.totals.profitPercent}%`]),
-        ...(isRepRole ? [] : ['']),
-        sec.totals.discount,
-      ]);
+      const excelTotals: Partial<Record<SortColumnKey, string | number>> = {
+        operationLabel: t('الإجمالي', 'Total'),
+        quantity: sec.totals.quantity,
+        priceOrTotal: sec.totals.priceOrTotal ?? '',
+        valueOrPaid: sec.totals.valueOrPaid,
+        movementOrRemaining: sec.totals.remaining ?? '',
+        profit: sec.totals.profit,
+        profitPercent: `${sec.totals.profitPercent}%`,
+        discount: sec.totals.discount,
+        totalCost: sec.totals.costValue,
+      };
+      rows.push(visibleColumns.map((column) => excelTotals[column.key] ?? ''));
     }
 
     if (sumToExport && !isRepRole) {
@@ -967,8 +972,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
 
   const handleExportPdf = async () => {
     const sourceReport =
-      exportScope === 'all' && (inlineTableSearch || reportType !== 'all')
-        ? await fetchComprehensiveReport({ reportType: 'all' })
+      exportScope === 'all'
+        ? await fetchComprehensiveReport({
+            reportType: 'all',
+            dateFrom: dateFrom || undefined,
+            dateTo: useDateTo && dateTo ? dateTo : undefined,
+            branchId: branchId || undefined,
+            warehouseId: warehouseId || undefined,
+            cashboxId: cashboxId || undefined,
+            productId: productId || undefined,
+            class1: class1 !== 'all' ? class1 : undefined,
+            class2: class2 !== 'all' ? class2 : undefined,
+            productSearch: debouncedTextFilters.productSearch.trim() || undefined,
+            barcode: debouncedTextFilters.barcode.trim() || undefined,
+            partyKey: partyKey !== 'all' ? partyKey : undefined,
+            customerId: partyKey.startsWith('customer:') ? partyKey.slice('customer:'.length) : undefined,
+            supplierId: partyKey.startsWith('supplier:') ? partyKey.slice('supplier:'.length) : undefined,
+            movementType: movementType !== 'all' ? movementType : undefined,
+            saleChannel: saleChannel !== 'all' ? saleChannel : undefined,
+            employeeId: employeeId || undefined,
+            userId: userId || undefined,
+            representativeId: representativeId || undefined,
+            invoiceNumber: debouncedTextFilters.invoiceNumber.trim() || undefined,
+            recordId: debouncedTextFilters.recordId.trim() || undefined,
+            search: debouncedTextFilters.search.trim() || undefined,
+          })
         : null;
     const secsToExport = sourceReport ? sourceReport.sections : processedSections;
     const sumToExport = sourceReport ? sourceReport.summary : reportData?.summary;
