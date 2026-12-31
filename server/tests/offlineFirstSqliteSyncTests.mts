@@ -113,7 +113,7 @@ const compatibilityOutboxStep = buildOutboxUpsertStep({
 } as any);
 assert.equal(compatibilityOutboxStep.length, 2, 'Outbox write uses a conditional update and insert for old SQLite compatibility');
 assert.match(compatibilityOutboxStep[0].sql, /^UPDATE sync_outbox SET/i);
-assert.match(compatibilityOutboxStep[0].sql, /COALESCE\(updated_at, ''\) <= \?/i, 'Older snapshots must not overwrite newer operation state');
+assert.match(compatibilityOutboxStep[0].sql, /COALESCE\(updated_at, ''\) < \?/i, 'Older snapshots must not overwrite newer operation state');
 assert.match(compatibilityOutboxStep[1].sql, /^INSERT OR IGNORE INTO sync_outbox/i);
 assert.equal(/ON CONFLICT\s*\(/i.test(compatibilityOutboxStep[1].sql), false, 'Outbox SQL must support older Android SQLite engines');
 
