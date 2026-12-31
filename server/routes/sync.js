@@ -1872,6 +1872,8 @@ router.post(
     const result = await createAndSendDispatchBatch(req.body || {}, req.auth, {
       applySingleOperation,
       findSyncOpDeduplication,
+      claimSyncOperation,
+      markSyncOperationFailed,
       recordSyncOpLog,
       createConflictRecord,
       isConflictError,
