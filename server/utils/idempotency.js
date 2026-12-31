@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { readJsonIdempotency, writeJsonIdempotency } from '../db/jsonLedger.js';
+import { isUsingInjectedPool } from '../db/postgres.js';
 
 export function buildScopedIdemKey(endpoint, actor, rawKey) {
   const clean = String(rawKey || '').trim();
@@ -17,7 +18,9 @@ export async function findPgIdempotency(client, scopedKey) {
   if (!scopedKey) return null;
   // Serialize the entire caller transaction without persisting a placeholder.
   // This is safe for business paths that may return early without savePgIdempotency.
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [scopedKey]);
+  if (!isUsingInjectedPool()) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [scopedKey]);
+  }
   const dup = await client.query(
     'SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1',
     [scopedKey]
