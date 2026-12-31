@@ -897,3 +897,15 @@
 - Implementation commit: `04d643b221586dfed44715f0155026643b47a594`.
 - Source guard commit: `b7ddfb31d8ce4f2ab9b784885fb1571466dd70cf`.
 - لم يتم تشغيل الاختبارات أو البناء أو typecheck أو Gradle.
+
+
+## إصلاح 37 — التحقق من اكتمال تأكيدات عمليات المزامنة
+
+- في `src/services/syncEngine.ts` لم يعد العميل يثق بأي مصفوفة نتائج push دون التحقق من تطابقها مع chunk المرسل.
+- يرفض الآن الرد إذا احتوى معرف عملية غير مرسل، أو معرفًا مكررًا، أو حالة غير معروفة، أو لم يؤكد كل عملية مطلوبة مرة واحدة.
+- هذا يمنع وضع عمليات محلية على أنها `synced` اعتمادًا على رد ناقص أو مشوه. عند الرد غير المكتمل لا يعتمد العميل أيًا من تأكيدات هذا الرد؛ ويمكن إعادة المحاولة عبر مفاتيح العمليات الثابتة وآلية deduplication على الخادم.
+- أخطاء التحقق: `SYNC_RESPONSE_INVALID` و`SYNC_RESPONSE_INCOMPLETE`.
+- حارس المصدر رقم 35 في `server/tests/repairAuditRegressionTests.mts`.
+- Implementation commit: `eaed95542b556e6f1e833a57a6eaedc695a32b62`.
+- Source guard commit: `e21046f2186e637bf6a1d702b1aaf4b200be0e35`.
+- لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
