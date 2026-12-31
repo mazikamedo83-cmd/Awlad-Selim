@@ -511,7 +511,9 @@ async function runTests() {
       assert.ok(syncEngine.includes('return withAccountSyncLock(key, () => executeManualReceiveConfirmUnlocked(params));'));
       assert.ok(syncEngine.includes('async function sendDispatchBatchToServerUnlocked(params:'));
       assert.ok(syncEngine.includes('return withAccountSyncLock(key, () => sendDispatchBatchToServerUnlocked(params));'));
-      console.log('  [PASS] 9. Manual send, receive-confirm and dispatch send share the per-account sync mutex (source guard)');
+      assert.ok(!syncEngine.includes('saveSyncQueue(userId, updatedQueue).catch(() => {})'));
+      assert.ok(!syncEngine.includes('saveSyncQueue(userId, updatedOnFail).catch(() => {})'));
+      console.log('  [PASS] 9. Manual sync channels share the account mutex and do not swallow outbox persistence errors (source guard)');
     }
 
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (9 groups; execution pending)!');
