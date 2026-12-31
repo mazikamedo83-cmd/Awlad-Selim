@@ -912,7 +912,14 @@ async function runTests() {
       assert.ok(putBlock.includes('if (incomingUpdatedAt > existingUpdatedAt)'));
       console.log('  [PASS] 40. Fallback outbox writes reject equal-time or stale operation snapshots (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (40 groups; execution pending)!');
+    // 41. Every sync-engine outbox ordering path uses a stable operation-id tie-breaker.
+    {
+      const syncEngine = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'syncEngine.ts'), 'utf8');
+      const deterministicOrder = "String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId))";
+      assert.ok((syncEngine.split(deterministicOrder).length - 1) >= 5);
+      console.log('  [PASS] 41. Sync-engine FIFO ordering is deterministic when creation timestamps tie (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (41 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
