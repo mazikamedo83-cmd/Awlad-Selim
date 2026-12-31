@@ -204,6 +204,44 @@ export async function inlineHtmlImages(html: string): Promise<string> {
 }
 
 /**
+ * Final DOM-level resource isolation for SVG/Canvas invoice rasterization.
+ * CSS and SVG can load images independently of <img>; every non-data visual
+ * resource is removed before the document is serialized into foreignObject.
+ */
+function isolateRasterDocument(doc: Document): void {
+  const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+  doc.querySelectorAll('link[rel~="stylesheet"], iframe, object, embed, video, audio, source').forEach((node) => node.remove());
+  doc.querySelectorAll('img').forEach((node) => {
+    const img = node as HTMLImageElement;
+    img.removeAttribute('srcset');
+    img.removeAttribute('sizes');
+    const src = img.getAttribute('src') || '';
+    if (!src.startsWith('data:image/')) img.setAttribute('src', transparentPixel);
+  });
+  doc.querySelectorAll('*').forEach((node) => {
+    const el = node as HTMLElement;
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const value = attr.value || '';
+      if (name === 'style') {
+        el.setAttribute('style', value
+          .replace(/url\s*\([^)]*\)/gi, 'none')
+          .replace(/@import\s+[^;]+;?/gi, ''));
+      } else if (['src', 'poster'].includes(name) && value && !value.startsWith('data:image/')) {
+        el.removeAttribute(attr.name);
+      } else if (['href', 'xlink:href'].includes(name) && value && !value.startsWith('#') && !value.startsWith('data:image/')) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  });
+  doc.querySelectorAll('style').forEach((style) => {
+    style.textContent = (style.textContent || '')
+      .replace(/@import\s+[^;]+;?/gi, '')
+      .replace(/url\s*\([^)]*\)/gi, 'none');
+  });
+}
+
+/**
  * Collects all active stylesheets from the current document so a cloned preview
  * element retains 100% identical Tailwind, typography, borders, colors, and RTL layout.
  * Strips rules that hide body children during main-window printing.
@@ -848,6 +886,9 @@ export async function renderStandaloneHtmlToJpeg(
     frameDoc.open();
     frameDoc.write(rasterSafeHtml);
     frameDoc.close();
+    // Do not rely on URL-string regexes alone: sanitize the parsed DOM after
+    // HTML parsing, catching reordered attributes, srcset, SVG href and CSS.
+    isolateRasterDocument(frameDoc);
     await waitForElementAssetsReady(frameDoc, { timeoutMs: 5000 });
     const body = frameDoc.body;
     const source = body.querySelector('.tejarty-wysiwyg-sheet') as HTMLElement | null;
