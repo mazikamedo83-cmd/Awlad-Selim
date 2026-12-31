@@ -486,6 +486,9 @@ async function runTests() {
       assert.ok(syncEngine.includes('const availabilitySyncJobs = new Map<string, Promise<AvailabilitySyncOutcome>>();'));
       assert.ok(syncEngine.includes('async function withAccountSyncLock<T>(userId: string, task: () => Promise<T>)'));
       assert.ok(syncEngine.includes('withAccountSyncLock(key, () => executeSyncCycle(params))'));
+      assert.ok(syncEngine.includes("res.code === 'SYNC_OPERATION_IN_PROGRESS'"));
+      assert.ok(syncEngine.includes("status: 'needs_review',\n              lastError: res.error"));
+      assert.ok(syncEngine.includes('nextRetryAt: undefined,\n              updatedAt: updateTimestamp,\n            };\n          } else {'));
       assert.ok(syncEngine.includes('withAccountSyncLock(key, () => executeAvailabilitySyncFlush(params))'));
       assert.ok(syncEngine.includes('const technicalSyncJobs = new Map<string, Promise<TechnicalOutboxSyncOutcome>>();'));
       assert.ok(syncEngine.includes('withAccountSyncLock(key, () => executeTechnicalOutboxSync(params))'));
