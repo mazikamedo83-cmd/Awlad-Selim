@@ -129,7 +129,14 @@ type SortColumnKey =
   | 'notes'
   | 'profitPercent'
   | 'profitMarginPercent'
-  | 'discount';
+  | 'discount'
+  | 'unitCost'
+  | 'totalCost'
+  | 'paidAmount'
+  | 'remainingAmount'
+  | 'paymentStatus'
+  | 'invoiceStatus'
+  | 'discountPercent';
 
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
   { key: 'operationLabel', label: 'المستند', labelEn: 'Document', align: 'right' },
@@ -160,6 +167,13 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'profitPercent', label: 'نسبة الربح من التكلفة', labelEn: 'Profit on Cost %', align: 'center' },
   { key: 'profitMarginPercent', label: 'هامش الربح', labelEn: 'Profit Margin %', align: 'center' },
   { key: 'discount', label: 'الخصم', labelEn: 'Discount', align: 'center' },
+  { key: 'unitCost', label: 'تكلفة الوحدة', labelEn: 'Unit Cost', align: 'center' },
+  { key: 'totalCost', label: 'إجمالي التكلفة', labelEn: 'Total Cost', align: 'center' },
+  { key: 'paidAmount', label: 'المدفوع', labelEn: 'Paid', align: 'center' },
+  { key: 'remainingAmount', label: 'المتبقي', labelEn: 'Remaining', align: 'center' },
+  { key: 'paymentStatus', label: 'حالة السداد', labelEn: 'Payment Status', align: 'center' },
+  { key: 'invoiceStatus', label: 'حالة المستند', labelEn: 'Document Status', align: 'center' },
+  { key: 'discountPercent', label: 'نسبة الخصم', labelEn: 'Discount %', align: 'center' },
 ];
 
 function formatEntryDateSlash(rawCreatedAt?: string, fallbackBusinessDate?: string): string {
@@ -870,6 +884,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           ...(isRepRole ? [] : [`${r.profitPercent}%`]),
           ...(isRepRole ? [] : [getReportProfitMarginPercent(r) === null ? '' : `${getReportProfitMarginPercent(r)}%`]),
           r.discount,
+          r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '',
+          r.costValue ?? '', r.paidAmount ?? '', r.remainingAmount ?? '', r.paymentStatus || '', r.invoiceStatus || '',
+          Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
         ];
         rows.push(baseRow);
       }
@@ -966,6 +983,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           profitPercent: `${r.profitPercent}%`,
           profitMarginPercent: getReportProfitMarginPercent(r) === null ? '-' : `${getReportProfitMarginPercent(r)}%`,
           discount: fmtMoney(r.discount),
+          unitCost: r.baseQuantity || r.quantity ? fmtMoney(Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0))) : '',
+          totalCost: r.costValue === undefined ? '' : fmtMoney(r.costValue),
+          paidAmount: r.paidAmount === undefined ? '' : fmtMoney(r.paidAmount),
+          remainingAmount: r.remainingAmount === undefined ? '' : fmtMoney(r.remainingAmount),
+          paymentStatus: r.paymentStatus || '', invoiceStatus: r.invoiceStatus || '',
+          discountPercent: Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '',
         };
         rows.push(visibleColumns.map((col) => values[col.key] ?? ''));
       }
@@ -998,6 +1021,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         profitPercent: `${sec.totals.profitPercent}%`,
         profitMarginPercent: '',
         discount: fmtMoney(sec.totals.discount),
+        unitCost: '', totalCost: fmtMoney(sec.totals.costValue), paidAmount: '', remainingAmount: '', paymentStatus: '', invoiceStatus: '', discountPercent: '',
       };
       rows.push(visibleColumns.map((col) => totalValues[col.key] ?? ''));
     }
@@ -2060,6 +2084,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap text-amber-800">
                                 {r.discount ? fmtMoney(r.discount) : '0'}
                               </td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.baseQuantity || r.quantity ? fmtMoney(Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0))) : '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.costValue === undefined ? '-' : fmtMoney(r.costValue)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.paidAmount === undefined ? '-' : fmtMoney(r.paidAmount)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.remainingAmount === undefined ? '-' : fmtMoney(r.remainingAmount)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{r.paymentStatus || '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{r.invoiceStatus || '-'}</td>
+                              <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap">{Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '-'}</td>
                             </tr>
                           );
                         })
