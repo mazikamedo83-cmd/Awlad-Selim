@@ -1707,7 +1707,10 @@ router.post(
       throw new AppError(400, 'تنسيق عمليات المزامنة غير صالح', 'INVALID_SYNC_OPERATIONS');
     }
     const serverChannel = resolveTechnicalSyncChannel(req);
-    const operations = Array.isArray(req.body?.operations) ? req.body.operations.slice(0, 200) : [];
+    const operations = Array.isArray(req.body?.operations) ? req.body.operations : [];
+    if (operations.length > 200) {
+      throw new AppError(400, 'طلب المزامنة يتجاوز الحد الأقصى البالغ 200 عملية؛ لم يتم تنفيذ أي عملية. قسّم الطلب إلى دفعات كاملة منفصلة', 'SYNC_BATCH_TOO_LARGE');
+    }
     const user = req.auth.user;
     const results = [];
     const localIdMap = new Map();
@@ -2243,7 +2246,10 @@ router.post(
     if (req.body?.operations !== undefined && !Array.isArray(req.body.operations)) {
       throw new AppError(400, 'تنسيق عمليات الإرسال غير صالح', 'INVALID_SYNC_OPERATIONS');
     }
-    const operations = Array.isArray(req.body?.operations) ? req.body.operations.slice(0, 200) : [];
+    const operations = Array.isArray(req.body?.operations) ? req.body.operations : [];
+    if (operations.length > 200) {
+      throw new AppError(400, 'طلب المزامنة يتجاوز الحد الأقصى البالغ 200 عملية؛ لم يتم تنفيذ أي عملية. قسّم الطلب إلى دفعات كاملة منفصلة', 'SYNC_BATCH_TOO_LARGE');
+    }
     const user = req.auth.user;
     if (user.role === 'customer') {
       throw new AppError(403, 'شاشة الإرسال والاستلام مخصصة للمناديب والإدارة والموظفين فقط', 'FORBIDDEN_STAFF_ONLY');
