@@ -980,7 +980,16 @@ async function runTests() {
       assert.ok(reviewBlock.includes("WHERE status = 'processing'"));
       console.log('  [PASS] 46. Uncertain sync claims cannot be blindly retried and processing inspection is admin-only (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (46 groups; execution pending)!');
+    // 47. Storefront customer preview is an isolated component, not an executable iframe.
+    {
+      const storefront = fs.readFileSync(path.join(projectRoot, 'src', 'components', 'modules', 'settings', 'StorefrontManagerView.tsx'), 'utf8');
+      assert.ok(storefront.includes('Preview-only customer interactions'));
+      assert.ok(storefront.includes('const [previewCart, setPreviewCart] = useState<CustomerCartItem[]>([])'));
+      assert.ok(storefront.includes('const [previewFavorites, setPreviewFavorites] = useState<string[]>([])'));
+      assert.ok(!/<iframe\\b/i.test(storefront));
+      console.log('  [PASS] 47. Storefront preview remains isolated from executable iframe content and real customer sessions (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (47 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
