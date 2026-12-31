@@ -719,7 +719,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
         <p className="text-[11px] text-slate-500 dark:text-[#97AECE]">
           {t(
             'تُستخرج الفاتورتان من عملية بيع واحدة فقط دون إنشاء أي حركة مخزون أو قيد محاسبي أو مديونية مكررة. تعرض فاتورة العميل إجمالي كل مجموعة مع أسماء الأصناف وكمياتها ووحداتها، دون أسعار بيع فردية أو سجل الأسعار.',
-            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy displays (Group | Total Qty | Unit | Total Value) only — without item names, flavors, unit prices, or price history.'
+            'Both copies are generated from ONE single sales invoice with zero duplicate stock movement, revenue, profit, or customer balance. The customer copy shows group totals plus each item name, quantity, and unit, without individual selling prices or price history.'
           )}
         </p>
 
