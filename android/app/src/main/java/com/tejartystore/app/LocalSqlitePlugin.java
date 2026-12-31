@@ -301,10 +301,13 @@ public class LocalSqlitePlugin extends Plugin {
                 return;
             }
         }
-        SQLiteDatabase db = getHelper().getWritableDatabase();
+        SQLiteDatabase db = null;
         JSArray results = new JSArray();
-        db.beginTransactionNonExclusive();
+        boolean transactionStarted = false;
         try {
+            db = getHelper().getWritableDatabase();
+            db.beginTransactionNonExclusive();
+            transactionStarted = true;
             for (int i = 0; i < steps.length(); i++) {
                 JSONObject step = steps.optJSONObject(i);
                 String kind = step.optString("kind", "execute");
@@ -335,7 +338,9 @@ public class LocalSqlitePlugin extends Plugin {
         } catch (Exception e) {
             call.reject("SQLite transaction failed: " + e.getMessage(), e);
         } finally {
-            db.endTransaction();
+            if (transactionStarted && db != null) {
+                db.endTransaction();
+            }
         }
     }
 
