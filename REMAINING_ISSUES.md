@@ -955,3 +955,15 @@
 - Implementation commit: `5276fb92b243e7927d89912d6f9d126b3809c253`.
 - Source guard commit: `ca27fbdeb13390d783a3ebf2807d0f76c69de9aa`.
 - لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
+
+
+## إصلاح 42 — منع رجوع حالة العملية للخلف في KV outbox
+
+- أثناء دمج لقطات الطابور، كان timestamp المتساوي يسمح للّقطة الواردة باستبدال الحالة الحالية، رغم عدم وجود دليل أنها أحدث.
+- أصبح `saveSyncQueue` لا يستبدل حالة موجودة إلا إذا كان `updatedAt` الوارد أحدث فعليًا.
+- طُبق نفس الشرط في `putSyncOperation` لمسار KV؛ فلا تستطيع كتابة قديمة أو متساوية الوقت إرجاع عملية من synced/needs_review إلى حالة أقدم.
+- الإضافة الأولى للعملية تظل كما هي، وتحديثات الحالات ذات timestamp أحدث تستمر.
+- حارس المصدر رقم 40 في `server/tests/repairAuditRegressionTests.mts`.
+- Implementation commit: `254d2a7fc174218a44a33a349c42f573d60e3448`.
+- Source guard commit: `11e932838ea0872c8319775d7da835ef6b8bb203`.
+- لم يتم تشغيل اختبارات أو بناء أو typecheck أو Gradle.
