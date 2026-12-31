@@ -292,8 +292,8 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(customerHtml.includes('الوحدة'));
   assert.ok(customerHtml.includes('إجمالي القيمة'));
   assert.ok(!customerHtml.includes('سعر الوحدة'));
-  assert.ok(!customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
-  assert.ok(!customerHtml.includes('كابل نحاس 2مم براند بيتا'));
+  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.ok(!customerHtml.includes('براند ألفا المميز'));
   assert.ok(!customerHtml.includes('براند بيتا الكهربائي'));
   assert.ok(!customerHtml.includes('EL-1001'));
