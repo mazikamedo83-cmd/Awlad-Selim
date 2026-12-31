@@ -434,7 +434,8 @@ async function runTests() {
       assert.ok(syncRoute.includes("outcome: 'unknown'"));
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
-      assert.ok(syncRoute.includes("if (updated.rowCount !== 1)"));
+      assert.ok(syncRoute.includes("const updatedCount = Array.isArray(updated.rows) ? updated.rows.length : Number(updated.rowCount || 0)"));
+      assert.ok(syncRoute.includes("if (updatedCount !== 1)"));
       assert.equal((syncRoute.match(/if \(operations\.length > 200\)/g) || []).length, 2);
       assert.equal((syncRoute.match(/'SYNC_BATCH_TOO_LARGE'/g) || []).length, 2);
       assert.ok(!syncRoute.includes('req.body.operations.slice(0, 200)'));
