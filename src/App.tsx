@@ -835,15 +835,6 @@ const MainAppContent: React.FC = () => {
 
       {isWindowsDesktop && isAuthenticated && currentUser && (
         <>
-          <button
-            type="button"
-            onClick={() => setIsMobilePreviewOpen((open) => !open)}
-            className="fixed bottom-5 right-5 z-[90] h-11 px-4 rounded-full bg-[var(--tejarty-royal-700)] text-white shadow-xl flex items-center gap-2 text-xs font-black hover:brightness-110"
-            aria-label={isMobilePreviewOpen ? t('إغلاق معاينة الموبايل') : t('فتح معاينة الموبايل')}
-          >
-            {isMobilePreviewOpen ? <X className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
-            {isMobilePreviewOpen ? t('إغلاق المعاينة') : t('معاينة الموبايل')}
-          </button>
           {isMobilePreviewOpen && (
             <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
               <div className="w-full max-w-[460px] h-[min(880px,94vh)] flex flex-col items-center gap-2">
