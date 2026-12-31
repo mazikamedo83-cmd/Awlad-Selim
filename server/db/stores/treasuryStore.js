@@ -3415,6 +3415,10 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         if (String(inv.customer_id || '') !== String(customer.id)) {
           throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
         }
+        const invoiceRemaining = round2(Number(inv.remaining_amount ?? Math.max(0, Number(inv.grand_total || 0) - Number(inv.paid_amount || 0))));
+        if (amount > invoiceRemaining + 0.0001) {
+          throw new AppError(400, 'مبلغ التحصيل أكبر من الرصيد المتبقي بالفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
+        }
         if (
           actor?.role === 'representative' &&
           inv.representative_id &&
@@ -3581,6 +3585,10 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (!inv) throw new AppError(404, 'الفاتورة المرتبطة غير موجودة', 'NOT_FOUND');
       if (String(inv.customerId || '') !== String(customer.id)) {
         throw new AppError(403, 'الفاتورة لا تخص العميل المحدد في التحصيل', 'INVOICE_CUSTOMER_MISMATCH');
+      }
+      const invoiceRemaining = round2(Number(inv.remainingAmount ?? Math.max(0, Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0))));
+      if (amount > invoiceRemaining + 0.0001) {
+        throw new AppError(400, 'مبلغ التحصيل أكبر من الرصيد المتبقي بالفاتورة', 'COLLECTION_EXCEEDS_INVOICE_BALANCE');
       }
       if (
         actor?.role === 'representative' &&
