@@ -441,6 +441,8 @@ async function runTests() {
       assert.equal((syncRoute.match(/let businessEffectApplied = false;/g) || []).length, 2);
       assert.equal((syncRoute.match(/businessEffectApplied = true;/g) || []).length, 2);
       assert.ok(syncRoute.includes("!businessEffectApplied && !isPgConnectionError(err)"));
+      assert.equal((syncRoute.match(/code: 'SYNC_RESULT_UNCONFIRMED'/g) || []).length, 2);
+      assert.ok(syncRoute.includes("status: 'needs_review',\\n              code: 'SYNC_RESULT_UNCONFIRMED'"));
       assert.ok(syncRoute.includes("'/operations/in-progress'"));
       assert.ok(!syncRoute.includes("release-for-retry"));
       assert.ok(!syncRoute.includes("SYNC_OPERATION_TOO_RECENT"));
@@ -450,6 +452,7 @@ async function runTests() {
       assert.ok(dispatchStore.includes('let businessEffectApplied = false;'));
       assert.ok(dispatchStore.includes('businessEffectApplied = true;'));
       assert.ok(dispatchStore.includes('!businessEffectApplied && !isPgConnectionError(err)'));
+      assert.ok(dispatchStore.includes("code: 'SYNC_RESULT_UNCONFIRMED'"));
       assert.ok(dispatchStore.includes('deps.markSyncOperationFailed(user.id, op.operationId'));
       console.log('  [PASS] 6. Push, send & dispatch sync claim operation IDs before execution (source guard)');
     }
