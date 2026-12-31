@@ -846,7 +846,16 @@ async function runTests() {
       assert.ok(getBlock.includes('return idbGet<T>(STORE_KV'));
       console.log('  [PASS] 34. Electron KV read failures cannot resurrect stale IndexedDB values (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (34 groups; execution pending)!');
+    // 35. A sync push acknowledgement must match every submitted operation exactly once.
+    {
+      const syncEngine = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'syncEngine.ts'), 'utf8');
+      assert.ok(syncEngine.includes('SYNC_RESPONSE_INVALID'));
+      assert.ok(syncEngine.includes('SYNC_RESPONSE_INCOMPLETE'));
+      assert.ok(syncEngine.includes('responseIds.has(result.operationId)'));
+      assert.ok(syncEngine.includes('responseIds.size !== chunk.length'));
+      console.log('  [PASS] 35. Sync acknowledgements reject unknown, duplicate, invalid, or missing operation results (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (35 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
