@@ -159,7 +159,7 @@ export function resolveCustomerDisplayOrderMeta(rawStatus, hasInvoice = false) {
     return { customerDisplayStatus: 'invoice_approved', customerDisplayLabel: 'تم اعتماد الفاتورة' };
   }
   if (['approved', 'reviewed', 'confirmed'].includes(s)) {
-    return { customerDisplayStatus: 'reviewed', customerDisplayLabel: 'تمت المراجعة' };
+    return { customerDisplayStatus: 'reviewed', customerDisplayLabel: 'تم اعتماد طلبك' };
   }
   return { customerDisplayStatus: 'pending_review', customerDisplayLabel: 'طلبك قيد المراجعة' };
 }
@@ -1862,8 +1862,8 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
         recipientCustomerId: order.customerId,
         type: 'order_approved',
         severity: 'success',
-        title: `تم قبول طلبك (${order.requestNumber})`,
-        body: notes || 'وافقت الإدارة على طلبك وجارٍ استكمال إجراءات التجهيز والفوترة.',
+        title: `تم اعتماد طلبك (${order.requestNumber})`,
+        body: notes || 'تم اعتماد طلبك من الإدارة، وسيتم استكمال التجهيز وتحديد المندوب للتوصيل.',
         entityType: 'order',
         entityId: order.id,
         actionRoute: 'orders',
@@ -1923,8 +1923,8 @@ export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) 
       recipientCustomerId: order.customerId,
       type: 'order_approved',
       severity: 'success',
-      title: `تم قبول طلبك (${order.requestNumber})`,
-      body: notes || 'وافقت الإدارة على طلبك وجارٍ استكمال إجراءات التجهيز والفوترة.',
+      title: `تم اعتماد طلبك (${order.requestNumber})`,
+      body: notes || 'تم اعتماد طلبك من الإدارة، وسيتم استكمال التجهيز وتحديد المندوب للتوصيل.',
       entityType: 'order',
       entityId: order.id,
       actionRoute: 'orders',
