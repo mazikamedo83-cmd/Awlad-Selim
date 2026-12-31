@@ -429,6 +429,9 @@ async function runTests() {
       assert.ok(syncRoute.includes("Never evict active claims"));
       assert.ok(syncRoute.includes("if (status === 'synced' || status === 'deduplicated' || status === 'failed')"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'"));
+      assert.ok(syncRoute.includes("SET status = 'needs_review', response_json = $3"));
+      assert.ok(syncRoute.includes('requiresReview: true'));
+      assert.ok(syncRoute.includes("outcome: 'unknown'"));
       assert.ok(syncRoute.includes("code: 'SYNC_OPERATION_IN_PROGRESS'"));
       assert.ok(syncRoute.includes("WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'"));
       assert.ok(syncRoute.includes("if (updated.rowCount !== 1)"));
