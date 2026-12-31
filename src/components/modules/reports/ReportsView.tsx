@@ -742,6 +742,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             r.invoiceNumber,
             r.branchName,
             r.cashboxName,
+            formatReportPaymentMethod(r.paymentMethod),
             r.notes,
             r.actualDateTime,
           ]
