@@ -1472,7 +1472,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4500);
         try {
-          const healthRes = await fetch(`${startupPlan.remoteServerUrl.replace(/\\/+$/, '')}/api/health`, {
+          const healthRes = await fetch(`${startupPlan.remoteServerUrl.replace(/\/+$/, '')}/api/health`, {
             headers: { Accept: 'application/json' },
             signal: controller.signal,
           });
