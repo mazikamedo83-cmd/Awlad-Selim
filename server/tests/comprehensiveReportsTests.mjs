@@ -414,7 +414,7 @@ async function runComprehensiveScenario(modeLabel) {
       );
       assert.equal(returnItemReport.status, 200);
       const returnedMovement = returnItemReport.json.report.sections.flatMap((section) => section.rows || [])
-        .find((row) => row.docId === retRes.json.return.id && row.productId === p2Id);
+        .find((row) => row.docId === retRes.json.invoiceReturn.id && row.productId === p2Id);
       assert.ok(returnedMovement, 'Expected the sales return item movement row');
       assert.equal(returnedMovement.returnedQuantity, 1, 'Return item report must expose returned quantity');
       assert.equal(returnedMovement.netQuantity, 0, 'A return movement row must not show remaining net sold quantity');
