@@ -528,15 +528,8 @@ export async function bootstrapAdmin(
           const isGeneralManagerSetup = accountType === 'general_manager';
           const bootstrapLockId = isGeneralManagerSetup ? 'general-manager' : 'singleton';
           const existingUsers = await client.query(`SELECT id, role FROM users`);
-          if (!isGeneralManagerSetup && existingLock.rows?.length) { /* checked below after lock lookup */ }
-          if (!isGeneralManagerSetup && existingUsers.rows.length > 0 && !existingUsers.rows.some((row) => row.id === '')) {
-            // Existing General Manager accounts do not prevent creating the independent server administrator.
-          }
           currentStage = 'pg_check_bootstrap_lock';
           const existingLock = await client.query(`SELECT id, admin_user_id FROM system_bootstrap_lock WHERE id = $1 LIMIT 1`, [bootstrapLockId]);
-          if (!isGeneralManagerSetup && existingUsers.rows.length > 0 && !existingLock.rows.length) {
-            // An already-created General Manager is independent from server bootstrap.
-          }
           if (existingLock.rows.length > 0) {
             throw new AppError(403, 'تم إنشاء حساب المدير العام مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
           }
