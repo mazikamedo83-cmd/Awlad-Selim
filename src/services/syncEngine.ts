@@ -153,7 +153,8 @@ export interface SyncCycleOutcome {
   error?: string;
 }
 
-// A single per-account mutex protects every writer of the shared local sync queue.\nconst accountSyncLocks = new Map<string, Promise<any>>();
+// A single per-account mutex protects every writer of the shared local sync queue.
+const accountSyncLocks = new Map<string, Promise<any>>();
 
 function buildOperationId(): string {
   const rand =
