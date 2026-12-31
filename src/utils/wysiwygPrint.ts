@@ -828,6 +828,15 @@ export async function renderStandaloneHtmlToJpeg(
     throw new Error('Invoice image rendering requires a browser environment');
   }
   if (!hasPrintableContent(html)) throw new Error('Invoice document is empty');
+  // The PDF/JPEG route must sanitize the source BEFORE it enters the SVG
+  // foreignObject. Previously inlineHtmlImages() ran only in the legacy HTML
+  // dispatcher, after PDF generation, so a remote logo/product image could
+  // still taint the raster canvas on the primary thermal PDF path.
+  const inlinedHtml = await inlineHtmlImages(html);
+  const rasterSafeHtml = inlinedHtml
+    .replace(/url\\(\\s*(['"]?)(?:https?:)?\\/\\/[^)]*?\\1\\s*\\)/gi, 'none')
+    .replace(/<link\\b[^>]*rel\\s*=\\s*(['"])stylesheet\\1[^>]*>/gi, '')
+    .replace(/(<(?:image|use)\\b[^>]*(?:href|xlink:href)\\s*=\\s*)(['"])(?:https?:)?\\/\\/[^'"]*\\2/gi, '$1$2$2');
   const widthPx = Math.max(320, Math.min(1600, Math.round((Number(options.printableWidthMm) || 72) * 96 / 25.4)));
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
@@ -837,7 +846,7 @@ export async function renderStandaloneHtmlToJpeg(
     const frameDoc = frame.contentDocument;
     if (!frameDoc) throw new Error('Unable to create invoice rendering document');
     frameDoc.open();
-    frameDoc.write(html);
+    frameDoc.write(rasterSafeHtml);
     frameDoc.close();
     await waitForElementAssetsReady(frameDoc, { timeoutMs: 5000 });
     const body = frameDoc.body;
