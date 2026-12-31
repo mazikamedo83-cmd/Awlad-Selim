@@ -105,15 +105,26 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       engineName: 'android:sqlite',
       async query(sql: string, params: any[] = []) {
         const res = await androidPlugin.query({ sql, params });
-        return Array.isArray(res?.rows) ? res.rows : [];
+        if (!res?.ok) throw new Error('Android SQLite query failed');
+        if (!Array.isArray(res.rows)) throw new Error('Android SQLite query returned an invalid result');
+        return res.rows;
       },
       async queryOne(sql: string, params: any[] = []) {
         const res = await androidPlugin.queryOne({ sql, params });
-        return res?.row ?? null;
+        if (!res?.ok) throw new Error('Android SQLite queryOne failed');
+        if (!Object.prototype.hasOwnProperty.call(res, 'row')) {
+          throw new Error('Android SQLite queryOne returned an invalid result');
+        }
+        return res.row ?? null;
       },
       async execute(sql: string, params: any[] = []) {
         const res = await androidPlugin.execute({ sql, params });
-        return { changes: Number(res?.changes || 0) };
+        if (!res?.ok) throw new Error('Android SQLite execute failed');
+        const changes = Number(res.changes);
+        if (!Number.isFinite(changes) || changes < 0) {
+          throw new Error('Android SQLite execute returned an invalid change count');
+        }
+        return { changes };
       },
       async runTransaction(steps: SqliteTransactionStep[]) {
         const res = await androidPlugin.runTransaction({ steps });
@@ -125,11 +136,12 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async kvGet<T = any>(namespace: string, key: string): Promise<T | null> {
         const res = await androidPlugin.kvGet({ namespace, key });
-        if (!res?.ok || !res.valueJson) return null;
+        if (!res?.ok) throw new Error('Android SQLite kvGet failed');
+        if (res.valueJson === undefined || res.valueJson === null || res.valueJson === '') return null;
         try {
           return JSON.parse(res.valueJson) as T;
         } catch {
-          return null;
+          throw new Error('Android SQLite returned malformed stored JSON');
         }
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
@@ -144,7 +156,10 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
       },
       async readMedia(mediaKey: string): Promise<string | null> {
         const res = await androidPlugin.readMedia({ mediaKey });
-        return res?.ok && typeof res.dataUrl === 'string' && res.dataUrl ? res.dataUrl : null;
+        if (!res?.ok) throw new Error('Android SQLite media read failed');
+        if (res.dataUrl === undefined || res.dataUrl === null || res.dataUrl === '') return null;
+        if (typeof res.dataUrl !== 'string') throw new Error('Android SQLite media read returned an invalid result');
+        return res.dataUrl;
       },
       async getDiagnostics(): Promise<SqliteDiagnostics> {
         const res = await androidPlugin.getDiagnostics();
