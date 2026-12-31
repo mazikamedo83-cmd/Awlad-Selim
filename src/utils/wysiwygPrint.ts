@@ -745,6 +745,72 @@ export async function printStandaloneHtmlOnWebIframe(
 }
 
 /**
+ * Rasterizes a standalone invoice document to a JPEG data URL for Android sharing.
+ * The source document is laid out in a same-origin iframe and painted through SVG foreignObject.
+ */
+export async function renderStandaloneHtmlToJpeg(
+  html: string,
+  options: { printableWidthMm?: number; quality?: number } = {}
+): Promise<string> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Invoice image rendering requires a browser environment');
+  }
+  if (!hasPrintableContent(html)) throw new Error('Invoice document is empty');
+  const widthPx = Math.max(320, Math.min(1600, Math.round((Number(options.printableWidthMm) || 72) * 96 / 25.4)));
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + widthPx + 'px;height:1000px;border:0;visibility:hidden;';
+  document.body.appendChild(frame);
+  try {
+    const frameDoc = frame.contentDocument;
+    if (!frameDoc) throw new Error('Unable to create invoice rendering document');
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+    await waitForElementAssetsReady(frameDoc, { timeoutMs: 5000 });
+    const body = frameDoc.body;
+    const source = body.querySelector('.tejarty-wysiwyg-sheet') as HTMLElement | null;
+    const target = source || body;
+    const measuredWidth = Math.max(widthPx, Math.ceil(target.scrollWidth || target.getBoundingClientRect().width || widthPx));
+    const measuredHeight = Math.ceil(target.scrollHeight || target.getBoundingClientRect().height);
+    if (measuredHeight < 1) throw new Error('Invoice image has no visible height');
+    if (measuredHeight > 18000 || measuredWidth * measuredHeight > 18000000) {
+      throw new Error('Invoice is too long to share as one image; use print or PDF instead');
+    }
+    const styles = Array.from(frameDoc.querySelectorAll('style')).map((node) => node.textContent || '').join('\n');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="' + measuredWidth + '" height="' + measuredHeight + '" viewBox="0 0 ' + measuredWidth + ' ' + measuredHeight + '">' +
+      '<foreignObject x="0" y="0" width="100%" height="100%">' +
+      '<xhtml:div style="width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden">' +
+      '<xhtml:style>' + styles + '</xhtml:style>' + target.innerHTML +
+      '</xhtml:div></foreignObject></svg>';
+    const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    try {
+      const image = new Image();
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('Unable to rasterize invoice preview'));
+        image.src = svgUrl;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = measuredWidth;
+      canvas.height = measuredHeight;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('JPEG canvas is unavailable');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, measuredWidth, measuredHeight);
+      context.drawImage(image, 0, 0, measuredWidth, measuredHeight);
+      const dataUrl = canvas.toDataURL('image/jpeg', Math.max(0.65, Math.min(0.95, Number(options.quality) || 0.88)));
+      if (!dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Invoice JPEG encoding failed');
+      return dataUrl.slice('data:image/jpeg;base64,'.length);
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  } finally {
+    frame.remove();
+  }
+}
+
+/**
  * Unified cross-platform print dispatcher:
  * - Android Capacitor: NativePrint (Android PrintManager) with exact paper size
  * - Windows Electron: IPC awlad:print-html-document (paintWhenInitiallyHidden + printBackground)
@@ -796,13 +862,19 @@ export async function dispatchStandaloneHtmlPrint(params: {
     }
 
     try {
-      await saveAndShareDocument({
-        filename: `${params.jobName.replace(/[^a-zA-Z0-9_-]+/g, '_')}_${Date.now()}.html`,
-        content: readyHtml,
-        mimeType: 'text/html;charset=utf-8',
-        title: params.jobName,
+      const jpegBase64 = await renderStandaloneHtmlToJpeg(readyHtml, {
+        printableWidthMm: params.printableWidthMm,
       });
-      return { ok: true, confirmationLevel: 'share_sheet_opened' };
+      const shared = await saveAndShareDocument({
+        filename: params.jobName.replace(/[^a-zA-Z0-9_-]+/g, '_') + '_' + Date.now() + '.jpg',
+        content: jpegBase64,
+        mimeType: 'image/jpeg',
+        title: params.jobName,
+        isBase64: true,
+      });
+      if (!shared.ok) throw new Error(shared.error || 'تعذرت مشاركة صورة الفاتورة');
+      return { ok: true, confirmationLevel: 'share_sheet_opened', usedFallback: true };
+
     } catch (err: any) {
       return { ok: false, confirmationLevel: 'failed', error: err?.message || String(err) };
     }
