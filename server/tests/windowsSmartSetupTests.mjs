@@ -411,16 +411,9 @@ try {
   const customInstallMatch = nshSrc.match(/!macro\s+customInstall([\s\S]*?)!macroend/);
   assert.ok(customInstallMatch, 'build/installer.nsh must contain !macro customInstall ... !macroend');
   const customInstallBody = customInstallMatch[1];
-  const shellAllIdx = customInstallBody.indexOf('SetShellVarContext all');
-  const appDataContainerIdx = customInstallBody.indexOf('$APPDATA\\TEJARTY STORE');
-  assert.ok(shellAllIdx !== -1, 'customInstall must set SetShellVarContext all so $APPDATA resolves to C:\\ProgramData');
-  assert.ok(
-    appDataContainerIdx !== -1 && shellAllIdx < appDataContainerIdx,
-    'SetShellVarContext all must appear BEFORE $APPDATA\\TEJARTY STORE in customInstall'
-  );
-  for (const sub of ['config', 'secrets', 'logs', 'cache', 'backups', 'bin']) {
-    assert.ok(customInstallBody.includes(`$APPDATA\\TEJARTY STORE\\${sub}`), `customInstall must ensure $APPDATA\\TEJARTY STORE\\${sub}`);
-  }
+  assert.ok(customInstallBody.includes('SetShellVarContext all'), 'customInstall must scope shortcuts consistently for all users');
+  assert.equal(/\$APPDATA\\TEJARTY STORE/i.test(customInstallBody), false, 'Per-machine installer must not create shared APPDATA data/cache paths');
+  assert.ok(customInstallBody.includes('Electron creates its own localized per-user data/cache directories on first launch'), 'Electron must own localized per-user data directory initialization');
   assert.notEqual(pkgJson.build.nsis.warningsAsErrors, false, 'Treat warnings as errors (-WX) must remain enabled');
   // Validate every $ token in non-comment NSIS lines belongs to built-in NSIS 3.04 variables/registers
   const nshCodeOnly = nshSrc
