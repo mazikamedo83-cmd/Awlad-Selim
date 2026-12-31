@@ -393,6 +393,19 @@ async function runComprehensiveScenario(modeLabel) {
       assert.equal(invFilter.json.report.sections[0].rows[0].operationLabel, 'فاتورة بيع', 'Invoice label must identify the document, not duplicate the customer column');
       assert.equal(invFilter.json.report.sections[0].rows[0].partyName, 'سوبر ماركت النور', 'Customer identity must remain in its own report column');
 
+      const salesItemLines = await req(
+        baseUrl,
+        'GET',
+        `/api/reports/comprehensive?reportType=sales_items&dateFrom=2026-11-20&dateTo=2026-11-20&productId=${encodeURIComponent(p2Id)}`,
+        { token: adminToken }
+      );
+      assert.equal(salesItemLines.status, 200);
+      const returnedOilLine = salesItemLines.json.report.sections.flatMap((section) => section.rows || [])
+        .find((row) => row.docId === sale2Res.json.invoice.id && row.productId === p2Id);
+      assert.ok(returnedOilLine, 'Expected original sales invoice product row');
+      assert.equal(returnedOilLine.returnedQuantity, 1, 'Returned quantity must be linked to its original invoice/product');
+      assert.equal(returnedOilLine.netQuantity, 1, 'Net quantity must equal sold quantity less linked returns');
+
       const cashEmp = await req(
         baseUrl,
         'GET',
