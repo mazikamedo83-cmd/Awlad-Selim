@@ -746,7 +746,20 @@ async function runTests() {
       assert.ok(!runExecute.includes('executeUpdateDelete()'));
       console.log('  [PASS] 27. Android SQLite bridge executes INSERT/UPDATE/DELETE statements (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (27 groups; execution pending)!');
+    // 28. Android SQLite bridge must validate KV read/write and diagnostics acknowledgements.
+    {
+      const sqliteDriver = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
+      const androidAdapter = sqliteDriver.slice(sqliteDriver.indexOf('const androidPlugin = getNativeLocalSqlitePlugin()'), sqliteDriver.indexOf('return null;'));
+      assert.ok(androidAdapter.includes("if (!Object.prototype.hasOwnProperty.call(res, 'valueJson'))"));
+      assert.ok(androidAdapter.includes("if (typeof res.valueJson !== 'string')"));
+      assert.ok(androidAdapter.includes("if (!res?.ok) throw new Error('Android SQLite kvSet failed')"));
+      assert.ok(androidAdapter.includes("if (!res?.ok) throw new Error('Android SQLite kvRemove failed')"));
+      assert.ok(androidAdapter.includes("if (!res?.ok) throw new Error('Android SQLite media write failed')"));
+      assert.ok(androidAdapter.includes("if (!res?.ok) throw new Error('Android SQLite diagnostics failed')"));
+      assert.ok(androidAdapter.includes("Android SQLite diagnostics returned an invalid result"));
+      console.log('  [PASS] 28. Android SQLite validates KV/media acknowledgements and diagnostics (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (28 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
