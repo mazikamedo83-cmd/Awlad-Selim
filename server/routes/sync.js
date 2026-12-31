@@ -1092,7 +1092,7 @@ async function applySingleOperation(op, authContext, { ignoreVersionCheck = fals
     }
     return updateRepItemTransferStatus(
       payload.requestId || op.entityId,
-      { status: 'received', notes: payload.notes || '' },
+      { status: 'received', notes: payload.notes || '', receivedItems: Array.isArray(payload.receivedItems) ? payload.receivedItems : [] },
       user,
       opId
     );
