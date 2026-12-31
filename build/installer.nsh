@@ -50,7 +50,7 @@
   Delete "$SMPROGRAMS\TEJARTY STORE.lnk"
 
   ; Uninstall removes application shortcuts only. It does not execute
-  ; administrative shell commands or modify unrelated Windows configuration.
+  ; administrative shell commands. It does not modify unrelated Windows configuration.
 
   ; Shared config, secrets, offline cache, backups, and PostgreSQL data are intentionally preserved.
 !macroend
