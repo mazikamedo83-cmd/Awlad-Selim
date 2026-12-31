@@ -459,6 +459,13 @@ async function runTests() {
       assert.ok(dispatchStore.includes('businessEffectApplied = true;'));
       assert.ok(dispatchStore.includes('!businessEffectApplied && !isPgConnectionError(err)'));
       assert.ok(dispatchStore.includes("code: 'SYNC_RESULT_UNCONFIRMED'"));
+      // Retrying the same dispatch key after a batch-row persistence failure must
+      // rebuild the batch from already-synced operation claims without replaying effects.
+      assert.ok(dispatchStore.includes("succeededOps.push(op);\\n      docSummary.push(summarizeOperationOutcome(op, prevRes, true));"));
+      assert.ok(dispatchStore.includes("const storedSnapshot = succeededOps.map((o) => ({"));
+      assert.ok(dispatchStore.includes("const operationIds = succeededOps.map((o) => o.operationId);"));
+      assert.ok(dispatchStore.includes("code: 'DISPATCH_BATCH_SAVE_FAILED'"));
+      assert.ok(dispatchStore.includes("committedCount: succeededOps.length"));
       assert.ok(dispatchStore.includes('deps.markSyncOperationFailed(user.id, op.operationId'));
       assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_CYCLE'"));
       assert.ok(dispatchStore.includes("'LOCAL_ID_MAPPING_TOO_DEEP'"));
