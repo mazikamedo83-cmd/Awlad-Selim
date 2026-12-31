@@ -58,6 +58,11 @@ await test('Representative order access denies customers assigned to orphaned ro
     'utf8'
   );
   assert.ok(ordersStoreSource.includes('canRepAccessCustomerByRoute'));
+  const cancelOrderStart = ordersStoreSource.indexOf('export async function cancelOwnPendingOrder');
+  const cancelOrderEnd = ordersStoreSource.indexOf('export async function reviewCustomerOrder', cancelOrderStart);
+  const cancelOrderSource = ordersStoreSource.slice(cancelOrderStart, cancelOrderEnd);
+  assert.ok(cancelOrderSource.includes("actor.role === 'representative'"));
+  assert.ok(cancelOrderSource.includes('FORBIDDEN_REP_ORDER_CANCEL'), 'Representatives must never cancel customer orders');
   const pgRouteHelperStart = ordersStoreSource.indexOf('async function assertRepCustomerRouteAccessPgTx');
   const pgRouteHelperEnd = ordersStoreSource.indexOf('function assertRepCustomerRouteAccessJsonTx', pgRouteHelperStart);
   const pgRouteHelperSource = ordersStoreSource.slice(pgRouteHelperStart, pgRouteHelperEnd);
