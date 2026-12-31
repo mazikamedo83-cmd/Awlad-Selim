@@ -34,8 +34,8 @@
   ; Avoid creating shared $APPDATA folders from this per-machine installer.
 
   ; This cloud-client installer does not execute shell commands or modify
-  ; scheduled tasks / firewall rules. Legacy local-server cleanup is handled
-  ; separately so installation remains least-privilege and predictable.
+  ; legacy scheduled tasks / firewall rules. Existing local services are left
+  ; untouched; packaged cloud-client startup never attaches to them by default.
 
   ; Do not launch --smart-setup: the installed Windows app connects as a cloud client.
 !macroend
