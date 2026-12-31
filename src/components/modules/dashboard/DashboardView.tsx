@@ -1422,8 +1422,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Activity Chart & Cashboxes Ledger Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+      {/* Cashboxes Ledger Table */}
+      <div className="grid grid-cols-1 gap-2.5">
         {/* Cashboxes Ledger Table */}
         <UnifiedDataTable<Cashbox>
           title={t('أرصدة الخزائن والبنوك', 'Cashbox & Bank Balances')}
