@@ -359,6 +359,8 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(javaPlugin.includes('ACTIVE_PRINT_VIEWS'), 'Android must hold strong WebView ref while spooling');
   assert.ok(javaPlugin.includes('postVisualStateCallback'), 'Android must wait for visual frame commit');
   assert.ok(javaPlugin.includes('webView.layout('), 'Android must measure/lay out WebView at paper width');
+  assert.ok(javaPlugin.includes('setLoadWithOverviewMode(false)'), 'Android thermal print must not scale through overview mode');
+  assert.ok(javaPlugin.includes('setUseWideViewPort(false)'), 'Android thermal print must use the measured physical paper viewport');
   assert.ok(javaPlugin.includes('setJavaScriptEnabled(false)'));
   assert.ok(javaPlugin.includes('NO_MARGINS'));
 });
