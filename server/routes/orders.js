@@ -126,10 +126,21 @@ router.post(
   requireStaff,
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
-    const order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    // Allow a safe retry if approval succeeded but invoice creation previously failed.
+    const currentOrder = await getOrderById(req.params.id, req.auth);
+    let order = currentOrder;
+    if (currentOrder.status === 'pending' || currentOrder.status === 'under_review') {
+      order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    } else if (currentOrder.status !== 'approved') {
+      if (currentOrder.status === 'invoiced' && currentOrder.invoiceId) {
+        setOrderRealtimeTarget(res, currentOrder);
+        return res.json({ ok: true, order: currentOrder, invoiceCreated: true, alreadyInvoiced: true });
+      }
+      return res.status(409).json({ ok: false, code: 'INVALID_ORDER_TRANSITION', error: 'لا يمكن اعتماد الطلب في حالته الحالية' });
+    }
+
     // Customer-app orders become a normal sales invoice as part of approval.
-    // The invoice starts as credit/COD with zero new collection; any real
-    // advance already recorded on the order is applied by the converter.
+    // Credit/COD creates no fictitious cash receipt; recorded advances remain applied.
     const conversion = await convertOrderToInvoice(
       req.params.id,
       {
