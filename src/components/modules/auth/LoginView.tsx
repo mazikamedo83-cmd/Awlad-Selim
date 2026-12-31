@@ -529,7 +529,6 @@ export const LoginView: React.FC = () => {
       }
       setIsLoading(true);
       const res = await bootstrapAdmin({
-        accountType: 'general_manager',
         fullName: fullName.trim(),
         username: username.trim(),
         password,
