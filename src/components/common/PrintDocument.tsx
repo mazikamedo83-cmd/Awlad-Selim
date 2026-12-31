@@ -475,9 +475,12 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
   const fmtMoney = (n: number) => Math.abs(Number(n || 0)).toFixed(2);
   const balanceLabel = (n: number | undefined, period: 'previous' | 'current') => {
+    const isReceipt = /سند قبض|إيصال تحصيل|receipt/i.test(String(data.docType || ''));
     const periodLabel = period === 'previous'
       ? t('الرصيد السابق', 'Previous Balance')
-      : t('الرصيد الحالي بعد الفاتورة', 'Current Balance After Invoice');
+      : isReceipt
+        ? t('الرصيد الحالي للعميل', 'Customer Balance After Collection')
+        : t('الرصيد الحالي بعد الفاتورة', 'Current Balance After Invoice');
     const kindLabel = Number(n || 0) < -0.005
       ? t('رصيد دائن للعميل', 'Customer Credit')
       : t('مديونية على العميل', 'Customer Debt');
@@ -488,6 +491,13 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
     : Number(n || 0) > 0.005
       ? t('مدين', 'Debit')
       : t('ماعليكش حاجة', 'Nothing Due');
+  const statementTotals = (data.statementRows || []).reduce(
+    (totals, row) => ({
+      debit: totals.debit + Math.max(0, Number(row.debit || 0)),
+      credit: totals.credit + Math.max(0, Number(row.credit || 0)),
+    }),
+    { debit: 0, credit: 0 }
+  );
   const thermalFontSizePx = (base: number) => `${Math.round(base * effectiveFontMultiplier * 10) / 10}px`;
   const fin = computeInvoicePrintFinancials({
     subtotal: data.subtotal,
@@ -761,6 +771,14 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   <div className="w-72 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2" style={{ fontSize: `${globalPrintCfg.totalsFontSizePx}px` }}>
                     {isStatementDoc ? (
                       <>
+                        <div className="flex justify-between gap-2 text-slate-700">
+                          <span>{t('إجمالي المديونية', 'Total Debits')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(statementTotals.debit)} {displayCurrency}</span>
+                        </div>
+                        <div className="flex justify-between gap-2 text-emerald-700 font-semibold">
+                          <span>{t('إجمالي ما تم دفعه / تحصيله', 'Total Paid / Collected')}</span>
+                          <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(statementTotals.credit)} {displayCurrency}</span>
+                        </div>
                         {showPreviousBalance && data.previousBalance !== undefined && (
                           <div className="flex justify-between text-slate-600">
                             <span>{balanceLabel(data.previousBalance ?? fin.previousBalance, 'previous')}</span>
@@ -1052,10 +1070,20 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 {/* Complete Totals Block — Mandatory Order 1→7 & Strict >0 Visibility */}
                 <div className="pt-1 space-y-1" style={{ fontSize: thermalFontSizePx(10.5) }}>
                   {isStatementDoc ? (
-                    <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(12.5) }}>
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <span>{t('إجمالي المديونية:', 'Total Due:')}</span>
+                        <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(statementTotals.debit)} {displayCurrency}</span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-bold">
+                        <span>{t('إجمالي المدفوع / المحصل:', 'Total Paid:')}</span>
+                        <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(statementTotals.credit)} {displayCurrency}</span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-black border-t border-black pt-1" style={{ fontSize: thermalFontSizePx(12.5) }}>
                       <span>{balanceLabel(data.currentBalance ?? fin.currentBalance, 'current')}</span>
                       <span className="font-mono whitespace-nowrap shrink-0" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
-                    </div>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div className="flex justify-between gap-2">
@@ -1255,10 +1283,20 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 {designerAfterTableHtml && <div className="invoice-designer-custom-field" dangerouslySetInnerHTML={{ __html: designerAfterTableHtml }} />}
                 <div className="pt-1 font-bold space-y-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
                   {isStatementDoc ? (
-                    <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
+                    <>
+                      <div className="flex justify-between gap-1">
+                        <span>{t('عليه:', 'Due:')}</span>
+                        <span className="font-mono" dir="ltr">{fmtMoney(statementTotals.debit)}</span>
+                      </div>
+                      <div className="flex justify-between gap-1">
+                        <span>{t('دفع:', 'Paid:')}</span>
+                        <span className="font-mono" dir="ltr">{fmtMoney(statementTotals.credit)}</span>
+                      </div>
+                      <div className="flex justify-between gap-1 font-black border-t border-black pt-0.5" style={{ fontSize: thermalFontSizePx(10.5) }}>
                       <span>{balanceLabel(fin.currentBalance, 'current')}</span>
                       <span className="font-mono whitespace-nowrap" dir="ltr">{fmtMoney(data.currentBalance !== undefined ? data.currentBalance : data.grandTotal)} {displayCurrency}</span>
-                    </div>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div className="flex justify-between gap-1">

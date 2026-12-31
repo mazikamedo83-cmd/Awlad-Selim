@@ -172,6 +172,7 @@ test('Global config defaults to 80mm/72mm XP-Q805K and respects manual 58mm & A4
   assert.equal(def.paperWidthMm, 80);
   assert.equal(def.printableWidthMm, 72);
   assert.equal(def.sideMarginMm, 4);
+  assert.equal(def.printableWidthMm + def.sideMarginMm * 2, def.paperWidthMm, '80mm printer content plus margins must exactly fit paper width');
   assert.equal(def.dir, 'rtl');
 
   const m58 = resolveGlobalPrintConfig(makeSettings({ defaultPrintMode: 'thermal58' }), 'customer');

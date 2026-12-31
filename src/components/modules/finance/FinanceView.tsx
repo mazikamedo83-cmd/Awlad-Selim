@@ -1886,6 +1886,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                         previousBalance: Number(custStatementData.summary.openingBalance || 0),
                         currentBalance: Number(custStatementData.summary.currentBalance || 0),
                         grandTotal: Math.abs(Number(custStatementData.summary.currentBalance || 0)),
+                        statementRows: custStatementData.entries.map((en) => ({
+                          date: en.date,
+                          docNumber: en.docNumber,
+                          type: t(en.label),
+                          description: t(en.description),
+                          debit: Number(en.debit || 0),
+                          credit: Number(en.credit || 0),
+                          balanceAfter: Number(en.runningBalance || 0),
+                        })),
                         tableHeaders: [
                           t('م', '#'),
                           t('البيان', 'Description'),
