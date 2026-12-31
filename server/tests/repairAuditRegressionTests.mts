@@ -682,7 +682,16 @@ async function runTests() {
       assert.ok(sqliteDriver.includes("if (!Array.isArray(res.results))"));
       console.log('  [PASS] 21. Android SQLite transactions acknowledge only completed commits (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (21 groups; execution pending)!');
+    // 22. Electron SQLite transaction adapters must reject malformed success payloads.
+    {
+      const sqliteDriver = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteDriver.ts'), 'utf8');
+      const electronAdapter = sqliteDriver.slice(sqliteDriver.indexOf('async runTransaction(steps: SqliteTransactionStep[])'), sqliteDriver.indexOf('async kvGet', sqliteDriver.indexOf('async runTransaction(steps: SqliteTransactionStep[])')));
+      assert.ok(electronAdapter.includes("if (!res?.ok) throw new Error(res?.error || 'Electron SQLite transaction failed')"));
+      assert.ok(electronAdapter.includes("if (!Array.isArray(res.results))"));
+      assert.ok(!electronAdapter.includes('return Array.isArray(res.results) ? res.results : []'));
+      console.log('  [PASS] 22. Electron SQLite transactions reject malformed success payloads (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (22 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
