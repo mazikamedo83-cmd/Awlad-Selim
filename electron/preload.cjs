@@ -11,6 +11,7 @@ const desktopBridge = {
   copyText: (text) => ipcRenderer.invoke('awlad:copy-text', text),
   setLanguage: (lang) => ipcRenderer.invoke('awlad:set-language', lang),
   getPrinters: () => ipcRenderer.invoke('awlad:get-printers'),
+  printPdfDocument: (payload) => ipcRenderer.invoke('awlad:print-pdf-document', payload),
   printHtmlDocument: (payload) => ipcRenderer.invoke('awlad:print-html-document', payload),
   printRawEscPos: (payload) => ipcRenderer.invoke('awlad:print-raw-escpos', payload),
   offlineDb: {
