@@ -146,7 +146,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   const canManageSettings = currentUser?.role === 'admin' || hasPermission('canManageSettings');
   const canManageInventory = currentUser?.role === 'admin' || hasPermission('canManageInventory');
   const resolvedInitialTab: SettingsTabKey =
-    initialTab === 'account'
+    initialTab === 'server'
+      ? 'general'
+      : initialTab === 'account'
       ? 'account'
       : initialTab === 'appearance' && canManageSettings
       ? 'appearance'
@@ -1384,7 +1386,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             ? [{ key: 'shortcuts', label: t('اختصارات لوحة المفاتيح', 'Keyboard Shortcuts'), icon: Keyboard, color: 'text-[#011E58]', allowAllStaff: true }]
             : []),
           { key: 'services', label: t('الخدمات', 'Services'), icon: Wrench, color: 'text-amber-700', perm: 'canManageSettings' },
-          { key: 'server', label: t('إعدادات السيرفر والاتصال', 'Server & Connection Settings'), icon: Server, color: 'text-[#003589]', perm: 'canManageSettings' },
           { key: 'diagnostics', label: t('سجل التشخيص والأخطاء', 'Diagnostics & Error Log'), icon: Activity, color: 'text-rose-700', perm: 'canManageSettings' },
           { key: 'abu-selim', label: t('استيراد الملفات', 'File Import'), icon: FileSpreadsheet, color: 'text-amber-600', perm: 'canManageInventory' },
           { key: 'backup', label: t('النسخ الاحتياطي', 'Backup'), icon: Database, color: 'text-[#011E58]', perm: 'canManageSettings' },
