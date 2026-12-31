@@ -68,6 +68,34 @@ import {
 import { dispatchStandaloneHtmlPrint } from '../../../utils/wysiwygPrint';
 import { ThemeAppearancePanel } from './ThemeAppearancePanel';
 
+function applySharedInvoiceDesigner(
+  target: InvoiceCopyPrintSettings,
+  source: InvoiceCopyPrintSettings
+): InvoiceCopyPrintSettings {
+  return {
+    ...target,
+    marginTopMm: source.marginTopMm,
+    marginBottomMm: source.marginBottomMm,
+    marginRightMm: source.marginRightMm,
+    marginLeftMm: source.marginLeftMm,
+    fontSizePx: source.fontSizePx,
+    headerFontSizePx: source.headerFontSizePx,
+    metaFontSizePx: source.metaFontSizePx,
+    totalsFontSizePx: source.totalsFontSizePx,
+    lineHeight: source.lineHeight,
+    rowHeightPx: source.rowHeightPx,
+    columnGapPx: source.columnGapPx,
+    spacingPx: source.spacingPx,
+    tableToTotalsSpacingPx: source.tableToTotalsSpacingPx,
+    logoSizePx: source.logoSizePx,
+    textAlign: source.textAlign,
+    numberAlign: source.numberAlign,
+    wrapText: source.wrapText,
+    hiddenFields: source.hiddenFields,
+    customElements: source.customElements,
+  };
+}
+
 export type SettingsTabKey =
   | 'account'
   | 'appearance'
@@ -745,8 +773,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   }, [language, formData.currency, t]);
 
   const effectivePreviewThermal = thermalDraft || savedThermalConfig;
-  const effectivePreviewRepLayout = repLayoutDraft || savedRepLayout;
-  const effectivePreviewCustomerLayout = customerLayoutDraft || savedCustomerLayout;
+  const rawPreviewRepLayout = repLayoutDraft || savedRepLayout;
+  const rawPreviewCustomerLayout = customerLayoutDraft || savedCustomerLayout;
+  // Whichever side of the central preview is being edited becomes the one
+  // shared designer; only the two invoice table geometries remain role-specific.
+  const activeSharedDesigner = previewRole === 'rep' ? rawPreviewRepLayout : rawPreviewCustomerLayout;
+  const effectivePreviewRepLayout = applySharedInvoiceDesigner(rawPreviewRepLayout, activeSharedDesigner);
+  const effectivePreviewCustomerLayout = applySharedInvoiceDesigner(rawPreviewCustomerLayout, activeSharedDesigner);
 
   const livePreviewHtml = useMemo(() => {
     const commonOpts = {
@@ -834,9 +867,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         ...thermalDraft,
         updatedAt: nowIso,
       });
+      const sharedDesigner = previewRole === 'rep' ? repLayoutDraft : customerLayoutDraft;
       const nextDualLayouts = {
-        rep: repLayoutDraft,
-        customer: customerLayoutDraft,
+        rep: applySharedInvoiceDesigner(repLayoutDraft, sharedDesigner),
+        customer: applySharedInvoiceDesigner(customerLayoutDraft, sharedDesigner),
       };
       const mergedExtra: ExtraSettingsConfig = {
         ...(settings.extraSettings || {}),
@@ -853,8 +887,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       saveCopyPrintSettings('rep', repLayoutDraft);
       saveCopyPrintSettings('customer', customerLayoutDraft);
       setSavedThermalConfig(nextThermal);
-      setSavedRepLayout(repLayoutDraft);
-      setSavedCustomerLayout(customerLayoutDraft);
+      setSavedRepLayout(nextDualLayouts.rep);
+      setSavedCustomerLayout(nextDualLayouts.customer);
+      setRepLayoutDraft(nextDualLayouts.rep);
+      setCustomerLayoutDraft(nextDualLayouts.customer);
       isCompanyDirtyRef.current = false;
       setIsCompanyDirty(false);
       isPrintModeDirtyRef.current = false;
