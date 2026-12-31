@@ -47,7 +47,9 @@ assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:  
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
 assert.equal(src.includes('min-w-[1680px]'), false, 'Forced min-w-[1680px] must not exist');
 assert.ok(src.includes('overflow-x-auto'), 'Horizontal scroll container overflow-x-auto must exist');
+assert.ok(src.includes("label: 'الصنف'"), 'Product name must be a separate report column');
 assert.ok(src.includes("label: 'المجموعة'"), 'Product group must be a separate report column');
+assert.ok(src.includes("productName: t(r.productName"), 'Excel/PDF row mapping must include product name');
 assert.ok(src.includes("label: 'العميل / المورد'"), 'Customer/supplier identity must be a separate report column');
 assert.ok(src.includes("label: 'نوع الحركة'"), 'Movement type must be a separate report column');
 assert.ok(src.includes("label: 'المندوب'"), 'Representative must be a report column');
