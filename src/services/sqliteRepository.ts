@@ -890,12 +890,24 @@ export async function appendSendReceiveHistorySqlite(
 ): Promise<SendReceiveHistoryEntry[]> {
   const driver = getActiveSqliteDriver();
   if (!driver || !userId || !entry?.id) return [];
-  await driver.execute(
-    `INSERT INTO send_receive_history (id, user_id, entry_type, finished_at, raw_json)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET raw_json = excluded.raw_json, finished_at = excluded.finished_at`,
-    [entry.id, userId, (entry as any).direction || '', entry.finishedAt || nowIso(), JSON.stringify(entry)]
-  );
+  const params = [entry.id, userId, (entry as any).direction || '', entry.finishedAt || nowIso(), JSON.stringify(entry)];
+  // Android devices may ship SQLite older than 3.24, which does not support
+  // INSERT ... ON CONFLICT DO UPDATE. Keep this write atomic and portable.
+  await driver.runTransaction([
+    {
+      kind: 'execute',
+      sql: `UPDATE send_receive_history
+        SET user_id = ?, entry_type = ?, finished_at = ?, raw_json = ?
+        WHERE id = ?`,
+      params: [userId, (entry as any).direction || '', entry.finishedAt || nowIso(), JSON.stringify(entry), entry.id],
+    },
+    {
+      kind: 'execute',
+      sql: `INSERT OR IGNORE INTO send_receive_history (id, user_id, entry_type, finished_at, raw_json)
+        VALUES (?, ?, ?, ?, ?)`,
+      params,
+    },
+  ]);
   return listSendReceiveHistorySqlite(userId);
 }
 
