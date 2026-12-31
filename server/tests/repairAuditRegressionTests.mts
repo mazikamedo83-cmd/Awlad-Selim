@@ -502,6 +502,7 @@ async function runTests() {
       assert.ok(sqliteRepo.includes("COALESCE(updated_at, '') <= ?"));
       assert.ok(sqliteRepo.includes('INSERT OR IGNORE INTO sync_outbox'));
       assert.ok(sqliteRepo.includes('steps.push(...buildOutboxUpsertStep({ ...item, userId }));'));
+      assert.ok(sqliteRepo.includes('steps.push(...buildOutboxUpsertStep(input.operation));'));
       console.log('  [PASS] 8. SQLite outbox snapshot pruning is atomic and cannot delete active/held operations (source guard)');
     }
 
