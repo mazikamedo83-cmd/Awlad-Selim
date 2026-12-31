@@ -105,6 +105,10 @@ async function runTests() {
       }
       const snapshotPath = autoRes.snapshotPath;
       assert.ok(fs.existsSync(snapshotPath));
+      if (process.platform !== 'win32') {
+        const backupMode = fs.statSync(snapshotPath).mode & 0o777;
+        assert.equal(backupMode, 0o600, 'PostgreSQL snapshot must be owner-readable/writable only');
+      }
 
       const verified = verifyPostgreSqlBackupFile(snapshotPath);
       assert.equal(verified.ok, true);
