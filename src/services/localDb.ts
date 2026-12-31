@@ -252,14 +252,27 @@ export async function setMeta<T = any>(key: string, value: T): Promise<void> {
 
 export async function getSnapshot(userId: string): Promise<LocalDbSnapshot | null> {
   if (!userId) return null;
-  return getKV<LocalDbSnapshot>('snapshots', userId);
+  const snapshot = await getKV<LocalDbSnapshot>('snapshots', userId);
+  if (!snapshot?.data?.dbState) return snapshot;
+
+  // A previous interrupted normalization is retried from the durable snapshot.
+  const pending = await getKV<{ cachedAt?: string }>('snapshot_normalization_pending', userId);
+  if (pending) {
+    await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
+    await removeKV('snapshot_normalization_pending', userId);
+  }
+  return snapshot;
 }
 
 export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
   if (!snapshot?.userId) return;
   await setKV('snapshots', snapshot.userId, snapshot);
   if (snapshot.data?.dbState) {
+    // Persist a recovery marker before touching normalized tables. If a process
+    // stops between chunks, getSnapshot can replay the complete snapshot later.
+    await setKV('snapshot_normalization_pending', snapshot.userId, { cachedAt: snapshot.cachedAt });
     await syncSnapshotToNormalizedSqlite(snapshot.data.dbState);
+    await removeKV('snapshot_normalization_pending', snapshot.userId);
   }
 }
 
