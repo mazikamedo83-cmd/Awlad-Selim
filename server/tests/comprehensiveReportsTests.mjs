@@ -406,6 +406,21 @@ async function runComprehensiveScenario(modeLabel) {
       assert.equal(returnedOilLine.returnedQuantity, 1, 'Returned quantity must be linked to its original invoice/product');
       assert.equal(returnedOilLine.netQuantity, 1, 'Net quantity must equal sold quantity less linked returns');
 
+      const returnItemReport = await req(
+        baseUrl,
+        'GET',
+        `/api/reports/comprehensive?reportType=sales_return_items&dateFrom=2026-11-20&dateTo=2026-11-20&productId=${encodeURIComponent(p2Id)}`,
+        { token: adminToken }
+      );
+      assert.equal(returnItemReport.status, 200);
+      const returnedMovement = returnItemReport.json.report.sections.flatMap((section) => section.rows || [])
+        .find((row) => row.docId === retRes.json.return.id && row.productId === p2Id);
+      assert.ok(returnedMovement, 'Expected the sales return item movement row');
+      assert.equal(returnedMovement.returnedQuantity, 1, 'Return item report must expose returned quantity');
+      assert.equal(returnedMovement.netQuantity, 0, 'A return movement row must not show remaining net sold quantity');
+      assert.equal(returnedMovement.returnedBaseQuantity, 1, 'Return item report must expose returned base quantity');
+      assert.equal(returnedMovement.netBaseQuantity, 0, 'Return item report net base quantity must be zero');
+
       const cashEmp = await req(
         baseUrl,
         'GET',
