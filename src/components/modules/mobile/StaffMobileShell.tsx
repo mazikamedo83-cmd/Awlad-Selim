@@ -313,7 +313,6 @@ export const StaffMobileShell: React.FC<StaffMobileShellProps> = ({
             badge: data.pendingSendReceiveCount > 0 ? `${data.pendingSendReceiveCount}` : undefined,
             permission: ['canManageReps', 'canManageTransfers', 'canManageSales', 'canManageAccounts', 'canApprove'],
           },
-          { key: 'reps', label: t('قائمة المناديب والعهد', 'Representatives & Custody'), permission: 'canManageReps' },
           { key: 'rep-transfers', label: t('التحويلات النقدية للمناديب', 'Rep Cash Transfers'), permission: 'canManageTransfers' },
           { key: 'rep-financial-custody', label: t('العهد المالية وكشف الحساب', 'Rep Financial Custody'), permission: ['canManageReps', 'canManageCashboxes', 'canDeliverCustody', 'canReceiveCustody'] },
         ],
