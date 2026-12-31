@@ -156,7 +156,7 @@ await test('Customer order approval automatically creates a retryable credit inv
   assert.ok(routeSource.includes("paymentType: 'credit'") && routeSource.includes("paidAtInvoice: 0"), 'Automatic COD invoices must not post fictitious cash');
   assert.ok(routeSource.includes('convertOrderToInvoice('), 'Approval must invoke the normal sales invoice converter');
   assert.ok(stageSource.includes("paymentMethod !== 'cash'") && stageSource.includes('DELIVERY_CASH_ONLY'), 'Delivery collection must be cash-only');
-  assert.ok(stageSource.includes('EXCEEDS_REMAINING'), 'Delivery collection must reject amounts above the actual outstanding balance');
+  assert.ok(stageSource.includes('overpaymentSurplus') && stageSource.includes('customerCreditAdded'), 'Any genuine cash overpayment must be posted as customer credit, never silently discarded');
   assert.ok(invoiceSource.includes('ensureRepCustodyCashboxPg') && invoiceSource.includes('ensureRepCustodyCashboxJson'), 'Representative collections must post to their own custody cashbox in PostgreSQL and JSON test mode');
   assert.ok(invoiceSource.includes('collectionLocation = actor?.role === \'representative\' ? \'rep\' : \'branch\''), 'Representative collection location must remain explicitly tagged');
 });
