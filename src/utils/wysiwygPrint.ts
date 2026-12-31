@@ -564,16 +564,43 @@ export async function captureElementAsStandaloneHtml(
       const rawSrc = liveImg?.currentSrc || imgClone.getAttribute('src') || '';
       if (!rawSrc) return;
       const inlined = await resolveImageToDataUrl(rawSrc, liveImg);
-      if (inlined) {
-        imgClone.setAttribute('src', inlined);
-      }
+      // Never leave a network image URL in the standalone capture. A remote
+      // image that rejects CORS makes the SVG foreignObject canvas tainted,
+      // and the later canvas.toDataURL() then fails on both Electron and WebView.
+      // Keep successfully embedded data/blob images; otherwise omit only the
+      // unavailable image while preserving the invoice text and layout.
+      const safeInline = inlined && (
+        /^data:image\//i.test(inlined) ||
+        /^blob:/i.test(inlined)
+      );
+      imgClone.setAttribute(
+        'src',
+        safeInline ? inlined : 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+      );
+      imgClone.removeAttribute('srcset');
       imgClone.removeAttribute('loading');
     })
   );
 
   // Preserve computed font-family on body in case Tailwind layers rely on CSS vars
-  const stylesCss = collectActiveStylesCss();
-  const externalLinks = collectExternalStylesheetLinks();
+  // Cross-origin CSS can introduce remote background images through url(),
+  // which also taint the raster canvas even when every <img> was inlined.
+  // Preserve same-origin/data/blob assets and neutralize remote CSS URLs.
+  const stylesCss = collectActiveStylesCss().replace(
+    /url\(\s*(['"]?)(https?:\/\/[^)'"]+)\1\s*\)/gi,
+    (match, _quote: string, url: string) => {
+      try {
+        return typeof window !== 'undefined' && new URL(url, window.location.href).origin === window.location.origin
+          ? match
+          : 'none';
+      } catch {
+        return 'none';
+      }
+    }
+  );
+  // External stylesheets are intentionally not linked into the capture: their
+  // inaccessible rules may load cross-origin images and poison canvas export.
+  const externalLinks = '';
   const pageCss = buildPageSizeCss(options.format, options.dir, {
     paperWidthMm: options.paperWidthMm,
     printableWidthMm: options.printableWidthMm,
