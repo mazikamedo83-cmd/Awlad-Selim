@@ -720,7 +720,7 @@ export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueu
     });
   }
   for (const item of kept) {
-    steps.push(buildOutboxUpsertStep({ ...item, userId }));
+    steps.push(...buildOutboxUpsertStep({ ...item, userId }));
   }
   // Keep pruning and upserts atomic. Preserve all non-synced/held rows not
   // represented by this snapshot; explicit operation deletion remains targeted.
