@@ -201,7 +201,7 @@ const fmtMoney = (v: number | null | undefined) => {
 function getReportProfitMarginPercent(row: { docType: string; productId?: string; valueOrPaid: number; priceOrTotal: number; profit: number }): number | null {
   if (row.docType !== 'sales_invoice') return null;
   const netSales = Number(row.productId ? row.valueOrPaid : row.priceOrTotal) || 0;
-  if (netSales <= 0) return 0;
+  if (netSales <= 0) return null;
   return Math.round((Number(row.profit || 0) / netSales) * 10000) / 100;
 }
 
