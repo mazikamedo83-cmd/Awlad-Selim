@@ -777,8 +777,10 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       continue;
     }
 
+    let businessEffectApplied = false;
     try {
       const result = await deps.applySingleOperation(op, authContext);
+      businessEffectApplied = true;
       registerCreatedLocalIdMapping(op, result, localIdMap);
       await deps.recordSyncOpLog({
         operationId: op.operationId,
@@ -803,7 +805,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         markPgUnavailable('dispatch_batch_op_connection_error');
         throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
       }
-      if (!isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
+      if (!businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE') {
         await deps.markSyncOperationFailed(user.id, op.operationId, err?.message);
       }
       if (deps.isConflictError(err)) {
