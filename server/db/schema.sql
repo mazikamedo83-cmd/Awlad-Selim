@@ -2698,6 +2698,7 @@ CREATE TABLE IF NOT EXISTS rep_custody_ledger (
   )),
   direction VARCHAR(8) NOT NULL CHECK (direction IN ('in', 'out')),
   amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
+  payment_method VARCHAR(32) NOT NULL DEFAULT 'cash',
   balance_after NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
   status VARCHAR(24) NOT NULL DEFAULT 'posted',
   affects_pnl BOOLEAN NOT NULL DEFAULT FALSE,
