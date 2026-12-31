@@ -227,6 +227,26 @@ function formatReportPaymentMethod(method?: string): string {
   return labels[String(method || '').toLowerCase()] || '-';
 }
 
+function formatReportPaymentStatus(status?: string, t?: (ar: string, en?: string) => string): string {
+  const labels: Record<string, [string, string]> = {
+    paid: ['مدفوع', 'Paid'], partial: ['مدفوع جزئيًا', 'Partially paid'],
+    unpaid: ['غير مدفوع', 'Unpaid'], credit: ['آجل', 'Credit'],
+  };
+  const value = labels[String(status || '').toLowerCase()];
+  return value && t ? t(value[0], value[1]) : (value ? value[0] : (status || '-'));
+}
+
+function formatReportDocumentStatus(status?: string, t?: (ar: string, en?: string) => string): string {
+  const labels: Record<string, [string, string]> = {
+    confirmed: ['معتمد', 'Confirmed'], draft: ['مسودة', 'Draft'],
+    pending: ['قيد الانتظار', 'Pending'], cancelled: ['ملغي', 'Cancelled'],
+    delivered: ['تم التسليم', 'Delivered'], rejected: ['مرفوض', 'Rejected'],
+    approved: ['معتمد', 'Approved'], posted: ['مرحّل', 'Posted'],
+  };
+  const value = labels[String(status || '').toLowerCase()];
+  return value && t ? t(value[0], value[1]) : (value ? value[0] : (status || '-'));
+}
+
 const fmtNum = (v: number | null | undefined) => {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '0';
   return formatLocaleNumber(Number(v), { maximumFractionDigits: 3 });
@@ -885,7 +905,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           ...(isRepRole ? [] : [getReportProfitMarginPercent(r) === null ? '' : `${getReportProfitMarginPercent(r)}%`]),
           r.discount,
           ...(!isRepRole ? [r.baseQuantity || r.quantity ? Number(r.costValue || 0) / Math.max(0.000001, Number(r.baseQuantity || r.quantity || 0)) : '', r.costValue ?? ''] : []),
-          r.paidAmount ?? '', r.remainingAmount ?? '', r.paymentStatus || '', r.invoiceStatus || '',
+          r.paidAmount ?? '', r.remainingAmount ?? '', formatReportPaymentStatus(r.paymentStatus, t), formatReportDocumentStatus(r.invoiceStatus, t),
           Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
         ];
         rows.push(baseRow);
@@ -987,7 +1007,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           totalCost: r.costValue === undefined ? '' : fmtMoney(r.costValue),
           paidAmount: r.paidAmount === undefined ? '' : fmtMoney(r.paidAmount),
           remainingAmount: r.remainingAmount === undefined ? '' : fmtMoney(r.remainingAmount),
-          paymentStatus: r.paymentStatus || '', invoiceStatus: r.invoiceStatus || '',
+          paymentStatus: formatReportPaymentStatus(r.paymentStatus, t), invoiceStatus: formatReportDocumentStatus(r.invoiceStatus, t),
           discountPercent: Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '',
         };
         rows.push(visibleColumns.map((col) => values[col.key] ?? ''));
@@ -2090,8 +2110,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               </>}
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.paidAmount === undefined ? '-' : fmtMoney(r.paidAmount)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{r.remainingAmount === undefined ? '-' : fmtMoney(r.remainingAmount)}</td>
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{r.paymentStatus || '-'}</td>
-                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{r.invoiceStatus || '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportPaymentStatus(r.paymentStatus, t)}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportDocumentStatus(r.invoiceStatus, t)}</td>
                               <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap">{Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '-'}</td>
                             </tr>
                           );
