@@ -33,6 +33,19 @@ interface StoredLastVerifiedSession {
 export function normalizeServerOrigin(rawUrl: string): string {
   const clean = String(rawUrl || '').trim().replace(/\/+$/, '');
   if (!clean) {
+    try {
+      const offlineIdentity = typeof localStorage !== 'undefined'
+        ? String(localStorage.getItem('awlad_selim_offline_server_identity') || '').trim()
+        : '';
+      if (offlineIdentity) {
+        const parsedIdentity = new URL(offlineIdentity);
+        if (parsedIdentity.protocol === 'https:' && !parsedIdentity.username && !parsedIdentity.password) {
+          return parsedIdentity.origin.toLowerCase();
+        }
+      }
+    } catch {
+      // Ignore an invalid or unavailable offline identity and retain the local fallback.
+    }
     return typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin.toLowerCase()
       : 'local';
