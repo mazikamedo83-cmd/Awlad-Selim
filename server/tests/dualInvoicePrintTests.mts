@@ -224,6 +224,27 @@ await test('1a. App invoice item without snapshot name resolves its catalog name
   assert.ok(customerHtml.includes('2 قطعة'), 'customer copy HTML must render the line quantity and unit');
 });
 
+await test('1b. Missing catalog record never drops an app invoice line from either copy', () => {
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'deleted-product-99', productName: '', unit: 'علبة', quantity: 3, unitPrice: 12, total: 36 })],
+    subtotal: 36,
+    grandTotal: 36,
+  });
+  const contextWithoutDeletedProduct = {
+    ...baseContext,
+    products: products.filter((product) => product.id !== 'deleted-product-99'),
+  };
+  const bundle = buildDualInvoiceDocuments(inv, contextWithoutDeletedProduct);
+  assert.equal(bundle.repInvoice.sections.reduce((sum, section) => sum + section.items.length, 0), 1);
+  assert.equal(bundle.repInvoice.sections[0].items[0].productName, 'صنف بدون اسم');
+  assert.equal(bundle.customerInvoice.rows.reduce((sum, row) => sum + row.itemDetails.length, 0), 1);
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(repHtml.includes('صنف بدون اسم'));
+  assert.ok(customerHtml.includes('صنف بدون اسم'));
+  assert.ok(customerHtml.includes('3 علبة'));
+});
+
 await test('2. Multiple items in the same department consolidate into ONE customer row', () => {
   const inv = makeInvoice({
     items: [
