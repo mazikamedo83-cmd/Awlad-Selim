@@ -774,7 +774,7 @@ export async function saveConflictsSqlite(userId: string, conflicts: SyncConflic
       ],
     })),
   ];
-  await runChunkedSteps(steps);
+  await driver.runTransaction(steps);
 }
 
 export async function listDispatchBatchesSqlite(userId: string): Promise<SyncDispatchBatch[]> {
@@ -811,7 +811,7 @@ export async function saveDispatchBatchesSqlite(userId: string, batches: SyncDis
       ],
     })),
   ];
-  await runChunkedSteps(steps);
+  await driver.runTransaction(steps);
 }
 
 export async function listSendReceiveHistorySqlite(userId: string): Promise<SendReceiveHistoryEntry[]> {
