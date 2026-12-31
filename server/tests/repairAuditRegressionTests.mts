@@ -533,7 +533,12 @@ async function runTests() {
       assert.ok(conflicts.includes('await saveConflictsSqlite(userId, clean);'));
       assert.ok(dispatches.includes('await saveDispatchBatchesSqlite(userId, clean);'));
       assert.ok(history.includes('return await appendSendReceiveHistorySqlite(userId, entry);'));
-      console.log('  [PASS] 10. Conflict, dispatch-batch and sync-history writes do not hide SQLite failures with KV fallback (source guard)');
+      assert.ok(history.includes('await saveSendReceiveHistorySqlite(userId, legacy);'));
+      const sqliteRepo = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteRepository.ts'), 'utf8');
+      const historyMigration = sqliteRepo.slice(sqliteRepo.indexOf('export async function saveSendReceiveHistorySqlite'), sqliteRepo.indexOf('export async function appendSendReceiveHistorySqlite'));
+      assert.ok(historyMigration.includes('await driver.runTransaction(steps);'));
+      assert.ok(historyMigration.includes('INSERT OR IGNORE INTO send_receive_history'));
+      console.log('  [PASS] 10. Conflict, dispatch-batch and sync-history writes use authoritative SQLite and atomic legacy migration (source guard)');
     }
 
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (10 groups; execution pending)!');
