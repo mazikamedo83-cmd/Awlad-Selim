@@ -4890,8 +4890,23 @@ export async function getRepDetailedReport(filters = {}, actor) {
     return false;
   };
 
+  const selectedRepInvoices = requestedRepId
+    ? (data.invoices || []).filter(belongsToSelectedRep)
+    : [];
   const selectedRepInvIdSet = requestedRepId
-    ? new Set((data.invoices || []).filter(belongsToSelectedRep).map((i) => i.id))
+    ? new Set(selectedRepInvoices.map((i) => i.id))
+    : null;
+  // Independent customer receipts are no longer linked to invoice IDs. Scope them
+  // to customers served by the selected representative, while keeping every
+  // receipt as its own report row (including branch-collected receipts).
+  const selectedRepCustomerIdSet = requestedRepId
+    ? new Set([
+        ...selectedRepInvoices.filter((i) => i.type === 'sales').map((i) => i.customerId).filter(Boolean),
+        ...(data.customers || [])
+          .filter((c) => c.assignedRepId === selectedRepProfile?.id ||
+            (Array.isArray(c.allowedRepIds) && c.allowedRepIds.includes(selectedRepProfile?.id)))
+          .map((c) => c.id),
+      ])
     : null;
 
   const parsedRepParty = parseUnifiedPartyFilter(filters);
@@ -5279,13 +5294,12 @@ export async function getRepDetailedReport(filters = {}, actor) {
   if (opType === 'all' || opType === 'collection' || opType === 'sales') {
     for (const tx of data.financialTransactions || []) {
       if (tx.type !== 'customer_payment') continue;
-      if (selectedRepInvIdSet) {
-        const linkedOwn = tx.relatedDocId && selectedRepInvIdSet.has(tx.relatedDocId);
+      const cid = tx.relatedEntityId || tx.partyId;
+      if (selectedRepCustomerIdSet) {
         const createdOwn = selectedRepProfile?.userId && tx.createdByUserId === selectedRepProfile.userId;
-        if (!linkedOwn && !createdOwn) continue;
+        if (!selectedRepCustomerIdSet.has(cid) && !createdOwn) continue;
       }
       if (!inDateRange(tx.date)) continue;
-      const cid = tx.relatedEntityId || tx.partyId;
       if (customerId && cid !== customerId) continue;
       if (supplierId || productId) continue;
       if (
