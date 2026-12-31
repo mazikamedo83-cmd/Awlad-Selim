@@ -1464,6 +1464,61 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
         app.exit(1);
         return;
       }
+
+      // Keep the local SQLite snapshot usable when the central host is unavailable.
+      // Never start a local PostgreSQL/backend for a packaged cloud client.
+      let useOfflineCache = false;
+      if (hasCachedOfflineAuthOrData()) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const healthRes = await fetch(`${startupPlan.remoteServerUrl.replace(/\\/+$/, '')}/api/health`, {
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          });
+          const health = await healthRes.json().catch(() => null);
+          useOfflineCache = !healthRes.ok || health?.ok !== true || health?.databaseAvailable !== true;
+        } catch {
+          useOfflineCache = true;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      if (useOfflineCache) {
+        const choice = await dialog.showMessageBox({
+          type: 'warning',
+          title: 'تعذر الاتصال بالسيرفر المركزي - تجارتي ستور',
+          message: 'السيرفر المركزي غير متاح حاليًا',
+          detail: 'توجد بيانات وجلسة محفوظة على هذا الجهاز. يمكنك المتابعة بوضع عدم الاتصال والعمل على النسخة المحلية، ثم إرسال واستلام البيانات يدويًا بعد عودة الاتصال. لن يتم تشغيل PostgreSQL أو خادم محلي.',
+          buttons: ['العمل دون اتصال بالإنترنت', 'إعادة المحاولة عبر الإنترنت', 'إغلاق البرنامج'],
+          defaultId: 0,
+          cancelId: 2,
+          noLink: true,
+        });
+        if (choice.response === 2) {
+          app.quit();
+          return;
+        }
+        if (choice.response === 0) {
+          const shellSrv = await startOfflineUiShell(distDir);
+          offlineUiServer = shellSrv.server;
+          desktopState.distDir = distDir;
+          desktopState.uiEntry = distIndexPath;
+          desktopState.remoteClient = false;
+          desktopState.remoteServerUrl = '';
+          desktopState.attachedToService = false;
+          desktopState.offlineMode = true;
+          desktopState.port = shellSrv.port;
+          startUrl = shellSrv.localUrl;
+          activeMainOriginUrl = startUrl;
+          registerIpcHandlers();
+          buildApplicationMenu();
+          await createMainWindow(startUrl, appRoot, { isFreshDatabase: false });
+          return;
+        }
+      }
+
       desktopState.distDir = distDir;
       desktopState.uiEntry = distIndexPath;
       desktopState.remoteClient = true;
