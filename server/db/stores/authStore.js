@@ -349,7 +349,8 @@ export async function getAuthStatus() {
     ? db.users.filter((u) => u?.role === 'admin').length
     : 0;
   const generalManagerUserId = String(db.generalManagerUserId || '').trim();
-  const serverAdminInitialized = Boolean(String(db.serverAdminUserId || '').trim());
+  const hasLegacyAdmin = adminsCount > 0 && !generalManagerUserId;
+  const serverAdminInitialized = Boolean(String(db.serverAdminUserId || '').trim()) || hasLegacyAdmin;
   return {
     serverAdminInitialized,
     needsAdminSetup: !generalManagerUserId,
