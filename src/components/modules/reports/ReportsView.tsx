@@ -687,6 +687,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     setBarcode('');
     setPartyKey('all');
     setMovementType('all');
+    setSaleChannel('all');
     setEmployeeId('all');
     setUserId('all');
     setRepresentativeId('all');
