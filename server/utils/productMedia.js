@@ -50,11 +50,36 @@ export function getProductMediaDir() {
   return path.join(dataDir, 'media', 'products');
 }
 
+
+function assertSafeMediaDirectory(dir, code, create = false) {
+  const { dataDir } = getDataPaths();
+  const mediaRoot = path.join(dataDir, 'media');
+  const targetDir = path.resolve(dir);
+  const expectedParent = path.resolve(mediaRoot);
+  if (path.dirname(targetDir) !== expectedParent) {
+    throw new AppError(500, 'مجلد الوسائط خارج المسار المخصص.', code);
+  }
+  for (const candidate of [mediaRoot, targetDir]) {
+    try {
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تم رفض مجلد وسائط غير آمن.', code);
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      if (!create) return false;
+      fs.mkdirSync(candidate, { recursive: false, mode: 0o700 });
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new AppError(500, 'تعذر إنشاء مجلد وسائط آمن.', code);
+      }
+    }
+  }
+  return true;
+}
 function ensureProductMediaDir() {
   const dir = getProductMediaDir();
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
+  assertSafeMediaDirectory(dir, 'UNSAFE_PRODUCT_MEDIA_DIRECTORY', true);
   return dir;
 }
 
@@ -114,7 +139,7 @@ export function deleteStoredProductImageFiles(productId) {
   const stems = collectCandidateStems(productId);
   if (stems.length === 0) return;
   const dir = getProductMediaDir();
-  if (!fs.existsSync(dir)) return;
+  if (!assertSafeMediaDirectory(dir, 'UNSAFE_PRODUCT_MEDIA_DIRECTORY')) return;
   for (const stem of stems) {
     for (const ext of Object.keys(EXT_TO_MIME)) {
       try {
@@ -131,7 +156,7 @@ export function findStoredProductImageFile(productId) {
   const stems = collectCandidateStems(productId);
   if (stems.length === 0) return null;
   const dir = getProductMediaDir();
-  if (!fs.existsSync(dir)) return null;
+  if (!assertSafeMediaDirectory(dir, 'UNSAFE_PRODUCT_MEDIA_DIRECTORY')) return null;
   for (const stem of stems) {
     for (const ext of ['webp', 'jpg', 'jpeg', 'png']) {
       try {
