@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { normalizePhoneDigits } from '../utils/errors.js';
 import { autoBackupBeforeMigration } from './pgBackup.js';
 import {
@@ -29,6 +30,9 @@ try {
 } catch {
   dpapiVaultHelpers = null;
 }
+
+const transactionContext = new AsyncLocalStorage();
+const transactionAwarePools = new WeakSet();
 
 let pool = null;
 let poolConfigSignature = '';
@@ -479,8 +483,23 @@ function resolveConfiguredPgSchema() {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(raw) ? raw : 'public';
 }
 
+function makeTransactionAwarePool(targetPool) {
+  if (!targetPool || transactionAwarePools.has(targetPool)) return targetPool;
+  const originalQuery = targetPool.query;
+  if (typeof originalQuery !== 'function') return targetPool;
+  targetPool.query = function transactionAwareQuery(...args) {
+    const active = transactionContext.getStore();
+    if (active?.pool === targetPool) {
+      return active.client.query(...args);
+    }
+    return originalQuery.apply(this, args);
+  };
+  transactionAwarePools.add(targetPool);
+  return targetPool;
+}
+
 export function getPool() {
-  if (injectedPool) return injectedPool;
+  if (injectedPool) return makeTransactionAwarePool(injectedPool);
   const config = getPostgresConfig();
   if (!config || config.passwordValid === false) {
     if (pool) {
@@ -491,7 +510,7 @@ export function getPool() {
 
   const nextSignature = buildPoolConfigSignature(config);
   if (pool && poolConfigSignature === nextSignature) {
-    return pool;
+    return makeTransactionAwarePool(pool);
   }
 
   if (pool) {
@@ -532,7 +551,7 @@ export function getPool() {
     }
     pool = createdPool;
     poolConfigSignature = nextSignature;
-    return pool;
+    return makeTransactionAwarePool(pool);
   } catch (error) {
     poolConfigSignature = '';
     notifyPgConnectionFailure(error?.code || 'pool_init_error');
@@ -673,6 +692,16 @@ export async function checkPostgresHealth() {
 }
 
 export async function withTransaction(callback, customPool = null) {
+  const activeContext = transactionContext.getStore();
+  if (activeContext) {
+    if (customPool && customPool !== activeContext.pool) {
+      const error = new Error('Nested PostgreSQL transactions must use the same connection pool.');
+      error.code = 'PG_NESTED_TRANSACTION_POOL_MISMATCH';
+      throw error;
+    }
+    return callback(activeContext.client);
+  }
+
   let activePool = customPool || getPool();
   if (!activePool) {
     const err = new Error('قاعدة بيانات PostgreSQL غير متصلة.');
@@ -728,7 +757,7 @@ export async function withTransaction(callback, customPool = null) {
   }
 
   try {
-    const result = await callback(client);
+    const result = await transactionContext.run({ pool: activePool, client }, () => callback(client));
     await client.query('COMMIT');
     return result;
   } catch (error) {
