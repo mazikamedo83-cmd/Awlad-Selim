@@ -18,6 +18,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import android.print.PrintJob;
 import android.print.PrintManager;
 import android.util.Base64;
@@ -295,12 +300,73 @@ public class NativePrintPlugin extends Plugin {
         }
     }
 
-    @PluginMethod
+        @PluginMethod
+    public void printPdfDocument(final PluginCall call) {
+        final String encoded = call.getString("pdfBase64", "");
+        final String jobName = sanitizeJobName(call.getString("jobName", "TEJARTY-INVOICE"));
+        final String format = call.getString("format", "thermal80");
+        final int contentHeightMm = call.getInt("contentHeightMm",
+                ("thermal80".equalsIgnoreCase(format) || "thermal58".equalsIgnoreCase(format)) ? 1000 : 297);
+        if (encoded == null || encoded.isEmpty() || encoded.length() > 28 * 1024 * 1024) {
+            JSObject err = new JSObject(); err.put("ok", false); err.put("error", "Invalid or oversized PDF payload"); call.resolve(err); return;
+        }
+        final byte[] pdf;
+        try {
+            pdf = Base64.decode(encoded, Base64.DEFAULT);
+            if (pdf.length < 100 || pdf.length > 20 * 1024 * 1024 || pdf[0] != '%' || pdf[1] != 'P' || pdf[2] != 'D' || pdf[3] != 'F') {
+                JSObject err = new JSObject(); err.put("ok", false); err.put("error", "PDF signature or size is invalid"); call.resolve(err); return;
+            }
+        } catch (Exception ex) {
+            JSObject err = new JSObject(); err.put("ok", false); err.put("error", "Unable to decode PDF"); call.resolve(err); return;
+        }
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            JSObject err = new JSObject(); err.put("ok", false); err.put("error", "Activity unavailable for PDF printing"); call.resolve(err); return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                PrintManager manager = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                if (manager == null) throw new IllegalStateException("Android PrintManager unavailable");
+                PrintDocumentAdapter adapter = new PrintDocumentAdapter() {
+                    @Override public void onLayout(PrintAttributes oldAttr, PrintAttributes newAttr, CancellationSignal signal, LayoutResultCallback callback, android.os.Bundle extras) {
+                        if (signal.isCanceled()) { callback.onLayoutCancelled(); return; }
+                        PrintDocumentInfo info = new PrintDocumentInfo.Builder(jobName + ".pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build();
+                        callback.onLayoutFinished(info, true);
+                    }
+                    @Override public void onWrite(android.print.PageRange[] pages, ParcelFileDescriptor destination, CancellationSignal signal, WriteResultCallback callback) {
+                        if (signal.isCanceled()) { callback.onWriteCancelled(); return; }
+                        try (FileOutputStream output = new FileOutputStream(destination.getFileDescriptor())) {
+                            output.write(pdf); output.flush();
+                            callback.onWriteFinished(new android.print.PageRange[] { android.print.PageRange.ALL_PAGES });
+                        } catch (IOException ex) { callback.onWriteFailed(ex.getMessage()); }
+                    }
+                };
+                PrintAttributes.Builder attrs = new PrintAttributes.Builder();
+                int safeHeight = Math.max(80, Math.min(3000, contentHeightMm));
+                int heightMils = (int) Math.round(safeHeight * 39.3701);
+                if ("thermal58".equalsIgnoreCase(format)) attrs.setMediaSize(new PrintAttributes.MediaSize("ROLL_58_PDF", "58mm Thermal", 2283, heightMils));
+                else if ("thermal80".equalsIgnoreCase(format)) attrs.setMediaSize(new PrintAttributes.MediaSize("ROLL_80_PDF", "80mm Thermal", 3150, heightMils));
+                else attrs.setMediaSize(PrintAttributes.MediaSize.ISO_A4);
+                attrs.setMinMargins(PrintAttributes.Margins.NO_MARGINS);
+                PrintJob job = manager.print(jobName, adapter, attrs.build());
+                JSObject result = new JSObject(); result.put("ok", job != null); result.put("status", job != null ? "os_dialog_dispatched" : "failed");
+                if (job == null) result.put("error", "Android PDF print job could not be created");
+                call.resolve(result);
+            } catch (Exception ex) {
+                JSObject err = new JSObject(); err.put("ok", false); err.put("error", ex.getMessage() != null ? ex.getMessage() : "Android PDF printing failed"); call.resolve(err);
+            }
+        });
+    }
+
+@PluginMethod
     public void printHtmlDocument(final PluginCall call) {
         final String html = call.getString("html", "");
         final String rawJobName = call.getString("jobName", "TEJARTY-INVOICE");
         final String format = call.getString("format", "a4");
-        final int contentHeightMm = call.getInt("contentHeightMm", 297);
+        // Keep a long-roll fallback for thermal documents; 297mm is A4 and can clip invoices.
+        final int defaultContentHeightMm =
+                "thermal80".equalsIgnoreCase(format) || "thermal58".equalsIgnoreCase(format) ? 1000 : 297;
+        final int contentHeightMm = call.getInt("contentHeightMm", defaultContentHeightMm);
 
         if (html == null || html.trim().isEmpty()) {
             JSObject err = new JSObject();
@@ -356,8 +422,11 @@ public class NativePrintPlugin extends Plugin {
                 settings.setAllowFileAccess(false);
                 settings.setAllowContentAccess(false);
                 settings.setDomStorageEnabled(false);
-                settings.setLoadWithOverviewMode(true);
-                settings.setUseWideViewPort(true);
+                // The WebView is already measured to the physical roll width (302px for 80mm,
+                // 219px for 58mm). Wide-viewport/overview scaling creates a 980px virtual page
+                // and shrinks or clips thermal content differently across Android devices.
+                settings.setLoadWithOverviewMode(false);
+                settings.setUseWideViewPort(false);
                 settings.setTextZoom(100);
 
                 final Runnable dispatchPrint = () -> {

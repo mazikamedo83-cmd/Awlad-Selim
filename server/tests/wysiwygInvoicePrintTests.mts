@@ -167,7 +167,8 @@ await test('1b. Single copy reprint sends exact preRenderedHtml without rebuildi
   });
   assert.equal(res.status, 'sent');
   assert.equal(dispatchedHtml, previewCustHtml);
-  assert.ok(dispatchedHtml.includes('80mm auto'));
+  assert.ok(dispatchedHtml.includes('size: auto'));
+  assert.ok(!dispatchedHtml.includes('80mm auto'), 'Thermal HTML must not emit an invalid fixed-width/auto-height CSS page size');
 });
 
 // Scenario 2: Purchase invoice preview & print wiring
@@ -305,9 +306,9 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
   assert.match(rootDecls, /height\s*:\s*auto\s*!important/i, 'print root rule must set height: auto !important');
 
   assert.match(printCss, /\.thermal-80\s*\{[^}]*page\s*:\s*thermal80\s*;/i, '.thermal-80 must declare page: thermal80');
-  assert.match(printCss, /@page\s+thermal80\s*\{[^}]*size\s*:\s*80mm\s+auto\s*;/i, '@page thermal80 must declare size: 80mm auto');
+  assert.match(printCss, /@page\s+thermal80\s*\{[^}]*size\s*:\s*auto\s*;/i, '@page thermal80 must leave roll dimensions to the native print bridge');
   assert.match(printCss, /\.thermal-58\s*\{[^}]*page\s*:\s*thermal58\s*;/i, '.thermal-58 must declare page: thermal58');
-  assert.match(printCss, /@page\s+thermal58\s*\{[^}]*size\s*:\s*58mm\s+auto\s*;/i, '@page thermal58 must declare size: 58mm auto');
+  assert.match(printCss, /@page\s+thermal58\s*\{[^}]*size\s*:\s*auto\s*;/i, '@page thermal58 must leave roll dimensions to the native print bridge');
   assert.doesNotMatch(
     printCss,
     /body\.tejarty-printing-doc\s*>\s*\*\s*\{[^}]*visibility\s*:\s*hidden/i,
@@ -335,7 +336,7 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(!wysiwygSrc.includes("height = '0'"), 'Web print iframe must never have height: 0');
   assert.ok(!wysiwygSrc.includes("opacity = '0'"), 'Web print iframe must never have opacity: 0');
   assert.ok(wysiwygSrc.includes("opacity = '1'"));
-  assert.match(wysiwygSrc, /\.print-sheet\.a4-sheet\\s*\\{[^}]*width:\\s*100%\\s*!important;[^}]*max-width:\\s*100%\\s*!important;/s, 'A4 print sheet must fit inside printable page width');
+  assert.match(wysiwygSrc, /\.print-sheet\.a4-sheet\s*\{[^}]*width:\s*100%\s*!important;[^}]*max-width:\s*100%\s*!important;/s, 'A4 print sheet must fit inside printable page width');
   assert.ok(wysiwygSrc.includes('waitForElementAssetsReady'));
   assert.ok(wysiwygSrc.includes('afterprint'));
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
@@ -343,6 +344,17 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
     wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
     'Print sanitizer must inspect the captured root element as well as descendants'
   );
+  assert.match(
+    wysiwygSrc,
+    /if \(params\.format !== 'a4'\)/,
+    'A4 must use the paginated native HTML path until multi-page PDF generation is implemented'
+  );
+
+  const recordsSrc = fs.readFileSync(path.join(root, 'server/routes/records.js'), 'utf8');
+  const invoiceHydrationAt = recordsSrc.indexOf("hydrateChildItemsBatch(pool, items, 'invoice_items', 'invoice_id')");
+  const hydratedRedactionAt = recordsSrc.indexOf('items = items.map((item) => redactCostFieldsDeep(item))', invoiceHydrationAt);
+  assert.ok(invoiceHydrationAt >= 0, 'Sales invoice API must hydrate persisted invoice_items');
+  assert.ok(hydratedRedactionAt > invoiceHydrationAt, 'Cost redaction must run after invoice child rows are hydrated');
 
   const mainCjs = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(mainCjs.includes('paintWhenInitiallyHidden: true'), 'Electron hidden print window must paint');
@@ -358,6 +370,8 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(javaPlugin.includes('ACTIVE_PRINT_VIEWS'), 'Android must hold strong WebView ref while spooling');
   assert.ok(javaPlugin.includes('postVisualStateCallback'), 'Android must wait for visual frame commit');
   assert.ok(javaPlugin.includes('webView.layout('), 'Android must measure/lay out WebView at paper width');
+  assert.ok(javaPlugin.includes('setLoadWithOverviewMode(false)'), 'Android thermal print must not scale through overview mode');
+  assert.ok(javaPlugin.includes('setUseWideViewPort(false)'), 'Android thermal print must use the measured physical paper viewport');
   assert.ok(javaPlugin.includes('setJavaScriptEnabled(false)'));
   assert.ok(javaPlugin.includes('NO_MARGINS'));
 });
@@ -369,6 +383,9 @@ await test('7. DualInvoicePrintModal wires exact preview HTML and format key cle
   assert.ok(modalSrc.includes('key={`${activeTab}-${format}-${invoice.id}`}'));
   assert.ok(!modalSrc.includes('dual-group-by-company'), 'Company-grouping toggle must be removed');
   assert.ok(modalSrc.includes('tejarty:print-active-document'));
+  assert.ok(modalSrc.includes('hasInvoiceItems'), 'Dual invoice modal must verify that invoice item details exist');
+  assert.ok(modalSrc.includes('Printing was blocked because this invoice has no item details'), 'Totals-only invoices must not be printed');
+  assert.ok(modalSrc.includes('disabled={isPrinting || !hasInvoiceItems}'), 'Single-copy print actions must be disabled when item details are missing');
 
   const printDocumentSrc = fs.readFileSync(path.join(root, 'src/components/common/PrintDocument.tsx'), 'utf8');
   assert.ok(printDocumentSrc.includes('Math.abs(Number(n || 0)).toFixed(2)'), 'PrintDocument money amounts must render as positive magnitudes');

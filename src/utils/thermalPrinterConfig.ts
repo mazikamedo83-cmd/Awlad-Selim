@@ -326,7 +326,10 @@ export function buildThermalTestReceiptHtml(params: {
   <meta charset="UTF-8" />
   <title>TEJARTY STORE Thermal Test</title>
   <style>
-    @page { size: ${paperMm}mm auto; margin: 0mm ${sideMarginMm}mm; }
+    /* Native Windows/Android print bridges set the roll width and dynamic height.
+       Keep CSS page size automatic: "<width> auto" is invalid CSS and Chromium
+       may silently fall back to A4, scaling the receipt and clipping its sides. */
+    @page { size: auto; margin: 0mm ${sideMarginMm}mm; }
     * { box-sizing: border-box; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; }
     html, body {
       margin: 0 !important;

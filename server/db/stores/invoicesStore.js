@@ -1880,6 +1880,16 @@ export function createInvoiceInsideJsonTx(db, type, payload, actor) {
 
 export async function createSalesInvoice(payload, actor, idempotencyKey = '') {
   let enrichedPayload = { ...(payload || {}) };
+  // A customer-order conversion must never create a totals-only sales invoice.
+  // The order's item snapshot must be supplied by the conversion caller; reject
+  // incomplete payloads rather than silently losing the products on the invoice.
+  if (enrichedPayload.linkedCustomerOrderId && (!Array.isArray(enrichedPayload.items) || enrichedPayload.items.length === 0)) {
+    throw new AppError(
+      400,
+      'لا يمكن تحويل طلب العميل إلى فاتورة بدون تفاصيل الأصناف. أعد تحميل الطلب ثم حاول مرة أخرى.',
+      'CUSTOMER_ORDER_ITEMS_REQUIRED'
+    );
+  }
   if (actor?.role === 'representative') {
     const settings = await getSystemSettingsSafe();
     if (settings.mobileConfig?.enableRepApp === false) {

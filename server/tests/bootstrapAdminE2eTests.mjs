@@ -474,6 +474,7 @@ try {
               fullName: 'مدير متعثر',
               username: `rollback_admin_${i}`,
               password: 'StrongPassword#2026',
+              accountType: 'general_manager',
             }),
           (err) => err?.code === 'XX000',
           `Expected simulated XX000 failure at stage: ${failureStages[i]}`

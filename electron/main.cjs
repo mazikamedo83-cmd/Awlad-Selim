@@ -1034,6 +1034,73 @@ function registerIpcHandlers() {
     }
   });
 
+  handleMainIpc('awlad:print-pdf-document', async (_event, payload = {}) => {
+    const encoded = typeof payload?.pdfBase64 === 'string' ? payload.pdfBase64 : '';
+    const format = typeof payload?.format === 'string' ? payload.format : 'thermal80';
+    const deviceName = typeof payload?.deviceName === 'string' && payload.deviceName.trim() ? payload.deviceName.trim() : undefined;
+    const silent = Boolean(payload?.silent);
+    const copies = Math.max(1, Math.min(20, Math.floor(Number(payload?.copies || 1))));
+    const heightMm = Math.max(80, Math.min(3000, Math.ceil(Number(payload?.contentHeightMm) || (format === 'a4' ? 297 : 1000))));
+    if (!encoded || encoded.length > 28 * 1024 * 1024) return { ok: false, error: 'Invalid or oversized PDF payload' };
+    let bytes;
+    try { bytes = Buffer.from(encoded, 'base64'); } catch { return { ok: false, error: 'Unable to decode PDF payload' }; }
+    if (bytes.length < 100 || bytes.length > 20 * 1024 * 1024 || bytes.subarray(0, 4).toString('ascii') !== '%PDF') return { ok: false, error: 'PDF signature or size is invalid' };
+    const filePath = path.join(app.getPath('temp'), 'tejarty-invoice-' + Date.now() + '-' + crypto.randomBytes(5).toString('hex') + '.pdf');
+    let printWin = null;
+    try {
+      fs.writeFileSync(filePath, bytes);
+      printWin = new BrowserWindow({ show: false, backgroundColor: '#ffffff', width: format === 'thermal58' ? 320 : format === 'thermal80' ? 420 : 900, height: 1200, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+      await printWin.loadFile(filePath);
+      // loadFile resolves after navigation; wait for Chromium's loading state to settle
+      // before invoking the PDF viewer's print pipeline. Keep a bounded timeout so a
+      // stalled viewer returns control to the caller instead of hanging the print action.
+      if (printWin.webContents.isLoading()) {
+        await new Promise((resolve, reject) => {
+          const loadTimeout = setTimeout(() => reject(new Error('PDF viewer did not finish loading')), 15000);
+          const finishLoading = () => {
+            clearTimeout(loadTimeout);
+            resolve();
+          };
+          printWin.webContents.once('did-stop-loading', finishLoading);
+          printWin.webContents.once('did-fail-load', (_event, code, description) => {
+            clearTimeout(loadTimeout);
+            reject(new Error(description || `PDF viewer load failed (${code})`));
+          });
+          if (!printWin || printWin.isDestroyed()) {
+            clearTimeout(loadTimeout);
+            reject(new Error('PDF print window was closed during loading'));
+          } else if (!printWin.webContents.isLoading()) {
+            finishLoading();
+          }
+        });
+      }
+      // Let the PDF plugin commit its final compositor frame after load completion.
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (deviceName && mainWindow && !mainWindow.isDestroyed()) {
+        const printers = await mainWindow.webContents.getPrintersAsync();
+        if (!(printers || []).some(p => String(p.name || '').toLowerCase() === deviceName.toLowerCase() || String(p.displayName || '').toLowerCase() === deviceName.toLowerCase())) {
+          return { ok: false, error: 'الطابعة المحددة غير متصلة أو غير مثبتة: ' + deviceName };
+        }
+      }
+      const pageSize = format === 'thermal58' ? { width: 58000, height: heightMm * 1000 } : format === 'thermal80' ? { width: 80000, height: heightMm * 1000 } : 'A4';
+      const result = await new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ ok: false, error: 'PDF print spooler confirmation timed out' }), 45000);
+        try {
+          printWin.webContents.print({ silent, deviceName, copies, printBackground: true, margins: { marginType: 'none' }, pageSize }, (success, failureReason) => {
+            clearTimeout(timer);
+            resolve(success ? { ok: true } : { ok: false, error: failureReason || 'PDF print job rejected' });
+          });
+        } catch (error) { clearTimeout(timer); resolve({ ok: false, error: error?.message || String(error) }); }
+      });
+      return result;
+    } catch (error) {
+      return { ok: false, error: error?.message || String(error) };
+    } finally {
+      if (printWin && !printWin.isDestroyed()) { try { printWin.destroy(); } catch {} }
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
+    }
+  });
+
   handleMainIpc('awlad:print-html-document', async (_event, payload = {}) => {
     const html = typeof payload?.html === 'string' ? payload.html : '';
     const format = typeof payload?.format === 'string' && payload.format.trim() ? payload.format.trim() : 'thermal80';
@@ -1043,9 +1110,12 @@ function registerIpcHandlers() {
     const silent = Boolean(payload?.silent);
     const copies = Math.max(1, Math.min(20, Math.floor(Number(payload?.copies || 1))));
     const requestedHeightMm = Number(payload?.contentHeightMm);
+    // Thermal rolls must never silently fall back to A4 height: a missing/invalid
+    // measurement can otherwise truncate a long invoice in the native print spooler.
+    const thermalFormat = format === 'thermal80' || format === 'thermal58';
     const dynamicHeightMm = Number.isFinite(requestedHeightMm) && requestedHeightMm >= 40
       ? Math.min(3000, Math.ceil(requestedHeightMm))
-      : 297;
+      : (thermalFormat ? 1000 : 297);
 
     if (!html.trim()) {
       return { ok: false, error: 'Empty HTML document' };

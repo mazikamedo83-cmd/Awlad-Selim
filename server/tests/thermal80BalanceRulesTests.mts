@@ -167,7 +167,7 @@ await test('0. Default 80mm thermal is enforced across all runtime fallbacks and
   assert.ok(!migrator.includes("s.defaultPrintMode || 'a4'"), 'migrator.js must default print mode to thermal80');
 
   const css = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
-  assert.ok(css.includes('@page {\n    size: 80mm auto;'), 'Default CSS @page must be 80mm auto');
+  assert.ok(css.includes('@page {\n    size: auto;'), 'Default CSS @page must delegate roll dimensions to the native print bridge');
   assert.ok(css.includes('@page a4 {'), 'A4 must be an explicit optional named page');
 
   const schemaSql = fs.readFileSync(path.join(root, 'server/db/schema.sql'), 'utf8');
@@ -406,8 +406,8 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(custHtml.includes('إجمالي الكمية'));
   assert.ok(custHtml.includes('الوحدة'));
   assert.ok(custHtml.includes('إجمالي القيمة'));
-  assert.ok(!custHtml.includes('بسكويت كريمة شوكولاتة'), 'Customer copy must hide individual item names');
-  assert.ok(!custHtml.includes('شوكولاتة'), 'Customer copy must hide flavors');
+  assert.ok(custHtml.includes('بسكويت كريمة شوكولاتة فاخرة عائلي 24 عبوة'), 'Customer copy must show individual item names within their group');
+  assert.ok(custHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'), 'Customer copy must retain every product name');
   assert.ok(!custHtml.includes('سعر الوحدة'), 'Customer copy must hide unit prices');
 
   // Rep invoice: keeps full details + 7 tuned columns
@@ -418,7 +418,8 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(repHtml.includes('شوكولاتة'));
   assert.ok(repHtml.includes('مانجو'));
   assert.ok(repHtml.includes('white-space: nowrap !important; word-break: keep-all !important;'));
-  assert.ok(repHtml.includes('size: 80mm auto'));
+  assert.ok(repHtml.includes('size: auto'));
+  assert.ok(!repHtml.includes('80mm auto'), 'Thermal invoice HTML must not contain an invalid CSS page-size descriptor');
   assert.ok(repHtml.includes('width: 72mm'));
 
   // Legacy 5-column saved customer layout auto-migrates cleanly to 4 columns

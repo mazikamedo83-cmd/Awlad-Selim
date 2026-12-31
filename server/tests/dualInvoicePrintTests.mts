@@ -209,6 +209,42 @@ await test('1. Single-item invoice produces valid reconciled rep and customer co
   assert.equal(bundle.customerInvoice.reconciliationDelta, 0);
 });
 
+await test('1a. App invoice item without snapshot name resolves its catalog name in the rep copy', () => {
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'p-1', productName: '', unit: 'قطعة', quantity: 2, unitPrice: 30, total: 60 })],
+    subtotal: 60,
+    grandTotal: 60,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, baseContext);
+  assert.equal(bundle.repInvoice.sections[0].items[0].productName, products.find((product) => product.id === 'p-1')?.name);
+  assert.ok(buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' }).includes(products.find((product) => product.id === 'p-1')!.name));
+  assert.equal(bundle.customerInvoice.rows[0].itemDetails[0].productName, products.find((product) => product.id === 'p-1')?.name);
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(customerHtml.includes(products.find((product) => product.id === 'p-1')!.name), 'customer copy HTML must render the recovered product name, not only retain it in the data model');
+  assert.ok(customerHtml.includes('2 قطعة'), 'customer copy HTML must render the line quantity and unit');
+});
+
+await test('1b. Missing catalog record never drops an app invoice line from either copy', () => {
+  const inv = makeInvoice({
+    items: [makeItem({ productId: 'deleted-product-99', productName: '', unit: 'علبة', quantity: 3, unitPrice: 12, total: 36 })],
+    subtotal: 36,
+    grandTotal: 36,
+  });
+  const contextWithoutDeletedProduct = {
+    ...baseContext,
+    products: products.filter((product) => product.id !== 'deleted-product-99'),
+  };
+  const bundle = buildDualInvoiceDocuments(inv, contextWithoutDeletedProduct);
+  assert.equal(bundle.repInvoice.sections.reduce((sum, section) => sum + section.items.length, 0), 1);
+  assert.equal(bundle.repInvoice.sections[0].items[0].productName, 'صنف بدون اسم');
+  assert.equal(bundle.customerInvoice.rows.reduce((sum, row) => sum + row.itemDetails.length, 0), 1);
+  const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(repHtml.includes('صنف بدون اسم'));
+  assert.ok(customerHtml.includes('صنف بدون اسم'));
+  assert.ok(customerHtml.includes('3 علبة'));
+});
+
 await test('2. Multiple items in the same department consolidate into ONE customer row', () => {
   const inv = makeInvoice({
     items: [
@@ -226,6 +262,13 @@ await test('2. Multiple items in the same department consolidate into ONE custom
   assert.equal(bundle.repInvoice.sections[0].items.length, 2);
   assert.equal(bundle.customerInvoice.rows.length, 1);
   assert.equal(bundle.customerInvoice.rows[0].netTotal, 270);
+  assert.deepEqual(bundle.customerInvoice.rows[0].itemDetails.map((item) => item.productName), [
+    'لمبة ليد 12 وات سيكريت ألفا',
+    'كابل نحاس 2مم براند بيتا',
+  ]);
+  const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
+  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.equal(bundle.customerInvoice.isReconciled, true);
 });
 
@@ -285,8 +328,8 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(customerHtml.includes('الوحدة'));
   assert.ok(customerHtml.includes('إجمالي القيمة'));
   assert.ok(!customerHtml.includes('سعر الوحدة'));
-  assert.ok(!customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
-  assert.ok(!customerHtml.includes('كابل نحاس 2مم براند بيتا'));
+  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.ok(!customerHtml.includes('براند ألفا المميز'));
   assert.ok(!customerHtml.includes('براند بيتا الكهربائي'));
   assert.ok(!customerHtml.includes('EL-1001'));

@@ -1427,9 +1427,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         aria-label={t('فلاتر البحث والتصفية للتقارير', 'Report Search & Filter Controls')}
         className="w-full bg-[#F8FAFC] dark:bg-[#0E1C36] border-x border-b border-slate-300 dark:border-[#21375C] px-1.5 py-1 text-xs"
       >
-        <div className="awlad-filter-row" data-testid="reports-single-filter-row">
+        <div className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-4 gap-2 items-center" data-testid="reports-two-row-filter-grid">
           {/* بحث عام */}
-          <div className="relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
+          <div className="order-last relative w-full sm:w-auto sm:flex-[1.2] min-w-[140px] lg:min-w-[95px]">
             <Search className="w-3 h-3 text-slate-400 dark:text-[#8CA3C7] absolute start-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="rpt-filter-search"
@@ -1463,7 +1463,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </button>
 
           {/* من تاريخ */}
-          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+          <div className="order-last h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
             <Calendar className="w-3 h-3 text-[var(--tejarty-royal-700)] dark:text-[#85B8FF] shrink-0" />
             <span className="text-[10px] font-bold text-slate-500 dark:text-[#8CA3C7] whitespace-nowrap">{t('من', 'From')}</span>
             <button
@@ -1507,7 +1507,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </div>
 
           {/* إلى تاريخ */}
-          <div className="h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
+          <div className="order-last h-7 flex items-center gap-0.5 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1 shrink-0">
             <label htmlFor="rpt-filter-use-date-to" className="flex items-center gap-0.5 text-[10px] font-bold text-slate-600 dark:text-[#A9BCD9] cursor-pointer whitespace-nowrap">
               <input
                 id="rpt-filter-use-date-to"
@@ -1578,8 +1578,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </select>
           )}
 
+          {/* العميل */}
+          {filterVisibility.showCustomer && (
+            <div className="order-1 w-full min-w-0">
+              <SearchableFilterSelect
+                id="rpt-filter-customer"
+                inlinePrefix={t('العميل', 'Customer')}
+                value={partyKey.startsWith('customer:') ? partyKey : 'all'}
+                onChange={(val) => { setPartyKey(val); setPage(1); }}
+                options={partyOptions.filter((option) => option.value.startsWith('customer:'))}
+                allOptionLabel={t('كل العملاء', 'All Customers')}
+                allowClear
+                minPanelWidth={260}
+                buttonClassName="h-7 text-[11px]"
+              />
+            </div>
+          )}
+
           {/* الفرع */}
-          <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+          <div className="order-2 w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
             <SearchableFilterSelect
               id="rpt-filter-branch"
               inlinePrefix={t('الفرع', 'Branch')}
@@ -1595,30 +1612,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             />
           </div>
 
-          {/* العميل / المورد */}
-          {filterVisibility.showParty && (
-            <div className="w-full sm:w-auto sm:flex-[1.15] min-w-[150px] lg:min-w-0">
-              <SearchableFilterSelect
-                id="rpt-filter-party"
-                inlinePrefix={filterVisibility.showSupplier ? t('الطرف', 'Party') : t('العميل', 'Customer')}
-                value={partyKey}
-                onChange={(val) => {
-                  setPartyKey(val);
-                  setPage(1);
-                }}
-                options={partyOptions}
-                allOptionLabel={t('كل العملاء والموردين', 'All Customers & Suppliers')}
-                searchPlaceholder={t('ابحث باسم العميل أو المورد أو الهاتف...', 'Search by customer, supplier, or phone...')}
-                allowClear
-                minPanelWidth={280}
-                buttonClassName="h-7 text-[11px]"
-              />
-            </div>
-          )}
-
           {/* نوع الحركة */}
           {filterVisibility.showMovementType && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-movement-type"
                 inlinePrefix={t('الحركة', 'Movement')}
@@ -1636,7 +1632,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showWarehouse && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-warehouse"
                 inlinePrefix={t('المخزن', 'Warehouse')}
@@ -1654,7 +1650,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showCashbox && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-cashbox"
                 inlinePrefix={t('الخزنة', 'Cashbox')}
@@ -1672,7 +1668,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showRepresentative && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-rep"
                 inlinePrefix={t('المندوب', 'Rep')}
@@ -1690,7 +1686,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showEmployee && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-employee"
                 inlinePrefix={t('الموظف', 'Employee')}
@@ -1709,7 +1705,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           )}
 
           {filterVisibility.showUser && (
-            <div className="w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
+            <div className="order-3 w-full sm:w-auto sm:flex-1 min-w-[140px] lg:min-w-0">
               <SearchableFilterSelect
                 id="rpt-filter-user"
                 inlinePrefix={t('المستخدم', 'User')}
@@ -1727,9 +1723,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
             </div>
           )}
 
+
+          {/* المورد */}
+          {filterVisibility.showSupplier && (
+            <div className="order-4 w-full min-w-0">
+              <SearchableFilterSelect
+                id="rpt-filter-supplier"
+                inlinePrefix={t('المورد', 'Supplier')}
+                value={partyKey.startsWith('supplier:') ? partyKey : 'all'}
+                onChange={(val) => { setPartyKey(val); setPage(1); }}
+                options={partyOptions.filter((option) => option.value.startsWith('supplier:'))}
+                allOptionLabel={t('كل الموردين', 'All Suppliers')}
+                allowClear
+                minPanelWidth={260}
+                buttonClassName="h-7 text-[11px]"
+              />
+            </div>
+          )}
           {filterVisibility.showProductFilters && (
             <>
-              <div className="w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
+              <div className="order-last w-full sm:w-auto sm:flex-1 min-w-[145px] lg:min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-product"
                   inlinePrefix={t('الصنف', 'Product')}
@@ -1778,7 +1791,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 className="flex-[0.75] min-w-[55px] h-7 bg-white dark:bg-[#10203D] border border-slate-300 dark:border-[#2A436E] rounded-md px-1.5 text-[11px] font-mono tabular-nums text-slate-900 dark:text-[#EEF4FC] placeholder:text-slate-400 focus:border-[var(--tejarty-royal-700)] focus:outline-none"
               />
 
-              <div className="flex-1 min-w-0">
+              <div className="order-last flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class1"
                   inlinePrefix={t('تصنيف 1', 'Class 1')}
@@ -1795,7 +1808,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                 />
               </div>
 
-              <div className="flex-1 min-w-0">
+              <div className="order-last flex-1 min-w-0">
                 <SearchableFilterSelect
                   id="rpt-filter-class2"
                   inlinePrefix={t('تصنيف 2', 'Class 2')}
