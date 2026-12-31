@@ -307,7 +307,7 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
   assert.match(printCss, /\.thermal-80\s*\{[^}]*page\s*:\s*thermal80\s*;/i, '.thermal-80 must declare page: thermal80');
   assert.match(printCss, /@page\s+thermal80\s*\{[^}]*size\s*:\s*auto\s*;/i, '@page thermal80 must leave roll dimensions to the native print bridge');
   assert.match(printCss, /\.thermal-58\s*\{[^}]*page\s*:\s*thermal58\s*;/i, '.thermal-58 must declare page: thermal58');
-  assert.match(printCss, /@page\s+thermal58\s*\{[^}]*size\s*:\s*58mm\s+auto\s*;/i, '@page thermal58 must declare size: 58mm auto');
+  assert.match(printCss, /@page\s+thermal58\s*\{[^}]*size\s*:\s*auto\s*;/i, '@page thermal58 must leave roll dimensions to the native print bridge');
   assert.doesNotMatch(
     printCss,
     /body\.tejarty-printing-doc\s*>\s*\*\s*\{[^}]*visibility\s*:\s*hidden/i,
