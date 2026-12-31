@@ -855,6 +855,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
           cashboxName: f.cashbox_name,
           ...(isRep ? {} : { balanceAfter: Number(f.balance_after || 0) }),
           category: f.category || '',
+          paymentMethod: f.payment_method || 'cash',
           relatedEntityType: f.related_entity_type || undefined,
           relatedEntityId: f.related_entity_id || undefined,
           relatedEntityName: f.related_entity_name || undefined,
