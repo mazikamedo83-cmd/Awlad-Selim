@@ -31,10 +31,11 @@
   tejarty_shortcuts_done:
 
   ; Electron creates its own localized per-user data/cache directories on first launch.
-  ; Avoid creating shared $APPDATA folders from this per-machine installer.
+  ; Avoid creating shared application-data folders from this per-machine installer.
 
   ; This cloud-client installer does not execute shell commands or modify
-  ; legacy scheduled tasks / firewall rules. Existing local services are left
+  ; legacy scheduled tasks / firewall rules, including TEJARTY_STORE_Central_Server
+  ; and AWLAD_SELIM_Central_Server. Existing local services are left
   ; untouched; packaged cloud-client startup never attaches to them by default.
 
   ; Do not launch --smart-setup: the installed Windows app connects as a cloud client.
