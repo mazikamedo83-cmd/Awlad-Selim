@@ -475,6 +475,11 @@ test('Thermal layout clamps oversized inner side margins so content never clips 
 test('all print roles inherit one shared page-fit layout while keeping role-specific columns', () => {
   const settings = makeSettings({ marginTopMm: 7, marginBottomMm: 9, marginRightMm: 4, marginLeftMm: 5, fontSizePx: 12 });
   const extra = settings.extraSettings as any;
+  extra.dualInvoicePrintSettings.customer = {
+    ...extra.dualInvoicePrintSettings.customer,
+    hiddenFields: ['customerPhone'],
+    customElements: [{ id: 'central-preview-note', type: 'text', text: 'ملاحظة التصميم الموحد' }],
+  };
   extra.dualInvoicePrintSettings.rep = {
     ...extra.dualInvoicePrintSettings.rep,
     marginTopMm: 1,
@@ -482,6 +487,8 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
     marginRightMm: 1,
     marginLeftMm: 1,
     fontSizePx: 8,
+    hiddenFields: ['repName'],
+    customElements: [{ id: 'rep-only-note', type: 'text', text: 'عنصر منفصل' }],
     columnWidthsPct: [6, 26, 15, 11, 11, 15, 16],
   };
   const customer = resolveGlobalPrintConfig(settings, 'customer');
@@ -496,6 +503,9 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
     assert.equal(cfg.layout.lineHeight, customer.layout.lineHeight);
   }
   assert.notDeepEqual(rep.layout.columnWidthsPct, customer.layout.columnWidthsPct, 'role-specific table columns remain intact');
+  assert.deepEqual(rep.layout.hiddenFields, customer.layout.hiddenFields, 'invoice copies must use the same hidden-field configuration');
+  assert.deepEqual(rep.layout.customElements, customer.layout.customElements, 'invoice copies must use the same designer elements as the central preview');
+  assert.notDeepEqual(admin.layout.customElements, customer.layout.customElements, 'admin reports must not inherit invoice designer elements');
 });
 
 // 6. A4 mode uses @page margins once and sets body padding: 0 in @media print
