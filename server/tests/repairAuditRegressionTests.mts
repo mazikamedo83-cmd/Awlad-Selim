@@ -931,7 +931,18 @@ async function runTests() {
       assert.ok((registerBlock.match(/handleMainIpc\\('/g) || []).length >= 29);
       console.log('  [PASS] 42. All main-window IPC channels enforce renderer ownership (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (42 groups; execution pending)!');
+    // 43. Smart setup IPC commands are bound to the live setup renderer.
+    {
+      const setupMain = fs.readFileSync(path.join(projectRoot, 'electron', 'smartSetup', 'setupWindow.cjs'), 'utf8');
+      const setupStart = setupMain.indexOf("const handleSetupIpc = (channel, handler)");
+      const setupEnd = setupMain.indexOf("setupWin.once('ready-to-show'", setupStart);
+      const setupBlock = setupMain.slice(setupStart, setupEnd);
+      assert.ok(setupBlock.includes("event.sender !== setupWin.webContents"));
+      assert.ok(!setupBlock.includes("ipcMain.handle('awlad-setup:"));
+      assert.equal((setupBlock.match(/handleSetupIpc\\('/g) || []).length, 8);
+      console.log('  [PASS] 43. Smart setup IPC channels enforce setup-window ownership (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (43 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
