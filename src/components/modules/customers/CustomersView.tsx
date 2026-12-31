@@ -3745,6 +3745,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                       const found = customers.find(c => c.id === e.target.value);
                       if (found) {
                         setPaymentCustomer(found);
+                        setPaymentCustomerSearch('');
                         setPaymentAmount(found.currentBalance > 0 ? found.currentBalance : '');
                       }
                     }}
@@ -3753,7 +3754,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNavigate }) => {
                     {customers
                       .filter((c) => {
                         const q = paymentCustomerSearch.trim().toLocaleLowerCase();
-                        return !q || [c.name, c.shopName, c.code].filter(Boolean).some((v) => String(v).toLocaleLowerCase().includes(q));
+                        return c.id === paymentCustomer.id || !q || [c.name, c.shopName, c.code].filter(Boolean).some((v) => String(v).toLocaleLowerCase().includes(q));
                       })
                       .map((c) => (
                         <option key={c.id} value={c.id}>
