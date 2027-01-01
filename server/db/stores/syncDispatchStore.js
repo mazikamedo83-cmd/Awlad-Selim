@@ -185,22 +185,12 @@ function formatDispatchNumber(seq) {
 }
 
 async function allocateDispatchBatchNumber() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(`SELECT nextval('seq_sync_dispatch_no') AS seq`);
-    const seq = Number(res.rows[0]?.seq || 1);
-    return formatDispatchNumber(seq);
-  }
-  return withJsonTransaction((db) => {
-    const seq = nextJsonSequence(
-      db,
-      'syncDispatchNo',
-      db.syncDispatchBatches || [],
-      'batchNumber',
-      /^DSP-\d{4}-(\d+)$/
-    );
-    return formatDispatchNumber(seq);
-  });
+  // Dispatch identifiers are allocated centrally by PostgreSQL only.
+  await isPgMode();
+  const pool = getPool();
+  const res = await pool.query(`SELECT nextval('seq_sync_dispatch_no') AS seq`);
+  const seq = Number(res.rows[0]?.seq || 1);
+  return formatDispatchNumber(seq);
 }
 
 function mapPgBatchRow(r, viewer = null) {
@@ -313,55 +303,36 @@ export async function listDispatchRecipients(actor) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بالوصول لقائمة مستلمي المزامنة', 'FORBIDDEN');
   }
-  if (await isPgMode()) {
-    const pool = getPool();
-    const recipientRoleFilter = actor.role === 'representative'
-      ? "role IN ('admin', 'manager')"
-      : "role <> 'customer'";
-    const res = await pool.query(
-      `SELECT id, full_name, role, job_title, is_active, permissions
-       FROM users
-       WHERE is_active = TRUE AND ${recipientRoleFilter} AND id <> $1
-       ORDER BY full_name ASC`,
-      [actor.id]
-    );
-    return res.rows.map(mapPgUserRow).map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      role: u.role,
-      jobTitle: u.jobTitle || '',
-    }));
-  }
-  const db = readJsonDatabase();
-  return (db.users || [])
-    .filter((u) =>
-      u &&
-      u.isActive !== false &&
-      (actor.role === 'representative' ? (u.role === 'admin' || u.role === 'manager') : u.role !== 'customer') &&
-      u.id !== actor.id
-    )
-    .sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || ''), 'ar'))
-    .map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      role: u.role,
-      jobTitle: u.jobTitle || '',
-    }));
+  await isPgMode();
+  const pool = getPool();
+  const recipientRoleFilter = actor.role === 'representative'
+    ? "role IN ('admin', 'manager')"
+    : "role <> 'customer'";
+  const res = await pool.query(
+    `SELECT id, full_name, role, job_title, is_active, permissions
+     FROM users
+     WHERE is_active = TRUE AND ${recipientRoleFilter} AND id <> $1
+     ORDER BY full_name ASC`,
+    [actor.id]
+  );
+  return res.rows.map(mapPgUserRow).map((u) => ({
+    id: u.id,
+    fullName: u.fullName,
+    role: u.role,
+    jobTitle: u.jobTitle || '',
+  }));
 }
 
 async function resolveDispatchRecipientUser(recipientUserId) {
   const cleanId = String(recipientUserId || '').trim();
   if (!cleanId) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT id, full_name, role, job_title, is_active, permissions FROM users WHERE id = $1 LIMIT 1`,
-      [cleanId]
-    );
-    return res.rows[0] ? mapPgUserRow(res.rows[0]) : null;
-  }
-  const db = readJsonDatabase();
-  return (db.users || []).find((u) => u.id === cleanId) || null;
+  await isPgMode();
+  const pool = getPool();
+  const res = await pool.query(
+    `SELECT id, full_name, role, job_title, is_active, permissions FROM users WHERE id = $1 LIMIT 1`,
+    [cleanId]
+  );
+  return res.rows[0] ? mapPgUserRow(res.rows[0]) : null;
 }
 
 export function resolveChainedLocalIdsInOp(op, localIdMap) {
