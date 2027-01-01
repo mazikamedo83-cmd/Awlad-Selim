@@ -3403,20 +3403,12 @@ export async function listReconciliations(actor, { cashboxId } = {}) {
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && !hasGranularPermission(actor, 'canViewCashboxes')) {
     throw new AppError(403, 'غير مصرح لك بعرض تقارير المطابقة', 'FORBIDDEN');
   }
-  if (await isPgMode()) {
     const pool = getPool();
     const params = [];
     const whereSql = cashboxId ? (params.push(cashboxId), `WHERE cashbox_id = $1`) : '';
     const res = await pool.query(`SELECT * FROM treasury_reconciliations ${whereSql} ORDER BY created_at DESC LIMIT 200`, params);
     return res.rows.map(mapPgReconciliation);
-  }
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  let rows = [...db.treasuryReconciliations].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  if (cashboxId) rows = rows.filter((r) => r.cashboxId === cashboxId);
-  return rows;
 }
-
 export async function createReconciliation(input, actor) {
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && !hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بتسجيل جرد ومطابقة للخزينة', 'FORBIDDEN');
