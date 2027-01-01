@@ -1640,7 +1640,6 @@ export async function reorderMarketingOffers(items = [], actor = null) {
     return { snapshot: await getAdminMarketingSnapshot() };
   }
   const now = nowIso();
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       for (const item of items) {
         const cleanId = String(item.id || '').trim();
@@ -1651,16 +1650,7 @@ export async function reorderMarketingOffers(items = [], actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const map = new Map(items.map((i) => [String(i.id || '').trim(), Number(i.sortOrder)]));
-      db.marketingOffers = (db.marketingOffers || []).map((o) =>
-        map.has(o.id) && Number.isFinite(map.get(o.id))
-          ? { ...o, sortOrder: map.get(o.id), updatedBy: actor?.id || o.updatedBy, updatedAt: now }
-          : o
-      );
-    });
-  }
+
   return { snapshot: await getAdminMarketingSnapshot() };
 }
 
