@@ -379,6 +379,7 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   group_name TEXT DEFAULT '',
   category_id VARCHAR(64),
   category_name TEXT DEFAULT '',
+  product_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
   unit VARCHAR(32) NOT NULL,
   unit_factor NUMERIC(12, 3) NOT NULL DEFAULT 1.000,
   quantity NUMERIC(12, 3) NOT NULL,
