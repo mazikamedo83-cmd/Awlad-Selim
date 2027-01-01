@@ -1681,7 +1681,9 @@ const ENTITY_REGISTRY = Object.freeze({
     sortCols: {
       // Pad the numeric item suffix so lexical SQL ordering keeps ITM-10 after ITM-9.
       id: {
-        sql: "CASE WHEN id ~ '-ITM-[0-9]+
+        sql: "CASE WHEN position('-ITM-' in id) > 0 THEN split_part(id, '-ITM-', 1) || '-ITM-' || lpad(split_part(id, '-ITM-', 2), 20, '0') ELSE id END",
+        numeric: false,
+      },
       quantity: { sql: 'quantity', numeric: true },
       unitPrice: { sql: 'unit_price', numeric: true },
       total: { sql: 'total', numeric: true },
