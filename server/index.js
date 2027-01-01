@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApiApp, initializeServerRuntime } from './app.js';
-import { getDataPaths, refreshDataPathsFromEnv } from './db/jsonLedger.js';
+import { getDataPaths, refreshDataPathsFromEnv } from './config/dataPaths.js';
 import { closePostgresPool } from './db/postgres.js';
 import { getAuthStatus } from './db/stores/authStore.js';
 import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
