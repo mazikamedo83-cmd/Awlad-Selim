@@ -463,31 +463,15 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
   await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    // SQLite is authoritative when available. Surface write failures instead of
-    // reporting success after only a legacy mirror or browser fallback write.
-    await sqlite.kvSet(namespace, key, value);
-    // Retire any older browser copy after SQLite commits; otherwise a later
-    // SQLite delete could resurrect this stale value.
-    await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
+  if (!sqlite) {
+    throw new Error('SQLite offline storage is unavailable; refusing to write operational data through the legacy bridge or IndexedDB.');
   }
-  const electronDb = getElectronOfflineBridge();
-  if (electronDb) {
-    if (sqlite) {
-      // SQLite is authoritative; Electron KV is only a legacy mirror.
-      await electronDb.set(namespace, key, value).catch(() => {});
-    } else {
-      // Without SQLite, Electron KV is the first read source and must not fail silently.
-      const result = await electronDb.set(namespace, key, value);
-      if (!result?.ok) throw new Error('Electron offline KV write failed');
-      return;
-    }
-  }
-  if (!sqlite && !electronDb) {
-    throw new Error('SQLite offline storage is unavailable; refusing to write operational data to IndexedDB.');
-  }
+  // Electron's legacy offlineDb bridge targets the same SQLite file. Keep it
+  // read-only for importing old encrypted files; all new writes use one adapter.
+  await sqlite.kvSet(namespace, key, value);
+  // Retire older browser copies only after the authoritative SQLite commit.
+  await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
 }
-
 export async function removeKV(namespace: string, key: string): Promise<void> {
   await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
