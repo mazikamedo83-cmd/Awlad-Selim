@@ -645,10 +645,13 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         return {
           deduplicated: true,
           batch: existing,
-          opResults: existing.operationIds.map((opId) => ({
-            operationId: opId,
-            status: 'synced',
+          opResults: (existing.operationsSnapshot || []).map((op) => ({
+            operationId: op.operationId,
+            status: op.status || (existing.operationIds.includes(op.operationId) ? 'synced' : 'needs_review'),
             deduplicated: true,
+            ...(op.lastError ? { error: op.lastError } : {}),
+            ...(op.lastErrorCode ? { code: op.lastErrorCode } : {}),
+            ...(op.conflictId ? { conflictId: op.conflictId } : {}),
           })),
         };
       }
@@ -999,10 +1002,13 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
               return {
                 deduplicated: true,
                 batch: raceExisting,
-                opResults: raceExisting.operationIds.map((opId) => ({
-                  operationId: opId,
-                  status: 'synced',
+                opResults: (raceExisting.operationsSnapshot || []).map((op) => ({
+                  operationId: op.operationId,
+                  status: op.status || (raceExisting.operationIds.includes(op.operationId) ? 'synced' : 'needs_review'),
                   deduplicated: true,
+                  ...(op.lastError ? { error: op.lastError } : {}),
+                  ...(op.lastErrorCode ? { code: op.lastErrorCode } : {}),
+                  ...(op.conflictId ? { conflictId: op.conflictId } : {}),
                 })),
               };
             }
