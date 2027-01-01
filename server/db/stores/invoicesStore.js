@@ -2003,19 +2003,11 @@ export async function createSalesInvoice(payload, actor, idempotencyKey = '') {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const out = await withInventoryLock(lockProductIds, async () =>
-    (await isPgMode())
-      ? await withTransaction(async (client) => {
+    await withTransaction(async (client) => {
           const dup = await findPgIdempotency(client, scopedIdem);
           if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
           const invoice = await createInvoiceInsidePgTx(client, 'sales', enrichedPayload, actor);
           await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
-          return { deduplicated: false, invoice };
-        })
-      : await withJsonTransaction((db) => {
-          const dup = findJsonIdempotency(scopedIdem);
-          if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-          const invoice = createInvoiceInsideJsonTx(db, 'sales', enrichedPayload, actor);
-          saveJsonIdempotency(scopedIdem, { invoice });
           return { deduplicated: false, invoice };
         })
   );
