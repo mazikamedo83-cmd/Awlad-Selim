@@ -111,7 +111,7 @@ export function UnifiedDataTable<T>({
   emptyTitle,
   emptySubtitle,
   compact = false,
-  cellFontSize = 12,
+  cellFontSize = 16,
   maxHeightClassName = 'max-h-[68vh]',
   paginated = true,
   serverTotalCount,
@@ -438,7 +438,7 @@ export function UnifiedDataTable<T>({
       )}
 
       <div ref={scrollContainerRef} role="region" aria-label={t('جدول قابل للتمرير أفقيًا', 'Horizontally scrollable table')} tabIndex={0} className={`overflow-y-auto overflow-x-auto overscroll-x-contain touch-pan-x ${maxHeightClassName}`} style={{ WebkitOverflowScrolling: 'touch' }}>
-        <table style={{ ['--awlad-table-font-size' as any]: `${Math.max(10, Math.min(18, cellFontSize))}px`, width: 'max-content', minWidth: '100%' }} className={`text-start border-collapse awlad-tabular awlad-single-row-table awlad-table-font-scaled ${compact ? 'awlad-table-compact' : ''}`}>
+        <table style={{ ['--awlad-table-font-size' as any]: `${Math.max(12, Math.min(18, cellFontSize))}px`, width: 'max-content', minWidth: '100%' }} className={`text-start border-collapse awlad-tabular awlad-single-row-table awlad-table-font-scaled ${compact ? 'awlad-table-compact' : ''}`}>
           <thead className="bg-[var(--tejarty-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
               {selectable && (
