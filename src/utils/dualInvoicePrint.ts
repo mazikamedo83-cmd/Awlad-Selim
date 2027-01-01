@@ -865,8 +865,8 @@ export interface DualInvoiceBuildContext {
    * Grouping mode for the dual invoice bundle:
    * - Customer consolidated copy is ALWAYS grouped strictly by product group/category
    *   (`المجموعة`) with exact 4 columns: المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة.
-   *   Company-grouping and unit prices are permanently disabled on the customer invoice.
-   * - Representative preparation copy remains fully detailed.
+   *   It never prints individual product rows or unit selling prices.
+   * - Representative preparation copy remains fully detailed in its 7 agreed columns.
    */
   groupBy?: 'group' | 'department' | 'company';
   /** @deprecated Disabled by approved customer-invoice specification (no per-company pricing override). */
@@ -1234,8 +1234,8 @@ function resolveCustomerGroupBucket(
  * Pure builder producing BOTH linked documents from ONE single sales invoice:
  * 1) repInvoice (Representative Preparation Invoice) — full item details (name, flavor, brand, unit, qty, price, total).
  * 2) customerInvoice (Customer Consolidated Invoice) — strictly grouped by product group (المجموعة)
- *    showing group totals plus every original product name, quantity, and unit beneath its group.
- *    Per-item selling prices remain hidden on the customer copy; no company-price override.
+ *    with four columns only: group, total quantity, unit, and total group value.
+ *    Individual product names and unit prices are not rendered on the customer copy.
  */
 export function buildDualInvoiceDocuments(
   invoice: Invoice,
@@ -1903,8 +1903,8 @@ export function buildRepPreparationHtml(
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
  * Customer-facing layout: grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
  *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
- * Each group also lists original item names, quantities, units, unit prices, line totals and discounts; brand metadata stays hidden,
- * zero last-3-prices section, and zero merging of incompatible units into a single misleading number.
+ * The customer copy renders group totals only; individual item names and prices remain private to the rep preparation copy.
+ * Mixed group units stay separately labelled and are never merged into a misleading group quantity.
  */
 export function buildCustomerConsolidatedHtml(
   doc: CustomerConsolidatedInvoice,
