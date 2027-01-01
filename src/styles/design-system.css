@@ -818,5 +818,5 @@ html[dir='ltr'] .tejarty-brand-gradient {
 .awlad-table-font-scaled td,
 .awlad-table-font-scaled td > *,
 .awlad-table-font-scaled td > * * {
-  font-size: var(--awlad-table-font-size, 12px) !important;
+  font-size: var(--awlad-table-font-size, 16px) !important;
 }
