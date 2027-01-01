@@ -53,6 +53,8 @@ import {
   resolveEffectivePrinterSettings,
   saveLocalPrinterSettings,
   normalizeThermalPrinterSettings,
+  XPRINTER_PRINT_WIDTH_MM_58,
+  XPRINTER_PRINT_WIDTH_MM_80,
 } from '../../../utils/thermalPrinterConfig';
 import {
   DEFAULT_REP_PRINT_SETTINGS,
@@ -758,10 +760,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     const commonOpts = {
       format: previewFormat,
       lang: (language === 'en' ? 'en' : 'ar') as 'ar' | 'en',
-      paperWidthMm: effectivePreviewThermal.paperWidthMm,
-      printableWidthMm: effectivePreviewThermal.printableWidthMm,
+      paperWidthMm: previewFormat === 'thermal58' ? 58 : previewFormat === 'thermal80' ? 80 : 210,
+      printableWidthMm: previewFormat === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : previewFormat === 'thermal80' ? XPRINTER_PRINT_WIDTH_MM_80 : 190,
       bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
-      fontScale: effectivePreviewThermal.fontScale,
+      fontScale: 1,
     };
     if (previewRole === 'rep') {
       return buildRepPreparationHtml(samplePreviewBundle.repInvoice, formData, {
@@ -795,7 +797,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         deviceName: effectivePreviewThermal.defaultPrinterName || undefined,
         silent: false,
         copies: 1,
-        printableWidthMm: effectivePreviewThermal.printableWidthMm,
+        printableWidthMm: previewFormat === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : previewFormat === 'thermal80' ? XPRINTER_PRINT_WIDTH_MM_80 : 190,
         autoCut: effectivePreviewThermal.autoCut,
         bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
       });
@@ -1751,15 +1753,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               )}
             </div>
 
-            <ThermalPrinterSettingsPanel
-              value={savedThermalConfig}
-              defaultPrintMode={defaultPrintModeDraft}
-              onDefaultPrintModeChange={handleDefaultPrintModeSelect}
-              companySettings={formData}
-              resetSignal={layoutResetSignal}
-              onDraftChange={handleThermalDraftChange}
-            />
-
             <DualInvoiceLayoutSettingsPanel
               repValue={savedRepLayout}
               customerValue={savedCustomerLayout}
@@ -1840,6 +1833,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                 />
               </div>
             </div>
+
+            <details className="rounded-lg border border-slate-200 dark:border-[#21375C] bg-white dark:bg-[#0E1C36] p-2.5">
+              <summary className="cursor-pointer select-none font-black text-sm text-slate-800 dark:text-[#F3F7FC]">
+                {t('إعدادات اتصال الطابعة والقص فقط (متقدمة)', 'Printer connection and cutter settings only (Advanced)')}
+              </summary>
+              <p className="mt-1 mb-2 text-xs text-slate-500 dark:text-[#A9BCD9]">
+                {t('مقاس وتصميم الفاتورة والخطوط والهوامش تُضبط من مصمم WYSIWYG أعلاه. هذه الإعدادات لا تغيّر شكل الفاتورة؛ وظيفتها اختيار الطابعة وعدد النسخ والقص وطريقة الإرسال.', 'Paper layout, fonts and margins are controlled by the WYSIWYG designer above. These settings only select the printer, copies, cutter and dispatch method; they do not change invoice layout.')}
+              </p>
+              <ThermalPrinterSettingsPanel
+                value={savedThermalConfig}
+                defaultPrintMode={defaultPrintModeDraft}
+                onDefaultPrintModeChange={handleDefaultPrintModeSelect}
+                companySettings={formData}
+                resetSignal={layoutResetSignal}
+                onDraftChange={handleThermalDraftChange}
+              />
+            </details>
 
             <div>
               <label className="block text-[11px] font-bold mb-0.5">{t('الشروط والملاحظات المطبوعة أسفل الفاتورة:', 'Terms & Notes Printed at Invoice Footer:')}</label>
