@@ -1,6 +1,8 @@
 import type { SystemSettings, ThermalConnectionType, ThermalPrinterSettings } from '../types';
 
-export const XPRINTER_TARGET_MODEL = 'Xprinter XP-Q805K';
+export const XPRINTER_TARGET_MODEL = 'Xprinter XP-Q808K';
+// XP-Q808K and XP-Q805K share the 80mm roll / 576-dot (72mm) print-head profile.
+export const XPRINTER_COMPATIBLE_MODELS = ['XP-Q808K', 'XP-Q805K'] as const;
 export const XPRINTER_PRINT_WIDTH_MM_80 = 72; // 576 dots @ 203 DPI
 export const XPRINTER_PRINT_WIDTH_MM_58 = 48; // 384 dots @ 203 DPI
 export const XPRINTER_DPI = 203;
@@ -165,7 +167,7 @@ export function printableDotsForFormat(
 }
 
 /**
- * Detects whether a printer entry represents an Xprinter / XP-Q805K thermal unit
+ * Detects whether a printer entry represents the target Xprinter XP-Q808K / compatible XP-Q805K thermal unit
  * and accurately classifies its physical transport port without guessing LAN/BT.
  */
 export function classifyPrinterInfo(
@@ -248,7 +250,7 @@ export function classifyPrinterInfo(
 /**
  * Selects the best compatible printer strictly according to rules:
  * 1. If the user explicitly selected a printer AND it is currently present -> use it.
- * 2. Otherwise, auto-select an exact Xprinter XP-Q805K (preferring USB).
+ * 2. Otherwise, auto-select the target XP-Q808K or compatible XP-Q805K (preferring USB).
  * 3. Otherwise, auto-select any detected physical Xprinter thermal printer.
  * 4. If none found -> return null (NEVER silently pick an unrelated/virtual printer!).
  */
@@ -280,7 +282,7 @@ export function selectTargetThermalPrinter(
 }
 
 /**
- * Generates an official TEJARTY STORE diagnostic test receipt for Xprinter XP-Q805K
+ * Generates an official TEJARTY STORE diagnostic test receipt for Xprinter XP-Q808K / XP-Q805K
  * verifying 80mm paper / 72mm printable width, connected Arabic shaping, mixed AR/EN,
  * decimal numbers, edge borders (no clipping), and auto-cutter bottom feed margin.
  */
