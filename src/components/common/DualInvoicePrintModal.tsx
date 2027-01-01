@@ -252,7 +252,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       lang,
       paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
-      bottomFeedMm: isThermal ? bottomFeedMm : undefined,
+      // Hardware trailing feed is dispatched separately; it must not resize WYSIWYG content.
+      bottomFeedMm: 0,
       fontScale: 1,
       printSettings: repPrintSettings,
     });
@@ -265,7 +266,8 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       lang,
       paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
-      bottomFeedMm: isThermal ? bottomFeedMm : undefined,
+      // Hardware trailing feed is dispatched separately; it must not resize WYSIWYG content.
+      bottomFeedMm: 0,
       fontScale: 1,
       printSettings: customerPrintSettings,
     });
