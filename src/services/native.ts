@@ -185,92 +185,72 @@ export function syncNativeStatusBarStyle(appearance: 'light-header' | 'dark-head
   }
 }
 
+const PREFS_SQLITE_NAMESPACE = 'platform_preferences_v1';
+
+async function getPreferencesSqlite() {
+  // Dynamic import avoids the native <-> SQLite-driver module initialization cycle.
+  const { getActiveSqliteDriver } = await import('./sqliteDriver');
+  const driver = getActiveSqliteDriver();
+  if (!driver) throw new Error('SQLite غير متاح؛ لم يتم استخدام مخزن بديل للتفضيلات.');
+  return driver;
+}
+
 export async function getPref(key: string): Promise<string | null> {
+  const sqlite = await getPreferencesSqlite();
+  const current = await sqlite.kvGet<string>(PREFS_SQLITE_NAMESPACE, key);
+  if (typeof current === 'string') return current;
+
+  // Import existing platform/browser preferences without deleting them until
+  // the SQLite write has completed successfully.
+  let legacy: string | null = null;
   if (isNativeCapacitor()) {
-    try {
-      const res = await Preferences.get({ key });
-      if (res.value !== null && res.value !== undefined) return res.value;
-    } catch {
-      // fallback to localStorage
-    }
+    const result = await Preferences.get({ key });
+    legacy = result.value ?? null;
   }
-  if (isElectronDesktop() && typeof window !== 'undefined' && window.awladDesktop?.offlineDb) {
-    try {
-      const res = await window.awladDesktop.offlineDb.get('prefs', key);
-      if (res?.ok && typeof res.value === 'string') {
-        try {
-          localStorage.setItem(key, res.value);
-        } catch {
-          // ignore
-        }
-        return res.value;
-      }
-    } catch {
-      // fallback to localStorage
-    }
+  if (legacy === null && isElectronDesktop() && typeof window !== 'undefined') {
+    const result = await window.awladDesktop?.offlineDb?.get('prefs', key);
+    if (result?.ok && typeof result.value === 'string') legacy = result.value;
   }
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
+  if (legacy === null) {
+    try { legacy = localStorage.getItem(key); } catch { /* no legacy browser copy */ }
   }
+  if (legacy === null) return null;
+
+  await sqlite.kvSet(PREFS_SQLITE_NAMESPACE, key, legacy);
+  if (isNativeCapacitor()) await Preferences.remove({ key });
+  if (isElectronDesktop() && typeof window !== 'undefined') {
+    await window.awladDesktop?.offlineDb?.remove('prefs', key);
+  }
+  try { localStorage.removeItem(key); } catch { /* best-effort legacy cleanup */ }
+  return legacy;
 }
 
 export async function setPref(key: string, value: string): Promise<void> {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // ignore localStorage errors
+  const sqlite = await getPreferencesSqlite();
+  await sqlite.kvSet(PREFS_SQLITE_NAMESPACE, key, value);
+  // Retire legacy copies only after the authoritative SQLite write commits.
+  if (isNativeCapacitor()) await Preferences.remove({ key });
+  if (isElectronDesktop() && typeof window !== 'undefined') {
+    await window.awladDesktop?.offlineDb?.remove('prefs', key);
   }
-  if (isElectronDesktop() && typeof window !== 'undefined' && window.awladDesktop?.offlineDb) {
-    try {
-      await window.awladDesktop.offlineDb.set('prefs', key, value);
-    } catch {
-      // ignore offlineDb errors
-    }
-  }
-  if (!isNativeCapacitor()) return;
-  try {
-    await Preferences.set({ key, value });
-  } catch {
-    // ignore preferences errors
-  }
+  try { localStorage.removeItem(key); } catch { /* best effort */ }
 }
 
 export async function removePref(key: string): Promise<void> {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // ignore
+  const sqlite = await getPreferencesSqlite();
+  await sqlite.kvRemove(PREFS_SQLITE_NAMESPACE, key);
+  if (isNativeCapacitor()) await Preferences.remove({ key });
+  if (isElectronDesktop() && typeof window !== 'undefined') {
+    await window.awladDesktop?.offlineDb?.remove('prefs', key);
   }
-  if (isElectronDesktop() && typeof window !== 'undefined' && window.awladDesktop?.offlineDb) {
-    try {
-      await window.awladDesktop.offlineDb.remove('prefs', key);
-    } catch {
-      // ignore
-    }
-  }
-  if (!isNativeCapacitor()) return;
-  try {
-    await Preferences.remove({ key });
-  } catch {
-    // ignore
-  }
+  try { localStorage.removeItem(key); } catch { /* best effort */ }
 }
 
 export async function hydrateNativePreferences(keys: string[]): Promise<void> {
   if (!isNativeCapacitor()) return;
   for (const key of keys) {
-    try {
-      const { value } = await Preferences.get({ key });
-      if (value && !localStorage.getItem(key)) {
-        localStorage.setItem(key, value);
-      } else if (!value && localStorage.getItem(key)) {
-        await Preferences.set({ key, value: localStorage.getItem(key) as string });
-      }
-    } catch {
-      // ignore
-    }
+    // getPref performs a safe one-way migration into SQLite when necessary.
+    await getPref(key);
   }
 }
 
