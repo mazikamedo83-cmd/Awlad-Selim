@@ -344,12 +344,33 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
     };
   });
 
-  const itemDiscounts = normalizedItems.reduce((s, i) => s + i.discount, 0);
-  const cartOfferDiscount = round2(Math.max(0, Number(payload.cartOfferDiscount || 0)));
-  const discountTotal = round2(payload.discountTotal ?? (itemDiscounts + cartOfferDiscount));
-  const taxTotal = round2(payload.taxTotal ?? 0);
-  const grandTotal = round2(Math.max(0, subtotal - discountTotal + taxTotal));
-  const rawAppliedAdvance = round2(Math.max(0, Number(payload.appliedAdvanceAmount || 0)));
+  const itemDiscounts = round2(normalizedItems.reduce((s, i) => s + i.discount, 0));
+  const rawCartOfferDiscount = payload.cartOfferDiscount === undefined || payload.cartOfferDiscount === null || payload.cartOfferDiscount === '' ? 0 : Number(payload.cartOfferDiscount);
+  if (!Number.isFinite(rawCartOfferDiscount) || rawCartOfferDiscount < 0) {
+    throw new AppError(400, 'خصم العرض على الفاتورة غير صالح', 'INVALID_CART_OFFER_DISCOUNT');
+  }
+  const cartOfferDiscount = round2(rawCartOfferDiscount);
+  const rawDiscountTotal = payload.discountTotal === undefined || payload.discountTotal === null
+    ? itemDiscounts + cartOfferDiscount
+    : Number(payload.discountTotal);
+  if (!Number.isFinite(rawDiscountTotal) || rawDiscountTotal < 0) {
+    throw new AppError(400, 'إجمالي الخصومات غير صالح', 'INVALID_DISCOUNT_TOTAL');
+  }
+  const discountTotal = round2(rawDiscountTotal);
+  if (discountTotal > subtotal + 0.009) {
+    throw new AppError(400, 'إجمالي الخصومات لا يمكن أن يتجاوز إجمالي الأصناف', 'DISCOUNT_EXCEEDS_SUBTOTAL');
+  }
+  const rawTaxTotal = payload.taxTotal === undefined || payload.taxTotal === null || payload.taxTotal === '' ? 0 : Number(payload.taxTotal);
+  if (!Number.isFinite(rawTaxTotal) || rawTaxTotal < 0) {
+    throw new AppError(400, 'قيمة الضريبة غير صالحة', 'INVALID_TAX_TOTAL');
+  }
+  const taxTotal = round2(rawTaxTotal);
+  const grandTotal = round2(subtotal - discountTotal + taxTotal);
+  const rawAdvanceInput = payload.appliedAdvanceAmount === undefined || payload.appliedAdvanceAmount === null || payload.appliedAdvanceAmount === '' ? 0 : Number(payload.appliedAdvanceAmount);
+  if (!Number.isFinite(rawAdvanceInput) || rawAdvanceInput < 0) {
+    throw new AppError(400, 'قيمة الرصيد المقدم غير صالحة', 'INVALID_APPLIED_ADVANCE');
+  }
+  const rawAppliedAdvance = round2(rawAdvanceInput);
 
   let paidAmount;
   let appliedAdvanceAmount;
