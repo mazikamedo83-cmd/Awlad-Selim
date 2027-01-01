@@ -2706,7 +2706,6 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
   const requestedRelatedDocNumber = cleanStr(input.relatedDocNumber, 64);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -2857,143 +2856,8 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, 'POST:/api/treasury/custody/collections', result);
       return result;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup) return dup;
-    }
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
-      ? repProfileId
-      : cleanStr(input.representativeId, 64) || repProfileId;
-    if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
-    if (clientUuid) {
-      const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid);
-      if (dup) {
-        if (
-          String(dup.representativeId) !== String(representativeId) ||
-          dup.entryType !== 'collection_in' ||
-          String(dup.relatedCustomerId || '') !== customerId ||
-          round2(Number(dup.amount || 0)) !== amount
-        ) {
-          throw new AppError(409, 'معرّف العملية مستخدم بالفعل ببيانات تحصيل مختلفة', 'CLIENT_UUID_CONFLICT');
-        }
-        const duplicateCustomer = db.customers.find((item) => item.id === dup.relatedCustomerId);
-        const duplicateCashbox = db.cashboxes.find((item) => item.id === dup.custodyCashboxId);
-        return {
-          duplicated: true,
-          entry: dup,
-          customerBalanceAfter: Number(duplicateCustomer?.currentBalance || 0),
-          custodyBalanceAfter: Number(duplicateCashbox?.currentBalance || 0),
-          affectsPnl: false,
-        };
-      }
-    }
-    const repCb = ensureRepCustodyCashboxJson(db, representativeId);
-    const customer = db.customers.find((c) => c.id === customerId);
-    if (!customer) throw new AppError(404, 'العميل غير موجود', 'NOT_FOUND');
-
-    // Standalone receipt: never read, validate, link, or mutate an invoice.
-    const linkedRepTransfer = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
-    const linkedRepTransferId = linkedRepTransfer.id || null;
-    const linkedRepTransferNumber = linkedRepTransfer.requestNumber || '';
-    const sourceDocType = 'rep_custody_collection';
-    const sourceDocId = null;
-    const sourceDocNumber = '';
-
-    customer.currentBalance = round2(Number(customer.currentBalance || 0) - amount);
-    repCb.currentBalance = round2(Number(repCb.currentBalance || 0) + amount);
-    const repName = db.representatives.find((r) => r.id === representativeId)?.name || repCb.name;
-    const sourceKey = clientUuid ? `custody_col:${clientUuid}` : `custody_col:${generateServerId('SRC')}`;
-    const entry = pushJsonCustodyLedger(db, {
-      sourceKey,
-      clientUuid,
-      representativeId,
-      representativeName: repName,
-      custodyCashboxId: repCb.id,
-      entryType: 'collection_in',
-      direction: 'in',
-      amount,
-      paymentMethod,
-      balanceAfter: repCb.currentBalance,
-      status: 'posted',
-      affectsPnl: false,
-      relatedInvoiceId: null,
-      relatedInvoiceNumber: '',
-      relatedDocType: sourceDocType,
-      relatedDocId: sourceDocId,
-      relatedDocNumber: sourceDocNumber,
-      relatedCustomerId: customer.id,
-      relatedCustomerName: customer.name,
-      linkedRepTransferId,
-      linkedRepTransferNumber,
-      entryDate,
-      notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
-      actor,
-    });
-    if (!entry) throw new AppError(409, 'تعذر تسجيل قيد العهدة بسبب تعارض مفتاح الحركة', 'CUSTODY_LEDGER_CONFLICT');
-    const resolvedSourceDocId = sourceDocId || entry.id;
-    const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
-    entry.relatedDocType = sourceDocType;
-    entry.relatedDocId = resolvedSourceDocId;
-    entry.relatedDocNumber = resolvedSourceDocNumber;
-
-    const journalEntry = pushJsonSingleLedgerEntry(db, {
-      journalGroupId: generateServerId('JGRP'),
-      sourceKey: `${sourceKey}:jrn`,
-      cashbox: repCb,
-      debit: amount,
-      credit: 0,
-      entryType: 'customer_collection',
-      affectsPnl: false,
-      relatedDocType: sourceDocType,
-      relatedDocId: resolvedSourceDocId,
-      relatedDocNumber: resolvedSourceDocNumber,
-      representativeId,
-      description: `تحصيل عميل ${customer.name} بعهدة ${repName}`,
-      actor,
-      entryDate,
-    });
-    if (!journalEntry) throw new AppError(409, 'قيد اليومية موجود مسبقاً دون اكتمال حركة التحصيل', 'CUSTODY_JOURNAL_CONFLICT');
-    db.financialTransactions.push({
-      id: generateServerId('FTX'),
-      transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
-      date: entryDate,
-      type: 'receipt',
-      category: 'تحصيل عميل بعهدة مندوب',
-      amount,
-      cashboxId: repCb.id,
-      cashboxName: repCb.name,
-      customerId: customer.id,
-      customerName: customer.name,
-      relatedEntityType: 'customer',
-      relatedEntityId: customer.id,
-      relatedEntityName: customer.name,
-      partyId: customer.id,
-      partyName: customer.name,
-      paymentMethod,
-      referenceId: entry.id,
-      referenceType: 'rep_custody_collection',
-      relatedDocType: sourceDocType,
-      relatedDocId: resolvedSourceDocId,
-      relatedDocNumber: resolvedSourceDocNumber,
-      linkedRepTransferId,
-      linkedRepTransferNumber,
-      description: `تحصيل ${entry.entryNumber} من ${customer.name} بعهدة ${repName}`,
-      createdBy: actorName,
-      createdAt: nowIso(),
-    });
-    const result = { entry, customerBalanceAfter: customer.currentBalance, custodyBalanceAfter: repCb.currentBalance, affectsPnl: false };
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, result);
-    return result;
-  });
 }
-
-// ---------- Custody Expenses (pending -> approved/rejected) ----------
-
 export async function listCustodyExpenses(actor, { representativeId, status } = {}) {
   assertCanViewRepCustodyRecords(actor);
   if (await isPgMode()) {
