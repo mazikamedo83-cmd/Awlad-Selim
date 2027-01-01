@@ -2400,6 +2400,7 @@ export function ensureRepVanWarehouseJsonTx(db, repName, actor, repId = null) {
 }
 
 export async function ensureRepVanWarehouse(repName, actor, repId = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction((client) => ensureRepVanWarehousePgTx(client, repName, actor, repId));
     if (out.created && actor) {
