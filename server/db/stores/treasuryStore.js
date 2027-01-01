@@ -2276,7 +2276,6 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
   }
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
@@ -2424,146 +2423,8 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
       });
       return completed;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const trf = db.treasuryTransfers.find((t) => t.id === transferId);
-    if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-    const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
-    if (!sourceCb || !targetCb) throw new AppError(404, 'حساب مفقود', 'NOT_FOUND');
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    assertAccountAccessible(targetCb, actor, repProfileId);
-    // Keep idempotent retries behind the same target-cashbox authorization gate.
-    if (trf.status === 'completed') return trf;
-    if (trf.status !== 'sent' && trf.status !== 'pending_receipt') {
-      throw new AppError(400, 'لا يمكن تأكيد استلام تحويل لم يُرسل بعد', 'INVALID_STATE');
-    }
-
-    const isLegacyInTransit = round2(trf.inTransitAmount || 0) > 0;
-    if (isLegacyInTransit) {
-      const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-      if (!inTransitCb) throw new AppError(404, 'حساب أموال بالطريق التاريخي مفقود', 'NOT_FOUND');
-      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
-      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + trf.amount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: targetCb,
-        creditCashbox: inTransitCb,
-        amount: trf.amount,
-        entryType: 'transfer_receive',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.targetRepId || trf.sourceRepId,
-        description: `تأكيد استلام وتسوية تحويل تاريخي ${trf.transferNumber} في ${targetCb.name}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_recv:${trf.id}`,
-      });
-    } else {
-      const totalRequired = round2(trf.amount + (trf.feeAmount || 0));
-      if (round2(sourceCb.currentBalance) < totalRequired) {
-        throw new AppError(
-          400,
-          `الرصيد غير كافٍ في "${sourceCb.name}". المتاح: ${round2(sourceCb.currentBalance)}، المطلوب: ${totalRequired}`,
-          'INSUFFICIENT_FUNDS'
-        );
-      }
-      sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) - totalRequired);
-      targetCb.currentBalance = round2(Number(targetCb.currentBalance) + trf.amount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: targetCb,
-        creditCashbox: sourceCb,
-        amount: trf.amount,
-        entryType: 'transfer_receive',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.targetRepId || trf.sourceRepId,
-        description: `تأكيد استلام تحويل ${trf.transferNumber} من ${sourceCb.name} إلى ${targetCb.name}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_recv:${trf.id}`,
-      });
-      if (Number(trf.feeAmount || 0) > 0) {
-        const feeJournal = pushJsonSingleLedgerEntry(db, {
-          journalGroupId: generateServerId('JGRP'),
-          sourceKey: `trf_fee:${trf.id}`,
-          cashbox: sourceCb,
-          debit: 0,
-          credit: trf.feeAmount,
-          entryType: 'transfer_fee',
-          affectsPnl: true,
-          relatedDocType: 'treasury_transfer',
-          relatedDocId: trf.id,
-          relatedDocNumber: trf.transferNumber,
-          representativeId: trf.sourceRepId,
-          description: `رسوم تحويل مالي ${trf.transferNumber}`,
-          actor,
-          entryDate: todayIso(),
-        });
-        if (!feeJournal) throw new AppError(409, 'قيد رسوم التحويل موجود مسبقاً دون اكتمال التحويل', 'TREASURY_JOURNAL_CONFLICT');
-        db.expenseIncomes.push({
-          id: generateServerId('EXP'),
-          recordNumber: formatYearDocNo('EXP', nextJsonSeq(db, 'expenseNo')),
-          type: 'expense',
-          date: todayIso(),
-          category: 'رسوم تحويلات بنكية ومالية',
-          amount: trf.feeAmount,
-          cashboxId: sourceCb.id,
-          cashboxName: sourceCb.name,
-          description: `رسوم تحويل مالي ${trf.transferNumber}`,
-          relatedDocType: 'treasury_transfer',
-          relatedDocId: trf.id,
-          relatedDocNumber: trf.transferNumber,
-          createdBy: actorName,
-          createdAt: nowIso(),
-        });
-      }
-    }
-    trf.status = 'completed';
-    trf.inTransitAmount = 0;
-    trf.receiverUserId = actor?.id || null;
-    trf.receiverName = actorName;
-    trf.receivedAt = nowIso();
-    trf.approvedByUserId = trf.approvedByUserId || actor?.id || null;
-    trf.approvedByName = trf.approvedByName || actorName;
-    trf.approvedAt = trf.approvedAt || nowIso();
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'completed', note || `تأكيد استلام ${trf.amount} في ${targetCb.name}`);
-    trf.version = Number(trf.version || 1) + 1;
-    trf.updatedAt = nowIso();
-
-    recordTransferCustodyEffectJson(db, trf, sourceCb, targetCb, actor);
-    db.financialTransactions.push({
-      id: generateServerId('FTX'),
-      transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
-      date: todayIso(),
-      type: 'transfer',
-      category: TRANSFER_TYPE_LABELS[trf.transferType] || 'تحويل مالي',
-      amount: trf.amount,
-      cashboxId: targetCb.id,
-      cashboxName: targetCb.name,
-      paymentMethod: 'cash',
-      referenceId: trf.id,
-      referenceType: 'treasury_transfer',
-      relatedDocType: trf.relatedDocType || 'treasury_transfer',
-      relatedDocId: trf.relatedDocId || trf.id,
-      relatedDocNumber: trf.relatedDocNumber || trf.transferNumber,
-      description: `تحويل ${trf.transferNumber}: ${sourceCb.name} → ${targetCb.name}`,
-      createdBy: actorName,
-      createdByUserId: actor?.id || null,
-      actingRole: actor?.role || null,
-      createdAt: nowIso(),
-    });
-    return trf;
-  });
 }
-
 export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
   const canReject =
     hasGranularPermission(actor, 'canConfirmTreasuryReceipt') ||
