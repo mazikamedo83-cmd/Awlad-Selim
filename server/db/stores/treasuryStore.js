@@ -3294,7 +3294,6 @@ export async function getRepFinancialCustodyStatement(actor, filters = {}) {
   assertCanViewRepCustodyRecords(actor);
   const { dateFrom, dateTo, entryType, status, invoiceNumber, transferNumber } = filters;
 
-  if (await isPgMode()) {
     const pool = getPool();
     const repProfileRes = actor?.id
       ? await pool.query(`SELECT id, name FROM representatives WHERE user_id = $1 LIMIT 1`, [actor.id])
@@ -3357,60 +3356,8 @@ export async function getRepFinancialCustodyStatement(actor, filters = {}) {
       summary,
       entries: lines,
     };
-  }
 
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  const actorRepId = resolveRepIdForActor(actor, db.representatives);
-  const isRestrictedRep = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes');
-  const targetRepId = isRestrictedRep ? actorRepId : (cleanStr(filters.representativeId, 64) || actorRepId);
-  if (!targetRepId) throw new AppError(400, 'يرجى اختيار المندوب لعرض كشف حساب العهدة', 'VALIDATION_ERROR');
-  if (isRestrictedRep && filters.representativeId && filters.representativeId !== actorRepId) {
-    throw new AppError(403, 'غير مصرح لك بعرض كشف عهدة مندوب آخر', 'FORBIDDEN');
-  }
-  const rep = db.representatives.find((r) => r.id === targetRepId);
-  if (!rep) throw new AppError(404, 'المندوب غير موجود', 'NOT_FOUND');
-  const custodyCb = db.cashboxes.find((c) => c.representativeId === targetRepId && c.subtype === 'rep_cashbox') || null;
-  const initialOpening = custodyCb ? round2(custodyCb.openingBalance) : 0;
-  const allEntries = db.repCustodyLedger
-    .filter((e) => e.representativeId === targetRepId)
-    .sort((a, b) => `${a.entryDate} ${a.createdAt}`.localeCompare(`${b.entryDate} ${b.createdAt}`));
-
-  let openingForPeriod = initialOpening;
-  let filtered = allEntries;
-  if (dateFrom) {
-    const prior = allEntries.filter((e) => e.entryDate < dateFrom);
-    for (const p of prior) {
-      openingForPeriod = round2(openingForPeriod + (p.direction === 'in' ? p.amount : -p.amount));
-    }
-    filtered = filtered.filter((e) => e.entryDate >= dateFrom);
-  }
-  if (dateTo) filtered = filtered.filter((e) => e.entryDate <= dateTo);
-  if (entryType) filtered = filtered.filter((e) => e.entryType === entryType);
-  if (status) filtered = filtered.filter((e) => e.status === status);
-  if (invoiceNumber) {
-    const q = String(invoiceNumber).trim().toLowerCase();
-    filtered = filtered.filter((e) => String(e.relatedInvoiceNumber || '').toLowerCase().includes(q));
-  }
-  if (transferNumber) {
-    const q = String(transferNumber).trim().toLowerCase();
-    filtered = filtered.filter((e) => String(e.relatedTransferNumber || '').toLowerCase().includes(q));
-  }
-  const { lines, summary } = computeCustodyStatementTotals(openingForPeriod, filtered);
-  return {
-    representative: { id: rep.id, name: rep.name },
-    custodyCashbox: custodyCb ? mapJsonCashbox(custodyCb) : null,
-    currentCashboxBalance: custodyCb ? round2(custodyCb.currentBalance) : 0,
-    filters: { dateFrom: dateFrom || '', dateTo: dateTo || '', entryType: entryType || '', status: status || '', invoiceNumber: invoiceNumber || '', transferNumber: transferNumber || '' },
-    summary,
-    entries: lines,
-  };
 }
-
-// =========================================================================
-// 5. Central Money Movement Screen & 10 Reports & Reconciliations
-// =========================================================================
-
 export async function listMoneyMovements(actor, filters = {}) {
   const { dateFrom, dateTo, cashboxId, representativeId, entryType, search } = filters;
   const visibleAccounts = await listTreasuryAccounts(actor, { includeSystem: true, includeSuspended: true });
