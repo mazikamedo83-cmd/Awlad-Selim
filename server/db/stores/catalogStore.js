@@ -1,5 +1,4 @@
 import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
-import { withJsonTransaction, readJsonDatabase, nextJsonSequence } from '../jsonLedger.js';
 import { hashPasswordBcrypt, generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
@@ -42,22 +41,15 @@ import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
 import {
   attachRecordToIdentityPgTx,
-  attachRecordToIdentityJsonTx,
   assertNoSameRoleDuplicatesPgTx,
-  assertNoSameRoleDuplicatesJsonTx,
   resolveActorIdentityPgTx,
-  resolveActorIdentityJsonTx,
   logIdentityConflictPgTx,
-  logIdentityConflictJsonTx,
 } from '../identityManager.js';
 import {
   evaluateBackInStockTransitionsPgTx,
-  evaluateBackInStockTransitionsJsonTx,
   emitBackInStockEvents,
 } from './stockAvailabilityStore.js';
 
@@ -1324,6 +1316,7 @@ export async function toggleCustomerLinkedUserStatus(customerId, isActive, actor
 }
 
 export async function detectCustomerUserConflicts() {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const customers = await listCustomers();
   let customerUsers = [];
   if (await isPgMode()) {
