@@ -1604,7 +1604,6 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
 export async function listTreasuryTransfers(actor, filters = {}) {
   assertCanViewTreasuryTransfers(actor);
   const { status, transferType, dateFrom, dateTo, cashboxId, representativeId, search } = filters;
-  if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
       ? await pool.query(`SELECT id FROM representatives WHERE user_id = $1 LIMIT 1`, [actor.id])
@@ -1661,31 +1660,8 @@ export async function listTreasuryTransfers(actor, filters = {}) {
       );
     }
     return rows;
-  }
 
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  const repProfileId = resolveRepIdForActor(actor, db.representatives);
-  let rows = [...db.treasuryTransfers].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  if (actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')) {
-    if (!repProfileId) return [];
-    rows = rows.filter((t) => t.sourceRepId === repProfileId || t.targetRepId === repProfileId);
-  }
-  if (status) rows = rows.filter((t) => t.status === status);
-  if (transferType) rows = rows.filter((t) => t.transferType === transferType);
-  if (dateFrom) rows = rows.filter((t) => t.transferDate >= dateFrom);
-  if (dateTo) rows = rows.filter((t) => t.transferDate <= dateTo);
-  if (cashboxId) rows = rows.filter((t) => t.sourceCashboxId === cashboxId || t.targetCashboxId === cashboxId);
-  if (representativeId) rows = rows.filter((t) => t.sourceRepId === representativeId || t.targetRepId === representativeId);
-  if (search) {
-    const q = String(search).trim().toLowerCase();
-    rows = rows.filter((t) =>
-      `${t.transferNumber} ${t.sourceCashboxName} ${t.targetCashboxName} ${t.sourceRepName} ${t.targetRepName} ${t.notes}`.toLowerCase().includes(q)
-    );
-  }
-  return rows;
 }
-
 export async function createTreasuryTransfer(input, actor, { idempotencyKey = null } = {}) {
   const transferType = cleanStr(input.transferType || 'cashbox_to_cashbox', 32);
   if (!TRANSFER_TYPES.includes(transferType)) {
