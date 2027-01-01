@@ -725,6 +725,12 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       throw new AppError(409, 'عملية إعادة المحاولة لا تطابق العملية الموجودة في الدفعة الأصلية', 'DISPATCH_RETRY_OPERATION_MISMATCH');
     }
   }
+  if (retryParents.size > 0) {
+    const retryParentIds = rawOps.map((item) => String(item?.retryOfBatchId || '').trim());
+    if (retryParents.size !== 1 || retryParentIds.some((id) => !id || id !== [...retryParents.keys()][0])) {
+      throw new AppError(400, 'يجب أن تحتوي دفعة إعادة المحاولة على عمليات من الدفعة الأصلية نفسها فقط', 'DISPATCH_RETRY_BATCH_MIXED_PARENTS');
+    }
+  }
 
   for (const rawOp of rawOps) {
     if (!rawOp || typeof rawOp !== 'object' || !rawOp.operationId || !rawOp.operationType) {
