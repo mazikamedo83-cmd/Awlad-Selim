@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { getDataPaths } from '../db/jsonLedger.js';
+import { getDataPaths } from '../config/dataPaths.js';
 import { AppError } from './errors.js';
 
 const MAX_TAXONOMY_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB max decoded image
