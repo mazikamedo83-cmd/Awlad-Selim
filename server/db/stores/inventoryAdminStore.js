@@ -7704,7 +7704,8 @@ export async function addCheque(payload, actor) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(new Date(`${dueDate}T00:00:00Z`).getTime())) {
     throw new AppError(400, 'تاريخ استحقاق الشيك مطلوب وبصيغة صحيحة (YYYY-MM-DD)', 'INVALID_DUE_DATE');
   }
-  const allowedStatuses = new Set(['new', 'pending', 'collected', 'rejected', 'returned']);
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const allowedStatuses = new Set(['new', 'pending', 'collected', 'rejected', 'returned']);
   const status = payload?.status !== undefined && payload?.status !== null && String(payload.status).trim() !== ''
     ? String(payload.status).trim()
     : 'pending';
@@ -7778,7 +7779,8 @@ export async function updateChequeStatus(id, { status, cashboxId }, actor) {
   if (actor?.role === 'representative' || actor?.role === 'customer') {
     throw new AppError(403, 'العمليات الإدارية للشيكات والخزائن غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
   }
-  const now = nowIso();
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const now = nowIso();
   const dateStr = todayIso();
   const chequeTransactionId = generateServerId('FT');
   const chequeTransactionNumber = `CHQ-${Date.now().toString().slice(-6)}`;
@@ -7849,7 +7851,8 @@ export async function addInstallmentSchedule(payload, actor) {
   if (actor?.role === 'representative' || actor?.role === 'customer') {
     throw new AppError(403, 'العمليات الإدارية للأقساط والخزائن غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
   }
-  const id = generateServerId('INST');
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const id = generateServerId('INST');
   const scheduleNumber = `INS-${Date.now().toString().slice(-6)}`;
   const now = nowIso();
   if (await isPgMode()) {
@@ -7870,7 +7873,8 @@ export async function payInstallment({ scheduleId, installmentItemId, amount, ca
   if (actor?.role === 'representative' || actor?.role === 'customer') {
     throw new AppError(403, 'العمليات الإدارية للأقساط والخزائن غير متاحة للمندوبين', 'FORBIDDEN_REP_CASHBOX_OP');
   }
-  const amt = round2(amount);
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const amt = round2(amount);
   if (amt <= 0) throw new AppError(400, 'المبلغ يجب أن يكون أكبر من صفر', 'INVALID_AMOUNT');
   const now = nowIso();
   const dateStr = todayIso();
@@ -8637,7 +8641,8 @@ export async function executeCashOperation(payload, actor, idempotencyKey = '') 
     throw new AppError(400, 'يرجى تحديد خزينة وجهة مختلفة للترحيل', 'INVALID_TARGET_CASHBOX');
   }
 
-  const dateStr = payload.date || todayIso();
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const dateStr = payload.date || todayIso();
   const notes = String(payload.notes || '').trim();
   const category = String(
     payload.category ||
@@ -9146,7 +9151,8 @@ export function sanitizeConnectionConfig(raw, prev = {}) {
 }
 
 export async function updateSystemSettings(updates, actor) {
-  const now = nowIso();
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const now = nowIso();
   const buildSettingsAuditSnapshot = (src) => {
     if (!src) return null;
     const extra = src.extraSettings || src.extra_settings || {};
@@ -9603,7 +9609,8 @@ export async function getRolePermissionPresets() {
 }
 
 export async function updateRolePermissionPresets(payload = {}, actor) {
-  const now = nowIso();
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const now = nowIso();
   if (await isPgMode()) {
     const presets = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM system_settings LIMIT 1');
@@ -9707,7 +9714,8 @@ export async function restoreFullBackup(backupData, actor) {
     throw new AppError(400, 'ملف النسخة الاحتياطية غير صالح أو تالف', 'INVALID_BACKUP');
   }
 
-  const { dataDir } = getDataPaths();
+if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const { dataDir } = getDataPaths();
   const safetyFile = path.join(dataDir, `database.pre_restore.${Date.now()}.readonly.bak.json`);
   const currentSnapshot = await exportFullBackup(actor);
   fs.mkdirSync(dataDir, { recursive: true });
