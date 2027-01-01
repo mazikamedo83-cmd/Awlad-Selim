@@ -451,7 +451,7 @@ await test('6. Mixed units in the same department are NEVER summed into one misl
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
 
   // Incompatible units must remain separate inside the group quantity/unit cells.
-  const customerTableBody = customerHtml.match(/<tbody>([\s\\S]*?)<\/tbody>/)?.[1] || '';
+  const customerTableBody = customerHtml.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
   assert.ok(!customerTableBody.includes('>53<'), 'customer group row must not merge 3 pieces and 50 meters into one group quantity');
   // The invoice-wide total-pieces field is different: always sum all line quantities,
   // even when unit labels differ, and show the same result on both copies.
