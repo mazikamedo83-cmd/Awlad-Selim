@@ -314,7 +314,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
   });
 
   const [printers, setPrinters] = useState<PrinterSettingItem[]>(extra.printers || [
-    { id: 'PRT-POS80', name: t('طابعة حرارية 80مم (Xprinter XP-Q805K)', 'Thermal Printer 80mm (Xprinter XP-Q805K)'), role: 'cashier_thermal80', paperWidthMm: 80, ipOrPort: 'USB001', copies: 1, isDefault: true, isActive: true },
+    { id: 'PRT-POS80', name: t('طابعة حرارية 80مم (Xprinter XP-Q808K)', 'Thermal Printer 80mm (Xprinter XP-Q805K)'), role: 'cashier_thermal80', paperWidthMm: 80, ipOrPort: 'USB001', copies: 1, isDefault: true, isActive: true },
     { id: 'PRT-A4', name: t('طابعة الإدارة الرئيسية A4', 'Main Admin Printer A4'), role: 'a4', paperWidthMm: 210, ipOrPort: 'USB002', copies: 1, isDefault: false, isActive: true },
   ]);
   const [newPrinterName, setNewPrinterName] = useState('');
