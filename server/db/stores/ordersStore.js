@@ -1994,21 +1994,14 @@ export async function recordOrderAdvancePayment(orderId, payload, actor, idempot
     const endpoint = `POST /api/orders/${orderId}/advance-payment`;
     const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
-    const out = (await isPgMode())
-      ? await withTransaction(async (client) => {
-          const dup = await findPgIdempotency(client, scopedIdem);
-          if (dup) return { ...dup, deduplicated: true };
-          const res = await recordOrderAdvancePaymentPgTx(client, orderId, payload, actor, idempotencyKey);
-          await savePgIdempotency(client, scopedIdem, actor, endpoint, res);
-          return res;
-        })
-      : await withJsonTransaction(async (db) => {
-          const dup = findJsonIdempotency(scopedIdem);
-          if (dup) return { ...dup, deduplicated: true };
-          const res = recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, idempotencyKey);
-          saveJsonIdempotency(scopedIdem, res);
-          return res;
-        });
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+    const out = await withTransaction(async (client) => {
+      const dup = await findPgIdempotency(client, scopedIdem);
+      if (dup) return { ...dup, deduplicated: true };
+      const res = await recordOrderAdvancePaymentPgTx(client, orderId, payload, actor, idempotencyKey);
+      await savePgIdempotency(client, scopedIdem, actor, endpoint, res);
+      return res;
+    });
 
     if (!out.deduplicated) {
       await recordAuditLog({
