@@ -764,7 +764,6 @@ export async function updateMarketingCollection(id, payload = {}, actor = null) 
   const now = nowIso();
   let previousImageUrl = '';
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM marketing_collections ORDER BY sort_order ASC');
       const allCols = curRes.rows.map(mapPgCollectionRow);
@@ -808,55 +807,6 @@ export async function updateMarketingCollection(id, payload = {}, actor = null) 
         await replaceCollectionProductsPgTx(client, cleanId, normalizeIdArray(payload.productIds), now);
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const idx = (db.marketingCollections || []).findIndex((c) => c.id === cleanId);
-      if (idx === -1) {
-        throw new AppError(404, 'القسم التسويقي غير موجود', 'COLLECTION_NOT_FOUND');
-      }
-      const existing = db.marketingCollections[idx];
-      previousImageUrl = existing.imageUrl || '';
-
-      const name = payload.name !== undefined ? String(payload.name || '').trim() : existing.name;
-      if (!name) throw new AppError(400, 'اسم المجموعة أو القسم مطلوب', 'INVALID_COLLECTION_NAME');
-      const nextParentId =
-        payload.parentId !== undefined
-          ? payload.parentId
-            ? String(payload.parentId).trim()
-            : null
-          : existing.parentId || null;
-      assertNoCollectionCycle(db.marketingCollections, cleanId, nextParentId);
-
-      const nextImage =
-        payload.imageUrl !== undefined
-          ? resolveMarketingImageInput(payload.imageUrl, { scope: 'col', entityKey: cleanId }) || ''
-          : existing.imageUrl || '';
-
-      db.marketingCollections[idx] = {
-        ...existing,
-        parentId: nextParentId,
-        name,
-        slug:
-          payload.slug !== undefined
-            ? String(payload.slug || '').trim()
-            : existing.slug || slugifyArabicOrAscii(name),
-        description:
-          payload.description !== undefined ? String(payload.description || '').trim() : existing.description || '',
-        imageUrl: nextImage,
-        sortOrder:
-          payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-            ? Number(payload.sortOrder)
-            : Number(existing.sortOrder || 0),
-        isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : existing.isActive !== false,
-        updatedBy: actor?.id || existing.updatedBy,
-        updatedAt: now,
-      };
-
-      if (payload.productIds !== undefined) {
-        replaceCollectionProductsJsonTx(db, cleanId, normalizeIdArray(payload.productIds), now);
-      }
-    });
-  }
 
   if (previousImageUrl && payload.imageUrl !== undefined) {
     const raw = await readRawMarketingState();
@@ -886,7 +836,6 @@ export async function reorderMarketingCollections(items = [], actor = null) {
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM marketing_collections');
       const allCols = curRes.rows.map(mapPgCollectionRow);
@@ -913,33 +862,6 @@ export async function reorderMarketingCollections(items = [], actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const colMap = new Map((db.marketingCollections || []).map((c) => [c.id, { ...c }]));
-      for (const item of items) {
-        const cleanId = String(item.id || '').trim();
-        const col = colMap.get(cleanId);
-        if (!col) continue;
-        if (item.parentId !== undefined) {
-          col.parentId = item.parentId ? String(item.parentId).trim() : null;
-        }
-        if (item.sortOrder !== undefined && Number.isFinite(Number(item.sortOrder))) {
-          col.sortOrder = Number(item.sortOrder);
-        }
-      }
-      const nextAll = Array.from(colMap.values());
-      for (const item of items) {
-        const cleanId = String(item.id || '').trim();
-        const col = colMap.get(cleanId);
-        if (!col) continue;
-        assertNoCollectionCycle(nextAll, cleanId, col.parentId);
-      }
-      db.marketingCollections = (db.marketingCollections || []).map((c) => {
-        const updated = colMap.get(c.id);
-        return updated ? { ...updated, updatedBy: actor?.id || c.updatedBy, updatedAt: now } : c;
-      });
-    });
-  }
 
   return { snapshot: await getAdminMarketingSnapshot() };
 }
@@ -1153,19 +1075,11 @@ export async function setMarketingCollectionProducts(collectionId, productIds = 
   const uniqueIds = normalizeIdArray(productIds);
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const colRes = await client.query('SELECT id, name FROM marketing_collections WHERE id = $1 LIMIT 1', [cleanId]);
       if (!colRes.rows[0]) throw new AppError(404, 'القسم التسويقي غير موجود', 'COLLECTION_NOT_FOUND');
       await replaceCollectionProductsPgTx(client, cleanId, uniqueIds, now);
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const col = (db.marketingCollections || []).find((c) => c.id === cleanId);
-      if (!col) throw new AppError(404, 'القسم التسويقي غير موجود', 'COLLECTION_NOT_FOUND');
-      replaceCollectionProductsJsonTx(db, cleanId, uniqueIds, now);
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
@@ -1188,7 +1102,6 @@ export async function assignProductsToCollections({ collectionIds = [], productI
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const colsRes = await client.query('SELECT id FROM marketing_collections');
       const colSet = new Set(colsRes.rows.map((r) => r.id));
@@ -1220,34 +1133,6 @@ export async function assignProductsToCollections({ collectionIds = [], productI
         }
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const colSet = new Set((db.marketingCollections || []).map((c) => c.id));
-      for (const cid of cleanCols) {
-        if (!colSet.has(cid)) throw new AppError(404, `القسم (${cid}) غير موجود`, 'COLLECTION_NOT_FOUND');
-      }
-      const prodSet = new Set((db.products || []).map((p) => p.id));
-      for (const pid of cleanProds) {
-        if (!prodSet.has(pid)) throw new AppError(404, `الصنف (${pid}) غير موجود`, 'PRODUCT_NOT_FOUND');
-      }
-      for (const cid of cleanCols) {
-        const cur = (db.marketingCollectionProducts || []).filter((l) => l.collectionId === cid);
-        const existingSet = new Set(cur.map((l) => l.productId));
-        let maxSo = cur.reduce((m, l) => Math.max(m, Number(l.sortOrder || 0)), 0);
-        for (const pid of cleanProds) {
-          if (existingSet.has(pid)) continue;
-          maxSo += 1;
-          db.marketingCollectionProducts.push({
-            id: generateServerId('MCP'),
-            collectionId: cid,
-            productId: pid,
-            sortOrder: maxSo,
-            createdAt: now,
-          });
-        }
-      }
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
