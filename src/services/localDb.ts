@@ -231,7 +231,7 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
     // Electron's desktop bridge is the authoritative SQLite store. A missing key is null, not a reason to resurrect an IndexedDB copy.
     return (res.value ?? null) as T | null;
   }
-  return idbGet<T>(STORE_KV, `${namespace}::`${key}`);
+  return idbGet<T>(STORE_KV, `${namespace}::${key}`);
 }
 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
@@ -275,7 +275,7 @@ export async function removeKV(namespace: string, key: string): Promise<void> {
       return;
     }
   }
-  await idbRemove(STORE_KV, `${namespace}::`${key}`);
+  await idbRemove(STORE_KV, `${namespace}::${key}`);
 }
 
 export async function getMeta<T = any>(key: string): Promise<T | null> {
