@@ -484,7 +484,7 @@ try {
       assert.equal(typeof tx.balanceAfter, 'number', `PG tx ${tx.id} must expose numeric balanceAfter`);
     }
 
-    const ds = await loadFullReportDataset(adminUser, { dateFrom: '2026-01-01', dateTo: '2026-12-31' });
+    const ds = await loadFullReportDataset(adminUser, { dateFrom: '2000-01-01', dateTo: '2099-12-31' });
     assert.ok(ds.invoices.length >= 2);
   });
 
