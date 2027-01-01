@@ -561,7 +561,7 @@ export function sanitizeSyncPayload(
 ) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
 
-  const cleanValue = (val, depth) => {
+  const cleanValue = (val, depth, key = '') => {
     if (val === null || val === undefined) return val;
     if (typeof val === 'boolean') return val;
     if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -571,8 +571,11 @@ export function sanitizeSyncPayload(
     if (depth >= maxDepth) return undefined;
     if (Array.isArray(val)) {
       const outArr = [];
-      for (let i = 0; i < Math.min(val.length, maxArray); i++) {
-        const cleaned = cleanValue(val[i], depth + 1);
+      // Invoice/dispatch item lists are business records, not decorative arrays.
+      // The old generic 120-entry cap silently truncated larger offline invoices.
+      const arrayLimit = key.toLowerCase() === 'items' ? Math.max(maxArray, 2000) : maxArray;
+      for (let i = 0; i < Math.min(val.length, arrayLimit); i++) {
+        const cleaned = cleanValue(val[i], depth + 1, key);
         if (cleaned !== undefined) outArr.push(cleaned);
       }
       return outArr;
@@ -586,7 +589,7 @@ export function sanitizeSyncPayload(
         const lowerKey = k.toLowerCase();
         if (SYNC_SECRET_KEYS.has(lowerKey)) continue;
         if (redactCosts && SYNC_COST_KEYS.has(lowerKey)) continue;
-        const cleaned = cleanValue(v, depth + 1);
+        const cleaned = cleanValue(v, depth + 1, k);
         if (cleaned !== undefined) {
           outObj[k] = cleaned;
           count++;
