@@ -5531,22 +5531,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         body: { action, resolutionNotes },
       });
-      if (currentUser?.id) {
-        const matchedConflict = syncConflicts.find((c) => c.id === conflictId);
-        const queue = await localDb.listSyncQueue(currentUser.id).catch(() => [] as SyncQueueItem[]);
-        const updatedQueue = queue.map((q) => {
-          if (q.conflictId === conflictId || (matchedConflict?.operationId && q.operationId === matchedConflict.operationId)) {
-            return {
-              ...q,
-              status: 'synced' as const,
-              lastError: undefined,
-              updatedAt: new Date().toISOString(),
-            };
-          }
-          return q;
-        });
-        await localDb.saveSyncQueue(currentUser.id, updatedQueue).catch(() => {});
-      }
+      // Resolving a conflict record is not proof that the original business
+      // operation was applied on the server. Keep the local queue outcome intact;
+      // only an authoritative operation result may transition it to "synced".
       await loadRoleScopedData();
       return { success: true };
     } catch (err: any) {
