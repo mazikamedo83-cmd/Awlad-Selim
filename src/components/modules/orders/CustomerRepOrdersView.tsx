@@ -598,7 +598,8 @@ export const CustomerRepOrdersView: React.FC = () => {
             exportValue: (o) => o.requesterType === 'representative' || Boolean(o.representativeId) ? `${t('مندوب:', 'Rep:')} ${o.representativeName || o.submittedByName || ''}` : t('تطبيق العميل', 'Customer App'),
             render: (ord) => {
               const isRepReq = ord.requesterType === 'representative' || Boolean(ord.representativeId);
-              return <span className="font-bold text-slate-700">{isRepReq ? `${t('مندوب:', 'Rep:')} ${ord.representativeName || ord.submittedByName || ''}` : t('تطبيق العميل', 'Customer App')}</span>;
+              const isStaffReq = ord.requesterType === 'staff';
+              return <span className="font-bold text-slate-700">{isRepReq ? `${t('مندوب:', 'Rep:')} ${ord.representativeName || ord.submittedByName || ''}` : isStaffReq ? `${t('موظف:', 'Staff:')} ${ord.submittedByName || ''}` : t('تطبيق العميل', 'Customer App')}</span>;
             },
           },
           {
@@ -635,7 +636,9 @@ export const CustomerRepOrdersView: React.FC = () => {
               return o.invoiceId ? balance - invoiceDue : balance;
             },
             render: (ord) => {
-              const balance = Number(customers.find((c) => c.id === ord.customerId)?.currentBalance || 0);
+              const customer = customers.find((c) => c.id === ord.customerId);
+              if (!customer) return <span className="text-slate-400">—</span>;
+              const balance = Number(customer.currentBalance || 0);
               const invoiceDue = Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0);
               const previous = ord.invoiceId ? balance - invoiceDue : balance;
               return <span className="font-mono tabular-nums">{formatLocaleNumber(previous)} {t(settings.currency)}</span>;
@@ -648,7 +651,12 @@ export const CustomerRepOrdersView: React.FC = () => {
             align: 'center',
             sortValue: (o) => Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0),
             exportValue: (o) => Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0),
-            render: (ord) => <span className="font-mono font-bold tabular-nums">{formatLocaleNumber(Number(customers.find((c) => c.id === ord.customerId)?.currentBalance || 0))} {t(settings.currency)}</span>,
+            render: (ord) => {
+              const customer = customers.find((c) => c.id === ord.customerId);
+              return customer
+                ? <span className="font-mono font-bold tabular-nums">{formatLocaleNumber(Number(customer.currentBalance || 0))} {t(settings.currency)}</span>
+                : <span className="text-slate-400">—</span>;
+            },
           },
           {
             key: 'paid',
