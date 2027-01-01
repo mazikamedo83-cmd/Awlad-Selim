@@ -1084,26 +1084,44 @@ export async function markDispatchBatchReceiving(batchId, actor) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح', 'FORBIDDEN');
   }
-  const batch = await getRawDispatchBatchById(batchId, actor);
-  if (!batch) throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
-  if (!canUserConfirmDispatchBatch(batch, actor)) {
-    throw new AppError(403, 'غير مصرح لك باستلام أو معاينة استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_RECEIVE');
-  }
-  if (batch.receiptStatus === 'تم الاستلام') {
-    return { batch, alreadyConfirmed: true };
-  }
-  const unresolvedOperations = (batch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
-  if (unresolvedOperations.length > 0) {
-    throw new AppError(409, `لا يمكن بدء استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
-  }
-  const now = nowIso();
+
   await isPgMode();
-  const pool = getPool();
-    await pool.query(
-      `UPDATE sync_dispatch_batches SET receipt_status = 'جاري الاستلام', updated_at = $1 WHERE id = $2 AND receipt_status <> 'تم الاستلام'`,
-      [now, batchId]
-    );
-  return { batch: await getRawDispatchBatchById(batchId, actor), alreadyConfirmed: false };
+  return withDispatchKeyLock([`batch:${batchId}`], async () => {
+    const result = await withTransaction(async (client) => {
+      const selRes = await client.query(
+        `SELECT * FROM sync_dispatch_batches WHERE id = $1 FOR UPDATE`,
+        [batchId]
+      );
+      const batch = selRes.rows[0] ? mapPgBatchRow(selRes.rows[0], actor) : null;
+      if (!batch) throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
+      if (!canUserConfirmDispatchBatch(batch, actor)) {
+        throw new AppError(403, 'غير مصرح لك باستلام أو معاينة استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_RECEIVE');
+      }
+      if (batch.receiptStatus === 'تم الاستلام') {
+        return { alreadyConfirmed: true, batch };
+      }
+      const unresolvedOperations = (batch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
+      if (unresolvedOperations.length > 0) {
+        throw new AppError(409, `لا يمكن بدء استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
+      }
+      const now = nowIso();
+      await client.query(
+        `UPDATE sync_dispatch_batches
+         SET receipt_status = 'جاري الاستلام', updated_at = $1::timestamptz
+         WHERE id = $2 AND receipt_status <> 'تم الاستلام'`,
+        [now, batchId]
+      );
+      const refreshed = await client.query(
+        `SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`,
+        [batchId]
+      );
+      return {
+        alreadyConfirmed: false,
+        batch: refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : batch,
+      };
+    });
+    return result;
+  });
 }
 
 export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
