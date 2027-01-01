@@ -3614,7 +3614,6 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
 
   let repCustodyMovement = [];
   let auditLogs = [];
-  if (await isPgMode()) {
     const pool = getPool();
     const clParams = [];
     const clWheres = [];
@@ -3647,56 +3646,8 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
       }));
     } catch {
       auditLogs = [];
-    }
-  } else {
-    const db = readJsonDatabase();
-    ensureJsonTreasuryState(db);
-    repCustodyMovement = db.repCustodyLedger
-      .filter((e) => (!dateFrom || e.entryDate >= dateFrom) && (!dateTo || e.entryDate <= dateTo))
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    } else {
   }
-
-  const primaryAccount = accounts.find((a) => a.isPrimary && !a.isArchived) || accounts.find((a) => a.isDefault && !a.isArchived) || null;
-  return {
-    generatedAt: nowIso(),
-    filters: { dateFrom: dateFrom || '', dateTo: dateTo || '' },
-    primaryCashboxId: primaryAccount?.id || null,
-    primaryCashboxName: primaryAccount?.name || '',
-    allCashboxesBalances: accounts,
-    totalFundsBreakdown: {
-      companyCashBalance,
-      bankAndWalletBalance,
-      repCustodyBalance,
-      employeeCashboxBalance,
-      inTransitBalance: legacyInTransitBalance,
-      totalCompanyFunds,
-    },
-    cashboxTransfers: transfers,
-    openRepCustody: repCustodyAccounts.map((a) => ({
-      representativeId: a.representativeId,
-      name: a.name,
-      accountCode: a.accountCode,
-      currentBalance: a.currentBalance,
-      status: a.status,
-    })),
-    employeeCashboxes: employeeCashboxAccounts.map((a) => ({
-      employeeId: a.employeeId,
-      name: a.name,
-      accountCode: a.accountCode,
-      currentBalance: a.currentBalance,
-      status: a.status,
-    })),
-    repCustodyMovement,
-    dailyDeposits,
-    bankOperations,
-    pendingInTransit: pendingTransfers,
-    legacyInTransitReview,
-    reconciliationVariances: reconciliations,
-    auditLogs,
-  };
-}
-
-// Offline/Sync Ordered Idempotent Batch Helper (Windows & Android)
 export async function syncTreasuryBatchOperations(operations = [], actor) {
   if (!Array.isArray(operations)) {
     throw new AppError(400, 'قائمة عمليات المزامنة غير صالحة', 'VALIDATION_ERROR');
