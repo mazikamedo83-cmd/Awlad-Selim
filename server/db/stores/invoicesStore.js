@@ -2079,13 +2079,6 @@ export async function createPurchaseInvoice(payload, actor, idempotencyKey = '')
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
         return { deduplicated: false, invoice, backInStockTransition };
       });
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const rawInv = createInvoiceInsideJsonTx(db, 'purchase', enrichedPayload, actor);
-        const { _backInStockTransition: backInStockTransition, ...invoice } = rawInv;
-        saveJsonIdempotency(scopedIdem, { invoice });
-        return { deduplicated: false, invoice, backInStockTransition };
-      });
-
   if (!out.deduplicated) {
     emitBackInStockEvents(out.backInStockTransition, actor);
     const actionLabel =
@@ -2456,12 +2449,6 @@ export async function createSalesQuote(payload, actor, idempotencyKey = '') {
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: quote });
         return { deduplicated: false, invoice: quote };
       });
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-        const quote = createInvoiceInsideJsonTx(db, 'quote', enrichedPayload, actor);
-        saveJsonIdempotency(scopedIdem, { invoice: quote });
-        return { deduplicated: false, invoice: quote };
-      });
-
   if (!out.deduplicated) {
     await recordAuditLog({
       userId: actor.id,
