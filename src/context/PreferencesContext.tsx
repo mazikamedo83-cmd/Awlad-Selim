@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { LanguagePreference, ThemePreference } from '../types';
 import { getPref, setPref, removePref, syncNativeStatusBarStyle } from '../services/native';
 import {
@@ -127,15 +127,11 @@ function persistHiddenBalances(map: Record<DashboardBalanceSectionKey, boolean>)
 }
 
 export function resetDashboardBalancesSessionStorage(): void {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem(DASHBOARD_HIDDEN_BALANCES_KEY);
-    }
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent(DASHBOARD_BALANCES_RESET_EVENT));
-    }
-  } catch {
-    // ignore
+  removePref(DASHBOARD_HIDDEN_BALANCES_KEY).catch((error) => {
+    console.error('[TEJARTY] Could not reset dashboard visibility in SQLite:', error);
+  });
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(DASHBOARD_BALANCES_RESET_EVENT));
   }
 }
 
@@ -196,13 +192,13 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [hiddenDashboardBalances, setHiddenDashboardBalances] = useState<Record<DashboardBalanceSectionKey, boolean>>(
     () => createInitialHiddenBalancesMap(false)
   );
-  const [hiddenBalancesMutationVersion, setHiddenBalancesMutationVersion] = useState(0);
+  const hiddenBalancesMutationVersion = useRef(0);
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemDarkMatch());
 
   useEffect(() => {
     let mounted = true;
-    const initialHiddenBalancesVersion = hiddenBalancesMutationVersion;
+    const initialHiddenBalancesVersion = hiddenBalancesMutationVersion.current;
     (async () => {
       const [savedTheme, savedLang, savedFontScale, savedSeasonalTheme, savedHiddenBalances] = await Promise.all([
         getPref(THEME_PREF_KEY),
@@ -217,7 +213,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (imported) hiddenBalances = JSON.stringify(imported);
       }
       if (!mounted) return;
-      if (hiddenBalancesMutationVersion === initialHiddenBalancesVersion && hiddenBalances !== null) {
+      if (hiddenBalancesMutationVersion.current === initialHiddenBalancesVersion && hiddenBalances !== null) {
         setHiddenDashboardBalances(parseHiddenBalances(hiddenBalances));
       }
       if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
@@ -345,13 +341,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const toggleDashboardBalanceSection = useCallback((key: DashboardBalanceSectionKey) => {
-    setHiddenDashboardBalances((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      setHiddenBalancesMutationVersion((version) => version + 1);
-      persistHiddenBalances(next);
-      return next;
-    });
-  }, []);
+    const next = { ...hiddenDashboardBalances, [key]: !hiddenDashboardBalances[key] };
+    hiddenBalancesMutationVersion.current += 1;
+    setHiddenDashboardBalances(next);
+    persistHiddenBalances(next);
+  }, [hiddenDashboardBalances]);
 
   const areAllDashboardBalancesHidden = useMemo(
     () => ALL_DASHBOARD_BALANCE_KEYS.every((key) => Boolean(hiddenDashboardBalances[key])),
@@ -364,18 +358,16 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const toggleAllDashboardBalances = useCallback(() => {
-    setHiddenDashboardBalances((prev) => {
-      const allCurrentlyHidden = ALL_DASHBOARD_BALANCE_KEYS.every((key) => Boolean(prev[key]));
-      const next = createInitialHiddenBalancesMap(!allCurrentlyHidden);
-      setHiddenBalancesMutationVersion((version) => version + 1);
-      persistHiddenBalances(next);
-      return next;
-    });
-  }, []);
+    const allCurrentlyHidden = ALL_DASHBOARD_BALANCE_KEYS.every((key) => Boolean(hiddenDashboardBalances[key]));
+    const next = createInitialHiddenBalancesMap(!allCurrentlyHidden);
+    hiddenBalancesMutationVersion.current += 1;
+    setHiddenDashboardBalances(next);
+    persistHiddenBalances(next);
+  }, [hiddenDashboardBalances]);
 
   const resetDashboardBalancesVisibility = useCallback(() => {
     const clean = createInitialHiddenBalancesMap(false);
-    setHiddenBalancesMutationVersion((version) => version + 1);
+    hiddenBalancesMutationVersion.current += 1;
     setHiddenDashboardBalances(clean);
     removePref(DASHBOARD_HIDDEN_BALANCES_KEY).catch((error) => {
       console.error('[TEJARTY] Could not reset dashboard visibility in SQLite:', error);
