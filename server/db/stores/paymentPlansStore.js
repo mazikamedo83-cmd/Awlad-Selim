@@ -1,10 +1,8 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { withJsonTransaction, readJsonDatabase } from '../jsonLedger.js';
-import { ensureRepCustodyCashboxPg, ensureRepCustodyCashboxJson } from './treasuryStore.js';
+import { ensureRepCustodyCashboxPg } from './treasuryStore.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2 } from '../../utils/errors.js';
-import { isPgMode } from './mode.js';
-import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import { resolveActorIdentityPgTx } from '../identityManager.js';
 
 export const ALLOWED_INTERVAL_TYPES = new Set([
   'daily',
@@ -145,9 +143,6 @@ function assertAdmin(actor, message = 'هذه العملية متاحة للإد
 
 export async function setCustomerScheduledCollectionEnabled({ customerId, enabled }, actor) {
   assertAdmin(actor, 'تفعيل أو إيقاف التحصيل المجدول متاح للإدارة فقط.');
-  if (!(await isPgMode())) {
-    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ لم يتم تنفيذ التغيير.', 'POSTGRESQL_REQUIRED');
-  }
   const cid = String(customerId || '').trim();
   if (!cid) throw new AppError(400, 'معرّف العميل مطلوب.', 'CUSTOMER_REQUIRED');
   const flag = Boolean(enabled);
@@ -355,48 +350,6 @@ export async function createPaymentPlan(payload, actor) {
     return created;
   }
 
-  let created = null;
-  await withJsonTransaction((db) => {
-    const cust = (db.customers || []).find((c) => c.id === customerId);
-    if (!cust) throw new AppError(404, 'العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    if (!cust.scheduledCollectionEnabled) {
-      if (payload?.enableForCustomer === true) {
-        cust.scheduledCollectionEnabled = true;
-      } else {
-        throw new AppError(
-          400,
-          'التحصيل المجدول غير مفعّل لهذا العميل. يجب تفعيله أولاً من الإدارة.',
-          'SCHEDULED_COLLECTION_DISABLED'
-        );
-      }
-    }
-    const row = {
-      id,
-      scheduleNumber,
-      customerId: cust.id,
-      customerName: cust.name,
-      invoiceId: payload?.invoiceId || undefined,
-      invoiceNumber: String(payload?.invoiceNumber || ''),
-      totalAmount,
-      paidAmount: 0,
-      remainingAmount: totalAmount,
-      numberOfInstallments: items.length,
-      intervalType,
-      intervalDays,
-      startDate,
-      status: 'active',
-      items,
-      auditLog,
-      notes: String(payload?.notes || ''),
-      createdBy: actor.fullName || actor.username || 'الإدارة',
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (!Array.isArray(db.installments)) db.installments = [];
-    db.installments.unshift(row);
-    created = mapScheduleRow(row, false);
-  });
-  return created;
 }
 
 export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDate, reason = '' }, actor) {
@@ -457,8 +410,7 @@ export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDat
     };
   };
 
-  if (await isPgMode()) {
-    return withTransaction(async (client) => {
+  return withTransaction(async (client) => {
       const sRes = await client.query(`SELECT * FROM installments WHERE id = $1 FOR UPDATE`, [scheduleId]);
       const sched = sRes.rows[0];
       if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
@@ -484,21 +436,6 @@ export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDat
     });
   }
 
-  let updated = null;
-  await withJsonTransaction((db) => {
-    const sched = (db.installments || []).find((s) => s.id === scheduleId);
-    if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
-    const result = applyUpdate(sched.items || [], sched.auditLog || []);
-    sched.items = result.nextItems;
-    sched.totalAmount = result.totalAmount;
-    sched.paidAmount = result.paidAmount;
-    sched.remainingAmount = result.remainingAmount;
-    sched.status = result.status;
-    sched.auditLog = result.nextAuditLog;
-    sched.updatedAt = now;
-    updated = mapScheduleRow(sched, false);
-  });
-  return updated;
 }
 
 /**
@@ -680,24 +617,7 @@ export async function recordScheduledPayment(
     });
   }
 
-  let output = null;
-  await withJsonTransaction((db) => {
-    const sched = (db.installments || []).find((s) => s.id === scheduleId);
-    if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
-    const items = Array.isArray(sched.items) ? [...sched.items] : [];
-    const targetIdx = items.findIndex((it) => it.id === itemId);
-    if (targetIdx === -1) throw new AppError(404, 'الدفعة غير موجودة.', 'INSTALLMENT_ITEM_NOT_FOUND');
-
-    const target = enrichItemStatus(items[targetIdx], dateStr);
-    const itemRem = round2(target.amount - target.paidAmount);
-    if (itemRem <= 0.005) throw new AppError(400, 'هذه الدفعة مسددة بالكامل بالفعل.', 'ALREADY_PAID');
-    if (amt > itemRem + 0.005) {
-      throw new AppError(
-        400,
-        `المبلغ المدخل (${amt.toFixed(2)}) أكبر من المتبقي على هذه الدفعة (${itemRem.toFixed(2)}).`,
-        'AMOUNT_EXCEEDS_REMAINING'
-      );
-    }
+}
 
     let resolvedCb = null;
     if (isRep) {
