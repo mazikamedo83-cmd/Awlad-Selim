@@ -1554,7 +1554,7 @@ function basePrintCss(
   const paperMm = isThermal
     ? Math.max(20, Math.min(420, Number(opts.paperWidthMm || defaultPaperMm)))
     : 210;
-  const defaultInnerMm = format === 'thermal58' ? 48 : 72; // XP-Q805K: 72mm / 576 dots @ 203 DPI
+  const defaultInnerMm = format === 'thermal58' ? 48 : 72; // XP-Q808K / XP-Q805K: 72mm / 576 dots @ 203 DPI
   const innerMm = isThermal
     ? Math.max(20, Math.min(paperMm, Number(opts.printableWidthMm || defaultInnerMm)))
     : 210;
