@@ -58,7 +58,6 @@ function getTxDelta(type, amount) {
 }
 
 export async function listPersonalAccountsData() {
-  {
     const pool = getPool();
     const [accRes, txRes] = await Promise.all([
       pool.query('SELECT * FROM owner_accounts ORDER BY created_at DESC'),
@@ -69,11 +68,7 @@ export async function listPersonalAccountsData() {
       transactions: txRes.rows.map(mapPgTx),
     };
   }
-  }
-
-}
-
-export async function createPersonalAccount(payload, actor) {
+}export async function createPersonalAccount(payload, actor) {
   const ownerName = String(payload.ownerName || '').trim();
   const accountName = String(payload.accountName || '').trim();
   if (!ownerName || !accountName) {
@@ -85,7 +80,6 @@ export async function createPersonalAccount(payload, actor) {
   const now = nowIso();
   const dateStr = todayIso();
 
-  if (await isPgMode()) {
     const account = await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO owner_accounts (id, owner_name, account_name, description, opening_balance, current_balance, status, notes, created_by, created_at, updated_at)
@@ -114,14 +108,8 @@ export async function createPersonalAccount(payload, actor) {
       newValues: { ownerName, accountName, openingBalance },
     });
     return account;
-  }
-
-}
-
-
-export async function updatePersonalAccount(id, updates, actor) {
+}export async function updatePersonalAccount(id, updates, actor) {
   const now = nowIso();
-  if (await isPgMode()) {
     const account = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM owner_accounts WHERE id = $1 FOR UPDATE', [id]);
       if (!existing.rows[0]) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
@@ -150,12 +138,7 @@ export async function updatePersonalAccount(id, updates, actor) {
       newValues: updates,
     });
     return account;
-  }
-
-}
-
-
-export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
+}export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
   const type = String(payload.type || '').trim();
   const rawAmt = Number(payload.amount || 0);
   if (!Number.isFinite(rawAmt) || rawAmt === 0) {
@@ -183,7 +166,6 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
   const now = nowIso();
   const txId = generateServerId('OTX');
 
-  if (await isPgMode()) {
     const result = await withTransaction(async (client) => {
       if (cleanIdem) {
         const dup = await client.query('SELECT response_json FROM idempotency_keys WHERE key_id = $1 LIMIT 1', [cleanIdem]);
@@ -282,19 +264,13 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
       });
     }
     return result;
-  }
-
-}
-
-
-export async function editPersonalTransaction(txId, updates, actor) {
+}export async function editPersonalTransaction(txId, updates, actor) {
   const reason = String(updates.reason || '').trim();
   if (!reason) {
     throw new AppError(400, 'يجب كتابة سبب تعديل الحركة الشخصية لتوثيقه في سجل المراجعة', 'REASON_REQUIRED');
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const txRes = await client.query('SELECT * FROM owner_transactions WHERE id = $1 FOR UPDATE', [txId]);
       const oldTx = txRes.rows[0];
@@ -350,6 +326,4 @@ export async function editPersonalTransaction(txId, updates, actor) {
       notes: reason,
     });
     return { transaction: out.transaction, account: out.account };
-  }
-
 }
