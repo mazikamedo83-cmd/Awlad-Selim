@@ -81,7 +81,7 @@ import {
   linkEntityToIdentityManual,
   resolveIdentityConflictManual,
 } from '../db/identityManager.js';
-import { getDataPaths } from '../db/jsonLedger.js';
+import { getDataPaths } from '../config/dataPaths.js';
 import {
   requireAuth,
   requireStaff,
