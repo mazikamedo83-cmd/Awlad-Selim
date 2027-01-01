@@ -1,5 +1,5 @@
 import { getPool, withTransaction, isUsingInjectedPool } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
+import { readJsonDatabase, nextJsonSequence } from '../jsonLedger.js';
 import { isPgMode, isoTimestamp, isoDateOnly, hasGranularPerm } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2, round3 } from '../../utils/errors.js';
@@ -7,15 +7,12 @@ import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
 import { recordAuditLog } from './authStore.js';
 import { getRepresentativeByUserId } from './catalogStore.js';
 import {
   IN_TRANSIT_ACCOUNT_ID,
   ensureRepCustodyCashboxPg,
-  ensureRepCustodyCashboxJson,
 } from './treasuryStore.js';
 
 function safeActorName(actor) {
