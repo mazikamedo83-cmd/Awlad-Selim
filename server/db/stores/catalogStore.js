@@ -340,8 +340,7 @@ export async function createCustomer(payload, actor) {
     }
   }
 
-  if (await isPgMode()) {
-    const created = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
       await assertNoSameRoleDuplicatesPgTx(client, {
         entityType: 'customer',
         phone: primaryPhone,
@@ -436,98 +435,6 @@ export async function createCustomer(payload, actor) {
       recordId: created.id,
     });
     return created;
-  }
-
-  const created = await withJsonTransaction(async (db) => {
-    assertNoSameRoleDuplicatesJsonTx(db, {
-      entityType: 'customer',
-      phone: primaryPhone,
-      linkedUserId: userId,
-    });
-    if (userId && db.customers.some((c) => c.userId === userId)) {
-      throw new AppError(409, 'حساب المستخدم المختار مرتبط مسبقًا بعميل آخر', 'USER_ALREADY_LINKED');
-    }
-    if (db.customers.some((c) => c.code === code)) {
-      throw new AppError(409, 'كود العميل مستخدم مسبقًا', 'DUPLICATE_CODE');
-    }
-    const item = normalizeCustomerRecordShape({
-      id,
-      code,
-      userId: userId || undefined,
-      assignedRepId: repAlloc.assignedRepId,
-      allowedRepIds: repAlloc.allowedRepIds,
-      name,
-      phone: primaryPhone,
-      secondaryPhone: secondaryPhone || undefined,
-      phones: normalizedPhones,
-      shopName: payload.shopName || undefined,
-      shopPhoto: safePhoto,
-      photo: safePhoto,
-      address: payload.address || '',
-      governorate: governorate || undefined,
-      area: payload.area || undefined,
-      city: resolvedGeo.city,
-      geoCoordinates: safeGeo,
-      latitude: resolvedGeo.latitude,
-      longitude: resolvedGeo.longitude,
-      locationCapturedAt: resolvedGeo.locationCapturedAt,
-      favoriteProductIds: [],
-      openingBalance,
-      currentBalance,
-      ...(creditLimitVal !== null ? { creditLimit: creditLimitVal } : {}),
-      allowCredit: allowCreditVal,
-      customerGroup: payload.customerGroup ? String(payload.customerGroup).trim() : undefined,
-      defaultSaleChannel,
-      priceHistory: payload.priceHistory || {},
-      notes: payload.notes || '',
-      status: payload.status || 'active',
-      createdAt: now,
-    });
-    db.customers.unshift(item);
-    const custIdentityId = attachRecordToIdentityJsonTx(db, {
-      entityType: 'customer',
-      entityId: id,
-      roleKey: 'customer',
-      fullName: name,
-      phone: primaryPhone,
-      secondaryPhone: secondaryPhone || '',
-      address: payload.address || '',
-      notes: payload.notes || '',
-      explicitIdentityId: payload.identityId || null,
-      linkedUserId: userId,
-      matchByUniquePhone: false,
-      now,
-    });
-    item.identityId = custIdentityId;
-    const normCustPh = normalizePhoneDigitsShared(primaryPhone);
-    if (normCustPh) {
-      const dupCust = (db.customers || []).filter(
-        (c) => c.id !== id && normalizePhoneDigitsShared(c.phone) === normCustPh
-      );
-      if (dupCust.length > 0) {
-        logIdentityConflictJsonTx(db, {
-          conflictType: 'shared_customer_phone_notice',
-          severity: 'warning',
-          identifierKey: `customer:phone:${normCustPh}`,
-          candidateRecords: [
-            { entityType: 'customer', id, name, code, phone: primaryPhone, identityId: custIdentityId },
-            ...dupCust.slice(0, 3).map((dc) => ({ entityType: 'customer', id: dc.id, name: dc.name, code: dc.code, phone: dc.phone })),
-          ],
-        });
-      }
-    }
-    return item;
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إضافة عميل جديد (${created.name})`,
-    module: 'العملاء',
-    recordId: created.id,
-  });
-  return created;
-}
 
 function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
   let nextPhones;
