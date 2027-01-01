@@ -1046,7 +1046,7 @@ export async function queryInvoicesLocal(options?: {
 export async function getLocalSqliteDiagnostics(): Promise<SqliteDiagnostics> {
   const driver = getActiveSqliteDriver();
   if (!driver) {
-    return { engine: 'web:idb' };
+    return { engine: 'web:indexeddb-legacy' };
   }
   return driver.getDiagnostics();
 }
