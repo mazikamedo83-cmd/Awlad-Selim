@@ -2127,6 +2127,11 @@ export async function assignOrderDeliveryRep(
         }
       }
 
+      let invoiceRepNeedsUpdate = false;
+      if (row.invoice_id) {
+        const invoiceRepRes = await client.query('SELECT representative_id FROM invoices WHERE id = $1 FOR UPDATE', [row.invoice_id]);
+        invoiceRepNeedsUpdate = !invoiceRepRes.rows[0] || String(invoiceRepRes.rows[0].representative_id || '') !== String(rep.id);
+      }
       const prevStatus = row.status;
       const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
       const needsLinkUpdate = Boolean(
@@ -2139,7 +2144,8 @@ export async function assignOrderDeliveryRep(
         row.delivery_rep_id === rep.id &&
         nextStatus === prevStatus &&
         !needsLinkUpdate &&
-        !needsInvoiceBackfill;
+        !needsInvoiceBackfill &&
+        !invoiceRepNeedsUpdate;
 
       if (isSameAssignment) {
         const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
@@ -2164,6 +2170,12 @@ export async function assignOrderDeliveryRep(
          WHERE id = $7`,
         [rep.id, rep.name, nextStatus, nextLinkId, nextLinkNum, now, orderId]
       );
+      if (row.invoice_id) {
+        await client.query(
+          'UPDATE invoices SET representative_id = $1, representative_name = $2, updated_at = $3 WHERE id = $4',
+          [rep.id, rep.name, now, row.invoice_id]
+        );
+      }
 
       if (targetTransfer) {
         await client.query(
@@ -2278,6 +2290,8 @@ export async function assignOrderDeliveryRep(
       }
     }
 
+    const invoiceForRep = ord.invoiceId ? (db.invoices || []).find((invoice) => invoice.id === ord.invoiceId) || null : null;
+    const invoiceRepNeedsUpdate = Boolean(ord.invoiceId && (!invoiceForRep || String(invoiceForRep.representativeId || '') !== String(rep.id)));
     const prevStatus = ord.status;
     const nextStatus = ['invoiced', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'collected'].includes(prevStatus) ? prevStatus : 'rep_assigned';
     const needsLinkUpdate = Boolean(
@@ -2290,7 +2304,8 @@ export async function assignOrderDeliveryRep(
       ord.deliveryRepId === rep.id &&
       nextStatus === prevStatus &&
       !needsLinkUpdate &&
-      !needsInvoiceBackfill;
+      !needsInvoiceBackfill &&
+      !invoiceRepNeedsUpdate;
 
     if (isSameAssignment) {
       return ord;
@@ -2300,6 +2315,11 @@ export async function assignOrderDeliveryRep(
     ord.deliveryRepId = rep.id;
     ord.deliveryRepName = rep.name;
     ord.status = nextStatus;
+    if (invoiceForRep) {
+      invoiceForRep.representativeId = rep.id;
+      invoiceForRep.representativeName = rep.name;
+      invoiceForRep.updatedAt = now;
+    }
     if (targetTransfer) {
       ord.linkedRepTransferId = targetTransfer.id;
       ord.linkedRepTransferNumber = targetTransfer.requestNumber;
@@ -4053,7 +4073,7 @@ async function notifyCustomerOrderDeliveryStage(order, stage) {
   const message = messages[stage];
   await emitCentralNotification({
     recipientRole: 'customer',
-    recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+    recipientUserId: resolvedCustomerUserId || null,
     recipientCustomerId: order.customerId,
     type: stage === 'out_for_delivery' ? 'order_out_for_delivery' : stage === 'delivered' ? 'order_delivered' : 'order_delivery_failed',
     severity: message.severity,
@@ -4447,6 +4467,12 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
             cleanOrderId,
           ]
         );
+        if (row.invoice_id && nextDeliveryRepId) {
+          await client.query(
+            'UPDATE invoices SET representative_id = $1, representative_name = $2, updated_at = $3 WHERE id = $4',
+            [nextDeliveryRepId, nextDeliveryRepName, now, row.invoice_id]
+          );
+        }
         if (pgTargetTransfer) {
           await client.query(
             `UPDATE rep_item_transfers
@@ -4793,6 +4819,14 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       } else if (!ord.deliveryRepId && resolvedDeliveryRepId) {
         ord.deliveryRepId = resolvedDeliveryRepId;
         ord.deliveryRepName = resolvedDeliveryRepName;
+      }
+      if (ord.invoiceId && ord.deliveryRepId) {
+        const invoiceForDelivery = (db.invoices || []).find((invoice) => invoice.id === ord.invoiceId);
+        if (invoiceForDelivery) {
+          invoiceForDelivery.representativeId = ord.deliveryRepId;
+          invoiceForDelivery.representativeName = ord.deliveryRepName || '';
+          invoiceForDelivery.updatedAt = now;
+        }
       }
       if (jsonTargetTransfer) {
         ord.linkedRepTransferId = jsonTargetTransfer.id;

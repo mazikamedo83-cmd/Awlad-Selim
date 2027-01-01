@@ -363,6 +363,9 @@ async function runSuite(label, isPg) {
       assert.equal(repAssigned.status, 200);
       assert.equal(repAssigned.json.order.status, 'rep_assigned');
       assert.equal(repAssigned.json.order.deliveryRepId, rep1Id);
+      const assignedInvoice = await req(baseUrl, 'GET', `/api/invoices/${appv.json.invoice.id}`, { token: adminToken });
+      assert.equal(assignedInvoice.status, 200);
+      assert.equal(assignedInvoice.json.invoice.representativeId, rep1Id, 'The already-created sales invoice must be assigned to the delivery representative too.');
       const prepDelivery = await req(baseUrl, 'POST', `/api/orders/${ord.id}/stage`, {
         token: adminToken, body: { status: 'preparing' },
       });
