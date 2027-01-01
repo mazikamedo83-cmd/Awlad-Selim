@@ -268,8 +268,10 @@ await test('1b. Missing catalog record never drops an app invoice line from eith
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
   assert.ok(repHtml.includes('صنف بدون اسم'));
-  assert.ok(customerHtml.includes('صنف بدون اسم'));
-  assert.ok(customerHtml.includes('3 علبة'));
+  assert.ok(customerHtml.includes('مجموعة غير محددة'));
+  assert.ok(customerHtml.includes('إجمالي الكمية'));
+  assert.ok(customerHtml.includes('إجمالي القيمة'));
+  assert.ok(!customerHtml.includes('صنف بدون اسم'));
 });
 
 await test('2. Multiple items in the same department consolidate into ONE customer row', () => {
