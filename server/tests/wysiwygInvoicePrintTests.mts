@@ -332,7 +332,8 @@ await test('5b. Windows thermal80 Xprinter uses only the exact WYSIWYG ESC/POS r
   assert.match(electronSrc, /docStarted && !EndDocPrinter\(hPrinter\)/, 'RAW spooler must detect EndDocPrinter failures');
   assert.match(electronSrc, /!ClosePrinter\(hPrinter\)/, 'RAW spooler must detect ClosePrinter failures');
   assert.match(electronSrc, /StartDocPrinter failed:[\s\S]*?StartPagePrinter failed:/, 'RAW spooler must report document/page startup failures');
-  assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
+  assert.ok(printSrc.includes('effectiveWidthDots'), '80mm Xprinter raster width must follow the configured WYSIWYG printable width');
+  assert.ok(printSrc.includes('Math.min(72'), '80mm Xprinter raster must never exceed the 72mm / 576-dot print head');
   assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
   assert.ok(printSrc.includes('selectedPrinter?.isXprinter && selectedPrinter?.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
   assert.ok(printSrc.includes('normalizePrinterName'), 'Explicit printer matching must tolerate harmless whitespace and case differences');
