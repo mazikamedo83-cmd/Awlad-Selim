@@ -97,10 +97,10 @@ async function hydrateDiagnostics(): Promise<void> {
     const { getKV } = await import('./localDb');
     const stored = await getKV<DiagnosticLogEntry[]>('diagnostics', DIAGNOSTICS_STORAGE_KEY);
     if (Array.isArray(stored)) {
+      // If clearDiagnostics() or logDiagnostic() ran while the read was in
+      // flight, the caller's newer in-memory state wins over this stale snapshot.
       if (hydrationVersion === diagnosticsMutationVersion) {
         cachedEntries = mergeDiagnosticEntries(stored, cachedEntries);
-      } else {
-        cachedEntries = mergeDiagnosticEntries(cachedEntries, stored);
       }
       return;
     }
