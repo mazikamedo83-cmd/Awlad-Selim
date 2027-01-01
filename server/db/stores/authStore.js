@@ -1677,8 +1677,7 @@ export async function refreshUserSession({ refreshToken, deviceId = '', deviceIn
   const newRefreshHash = sha256Hex(newRefresh);
   const newExpires = new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS * 86400 * 1000).toISOString();
 
-  if (await isPgMode()) {
-    const result = await withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
       const sesRes = await client.query(
         `SELECT * FROM user_sessions WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() LIMIT 1 FOR UPDATE`,
         [hash]
@@ -1765,94 +1764,6 @@ export async function refreshUserSession({ refreshToken, deviceId = '', deviceIn
       representativeProfile: result.representativeProfile,
       linkWarning: result.linkWarning,
     };
-  }
-
-  // JSON Ledger mode
-  const installationId = await ensureInstallationId();
-  const sesFound = await withJsonMutex(async () => {
-    const sessions = readJsonSessions();
-    const idx = sessions.findIndex(
-      (s) => s.refreshTokenHash === hash && !s.revokedAt && new Date(s.expiresAt).getTime() > Date.now()
-    );
-    if (idx === -1) {
-      throw new AppError(401, 'انتهت صلاحية الجلسة أو تم إلغاؤها', 'INVALID_SESSION');
-    }
-    if (sessions[idx].installationId && sessions[idx].installationId !== installationId) {
-      throw new AppError(401, 'الجلسة غير تابعة لهذا الخادم أو لهذه الشركة', 'INVALID_SESSION');
-    }
-    const effectiveDeviceId = cleanDeviceId || sessions[idx].deviceId || '';
-    if (effectiveDeviceId) {
-      await checkDeviceAuthGuardInternal(effectiveDeviceId);
-    }
-    const db = readJsonDatabase();
-    const user = db.users.find((u) => u.id === sessions[idx].userId);
-    if (!user) {
-      throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
-    }
-    if (user.role === 'customer') {
-      const cust = (db.customers || []).find((c) => c && c.userId === user.id);
-      const accStatus = String(cust?.accountStatus || '').trim();
-      if (accStatus === 'pending_activation' || accStatus === 'pending_review') {
-        throw new AppError(
-          403,
-          'حسابك بانتظار موافقة وتفعيل الإدارة، برجاء التواصل مع خدمة العملاء',
-          'ACCOUNT_PENDING_ACTIVATION'
-        );
-      }
-      if (accStatus === 'rejected') {
-        throw new AppError(
-          403,
-          'تم رفض طلب تفعيل هذا الحساب، برجاء التواصل مع خدمة العملاء',
-          'ACCOUNT_REJECTED'
-        );
-      }
-      if (accStatus === 'suspended' || !user.isActive) {
-        throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
-      }
-    } else if (!user.isActive) {
-      throw new AppError(403, 'الحساب غير نشط', 'ACCOUNT_SUSPENDED');
-    }
-    sessions[idx].refreshTokenHash = newRefreshHash;
-    sessions[idx].expiresAt = newExpires;
-    sessions[idx].installationId = installationId;
-    if (effectiveDeviceId) sessions[idx].deviceId = effectiveDeviceId;
-    writeJsonSessions(sessions);
-    const profiles = resolveLinkedProfilesJson(db, user);
-    return { sessionId: sessions[idx].id, effectiveDeviceId, user, ...profiles };
-  });
-
-  const accessToken = signJwt(
-    {
-      sub: sesFound.user.id,
-      role: sesFound.user.role,
-      sid: sesFound.sessionId,
-      did: sesFound.effectiveDeviceId || null,
-      iid: installationId,
-      cid: sesFound.customerProfile?.id || null,
-      rid: sesFound.representativeProfile?.id || null,
-    },
-    ACCESS_TOKEN_TTL_SEC
-  );
-
-  const refreshedJsonUser = {
-    ...sesFound.user,
-    identityId: sesFound.user.identityId || sesFound.identityId,
-    employeeId: sesFound.user.employeeId || sesFound.employeeId,
-  };
-
-  return {
-    installationId,
-    accessToken,
-    refreshToken: newRefresh,
-    expiresIn: ACCESS_TOKEN_TTL_SEC,
-    user: sanitizeUserForRole(refreshedJsonUser),
-    identityId: refreshedJsonUser.identityId,
-    employeeId: refreshedJsonUser.employeeId,
-    linkedRoles: sesFound.linkedRoles || [],
-    customerProfile: sesFound.customerProfile,
-    representativeProfile: sesFound.representativeProfile,
-    linkWarning: sesFound.linkWarning,
-  };
 }
 
 export async function logoutSession({ sessionId = null, refreshToken = null }) {
@@ -1860,8 +1771,7 @@ export async function logoutSession({ sessionId = null, refreshToken = null }) {
   const hash = refreshToken ? sha256Hex(refreshToken) : null;
   let revokedSessionId = sessionId ? String(sessionId) : '';
 
-  if (await isPgMode()) {
-    const pool = getPool();
+  const pool = getPool();
     if (sessionId) {
       await pool.query(`UPDATE user_sessions SET revoked_at = $1 WHERE id = $2`, [now, sessionId]);
     } else if (hash) {
@@ -1872,24 +1782,6 @@ export async function logoutSession({ sessionId = null, refreshToken = null }) {
       disconnectRealtimeClients({ sessionId: revokedSessionId, reason: 'logout' });
     }
     return { ok: true };
-  }
-
-  await withJsonMutex(() => {
-    const sessions = readJsonSessions();
-    let changed = false;
-    for (const s of sessions) {
-      if ((sessionId && s.id === sessionId) || (hash && s.refreshTokenHash === hash)) {
-        s.revokedAt = now;
-        changed = true;
-        if (!revokedSessionId && s.id) revokedSessionId = String(s.id);
-      }
-    }
-    if (changed) writeJsonSessions(sessions);
-  });
-  if (revokedSessionId) {
-    disconnectRealtimeClients({ sessionId: revokedSessionId, reason: 'logout' });
-  }
-  return { ok: true };
 }
 
 export async function validateActiveSession(sessionId, userId, tokenInstallationId = null) {
@@ -1898,8 +1790,7 @@ export async function validateActiveSession(sessionId, userId, tokenInstallation
     return null;
   }
 
-  if (await isPgMode()) {
-    const pool = getPool();
+  const pool = getPool();
     const res = await pool.query(
       `SELECT u.*, s.id AS session_id, s.device_id AS session_device_id
        FROM users u
@@ -1937,47 +1828,6 @@ export async function validateActiveSession(sessionId, userId, tokenInstallation
       representativeProfile: profiles.representativeProfile,
       linkWarning: profiles.linkWarning,
     };
-  }
-
-  const sessions = readJsonSessions();
-  const ses = sessions.find(
-    (s) =>
-      s.id === sessionId &&
-      s.userId === userId &&
-      !s.revokedAt &&
-      new Date(s.expiresAt).getTime() > Date.now() &&
-      (!s.installationId || s.installationId === installationId)
-  );
-  if (!ses) return null;
-  const db = readJsonDatabase();
-  const user = db.users.find((u) => u.id === userId);
-  if (!user || !user.isActive) return null;
-  const profiles = resolveLinkedProfilesJson(db, user);
-  if (
-    user.role === 'customer' &&
-    profiles.customerProfile &&
-    profiles.customerProfile.accountStatus &&
-    profiles.customerProfile.accountStatus !== 'active'
-  ) {
-    return null;
-  }
-  const validatedJsonUser = {
-    ...user,
-    identityId: user.identityId || profiles.identityId,
-    employeeId: user.employeeId || profiles.employeeId,
-  };
-  return {
-    installationId,
-    user: sanitizeUserForRole(validatedJsonUser),
-    rawUser: validatedJsonUser,
-    identityId: validatedJsonUser.identityId,
-    employeeId: validatedJsonUser.employeeId,
-    linkedRoles: profiles.linkedRoles || [],
-    deviceId: ses.deviceId || '',
-    customerProfile: profiles.customerProfile,
-    representativeProfile: profiles.representativeProfile,
-    linkWarning: profiles.linkWarning,
-  };
 }
 
 export async function changeOwnPassword({ userId, currentPassword, newPassword }, meta = {}) {
@@ -1988,8 +1838,7 @@ export async function changeOwnPassword({ userId, currentPassword, newPassword }
   const newHash = await hashPasswordBcrypt(cleanNew);
   const now = nowIso();
 
-  if (await isPgMode()) {
-    const user = await withTransaction(async (client) => {
+  const user = await withTransaction(async (client) => {
       const res = await client.query(`SELECT * FROM users WHERE id = $1 LIMIT 1 FOR UPDATE`, [userId]);
       const row = res.rows[0];
       if (!row) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
@@ -2019,32 +1868,6 @@ export async function changeOwnPassword({ userId, currentPassword, newPassword }
       deviceInfo: meta.deviceInfo,
     });
     return { ok: true };
-  }
-
-  const user = await withJsonTransaction(async (db) => {
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
-
-    if (!u.mustChangePassword || currentPassword) {
-      const { valid } = await verifyPasswordAndCheckUpgrade(currentPassword, u.passwordHash);
-      if (!valid) throw new AppError(401, 'كلمة المرور الحالية غير صحيحة', 'WRONG_CURRENT_PASSWORD');
-    }
-    u.passwordHash = newHash;
-    u.passwordAlgo = 'bcrypt';
-    u.mustChangePassword = false;
-    return u;
-  });
-
-  await recordAuditLog({
-    userId: user.id,
-    userName: user.fullName,
-    action: 'تغيير كلمة المرور الشخصية',
-    module: 'المصادقة',
-    recordId: user.id,
-    ipAddress: meta.ipAddress,
-    deviceInfo: meta.deviceInfo,
-  });
-  return { ok: true };
 }
 
 function normalizeUserShortcutsList(rawShortcuts) {
@@ -2089,23 +1912,16 @@ function normalizeUserShortcutsList(rawShortcuts) {
 }
 
 export async function getOwnShortcuts(userId) {
-  if (await isPgMode()) {
-    const res = await getPool().query('SELECT shortcuts FROM users WHERE id = $1 LIMIT 1', [userId]);
+  const res = await getPool().query('SELECT shortcuts FROM users WHERE id = $1 LIMIT 1', [userId]);
     if (!res.rows[0]) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
     return Array.isArray(res.rows[0].shortcuts) ? res.rows[0].shortcuts : [];
-  }
-  const db = readJsonDatabase();
-  const u = db.users.find((x) => x.id === userId);
-  if (!u) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
-  return Array.isArray(u.shortcuts) ? u.shortcuts : [];
 }
 
 export async function updateOwnShortcuts(userId, rawShortcuts, meta = {}) {
   const shortcuts = normalizeUserShortcutsList(rawShortcuts);
   const now = nowIso();
 
-  if (await isPgMode()) {
-    const user = await withTransaction(async (client) => {
+  const user = await withTransaction(async (client) => {
       const res = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1 FOR UPDATE', [userId]);
       if (!res.rows[0]) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
       await client.query('UPDATE users SET shortcuts = $1, updated_at = $2 WHERE id = $3', [
@@ -2126,69 +1942,19 @@ export async function updateOwnShortcuts(userId, rawShortcuts, meta = {}) {
       deviceInfo: meta.deviceInfo,
     });
     return { shortcuts, user };
-  }
-
-  const user = await withJsonTransaction(async (db) => {
-    const u = db.users.find((x) => x.id === userId);
-    if (!u) throw new AppError(404, 'المستخدم غير موجود', 'USER_NOT_FOUND');
-    u.shortcuts = shortcuts;
-    return sanitizeUserForRole(u);
-  });
-  await recordAuditLog({
-    userId: user.id,
-    userName: user.fullName,
-    action: `تحديث اختصارات لوحة المفاتيح الشخصية (${shortcuts.length} اختصار)`,
-    module: 'الإعدادات والاختصارات',
-    recordId: user.id,
-    ipAddress: meta.ipAddress,
-    deviceInfo: meta.deviceInfo,
-  });
-  return { shortcuts, user };
 }
 
 export async function revokeAllUserSessions(userId) {
   if (!userId) return;
   const now = nowIso();
-  if (await isPgMode()) {
-    await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+  await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
     disconnectRealtimeClients({ userId, reason: 'sessions_revoked' });
     return;
-  }
-  await withJsonMutex(() => {
-    const sessions = readJsonSessions();
-    let changed = false;
-    for (const s of sessions) {
-      if (s.userId === userId && !s.revokedAt) {
-        s.revokedAt = now;
-        changed = true;
-      }
-    }
-    if (changed) writeJsonSessions(sessions);
-  });
-  disconnectRealtimeClients({ userId, reason: 'sessions_revoked' });
 }
 
 export async function revokeSessionsByDeviceId(deviceId) {
   const cleanId = String(deviceId || '').trim();
   if (!cleanId) return;
-  const now = nowIso();
-  if (await isPgMode()) {
-    await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE device_id = $2 AND revoked_at IS NULL', [now, cleanId]);
-    disconnectRealtimeClients({ deviceId: cleanId, reason: 'device_revoked' });
-    return;
-  }
-  await withJsonMutex(() => {
-    const sessions = readJsonSessions();
-    let changed = false;
-    for (const s of sessions) {
-      if (s.deviceId === cleanId && !s.revokedAt) {
-        s.revokedAt = now;
-        changed = true;
-      }
-    }
-    if (changed) writeJsonSessions(sessions);
-  });
+  await getPool().query('UPDATE user_sessions SET revoked_at = $1 WHERE device_id = $2 AND revoked_at IS NULL', [nowIso(), cleanId]);
   disconnectRealtimeClients({ deviceId: cleanId, reason: 'device_revoked' });
 }
-
-
