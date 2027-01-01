@@ -7,7 +7,7 @@ export interface SqliteTransactionStep {
 }
 
 export interface SqliteDiagnostics {
-  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:indexeddb-legacy';
+  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:sqlite-opfs-sahpool' | 'web:indexeddb-legacy';
   dbPath?: string;
   backupsDir?: string;
   schemaVersion?: number;
@@ -17,7 +17,7 @@ export interface SqliteDiagnostics {
 }
 
 export interface SqliteDriverAdapter {
-  engineName: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite';
+  engineName: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:sqlite-opfs-sahpool';
   query: (sql: string, params?: any[]) => Promise<any[]>;
   queryOne: (sql: string, params?: any[]) => Promise<any | null>;
   execute: (sql: string, params?: any[]) => Promise<{ changes: number }>;
