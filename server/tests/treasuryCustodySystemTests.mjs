@@ -46,6 +46,11 @@ const {
   resolveMainDrawerCashboxJson,
 } = await import('../db/stores/transferSettlementStore.js');
 
+const treasuryStoreSource = fs.readFileSync(new URL('../db/stores/treasuryStore.js', import.meta.url), 'utf8');
+assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_REQUIRED'"), 'Custody return must require a destination cashbox');
+assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_NOT_FOUND'"), 'Custody return must reject a missing destination cashbox');
+assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_NOT_AVAILABLE'"), 'Custody return must reject a suspended or archived destination cashbox');
+
 const ADMIN = {
   id: 'u-admin',
   username: 'admin',
