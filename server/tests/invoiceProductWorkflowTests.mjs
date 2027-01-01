@@ -548,6 +548,8 @@ await test('Static contract checks: 10-column compact grid, unit-name search, im
   assert.ok(invoiceStoreSrc.includes("'INVALID_TAX_TOTAL'") && invoiceStoreSrc.includes("'INVALID_APPLIED_ADVANCE'"), 'Invoice normalization must reject invalid tax and applied-advance amounts');
   assert.ok(invoiceStoreSrc.includes("'INVALID_PAID_AMOUNT'"), 'Invoice normalization must reject invalid paid amounts');
   assert.ok(invoiceStoreSrc.includes("'CASHBOX_NOT_AVAILABLE'"), 'Invoice payments must reject unavailable cashboxes in both storage engines');
+  assert.ok(invoiceStoreSrc.includes('function assertReturnCashboxAvailable(cashbox)'), 'Invoice returns must share strict cashbox availability validation');
+  assert.ok((invoiceStoreSrc.match(/assertReturnCashboxAvailable\\(/g) || []).length >= 7, 'Direct and approved sales/purchase returns must validate selected cashboxes in PostgreSQL and JSON modes');
   assert.ok(invoiceStoreSrc.includes("cbRes.rows[0].is_archived") && invoiceStoreSrc.includes("cb.isArchived"), 'Invoice payment cashbox availability must be checked consistently across storage engines');
   const syncSanitizerSrc = readSrc('server/utils/errors.js');
   assert.ok(syncSanitizerSrc.includes("key.toLowerCase() === 'items' ? Math.max(maxArray, 2000) : maxArray"), 'Sync sanitization must not truncate invoice item arrays at the generic 120-entry limit');
