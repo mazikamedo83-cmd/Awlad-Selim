@@ -202,17 +202,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   });
 
   const [fontScale, setFontScaleState] = useState<number>(() => {
-    let initial = DEFAULT_FONT_SCALE;
-    try {
-      const saved = localStorage.getItem(FONT_SCALE_PREF_KEY);
-      if (saved !== null) {
-        initial = clampFontScale(saved);
-      }
-    } catch {
-      // ignore
-    }
-    applyFontScaleToDocument(initial);
-    return initial;
+    applyFontScaleToDocument(DEFAULT_FONT_SCALE);
+    return DEFAULT_FONT_SCALE;
   });
 
   const [hiddenDashboardBalances, setHiddenDashboardBalances] = useState<Record<DashboardBalanceSectionKey, boolean>>(
@@ -296,7 +287,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const setSeasonalThemePreference = useCallback((pref: SeasonalThemePreference) => {
     setSeasonalThemeState(pref);
-    try { localStorage.setItem(SEASONAL_THEME_PREF_KEY, pref); } catch { /* storage may be unavailable */ }
     setPref(SEASONAL_THEME_PREF_KEY, pref).catch(() => {});
   }, []);
 
