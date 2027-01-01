@@ -1208,47 +1208,22 @@ export async function revokePairedDevice(deviceId, actor = null) {
 }
 
 export async function pushConnectionConfigUpdate(actor = null) {
+  await ensureStrictPgReady();
   const now = nowIso();
   const sys = await getSystemSettingsSafe();
   const currentProfiles = resolveSafeConnectionProfiles(sys);
-  const nextConfig = {
-    ...currentProfiles,
-    configVersion: Number(currentProfiles.configVersion || 1) + 1,
-    updatedAt: now,
-  };
-
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
-      const existing = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
-      if (existing.rows[0]) {
-        const cur = existing.rows[0];
-        const mergedExtra = { ...(cur.extra_settings || {}), connectionConfig: nextConfig };
-        await client.query('UPDATE system_settings SET extra_settings = $1, updated_at = $2 WHERE id = $3', [
-          JSON.stringify(mergedExtra),
-          now,
-          cur.id,
-        ]);
-      } else {
-        await client.query(
-          `INSERT INTO system_settings (id, extra_settings, updated_at) VALUES ('default', $1, $2)`,
-          [JSON.stringify({ connectionConfig: nextConfig }), now]
-        );
-      }
-    });
-  } else {
-    await withJsonTransaction((db) => {
-      db.settings = db.settings || {};
-      db.settings.extraSettings = db.settings.extraSettings || {};
-      db.settings.extraSettings.connectionConfig = nextConfig;
-    });
-  }
-
-  await recordAuditLog({
-    userId: actor?.id,
-    userName: actor?.fullName || 'النظام',
-    action: `تعميم تحديث إعدادات الاتصال (v${nextConfig.configVersion})`,
-    module: 'إعدادات الاتصال والأجهزة',
+  const nextConfig = {...currentProfiles, configVersion: Number(currentProfiles.configVersion || 1) + 1, updatedAt: now};
+  await withTransaction(async (client) => {
+    const existing = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
+    if (existing.rows[0]) {
+      const cur = existing.rows[0];
+      const mergedExtra = {...(cur.extra_settings || {}), connectionConfig: nextConfig};
+      await client.query('UPDATE system_settings SET extra_settings = $1, updated_at = $2 WHERE id = $3', [JSON.stringify(mergedExtra), now, cur.id]);
+    } else {
+      await client.query(`INSERT INTO system_settings (id, extra_settings, updated_at) VALUES ('default', $1, $2)`, [JSON.stringify({connectionConfig: nextConfig}), now]);
+    }
   });
+  await recordAuditLog({userId: actor?.id,userName: actor?.fullName || 'النظام',action: `تعميم تحديث إعدادات الاتصال (v${nextConfig.configVersion})`,module: 'إعدادات الاتصال والأجهزة'});
   return nextConfig;
 }
 
@@ -1331,6 +1306,22 @@ export async function updateTunnelRuntimeStatus(input = {}, actor = null) {
   };
 }
 
+export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
+  await ensureStrictPgReady();
+  const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
+  const now = nowIso();
+  const ipAddress = String(req?.ip || req?.socket?.remoteAddress || '').slice(0, 64);
+  if (cleanId) {
+    const pool = getPool();
+    await pool.query(
+      `UPDATE paired_devices SET last_seen_at = $1,
+       server_url_used = COALESCE(NULLIF($2, ''), server_url_used),
+       ip_address = COALESCE(NULLIF($3, ''), ip_address) WHERE device_id = $4`,
+      [now, String(input.serverUrlUsed || '').slice(0, 300), ipAddress, cleanId]
+    );
+  }
+  return getConnectionDiscoveryPayload(req);
+}
 export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
   await ensureStrictPgReady();
   const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
