@@ -161,40 +161,26 @@ function mapPgConflictRow(r, viewer = null) {
 async function listUserScopedConflicts(user) {
   const global = canManageSyncConflictsGlobally(user);
   const redactCosts = user?.role === 'representative';
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = global
-      ? await pool.query(`SELECT * FROM sync_conflicts ORDER BY created_at DESC LIMIT 300`)
-      : await pool.query(
-          `SELECT * FROM sync_conflicts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 150`,
-          [user.id]
-        );
-    return res.rows.map((r) => mapPgConflictRow(r, user));
-  }
-  const db = readJsonDatabase();
-  const list = db.syncConflicts || [];
-  const scoped = global ? list : list.filter((c) => c.userId === user.id);
-  return scoped.map((c) => ({
-    ...c,
-    localPayload: sanitizeSyncPayload(c.localPayload || {}, { redactCosts }),
-    serverSnapshot: sanitizeSyncPayload(c.serverSnapshot || {}, { redactCosts }),
-  }));
+  await isPgMode();
+  const pool = getPool();
+  const res = global
+    ? await pool.query(`SELECT * FROM sync_conflicts ORDER BY created_at DESC LIMIT 300`)
+    : await pool.query(
+        `SELECT * FROM sync_conflicts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 150`,
+        [user.id]
+      );
+  return res.rows.map((r) => mapPgConflictRow(r, user));
 }
 
 async function findSyncOpDeduplication(userId, operationId) {
   if (!userId || !operationId) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT * FROM sync_operation_logs WHERE user_id = $1 AND operation_id = $2 LIMIT 1`,
-      [userId, operationId]
-    );
-    return res.rows[0] || null;
-  }
-  const db = readJsonDatabase();
-  return (db.syncOperationLogs || []).find(
-    (entry) => entry.userId === userId && entry.operationId === operationId
-  ) || null;
+  await isPgMode();
+  const pool = getPool();
+  const res = await pool.query(
+    `SELECT * FROM sync_operation_logs WHERE user_id = $1 AND operation_id = $2 LIMIT 1`,
+    [userId, operationId]
+  );
+  return res.rows[0] || null;
 }
 
 // A durable processing claim prevents two server processes from applying the
@@ -411,33 +397,18 @@ async function createConflictRecord({ op, user, conflictReason, serverSnapshot }
     createdAt: nowIso(),
   };
 
-  if (await isPgMode()) {
-    const pool = getPool();
-    await pool.query(
-      `INSERT INTO sync_conflicts (id, operation_id, operation_type, entity_type, entity_id, device_id, user_id, user_name, conflict_reason, local_payload, server_snapshot, status, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [
-        conflict.id,
-        conflict.operationId,
-        conflict.operationType,
-        conflict.entityType,
-        conflict.entityId || null,
-        conflict.deviceId || null,
-        conflict.userId,
-        conflict.userName,
-        conflict.conflictReason,
-        JSON.stringify(conflict.localPayload),
-        JSON.stringify(conflict.serverSnapshot),
-        conflict.status,
-        conflict.createdAt,
-      ]
-    );
-    return conflict;
-  }
-
-  await withJsonTransaction((db) => {
-    db.syncConflicts.unshift(conflict);
-  });
+  await isPgMode();
+  const pool = getPool();
+  await pool.query(
+    `INSERT INTO sync_conflicts (id, operation_id, operation_type, entity_type, entity_id, device_id, user_id, user_name, conflict_reason, local_payload, server_snapshot, status, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [
+      conflict.id, conflict.operationId, conflict.operationType, conflict.entityType,
+      conflict.entityId || null, conflict.deviceId || null, conflict.userId, conflict.userName,
+      conflict.conflictReason, JSON.stringify(conflict.localPayload), JSON.stringify(conflict.serverSnapshot),
+      conflict.status, conflict.createdAt,
+    ]
+  );
   return conflict;
 }
 
