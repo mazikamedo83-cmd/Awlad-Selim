@@ -374,20 +374,26 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
 
   let paidAmount;
   let appliedAdvanceAmount;
+  const paidInput = payload.paidAtInvoice !== undefined
+    ? payload.paidAtInvoice
+    : (payload.paidAmount ?? (payload.paymentType === 'cash' ? grandTotal : 0));
+  const rawPaidInput = paidInput === undefined || paidInput === null || paidInput === '' ? 0 : Number(paidInput);
+  if (!Number.isFinite(rawPaidInput) || rawPaidInput < 0) {
+    throw new AppError(400, 'قيمة المبلغ المدفوع غير صالحة', 'INVALID_PAID_AMOUNT');
+  }
+  const normalizedPaidInput = round2(rawPaidInput);
   if (rawAppliedAdvance > 0) {
     if (payload.paidAtInvoice !== undefined) {
-      const cashAtInvoice = round2(Math.max(0, Number(payload.paidAtInvoice || 0)));
+      const cashAtInvoice = normalizedPaidInput;
       appliedAdvanceAmount = round2(Math.min(Math.max(0, grandTotal - cashAtInvoice), rawAppliedAdvance));
       paidAmount = round2(Math.min(grandTotal, cashAtInvoice + appliedAdvanceAmount));
     } else {
-      const rawPaid = round2(payload.paidAmount ?? 0);
-      paidAmount = Math.min(grandTotal, Math.max(0, rawPaid));
+      paidAmount = Math.min(grandTotal, normalizedPaidInput);
       appliedAdvanceAmount = round2(Math.min(paidAmount, rawAppliedAdvance));
     }
   } else {
     appliedAdvanceAmount = 0;
-    const rawPaid = round2(payload.paidAmount ?? (payload.paymentType === 'cash' ? grandTotal : 0));
-    paidAmount = Math.min(grandTotal, Math.max(0, rawPaid));
+    paidAmount = Math.min(grandTotal, normalizedPaidInput);
   }
 
   const remainingAmount = round2(Math.max(0, grandTotal - paidAmount));
