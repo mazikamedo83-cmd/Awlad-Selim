@@ -1714,6 +1714,11 @@ async function sendDispatchBatchToServerUnlocked(params: {
       ? existingDraftBatch.id
       : `LOC-DSP-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
   const orderedOps = [...retryOperations].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
+  // Preserve retry lineage on each operation so the server can reconcile the original
+  // batch from authoritative retry outcomes without rewriting its audit snapshot.
+  const dispatchOperations = retryingPersistedBatch
+    ? orderedOps.map((op) => ({ ...op, retryOfBatchId: existingDraftBatch!.id }))
+    : orderedOps;
 
   let salesCount = 0;
   let purchasesCount = 0;
@@ -1852,7 +1857,7 @@ async function sendDispatchBatchToServerUnlocked(params: {
         deviceId,
         recipientUserId: recipient.id,
         notes,
-        operations: orderedOps,
+        operations: dispatchOperations,
       },
       idempotencyKey,
     });
