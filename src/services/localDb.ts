@@ -371,13 +371,13 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
       // Leaving the old snapshot behind would resurrect already-synced work
       // if pruning later makes the authoritative SQLite outbox empty.
       await clearMigratedKvCopies('sync_queue', userId);
-      return [...legacy].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
+      return [...legacy].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
     }
     return [];
   }
   const items = await getKV<SyncQueueItem[]>('sync_queue', userId);
   if (!Array.isArray(items)) return [];
-  return [...items].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
+  return [...items].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 }
 
 export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Promise<void> {
@@ -407,7 +407,7 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
     );
     const recentRegularSynced = combined
       .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
-      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)))
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
       .slice(-40);
     await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
   });
