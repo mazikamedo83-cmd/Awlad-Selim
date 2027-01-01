@@ -2130,8 +2130,7 @@ export async function sendPurchaseInvoice(invoiceId, payload = {}, actor, idempo
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
 
@@ -2188,56 +2187,6 @@ export async function sendPurchaseInvoice(invoiceId, payload = {}, actor, idempo
         const updatedInv = await fetchFullInvoicePg(client, invoiceId);
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: updatedInv });
         return { deduplicated: false, invoice: updatedInv, isResend };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
-
-        const inv = db.invoices.find((i) => i.id === invoiceId);
-        if (!inv) throw new AppError(404, 'فاتورة الشراء غير موجودة', 'INVOICE_NOT_FOUND');
-        if (inv.type !== 'purchase') throw new AppError(400, 'المستند المحدد ليس فاتورة شراء', 'NOT_PURCHASE_INVOICE');
-        if (isRep && !isRepOwnerOfInvoice(inv, actor, repActor)) {
-          throw new AppError(403, 'غير مصرح لك بإرسال فاتورة شراء تخص مندوبًا آخر', 'FORBIDDEN_INVOICE_ACCESS');
-        }
-        if (inv.status !== 'draft') {
-          throw new AppError(409, 'لا يمكن إرسال فاتورة شراء معتمدة أو ملغاة', 'INVALID_INVOICE_STATUS');
-        }
-        if (inv.dispatchStatus === 'sent') {
-          throw new AppError(409, 'تم إرسال هذه الفاتورة بالفعل وهي بانتظار الاستلام من الإدارة', 'ALREADY_SENT');
-        }
-        if (inv.dispatchStatus === 'received') {
-          throw new AppError(409, 'تم استلام الفاتورة بالفعل من الإدارة ولا يمكن إعادة إرسالها', 'ALREADY_RECEIVED');
-        }
-
-        const isResend = inv.dispatchStatus === 'rejected';
-        inv.dispatchStatus = 'sent';
-        inv.sentBy = actor.fullName;
-        inv.sentByUserId = actor.id;
-        inv.sentAt = now;
-        inv.recipientUserId = recipientUserId || undefined;
-        inv.recipientName = recipientName;
-        inv.rejectedBy = undefined;
-        inv.rejectedByUserId = undefined;
-        inv.rejectedAt = undefined;
-        inv.rejectionReason = undefined;
-        inv.dispatchHistory = [
-          ...(Array.isArray(inv.dispatchHistory) ? inv.dispatchHistory : []),
-          {
-            id: generateServerId('DSP'),
-            action: isResend ? 'resent' : 'sent',
-            at: now,
-            by: actor.fullName,
-            byUserId: actor.id,
-            recipientUserId: recipientUserId || undefined,
-            recipientName,
-            notes: sendNotes || undefined,
-          },
-        ];
-        inv.version = Number(inv.version || 1) + 1;
-        inv.updatedAt = now;
-
-        saveJsonIdempotency(scopedIdem, { invoice: inv });
-        return { deduplicated: false, invoice: inv, isResend };
       });
 
   if (!out.deduplicated) {
@@ -2275,8 +2224,7 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice, confirmedNow: Boolean(dup.confirmedNow) };
 
@@ -2399,81 +2347,6 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
         const updatedInv = await fetchFullInvoicePg(client, invoiceId);
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: updatedInv, confirmedNow: confirmNow });
         return { deduplicated: false, invoice: updatedInv, confirmedNow: confirmNow, backInStockTransition };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice, confirmedNow: Boolean(dup.confirmedNow) };
-
-        const inv = db.invoices.find((i) => i.id === invoiceId);
-        if (!inv) throw new AppError(404, 'فاتورة الشراء غير موجودة', 'INVOICE_NOT_FOUND');
-        if (inv.type !== 'purchase') throw new AppError(400, 'المستند المحدد ليس فاتورة شراء', 'NOT_PURCHASE_INVOICE');
-        if (inv.status === 'confirmed') throw new AppError(409, 'تم اعتماد وترحيل الفاتورة مسبقًا', 'ALREADY_CONFIRMED');
-        if (inv.status !== 'draft') throw new AppError(409, 'لا يمكن استلام فاتورة شراء ملغاة', 'INVALID_INVOICE_STATUS');
-        if (inv.dispatchStatus === 'received' && !confirmNow) {
-          throw new AppError(409, 'تم استلام هذه الفاتورة مسبقًا', 'ALREADY_RECEIVED');
-        }
-        if (inv.dispatchStatus !== 'sent' && !(confirmNow && inv.dispatchStatus === 'received')) {
-          throw new AppError(409, 'لا يمكن استلام الفاتورة إلا بعد إرسالها من المندوب', 'PURCHASE_NOT_SENT');
-        }
-
-        if (overrideWarehouseId) {
-          const wh = (db.warehouses || []).find((w) => w.id === overrideWarehouseId);
-          if (!wh) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
-          inv.warehouseId = wh.id;
-          inv.warehouseName = wh.name;
-        }
-        if (overrideCashboxId && overrideCashboxId !== String(inv.cashboxId || '').trim()) {
-          if (!hasTreasuryAuthority(actor)) {
-            throw new AppError(
-              403,
-              'تغيير الخزينة المرتبطة بفاتورة الشراء مقتصر على الإدارة أو مسؤول الخزائن والحسابات',
-              'FORBIDDEN_CASHBOX_OVERRIDE'
-            );
-          }
-          const cb = (db.cashboxes || []).find((c) => c.id === overrideCashboxId);
-          if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
-          inv.cashboxId = cb.id;
-        }
-
-        const wasReceived = inv.dispatchStatus === 'received';
-        const nextHistory = [...(Array.isArray(inv.dispatchHistory) ? inv.dispatchHistory : [])];
-        if (!wasReceived) {
-          nextHistory.push({
-            id: generateServerId('DSP'),
-            action: 'received',
-            at: now,
-            by: actor.fullName,
-            byUserId: actor.id,
-            notes: receiveNotes || (confirmNow ? 'تم الاستلام والاعتماد المباشر' : 'تم الاستلام وبانتظار المراجعة والاعتماد'),
-          });
-        }
-        if (!inv.receivedBy) inv.receivedBy = actor.fullName;
-        if (!inv.receivedByUserId) inv.receivedByUserId = actor.id;
-        if (!inv.receivedAt) inv.receivedAt = now;
-
-        let backInStockTransition = { updatedRequests: [], createdNotifications: [] };
-        if (confirmNow) {
-          backInStockTransition = applyConfirmedEffectsJsonTx(db, inv, actor);
-          inv.status = 'confirmed';
-          inv.dispatchStatus = 'confirmed';
-          nextHistory.push({
-            id: generateServerId('DSP'),
-            action: 'confirmed',
-            at: now,
-            by: actor.fullName,
-            byUserId: actor.id,
-            notes: receiveNotes || 'استلام واعتماد وترحيل للمخزون والحسابات',
-          });
-        } else {
-          inv.dispatchStatus = 'received';
-        }
-
-        inv.dispatchHistory = nextHistory;
-        inv.version = Number(inv.version || 1) + 1;
-        inv.updatedAt = now;
-
-        saveJsonIdempotency(scopedIdem, { invoice: inv, confirmedNow: confirmNow });
-        return { deduplicated: false, invoice: inv, confirmedNow: confirmNow, backInStockTransition };
       });
 
   if (!out.deduplicated) {
