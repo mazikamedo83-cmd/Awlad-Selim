@@ -2134,7 +2134,8 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                 </h3>
                 <div className="divide-y divide-slate-100 dark:divide-[#1E3357] rounded-md border border-slate-200 dark:border-[#21375C] max-h-36 overflow-y-auto">
                   {previewItems.dispatchBatches.map((bt) => {
-                    const checked = selectedBatchIds.includes(bt.id);
+                    const hasUnresolvedOperations = Number(bt.unresolvedOperationsCount || 0) > 0;
+                    const checked = selectedBatchIds.includes(bt.id) && !hasUnresolvedOperations;
                     return (
                       <label
                         key={bt.id}
@@ -2144,6 +2145,7 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={hasUnresolvedOperations}
                             onChange={(e) =>
                               setSelectedBatchIds((prev) =>
                                 e.target.checked ? [...prev, bt.id] : prev.filter((x) => x !== bt.id)
@@ -2154,9 +2156,15 @@ export const SendReceiveView: React.FC<SendReceiveViewProps> = ({ onBack, onNavi
                             {bt.batchNumber} · {bt.senderName}
                           </span>
                         </span>
-                        <span className="font-mono font-bold text-slate-700 dark:text-[#D1DFF3] tabular-nums">
+                        <span className="text-right font-mono font-bold text-slate-700 dark:text-[#D1DFF3] tabular-nums">
                           {formatLocaleNumber(bt.salesCount + bt.collectionsCount + bt.returnsCount)}{' '}
                           {t('مستند', 'docs')}
+                          {hasUnresolvedOperations && (
+                            <span className="block text-[10px] font-black text-rose-700 dark:text-rose-300">
+                              {t('موقوفة: ', 'Blocked: ')}{formatLocaleNumber(bt.unresolvedOperationsCount || 0)}{' '}
+                              {t('عملية غير محسومة', 'unresolved operations')}
+                            </span>
+                          )}
                         </span>
                       </label>
                     );
