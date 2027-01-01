@@ -1285,104 +1285,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
     return res;
   }
 
-  const res = await withJsonTransaction(async (db) => {
-    const dup = findJsonIdempotency(scopedIdem);
-    if (dup) return { deduplicated: true, ...dup };
-    const jsonSeq = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^(?:TRX|REC)-(\d+)$/i);
-    const baseTxNumber = `REC-${String(jsonSeq).padStart(6, '0')}`;
-
-    const cust = db.customers.find((c) => c.id === customerId);
-    if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-    const requestedCashboxId = actor?.role === 'representative' ? undefined : cashboxId;
-    const activeOperational = (db.cashboxes || []).filter(
-      (c) =>
-        !c.isArchived &&
-        (c.status || 'active') === 'active' &&
-        c.id !== 'cb-in-transit' &&
-        !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
-    );
-    const cb = requestedCashboxId
-      ? db.cashboxes.find((c) => c.id === requestedCashboxId)
-      : activeOperational.find((c) => c.isPrimary) ||
-        activeOperational.find((c) => c.isDefault) ||
-        activeOperational[0];
-    if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'CASHBOX_NOT_FOUND');
-
-    const prevCbBalance = round2(Number(cb.currentBalance || 0));
-    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    const repProfile =
-      actor?.role === 'representative'
-        ? (db.representatives || []).find((r) => r.userId === actor.id) || null
-        : null;
-
-    // Independent receipt against the customer's overall balance; invoices remain unchanged.
-    const nextCustomerBalance = round2(Number(cust.currentBalance || 0) - payAmount);
-    const nextCashboxBalance = round2(Number(cb.currentBalance || 0) + payAmount);
-    cust.currentBalance = nextCustomerBalance;
-    cb.currentBalance = nextCashboxBalance;
-    const desc = `تحصيل (${methodLabel}) من العميل: ${cust.name}${nextCustomerBalance < 0 ? ' (رصيد دائن / مقدم)' : ''}`;
-    db.financialTransactions.unshift({
-      id: baseTxId,
-      transactionNumber: baseTxNumber,
-      date: txDate,
-      type: 'customer_payment',
-      amount: payAmount,
-      cashboxId: cb.id,
-      cashboxName: cb.name,
-      balanceAfter: nextCashboxBalance,
-      paymentMethod: cleanMethod,
-      category: `تحصيل من عميل (${methodLabel})`,
-      relatedDocType: 'customer_receipt',
-      relatedDocId: baseTxId,
-      relatedDocNumber: baseTxNumber,
-      relatedEntityId: cust.id,
-      partyId: cust.id,
-      partyName: cust.name,
-      description: desc,
-      notes: notes || '',
-      createdByUserId: actor.id,
-      createdBy: actor.fullName,
-      actorIdentityId: actorCtxJson.actorIdentityId,
-      actorEmployeeId: actorCtxJson.actorEmployeeId,
-      actingRole: actorCtxJson.actingRole,
-      createdAt: now,
-    });
-    const finalTxId = baseTxId;
-    const finalTxNum = baseTxNumber;
-    const allocatedInvoices = [];
-    const manualAmount = payAmount;
-
-    const payloadOut = {
-      customer: cust,
-      cashboxBalance: nextCashboxBalance,
-      paymentMethod: cleanMethod,
-      collectionLocation,
-      transactionId: finalTxId,
-      transactionNumber: finalTxNum,
-      allocatedInvoices,
-      unallocatedAmount: manualAmount,
-      isAdvanceCredit: Number(cust.currentBalance || 0) < 0,
-      creditAmount: Number(cust.currentBalance || 0) < 0 ? round2(Math.abs(Number(cust.currentBalance || 0))) : 0,
-    };
-    saveJsonIdempotency(scopedIdem, payloadOut);
-    return { deduplicated: false, ...payloadOut };
-  });
-
-  if (!res.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تحصيل مبلغ ${payAmount} (${methodLabel}) من العميل ${res.customer.name}${res.allocatedInvoices?.length ? ` (ربط بـ ${res.allocatedInvoices.length} فاتورة)` : ''}`,
-      module: 'العملاء',
-      recordId: customerId,
-    });
-  }
-  if (!canViewCashboxBalances(actor)) {
-    const sanitized = { ...res };
-    delete sanitized.cashboxBalance;
-    return sanitized;
-  }
-  return res;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function toggleCustomerLinkedUserStatus(customerId, isActive, actor) {
@@ -1417,30 +1320,7 @@ export async function toggleCustomerLinkedUserStatus(customerId, isActive, actor
     return { customer: cust, userId: targetUserId, isActive: nextActive };
   }
 
-  const cust = await withJsonTransaction(async (db) => {
-    const cur = db.customers.find((c) => c.id === customerId);
-    if (!cur) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-    if (!cur.userId) {
-      throw new AppError(400, 'هذا العميل غير مربوط بحساب دخول لتطبيق العملاء', 'CUSTOMER_NO_LINKED_USER');
-    }
-    const u = db.users.find((x) => x.id === cur.userId);
-    if (!u) throw new AppError(404, 'حساب المستخدم المرتبط غير موجود', 'USER_NOT_FOUND');
-    u.isActive = nextActive;
-    targetUserId = cur.userId;
-    customerName = cur.name;
-    return cur;
-  });
-  if (!nextActive && targetUserId) {
-    await revokeAllUserSessions(targetUserId);
-  }
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `${nextActive ? 'تفعيل' : 'إيقاف'} حساب تطبيق العميل (${customerName})`,
-    module: 'العملاء',
-    recordId: customerId,
-  });
-  return { customer: cust, userId: targetUserId, isActive: nextActive };
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function detectCustomerUserConflicts() {
@@ -1450,9 +1330,6 @@ export async function detectCustomerUserConflicts() {
     const pool = getPool();
     const uRes = await pool.query(`SELECT * FROM users WHERE role = 'customer'`);
     customerUsers = uRes.rows.map((r) => sanitizeUser(mapPgUserRow(r)));
-  } else {
-    const db = readJsonDatabase();
-    customerUsers = db.users.filter((u) => u.role === 'customer').map(sanitizeUser);
   }
 
   const linkedUserIds = new Set(customers.filter((c) => c.userId).map((c) => c.userId));
@@ -1556,70 +1433,7 @@ export async function repairUnlinkedCustomerUsers(actor) {
     return repairRes;
   }
 
-  const repairRes = await withJsonTransaction(async (db) => {
-    const linkedIds = new Set((db.customers || []).filter((c) => c.userId).map((c) => c.userId));
-    const unlinked = (db.users || []).filter((u) => u.role === 'customer' && !linkedIds.has(u.id));
-    const createdOrLinked = [];
-    const ambiguousConflicts = [];
-
-    for (let idx = 0; idx < unlinked.length; idx++) {
-      const u = unlinked[idx];
-      const normUserPhone = normalizePhoneDigits(u.phone);
-      const matches = normUserPhone
-        ? (db.customers || []).filter(
-            (c) =>
-              !c.userId &&
-              (normalizePhoneDigits(c.phone) === normUserPhone ||
-                normalizePhoneDigits(c.secondaryPhone) === normUserPhone)
-          )
-        : [];
-
-      if (matches.length === 1) {
-        const target = matches[0];
-        target.userId = u.id;
-        target.updatedAt = now;
-        createdOrLinked.push({ userId: u.id, username: u.username, customerId: target.id, code: target.code, action: 'linked_existing' });
-      } else if (matches.length > 1) {
-        ambiguousConflicts.push({
-          userId: u.id,
-          username: u.username,
-          phone: u.phone || '',
-          candidateCustomerIds: matches.map((m) => m.id),
-          reason: 'رقم الهاتف مطابق لأكثر من ملف عميل في الدليل - يتطلب تحديداً يدوياً',
-        });
-      } else {
-        const custId = generateServerId('CUS');
-        const code = `CUS-${String(Date.now()).slice(-5)}-${idx + 1}`;
-        const newCust = {
-          id: custId,
-          code,
-          userId: u.id,
-          name: u.fullName || u.username,
-          phone: u.phone || '',
-          address: u.address || '',
-          openingBalance: 0,
-          currentBalance: 0,
-          priceHistory: {},
-          notes: 'ملف عميل مُنشأ تلقائيًا عبر أداة إصلاح الربط',
-          status: u.isActive === false ? 'blocked' : 'active',
-          createdAt: now,
-        };
-        db.customers.unshift(newCust);
-        createdOrLinked.push({ userId: u.id, username: u.username, customerId: custId, code, action: 'created_and_linked' });
-      }
-    }
-    return { repairedCount: createdOrLinked.length, repaired: createdOrLinked, ambiguousConflicts };
-  });
-
-  if (repairRes.repairedCount > 0) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `إصلاح وربط ${repairRes.repairedCount} حساب عميل بملف في الدليل الموحد`,
-      module: 'العملاء',
-    });
-  }
-  return repairRes;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 // ==============================================================================
