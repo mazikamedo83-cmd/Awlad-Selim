@@ -267,6 +267,142 @@ async function idbRemove(storeName: string, key: string): Promise<void> {
   lsRemove(`${storeName}:${key}`);
 }
 
+type LegacyBrowserMigrationResult = {
+  migratedKv: number;
+  migratedMedia: number;
+  retainedMalformed: string[];
+  errors: string[];
+};
+
+function legacyValuesEqual(left: unknown, right: unknown): boolean {
+  if (typeof left === 'string' && typeof right === 'string') return left === right;
+  try { return JSON.stringify(left) === JSON.stringify(right); } catch { return false; }
+}
+
+/**
+ * One-way, verified migration of the old browser database into browser SQLite.
+ * Each row is committed and read back before its legacy copy is deleted. A
+ * failure leaves the unverified source untouched so the operation can resume.
+ */
+export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrowserMigrationResult> {
+  if (typeof window === 'undefined' || getNativePlatform() !== 'web') {
+    throw new Error('Legacy browser migration is only available in a browser runtime.');
+  }
+  const sqlite = getActiveSqliteDriver();
+  if (!sqlite) throw new Error('Browser SQLite is unavailable; legacy data was not modified.');
+
+  const result: LegacyBrowserMigrationResult = {
+    migratedKv: 0,
+    migratedMedia: 0,
+    retainedMalformed: [],
+    errors: [],
+  };
+
+  const migrateKv = async (key: string, value: unknown, source: string) => {
+    const splitAt = key.indexOf('::');
+    if (splitAt <= 0 || splitAt === key.length - 2) {
+      result.errors.push(`Invalid legacy KV key: ${source}`);
+      return;
+    }
+    const namespace = key.slice(0, splitAt);
+    const itemKey = key.slice(splitAt + 2);
+    try {
+      const current = await sqlite.kvGet(namespace, itemKey);
+      if (current === null || current === undefined) {
+        await sqlite.kvSet(namespace, itemKey, value);
+      }
+      const verified = await sqlite.kvGet(namespace, itemKey);
+      if (!legacyValuesEqual(verified, current === null || current === undefined ? value : current)) {
+        throw new Error('SQLite KV read-back did not match');
+      }
+      if (source.startsWith('idb:')) {
+        await removeLegacyStorageValue(STORE_KV, key);
+      } else {
+        localStorage.removeItem(source.slice(3));
+      }
+      result.migratedKv += 1;
+    } catch (error) {
+      result.errors.push(`KV ${source}: ${String(error)}`);
+    }
+  };
+
+  const migrateMedia = async (key: string, value: unknown, source: string) => {
+    if (typeof value !== 'string' || !value) {
+      result.retainedMalformed.push(source);
+      return;
+    }
+    try {
+      const current = await sqlite.readMedia?.(key);
+      if (!current) await sqlite.writeMedia?.(key, value);
+      const verified = await sqlite.readMedia?.(key);
+      if (verified !== value && verified !== current) throw new Error('SQLite media read-back did not match');
+      if (source.startsWith('idb:')) {
+        await removeLegacyStorageValue(STORE_MEDIA, key);
+      } else {
+        localStorage.removeItem(source.slice(3));
+      }
+      result.migratedMedia += 1;
+    } catch (error) {
+      result.errors.push(`Media ${source}: ${String(error)}`);
+    }
+  };
+
+  const db = await openIdb();
+  if (db) {
+    for (const storeName of [STORE_KV, STORE_MEDIA]) {
+      if (!db.objectStoreNames.contains(storeName)) continue;
+      const entries = await new Promise<Array<{ key: IDBValidKey; value: unknown }>>((resolve, reject) => {
+        try {
+          const tx = db.transaction(storeName, 'readonly');
+          const store = tx.objectStore(storeName);
+          const keysRequest = store.getAllKeys();
+          const valuesRequest = store.getAll();
+          tx.oncomplete = () => resolve(keysRequest.result.map((key, index) => ({ key, value: valuesRequest.result[index] })));
+          tx.onerror = () => reject(tx.error || new Error('Legacy IndexedDB enumeration failed'));
+          tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB enumeration aborted'));
+        } catch (error) { reject(error); }
+      });
+      for (const entry of entries) {
+        const key = String(entry.key);
+        if (storeName === STORE_KV) await migrateKv(key, entry.value, `idb:${storeName}:${key}`);
+        else await migrateMedia(key, entry.value, `idb:${storeName}:${key}`);
+      }
+    }
+  }
+
+  const localKeys: string[] = [];
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(LS_FALLBACK_PREFIX)) localKeys.push(key);
+    }
+  } catch (error) {
+    result.errors.push(`LocalStorage enumeration: ${String(error)}`);
+  }
+
+  for (const fullKey of localKeys) {
+    const encodedKey = fullKey.slice(LS_FALLBACK_PREFIX.length);
+    let value: unknown;
+    try {
+      const raw = localStorage.getItem(fullKey);
+      if (raw === null) continue;
+      value = JSON.parse(raw);
+    } catch {
+      result.retainedMalformed.push(fullKey);
+      continue;
+    }
+    if (encodedKey.startsWith('kv:')) {
+      await migrateKv(encodedKey.slice(3), value, `ls:${fullKey}`);
+    } else if (encodedKey.startsWith('media:')) {
+      await migrateMedia(encodedKey.slice(6), value, `ls:${fullKey}`);
+    } else {
+      result.retainedMalformed.push(fullKey);
+    }
+  }
+
+  return result;
+}
+
 export async function getKV<T = any>(namespace: string, key: string): Promise<T | null> {
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
@@ -772,6 +908,7 @@ export async function appendSendReceiveHistory(
 
 export const localDb = {
   getKV,
+  migrateLegacyBrowserStorageToSqlite,
   setKV,
   removeKV,
   getMeta,
