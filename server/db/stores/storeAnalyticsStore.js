@@ -143,6 +143,9 @@ function buildCollectionHierarchy(collections = [], collectionProducts = [], act
 }
 
 async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) {
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   if (await isPgMode()) {
     const pool = getPool();
     const invClauses = ["type = 'sales'", "status = 'confirmed'"];
