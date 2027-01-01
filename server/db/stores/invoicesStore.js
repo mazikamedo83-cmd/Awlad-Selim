@@ -2679,6 +2679,7 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
   }
 
   let quoteLockPids = (Array.isArray(safeOverrides.items) ? safeOverrides.items : []).map((it) => it?.productId).filter(Boolean);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const qItemRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [quoteId])).rows;
     quoteLockPids = [...quoteLockPids, ...qItemRows.map((r) => r.product_id).filter(Boolean)];
@@ -2949,6 +2950,7 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
     actor?.role !== 'representative' && payload?.cashboxId ? String(payload.cashboxId).trim() : '';
 
   let confirmLockPids = [];
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
     confirmLockPids = preRows.map((r) => r.product_id).filter(Boolean);
@@ -3365,6 +3367,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
   }
 
   let editLockPids = (Array.isArray(updates?.items) ? updates.items : []).map((it) => it?.productId).filter(Boolean);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
     editLockPids = [...editLockPids, ...preRows.map((r) => r.product_id).filter(Boolean)];
@@ -4025,6 +4028,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
   const now = nowIso();
   const cleanReason = String(updates?.reason || '').trim();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const inv = await fetchFullInvoicePg(client, invoiceId);
@@ -4896,6 +4900,7 @@ export async function deleteDraftPurchaseInvoice(invoiceId, actor) {
     throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   }
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const deleted = await withTransaction(async (client) => {
       const inv = await fetchFullInvoicePg(client, invoiceId);
@@ -4979,6 +4984,7 @@ export async function cancelInvoice(invoiceId, reason = '', actor) {
     throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   }
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const cur = await fetchFullInvoicePg(client, invoiceId);
@@ -5418,6 +5424,7 @@ export async function markInvoiceReviewed(invoiceId, { notes = '' } = {}, actor)
   const now = nowIso();
   const cleanNotes = String(notes || '').trim();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const updated = (await isPgMode())
     ? await withTransaction(async (client) => {
         const cur = await fetchFullInvoicePg(client, invoiceId);
@@ -6053,6 +6060,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
   const endpoint = 'POST /api/invoices/returns';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
