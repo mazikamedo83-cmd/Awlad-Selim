@@ -205,26 +205,39 @@ function offlineQueueStorageKey(userId?: string): string {
 }
 
 export function loadOfflineOrdersQueue(userId?: string): QueuedCustomerOrder[] {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(offlineQueueStorageKey(userId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+    raw = localStorage.getItem(offlineQueueStorageKey(userId));
+  } catch (error) {
+    throw new Error('تعذر قراءة طابور الطلبات المحفوظ محليًا؛ لم يتم تجاهل البيانات لتجنب فقدها.', { cause: error });
   }
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error('بيانات طابور الطلبات المحلي غير صالحة. احتفظنا بالبيانات الأصلية ولم نحذفها.', { cause: error });
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('تنسيق طابور الطلبات المحلي غير صالح. لم يتم استبداله بقائمة فارغة.');
+  }
+  return parsed as QueuedCustomerOrder[];
 }
 
 export function saveOfflineOrdersQueue(queue: QueuedCustomerOrder[], userId?: string): void {
+  const key = offlineQueueStorageKey(userId);
   try {
-    const key = offlineQueueStorageKey(userId);
     if (!queue.length) {
       localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, JSON.stringify(queue));
+      return;
     }
-  } catch {
-    // ignore storage errors
+    const serialized = JSON.stringify(queue);
+    if (typeof serialized !== 'string') {
+      throw new Error('تعذر تحويل طابور الطلبات إلى صيغة تخزين صالحة.');
+    }
+    localStorage.setItem(key, serialized);
+  } catch (error) {
+    throw new Error('فشل حفظ طابور الطلبات محليًا. لم يتم تأكيد الحفظ، والبيانات الموجودة لم تُحذف.', { cause: error });
   }
 }
 
