@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { LanguagePreference, ThemePreference } from '../types';
-import { getPref, setPref, syncNativeStatusBarStyle } from '../services/native';
+import { getPref, setPref, removePref, syncNativeStatusBarStyle } from '../services/native';
 import {
   LANGUAGE_PREF_KEY,
   getActiveLocale,
@@ -93,31 +93,37 @@ function createInitialHiddenBalancesMap(fillValue = false): Record<DashboardBala
   }, {} as Record<DashboardBalanceSectionKey, boolean>);
 }
 
-function readHiddenBalancesFromSessionStorage(): Record<DashboardBalanceSectionKey, boolean> {
+function parseHiddenBalances(raw: unknown): Record<DashboardBalanceSectionKey, boolean> {
   const base = createInitialHiddenBalancesMap(false);
-  try {
-    if (typeof window === 'undefined' || !window.sessionStorage) return base;
-    const raw = window.sessionStorage.getItem(DASHBOARD_HIDDEN_BALANCES_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      for (const key of ALL_DASHBOARD_BALANCE_KEYS) {
-        base[key] = Boolean(parsed[key]);
-      }
-    }
-  } catch {
-    // ignore storage errors
+  let parsed: any = raw;
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw); } catch { return base; }
+  }
+  if (parsed && typeof parsed === 'object') {
+    for (const key of ALL_DASHBOARD_BALANCE_KEYS) base[key] = Boolean(parsed[key]);
   }
   return base;
 }
 
-function writeHiddenBalancesToSessionStorage(map: Record<DashboardBalanceSectionKey, boolean>): void {
+async function importLegacyHiddenBalances(): Promise<Record<DashboardBalanceSectionKey, boolean> | null> {
   try {
-    if (typeof window === 'undefined' || !window.sessionStorage) return;
-    window.sessionStorage.setItem(DASHBOARD_HIDDEN_BALANCES_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(DASHBOARD_HIDDEN_BALANCES_KEY);
+    if (!raw) return null;
+    const parsed = parseHiddenBalances(raw);
+    await setPref(DASHBOARD_HIDDEN_BALANCES_KEY, JSON.stringify(parsed));
+    window.sessionStorage.removeItem(DASHBOARD_HIDDEN_BALANCES_KEY);
+    return parsed;
+  } catch (error) {
+    console.warn('[TEJARTY] Legacy dashboard visibility migration deferred:', error);
+    return null;
   }
+}
+
+function persistHiddenBalances(map: Record<DashboardBalanceSectionKey, boolean>): void {
+  setPref(DASHBOARD_HIDDEN_BALANCES_KEY, JSON.stringify(map)).catch((error) => {
+    console.error('[TEJARTY] Could not persist dashboard visibility in SQLite:', error);
+  });
 }
 
 export function resetDashboardBalancesSessionStorage(): void {
@@ -188,21 +194,32 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   });
 
   const [hiddenDashboardBalances, setHiddenDashboardBalances] = useState<Record<DashboardBalanceSectionKey, boolean>>(
-    () => readHiddenBalancesFromSessionStorage()
+    () => createInitialHiddenBalancesMap(false)
   );
+  const [hiddenBalancesMutationVersion, setHiddenBalancesMutationVersion] = useState(0);
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemDarkMatch());
 
   useEffect(() => {
     let mounted = true;
+    const initialHiddenBalancesVersion = hiddenBalancesMutationVersion;
     (async () => {
-      const [savedTheme, savedLang, savedFontScale, savedSeasonalTheme] = await Promise.all([
+      const [savedTheme, savedLang, savedFontScale, savedSeasonalTheme, savedHiddenBalances] = await Promise.all([
         getPref(THEME_PREF_KEY),
         getPref(LANGUAGE_PREF_KEY),
         getPref(FONT_SCALE_PREF_KEY),
         getPref(SEASONAL_THEME_PREF_KEY),
+        getPref(DASHBOARD_HIDDEN_BALANCES_KEY),
       ]);
+      let hiddenBalances = savedHiddenBalances;
+      if (hiddenBalances === null) {
+        const imported = await importLegacyHiddenBalances();
+        if (imported) hiddenBalances = JSON.stringify(imported);
+      }
       if (!mounted) return;
+      if (hiddenBalancesMutationVersion === initialHiddenBalancesVersion && hiddenBalances !== null) {
+        setHiddenDashboardBalances(parseHiddenBalances(hiddenBalances));
+      }
       if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system') {
         setThemePrefState(savedTheme);
       }
@@ -330,7 +347,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const toggleDashboardBalanceSection = useCallback((key: DashboardBalanceSectionKey) => {
     setHiddenDashboardBalances((prev) => {
       const next = { ...prev, [key]: !prev[key] };
-      writeHiddenBalancesToSessionStorage(next);
+      setHiddenBalancesMutationVersion((version) => version + 1);
+      persistHiddenBalances(next);
       return next;
     });
   }, []);
@@ -349,21 +367,19 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setHiddenDashboardBalances((prev) => {
       const allCurrentlyHidden = ALL_DASHBOARD_BALANCE_KEYS.every((key) => Boolean(prev[key]));
       const next = createInitialHiddenBalancesMap(!allCurrentlyHidden);
-      writeHiddenBalancesToSessionStorage(next);
+      setHiddenBalancesMutationVersion((version) => version + 1);
+      persistHiddenBalances(next);
       return next;
     });
   }, []);
 
   const resetDashboardBalancesVisibility = useCallback(() => {
     const clean = createInitialHiddenBalancesMap(false);
+    setHiddenBalancesMutationVersion((version) => version + 1);
     setHiddenDashboardBalances(clean);
-    try {
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        window.sessionStorage.removeItem(DASHBOARD_HIDDEN_BALANCES_KEY);
-      }
-    } catch {
-      // ignore
-    }
+    removePref(DASHBOARD_HIDDEN_BALANCES_KEY).catch((error) => {
+      console.error('[TEJARTY] Could not reset dashboard visibility in SQLite:', error);
+    });
   }, []);
 
   const fontScalePercent = Math.round(fontScale * 100);
