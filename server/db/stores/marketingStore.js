@@ -1496,7 +1496,6 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
   const now = nowIso();
   let removedUrls = [];
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const offRes = await client.query('SELECT * FROM marketing_offers WHERE id = $1 LIMIT 1', [cleanId]);
       if (!offRes.rows[0]) throw new AppError(404, 'العرض التسويقي غير موجود', 'OFFER_NOT_FOUND');
@@ -1575,32 +1574,6 @@ export async function updateMarketingOffer(id, payload = {}, actor = null) {
         }
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const idx = (db.marketingOffers || []).findIndex((o) => o.id === cleanId);
-      if (idx === -1) throw new AppError(404, 'العرض التسويقي غير موجود', 'OFFER_NOT_FOUND');
-      const existingImages = (db.marketingOfferImages || []).filter((i) => i.offerId === cleanId);
-      const existing = { ...db.marketingOffers[idx], images: existingImages };
-      const normalized = normalizeOfferPayload(payload, existing, cleanId);
-      const { images, ...offerFields } = normalized;
-
-      db.marketingOffers[idx] = {
-        ...db.marketingOffers[idx],
-        ...offerFields,
-        updatedBy: actor?.id || db.marketingOffers[idx].updatedBy,
-        updatedAt: now,
-      };
-
-      if (payload.images !== undefined) {
-        const nextUrlSet = new Set(images.map((i) => i.imageUrl));
-        removedUrls = existingImages.map((i) => i.imageUrl).filter((u) => !nextUrlSet.has(u));
-        db.marketingOfferImages = (db.marketingOfferImages || []).filter((i) => i.offerId !== cleanId);
-        for (const img of images) {
-          db.marketingOfferImages.push({ ...img, createdAt: now });
-        }
-      }
-    });
-  }
 
   if (removedUrls.length > 0) {
     const raw = await readRawMarketingState();
@@ -1632,7 +1605,6 @@ export async function deleteMarketingOffer(id, actor = null) {
   if (!cleanId) throw new AppError(400, 'معرف العرض مطلوب', 'INVALID_OFFER_ID');
   let removedUrls = [];
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const offRes = await client.query('SELECT id, title FROM marketing_offers WHERE id = $1 LIMIT 1', [cleanId]);
       if (!offRes.rows[0]) throw new AppError(404, 'العرض التسويقي غير موجود', 'OFFER_NOT_FOUND');
@@ -1641,18 +1613,6 @@ export async function deleteMarketingOffer(id, actor = null) {
       await client.query('DELETE FROM marketing_offers WHERE id = $1', [cleanId]);
       await client.query('UPDATE marketing_banners SET offer_id = NULL WHERE offer_id = $1', [cleanId]);
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const exists = (db.marketingOffers || []).some((o) => o.id === cleanId);
-      if (!exists) throw new AppError(404, 'العرض التسويقي غير موجود', 'OFFER_NOT_FOUND');
-      removedUrls = (db.marketingOfferImages || []).filter((i) => i.offerId === cleanId).map((i) => i.imageUrl);
-      db.marketingOffers = (db.marketingOffers || []).filter((o) => o.id !== cleanId);
-      db.marketingOfferImages = (db.marketingOfferImages || []).filter((i) => i.offerId !== cleanId);
-      db.marketingBanners = (db.marketingBanners || []).map((b) =>
-        b.offerId === cleanId ? { ...b, offerId: null } : b
-      );
-    });
-  }
 
   if (removedUrls.length > 0) {
     const raw = await readRawMarketingState();
