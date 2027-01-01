@@ -1759,7 +1759,6 @@ export async function createMarketingBanner(payload = {}, actor = null) {
   const normalized = normalizeBannerPayload(payload, null, id);
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const sortOrder =
         payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
@@ -1797,22 +1796,6 @@ export async function createMarketingBanner(payload = {}, actor = null) {
         ]
       );
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const sortOrder =
-        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-          ? Number(payload.sortOrder)
-          : (db.marketingBanners || []).reduce((m, b) => Math.max(m, Number(b.sortOrder || 0)), 0) + 1;
-      db.marketingBanners.push({
-        ...normalized,
-        sortOrder,
-        createdBy: actor?.id || undefined,
-        updatedBy: actor?.id || undefined,
-        createdAt: now,
-        updatedAt: now,
-      });
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
@@ -1837,7 +1820,6 @@ export async function updateMarketingBanner(id, payload = {}, actor = null) {
   const now = nowIso();
   let previousImageUrl = '';
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const res = await client.query('SELECT * FROM marketing_banners WHERE id = $1 LIMIT 1', [cleanId]);
       if (!res.rows[0]) throw new AppError(404, 'البانر غير موجود', 'BANNER_NOT_FOUND');
@@ -1877,21 +1859,6 @@ export async function updateMarketingBanner(id, payload = {}, actor = null) {
         ]
       );
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const idx = (db.marketingBanners || []).findIndex((b) => b.id === cleanId);
-      if (idx === -1) throw new AppError(404, 'البانر غير موجود', 'BANNER_NOT_FOUND');
-      const existing = db.marketingBanners[idx];
-      previousImageUrl = existing.imageUrl || '';
-      const normalized = normalizeBannerPayload(payload, existing, cleanId);
-      db.marketingBanners[idx] = {
-        ...existing,
-        ...normalized,
-        updatedBy: actor?.id || existing.updatedBy,
-        updatedAt: now,
-      };
-    });
-  }
 
   if (previousImageUrl && payload.imageUrl !== undefined) {
     const raw = await readRawMarketingState();
@@ -1920,7 +1887,6 @@ export async function reorderMarketingBanners(items = [], actor = null) {
     return { snapshot: await getAdminMarketingSnapshot() };
   }
   const now = nowIso();
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       for (const item of items) {
         const cleanId = String(item.id || '').trim();
@@ -1931,16 +1897,7 @@ export async function reorderMarketingBanners(items = [], actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const map = new Map(items.map((i) => [String(i.id || '').trim(), Number(i.sortOrder)]));
-      db.marketingBanners = (db.marketingBanners || []).map((b) =>
-        map.has(b.id) && Number.isFinite(map.get(b.id))
-          ? { ...b, sortOrder: map.get(b.id), updatedBy: actor?.id || b.updatedBy, updatedAt: now }
-          : b
-      );
-    });
-  }
+
   return { snapshot: await getAdminMarketingSnapshot() };
 }
 
@@ -1949,21 +1906,12 @@ export async function deleteMarketingBanner(id, actor = null) {
   if (!cleanId) throw new AppError(400, 'معرف البانر مطلوب', 'INVALID_BANNER_ID');
   let removedUrl = '';
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const res = await client.query('SELECT id, image_url FROM marketing_banners WHERE id = $1 LIMIT 1', [cleanId]);
       if (!res.rows[0]) throw new AppError(404, 'البانر غير موجود', 'BANNER_NOT_FOUND');
       removedUrl = res.rows[0].image_url || '';
       await client.query('DELETE FROM marketing_banners WHERE id = $1', [cleanId]);
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const found = (db.marketingBanners || []).find((b) => b.id === cleanId);
-      if (!found) throw new AppError(404, 'البانر غير موجود', 'BANNER_NOT_FOUND');
-      removedUrl = found.imageUrl || '';
-      db.marketingBanners = (db.marketingBanners || []).filter((b) => b.id !== cleanId);
-    });
-  }
 
   if (removedUrl) {
     const raw = await readRawMarketingState();
@@ -2005,7 +1953,6 @@ export async function createMarketingBrand(payload = {}, actor = null) {
   const collectionIds = Array.isArray(payload.collectionIds) ? normalizeIdArray(payload.collectionIds) : [];
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const dup = await client.query('SELECT id FROM marketing_brands WHERE normalized_name = $1 LIMIT 1', [
         normalizedName,
@@ -2032,46 +1979,6 @@ export async function createMarketingBrand(payload = {}, actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      if (!Array.isArray(db.marketingBrands)) db.marketingBrands = [];
-      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
-      if (db.marketingBrands.some((b) => (b.normalizedName || normalizeBrandKey(b.name)) === normalizedName)) {
-        throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
-      }
-      const sortOrder =
-        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-          ? Number(payload.sortOrder)
-          : db.marketingBrands.reduce((m, b) => Math.max(m, Number(b.sortOrder || 0)), 0) + 1;
-      db.marketingBrands.push({
-        id,
-        name,
-        normalizedName,
-        slug,
-        description,
-        logoUrl,
-        sortOrder,
-        isActive,
-        createdBy: actor?.id || undefined,
-        updatedBy: actor?.id || undefined,
-        createdAt: now,
-        updatedAt: now,
-      });
-      for (let i = 0; i < collectionIds.length; i++) {
-        const cid = collectionIds[i];
-        if (!db.marketingSectionBrands.some((sb) => sb.collectionId === cid && sb.brandId === id)) {
-          db.marketingSectionBrands.push({
-            id: generateServerId('MSB'),
-            collectionId: cid,
-            brandId: id,
-            sortOrder: i + 1,
-            isActive: true,
-            createdAt: now,
-          });
-        }
-      }
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
@@ -2095,7 +2002,6 @@ export async function updateMarketingBrand(id, payload = {}, actor = null) {
   const now = nowIso();
   let previousLogoUrl = '';
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const res = await client.query('SELECT * FROM marketing_brands WHERE id = $1 LIMIT 1', [cleanId]);
       const existing = res.rows[0];
@@ -2152,68 +2058,6 @@ export async function updateMarketingBrand(id, payload = {}, actor = null) {
         }
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      if (!Array.isArray(db.marketingBrands)) db.marketingBrands = [];
-      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
-      const idx = db.marketingBrands.findIndex((b) => b.id === cleanId);
-      if (idx === -1) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
-      const existing = db.marketingBrands[idx];
-      previousLogoUrl = existing.logoUrl || '';
-
-      const nextName = payload.name !== undefined ? String(payload.name || '').trim() : existing.name;
-      if (!nextName) throw new AppError(400, 'اسم الشركة / العلامة التجارية مطلوب', 'INVALID_BRAND_NAME');
-      const nextNormalized = normalizeBrandKey(nextName);
-      if (
-        db.marketingBrands.some(
-          (b) => b.id !== cleanId && (b.normalizedName || normalizeBrandKey(b.name)) === nextNormalized
-        )
-      ) {
-        throw new AppError(409, 'توجد شركة / علامة تجارية بنفس الاسم مسبقًا', 'DUPLICATE_BRAND_NAME');
-      }
-      const rawLogo = payload.logoUrl !== undefined ? payload.logoUrl : payload.logo;
-      const nextLogoUrl = payload.clearLogo
-        ? ''
-        : rawLogo !== undefined
-        ? resolveMarketingImageInput(rawLogo, { scope: 'brand', entityKey: cleanId })
-        : existing.logoUrl || '';
-
-      db.marketingBrands[idx] = {
-        ...existing,
-        name: nextName,
-        normalizedName: nextNormalized,
-        slug: payload.slug !== undefined ? String(payload.slug || '').trim() : existing.slug || slugifyArabicOrAscii(nextName),
-        description: payload.description !== undefined ? String(payload.description || '').trim() : existing.description || '',
-        logoUrl: nextLogoUrl,
-        sortOrder:
-          payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-            ? Number(payload.sortOrder)
-            : Number(existing.sortOrder || 0),
-        isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : existing.isActive !== false,
-        updatedBy: actor?.id || existing.updatedBy,
-        updatedAt: now,
-      };
-      if (nextName !== existing.name) {
-        for (const p of db.products || []) {
-          if (p.brandId === cleanId) p.brand = nextName;
-        }
-      }
-      if (Array.isArray(payload.collectionIds)) {
-        const colIds = normalizeIdArray(payload.collectionIds);
-        db.marketingSectionBrands = db.marketingSectionBrands.filter((sb) => sb.brandId !== cleanId);
-        for (let i = 0; i < colIds.length; i++) {
-          db.marketingSectionBrands.push({
-            id: generateServerId('MSB'),
-            collectionId: colIds[i],
-            brandId: cleanId,
-            sortOrder: i + 1,
-            isActive: true,
-            createdAt: now,
-          });
-        }
-      }
-    });
-  }
 
   if (previousLogoUrl && (payload.logoUrl !== undefined || payload.logo !== undefined || payload.clearLogo)) {
     const raw = await readRawMarketingState();
@@ -2242,7 +2086,6 @@ export async function reorderMarketingBrands(items = [], actor = null) {
     return { snapshot: await getAdminMarketingSnapshot() };
   }
   const now = nowIso();
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       for (const item of items) {
         const cleanId = String(item.id || '').trim();
@@ -2253,16 +2096,7 @@ export async function reorderMarketingBrands(items = [], actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const map = new Map(items.map((i) => [String(i.id || '').trim(), Number(i.sortOrder)]));
-      db.marketingBrands = (db.marketingBrands || []).map((b) =>
-        map.has(b.id) && Number.isFinite(map.get(b.id))
-          ? { ...b, sortOrder: map.get(b.id), updatedBy: actor?.id || b.updatedBy, updatedAt: now }
-          : b
-      );
-    });
-  }
+
   return { snapshot: await getAdminMarketingSnapshot() };
 }
 
@@ -2271,7 +2105,6 @@ export async function deleteMarketingBrand(id, { force = false } = {}, actor = n
   if (!cleanId) throw new AppError(400, 'معرف الشركة مطلوب', 'INVALID_BRAND_ID');
   let removedLogoUrl = '';
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const res = await client.query('SELECT * FROM marketing_brands WHERE id = $1 LIMIT 1', [cleanId]);
       if (!res.rows[0]) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
@@ -2291,28 +2124,6 @@ export async function deleteMarketingBrand(id, { force = false } = {}, actor = n
       await client.query('DELETE FROM marketing_section_brands WHERE brand_id = $1', [cleanId]);
       await client.query('DELETE FROM marketing_brands WHERE id = $1', [cleanId]);
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const found = (db.marketingBrands || []).find((b) => b.id === cleanId);
-      if (!found) throw new AppError(404, 'الشركة / العلامة التجارية غير موجودة', 'BRAND_NOT_FOUND');
-      removedLogoUrl = found.logoUrl || '';
-      const hasLinkedProds = (db.products || []).some((p) => p.brandId === cleanId);
-      if (!force && hasLinkedProds) {
-        throw new AppError(
-          409,
-          'لا يمكن حذف الشركة لأنها مرتبطة بأصناف حاليًا. يمكنك تعطيلها بدلاً من الحذف أو تأكيد الحذف الإجباري.',
-          'BRAND_HAS_PRODUCTS'
-        );
-      }
-      if (force) {
-        for (const p of db.products || []) {
-          if (p.brandId === cleanId) delete p.brandId;
-        }
-      }
-      db.marketingSectionBrands = (db.marketingSectionBrands || []).filter((sb) => sb.brandId !== cleanId);
-      db.marketingBrands = (db.marketingBrands || []).filter((b) => b.id !== cleanId);
-    });
-  }
 
   if (removedLogoUrl) {
     const raw = await readRawMarketingState();
@@ -2337,7 +2148,6 @@ export async function setMarketingCollectionBrands(collectionId, brandIds = [], 
   const cleanBrandIds = normalizeIdArray(brandIds);
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const col = await client.query('SELECT id FROM marketing_collections WHERE id = $1 LIMIT 1', [cleanColId]);
       if (!col.rows[0]) throw new AppError(404, 'القسم غير موجود', 'COLLECTION_NOT_FOUND');
@@ -2350,24 +2160,6 @@ export async function setMarketingCollectionBrands(collectionId, brandIds = [], 
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const col = (db.marketingCollections || []).find((c) => c.id === cleanColId);
-      if (!col) throw new AppError(404, 'القسم غير موجود', 'COLLECTION_NOT_FOUND');
-      if (!Array.isArray(db.marketingSectionBrands)) db.marketingSectionBrands = [];
-      db.marketingSectionBrands = db.marketingSectionBrands.filter((sb) => sb.collectionId !== cleanColId);
-      for (let i = 0; i < cleanBrandIds.length; i++) {
-        db.marketingSectionBrands.push({
-          id: generateServerId('MSB'),
-          collectionId: cleanColId,
-          brandId: cleanBrandIds[i],
-          sortOrder: i + 1,
-          isActive: true,
-          createdAt: now,
-        });
-      }
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
