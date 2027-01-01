@@ -2702,8 +2702,7 @@ export async function checkProductDuplicate(candidate = {}) {
 export async function listProducts({ forCustomer = false, forRepresentative = false, allowCustomerPriceView = true, saleChannel = null } = {}) {
   let products = [];
   let warehouses = [];
-  if (await isPgMode()) {
-    const pool = getPool();
+  const pool = getPool();
     const [pRes, uRes, wRes] = await Promise.all([
       pool.query('SELECT * FROM products ORDER BY created_at DESC'),
       pool.query('SELECT * FROM product_units'),
@@ -2723,31 +2722,6 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
       location: w.location || '',
       status: w.status || 'active',
     }));
-  } else {
-    const db = readJsonDatabase();
-    products = [...db.products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    warehouses = Array.isArray(db.warehouses) ? db.warehouses : [];
-  }
-
-  if (forCustomer) {
-    return products
-      .filter((p) => {
-        if (p.status !== 'active') return false;
-        if (saleChannel === 'wholesale') {
-          return p.showInWholesale !== false && p.wholesaleVisible !== false;
-        }
-        if (saleChannel === 'retail') {
-          return p.showInRetail !== false && p.retailVisible !== false;
-        }
-        return true;
-      })
-      .map((p) => sanitizeProductForCustomer(p, allowCustomerPriceView, warehouses));
-  }
-  if (forRepresentative) {
-    return products.map(sanitizeProductForRepresentative);
-  }
-  return products;
-}
 
 async function resolveProductGroupCategoryPgTx(client, payload, cur = null) {
   let groupId = payload.groupId !== undefined ? String(payload.groupId || '').trim() : String(cur?.groupId || '').trim();
@@ -2859,14 +2833,9 @@ export function generateUniqueProductCodeJsonTx(db, { preferredPrefix = 'PRD' } 
 }
 
 export async function previewNextProductCode(preferredPrefix = 'PRD') {
-  if (await isPgMode()) {
-    const pool = getPool();
+  const pool = getPool();
     const res = await pool.query('SELECT code FROM products');
     return generateNextUniqueProductCodeFromList(res.rows, preferredPrefix);
-  }
-  const db = readJsonDatabase();
-  return generateNextUniqueProductCodeFromList(db.products || [], preferredPrefix);
-}
 
 export function normalizeWholesaleTiers(raw, productId) {
   if (!Array.isArray(raw)) return [];
