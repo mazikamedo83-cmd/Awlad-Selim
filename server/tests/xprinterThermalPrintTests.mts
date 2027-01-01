@@ -94,11 +94,12 @@ function makeSalesInvoice(overrides: Partial<Invoice> = {}): Invoice {
   } as Invoice;
 }
 
-console.log('=== Xprinter XP-Q805K Thermal Printing Verification Suite ===');
+console.log('=== Xprinter XP-Q808K / XP-Q805K Thermal Printing Verification Suite ===');
 
-// 1. Default XP-Q805K specs & single item invoice
-await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203 DPI)', () => {
-  assert.equal(XPRINTER_TARGET_MODEL, 'Xprinter XP-Q805K');
+// 1. Default XP-Q808K specs & single item invoice
+await test('1. Single-item sales invoice on XP-Q808K 80mm / 72mm (576 dots @ 203 DPI)', () => {
+  assert.equal(XPRINTER_TARGET_MODEL, 'Xprinter XP-Q808K');
+  assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72, 'XP-Q808K print head is 72mm, not 74mm');
   assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72);
   assert.equal(XPRINTER_PRINT_WIDTH_MM_58, 48);
   assert.equal(XPRINTER_DPI, 203);
@@ -353,7 +354,7 @@ await test('14. Test receipt verifies 80mm/72mm ruler, Arabic shaping, decimals,
 });
 
 // 15. Printer discovery & disconnect safety (NEVER silently picks unrelated/virtual printer)
-await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printer and prefers XP-Q805K USB', () => {
+await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printer and prefers XP-Q808K USB and keeps XP-Q805K compatibility', () => {
   const onlyVirtual = [
     classifyPrinterInfo({ name: 'Microsoft Print to PDF', portName: 'PORTPROMPT:', isDefault: true }, 'windows-desktop'),
     classifyPrinterInfo({ name: 'HP LaserJet Pro', portName: 'IP_192.168.1.50' }, 'windows-desktop'),
@@ -373,6 +374,10 @@ await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printe
   assert.equal(matched.printer?.isXpQ805k, true);
   assert.equal(matched.printer?.isUsb, true);
   assert.equal(matched.reason, 'auto_xp_q805k');
+
+  const withQ808 = classifyPrinterInfo({ name: 'XP-Q808K', portName: 'USB002' }, 'windows-desktop');
+  assert.equal(withQ808.isXpQ805k, true, 'XP-Q808K must be selected as the configured target profile');
+  assert.equal(selectTargetThermalPrinter([withQ808]).printer?.name, 'XP-Q808K');
 
   // Settings clamping safety (flexible printableWidthMm up to paperWidthMm, copies 1..20, fontScale 0.6..2.0)
   const norm = normalizeThermalPrinterSettings({ paperWidthMm: 80, printableWidthMm: 999, copies: 99, density: 10 as any, fontScale: 5, bottomFeedMm: -10 });
