@@ -5,7 +5,7 @@ import { verifyJwt } from '../utils/crypto.js';
 import { validateActiveSession, recordAuditLog, checkDeviceAuthGuard } from '../db/stores/authStore.js';
 import { AppError } from '../utils/errors.js';
 import { isPgConnectionError, isStrictPostgresMode, sanitizePgErrorMessage } from '../db/postgres.js';
-import { getDataPaths } from '../db/jsonLedger.js';
+import { getDataPaths } from '../config/dataPaths.js';
 import {
   DATABASE_UNAVAILABLE_CODE,
   DATABASE_UNAVAILABLE_MESSAGE,
