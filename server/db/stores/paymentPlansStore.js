@@ -208,43 +208,26 @@ export async function getMyPaymentPlans(actor, ownCustomerId) {
   }
   const cid = String(ownCustomerId || '').trim();
   if (!cid) throw new AppError(404, 'حسابك غير مربوط بملف عميل.', 'CUSTOMER_PROFILE_REQUIRED');
-
-  let scheduledCollectionEnabled = false;
-  let customerBalance = 0;
-  let customerName = '';
-  let customerCode = '';
-
-  if (await isPgMode()) {
-    const cRes = await getPool().query(
-      `SELECT id, code, name, current_balance, scheduled_collection_enabled FROM customers WHERE id = $1 LIMIT 1`,
-      [cid]
-    );
-    if (!cRes.rows[0]) throw new AppError(404, 'ملف العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    scheduledCollectionEnabled = Boolean(cRes.rows[0].scheduled_collection_enabled);
-    customerBalance = round2(Number(cRes.rows[0].current_balance || 0));
-    customerName = cRes.rows[0].name || '';
-    customerCode = cRes.rows[0].code || '';
-  } else {
-    const db = await readJsonDatabase();
-    const cust = (db.customers || []).find((c) => c.id === cid);
-    if (!cust) throw new AppError(404, 'ملف العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    scheduledCollectionEnabled = Boolean(cust.scheduledCollectionEnabled);
-    customerBalance = round2(Number(cust.currentBalance || 0));
-    customerName = cust.name || '';
-    customerCode = cust.code || '';
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ تعذر تحميل بيانات السداد.', 'POSTGRESQL_REQUIRED');
   }
 
+  const cRes = await getPool().query(
+    `SELECT id, code, name, current_balance, scheduled_collection_enabled FROM customers WHERE id = $1 LIMIT 1`,
+    [cid]
+  );
+  if (!cRes.rows[0]) throw new AppError(404, 'ملف العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
+  const customer = cRes.rows[0];
   const plans = await listPaymentPlansInternal({ customerId: cid });
   return {
     customerId: cid,
-    customerCode,
-    customerName,
-    customerBalance,
-    scheduledCollectionEnabled,
+    customerCode: customer.code || '',
+    customerName: customer.name || '',
+    customerBalance: round2(Number(customer.current_balance || 0)),
+    scheduledCollectionEnabled: Boolean(customer.scheduled_collection_enabled),
     plans,
   };
 }
-
 export async function createPaymentPlan(payload, actor) {
   assertAdmin(actor, 'إنشاء جدول السداد المجدول متاح للإدارة فقط.');
   const customerId = String(payload?.customerId || '').trim();
