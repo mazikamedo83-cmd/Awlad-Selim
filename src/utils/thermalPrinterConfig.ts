@@ -99,28 +99,59 @@ export function normalizeThermalPrinterSettings(
   };
 }
 
+let cachedLocalPrinterSettings: Partial<ThermalPrinterSettings> | null = null;
+let localPrinterSettingsHydration: Promise<void> | null = null;
+
+export async function hydrateLocalPrinterSettings(): Promise<void> {
+  if (localPrinterSettingsHydration) return localPrinterSettingsHydration;
+  localPrinterSettingsHydration = (async () => {
+    const { getKV, setKV } = await import('../services/localDb');
+    const stored = await getKV<Partial<ThermalPrinterSettings>>('printer_settings', LOCAL_PRINTER_SETTINGS_KEY);
+    if (stored && typeof stored === 'object') {
+      cachedLocalPrinterSettings = stored;
+      return;
+    }
+    // Legacy localStorage is import-only and is removed only after SQLite commits.
+    let legacy: Partial<ThermalPrinterSettings> | null = null;
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LOCAL_PRINTER_SETTINGS_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) legacy = parsed;
+    } catch {
+      // Leave malformed legacy settings untouched for recovery.
+    }
+    if (legacy) {
+      await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, legacy);
+      cachedLocalPrinterSettings = legacy;
+      try { localStorage.removeItem(LOCAL_PRINTER_SETTINGS_KEY); } catch { /* best-effort cleanup */ }
+    }
+  })().catch((error) => {
+    localPrinterSettingsHydration = null;
+    throw error;
+  });
+  return localPrinterSettingsHydration;
+}
+
 export function loadLocalPrinterSettings(): Partial<ThermalPrinterSettings> | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(LOCAL_PRINTER_SETTINGS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
+  void hydrateLocalPrinterSettings().catch((error) => {
+    console.error('[TEJARTY] SQLite printer settings read failed:', error);
+  });
+  return cachedLocalPrinterSettings ? { ...cachedLocalPrinterSettings } : null;
 }
 
 export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(
-      LOCAL_PRINTER_SETTINGS_KEY,
-      JSON.stringify({ ...normalizeThermalPrinterSettings(next), updatedAt: next.updatedAt || new Date().toISOString() })
-    );
-  } catch {
-    // Non-fatal: browser storage quota errors never block printing
-  }
+  const normalized = {
+    ...normalizeThermalPrinterSettings(next),
+    updatedAt: next.updatedAt || new Date().toISOString(),
+  };
+  cachedLocalPrinterSettings = normalized;
+  void (async () => {
+    const { setKV } = await import('../services/localDb');
+    await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, normalized);
+    try { localStorage.removeItem(LOCAL_PRINTER_SETTINGS_KEY); } catch { /* legacy cleanup */ }
+  })().catch((error) => {
+    console.error('[TEJARTY] SQLite printer settings persistence failed:', error);
+  });
 }
 
 /**
