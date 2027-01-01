@@ -2508,8 +2508,7 @@ export async function rejectPurchaseInvoice(invoiceId, payload = {}, actor) {
   const now = nowIso();
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
-  const updated = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
         const inv = await fetchFullInvoicePg(client, invoiceId);
         if (!inv) throw new AppError(404, 'فاتورة الشراء غير موجودة', 'INVOICE_NOT_FOUND');
         if (inv.type !== 'purchase') throw new AppError(400, 'المستند المحدد ليس فاتورة شراء', 'NOT_PURCHASE_INVOICE');
@@ -2550,40 +2549,6 @@ export async function rejectPurchaseInvoice(invoiceId, payload = {}, actor) {
         );
         return fetchFullInvoicePg(client, invoiceId);
       })
-    : await withJsonTransaction((db) => {
-        const inv = db.invoices.find((i) => i.id === invoiceId);
-        if (!inv) throw new AppError(404, 'فاتورة الشراء غير موجودة', 'INVOICE_NOT_FOUND');
-        if (inv.type !== 'purchase') throw new AppError(400, 'المستند المحدد ليس فاتورة شراء', 'NOT_PURCHASE_INVOICE');
-        if (inv.status === 'confirmed') {
-          throw new AppError(409, 'لا يمكن رفض فاتورة شراء تم اعتمادها وترحيلها بالفعل', 'ALREADY_CONFIRMED');
-        }
-        if (inv.status !== 'draft') {
-          throw new AppError(409, 'لا يمكن رفض فاتورة ملغاة', 'INVALID_INVOICE_STATUS');
-        }
-        if (!['sent', 'received'].includes(inv.dispatchStatus)) {
-          throw new AppError(409, 'لا يمكن رفض الفاتورة في حالتها الحالية', 'INVALID_DISPATCH_STATUS');
-        }
-
-        inv.dispatchStatus = 'rejected';
-        inv.rejectedBy = actor.fullName;
-        inv.rejectedByUserId = actor.id;
-        inv.rejectedAt = now;
-        inv.rejectionReason = cleanReason;
-        inv.dispatchHistory = [
-          ...(Array.isArray(inv.dispatchHistory) ? inv.dispatchHistory : []),
-          {
-            id: generateServerId('DSP'),
-            action: 'rejected',
-            at: now,
-            by: actor.fullName,
-            byUserId: actor.id,
-            reason: cleanReason,
-          },
-        ];
-        inv.version = Number(inv.version || 1) + 1;
-        inv.updatedAt = now;
-        return inv;
-      });
 
   await recordAuditLog({
     userId: actor.id,
@@ -5427,31 +5392,15 @@ export async function markInvoiceReviewed(invoiceId, { notes = '' } = {}, actor)
   const cleanNotes = String(notes || '').trim();
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const updated = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
         const cur = await fetchFullInvoicePg(client, invoiceId);
         if (!cur) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
-        if (cur.reviewStatus === 'reviewed') {
-          return cur;
-        }
+        if (cur.reviewStatus === 'reviewed') return cur;
         await client.query(
           `UPDATE invoices SET review_status = 'reviewed', reviewed_by = $1, reviewed_at = $2, review_notes = $3, updated_at = $2 WHERE id = $4`,
           [actor.fullName, now, cleanNotes, invoiceId]
         );
         return fetchFullInvoicePg(client, invoiceId);
-      })
-    : await withJsonTransaction((db) => {
-        const cur = db.invoices.find((i) => i.id === invoiceId);
-        if (!cur) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
-        if (cur.reviewStatus === 'reviewed') {
-          return cur;
-        }
-        cur.reviewStatus = 'reviewed';
-        cur.reviewedBy = actor.fullName;
-        cur.reviewedAt = now;
-        cur.reviewNotes = cleanNotes;
-        cur.updatedAt = now;
-        return cur;
       });
 
   await recordAuditLog({
