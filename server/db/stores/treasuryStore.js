@@ -1442,7 +1442,6 @@ export async function archiveTreasuryAccount(accountId, actor, reason = '') {
   if (!id) throw new AppError(400, 'معرّف الخزينة مطلوب', 'VALIDATION_ERROR');
   const cleanReason = cleanStr(reason, 500);
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
@@ -1476,33 +1475,8 @@ export async function archiveTreasuryAccount(accountId, actor, reason = '') {
       });
       return { mode: 'archived', account: updated, message: `تمت أرشفة الخزينة «${updated.name}» مع الاحتفاظ بكامل سجلها التاريخي.` };
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const cb = db.cashboxes.find((c) => c.id === id);
-    if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
-    if (cb.isPrimary || cb.isDefault) {
-      throw new AppError(400, 'لا يمكن أرشفة أو حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
-    }
-    if (Math.abs(round2(cb.currentBalance || 0)) > 0.001) {
-      throw new AppError(
-        400,
-        `لا يمكن أرشفة الخزينة لوجود رصيد غير صفري (${round2(cb.currentBalance)}). يرجى تحويل وتسوية الرصيد إلى خزنة أخرى أولًا.`,
-        'CASHBOX_HAS_BALANCE'
-      );
-    }
-    cb.status = 'suspended';
-    cb.isArchived = true;
-    cb.archivedAt = nowIso();
-    cb.isSystem = false;
-    if (cleanReason) cb.notes = [cb.notes, `أرشفة: ${cleanReason}`].filter(Boolean).join(' | ').slice(0, 1000);
-    cb.updatedAt = nowIso();
-    const mapped = mapJsonCashbox(cb);
-    return { mode: 'archived', account: mapped, message: `تمت أرشفة الخزينة «${mapped.name}» مع الاحتفاظ بكامل سجلها التاريخي.` };
-  });
 }
-
 export async function deleteTreasuryAccount(accountId, actor) {
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
     throw new AppError(403, 'حذف الخزينة مخصص لمدير النظام فقط', 'FORBIDDEN');
