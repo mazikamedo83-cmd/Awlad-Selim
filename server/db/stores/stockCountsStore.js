@@ -1,17 +1,13 @@
 import { getPool, withTransaction } from '../postgres.js';
 import {
-  withJsonTransaction,
-  readJsonDatabase,
-  nextJsonSequence,
 } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round3 } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
-import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import { resolveActorIdentityPgTx } from '../identityManager.js';
 import {
   evaluateBackInStockTransitionsPgTx,
-  evaluateBackInStockTransitionsJsonTx,
   emitBackInStockEvents,
 } from './stockAvailabilityStore.js';
 
@@ -70,10 +66,8 @@ export async function listStockCounts() {
     }
     return cRes.rows.map((r) => mapPgStockCount(r, itemsMap.get(r.id) || []));
   }
-  const db = readJsonDatabase();
-  return [...(db.stockCounts || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
-
 export async function createStockCount(payload, actor) {
   const warehouseId = String(payload.warehouseId || '').trim();
   const rawItems = Array.isArray(payload.items) ? payload.items : [];
@@ -137,63 +131,8 @@ export async function createStockCount(payload, actor) {
     return created;
   }
 
-  const created = await withJsonTransaction((db) => {
-    const wh = db.warehouses.find((w) => w.id === warehouseId);
-    if (!wh) throw new AppError(404, 'المستودع غير موجود', 'WAREHOUSE_NOT_FOUND');
-
-    const seq = nextJsonSequence(db, 'stockCountNo', db.stockCounts, 'countNumber', /^CNT-(\d+)$/i);
-    const countNumber = `CNT-${String(seq).padStart(5, '0')}`;
-
-    const countItems = rawItems.map((item) => {
-      const prod = db.products.find((p) => p.id === item.productId);
-      if (!prod) throw new AppError(404, `الصنف غير موجود (${item.productId})`, 'PRODUCT_NOT_FOUND');
-      const systemQty = round3(Number(prod.stockPerWarehouse?.[wh.id] || 0));
-      const actualQty = round3(Number(item.actualQty ?? systemQty));
-      if (actualQty < 0) throw new AppError(400, `الكمية الفعلية لا يمكن أن تكون سالبة للصنف ${prod.name}`, 'INVALID_QTY');
-      const varianceQty = round3(actualQty - systemQty);
-      return {
-        id: generateServerId('SCI'),
-        productId: prod.id,
-        productCode: prod.code || '',
-        productBarcode: prod.barcode || '',
-        productName: prod.name,
-        unit: prod.baseUnit || 'قطعة',
-        systemQty,
-        actualQty,
-        varianceQty,
-        varianceType: classifyVariance(varianceQty),
-        reason: String(item.reason || '').trim(),
-      };
-    });
-
-    const record = {
-      id,
-      countNumber,
-      date: dateStr,
-      warehouseId: wh.id,
-      warehouseName: wh.name,
-      status: 'draft',
-      notes,
-      counterUserId: actor.id,
-      counterName: actor.fullName,
-      items: countItems,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.stockCounts.unshift(record);
-    return record;
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إنشاء مسودة جرد مخزن (${created.countNumber}) - ${created.warehouseName}`,
-    module: 'جرد المخزن',
-    recordId: id,
-  });
-  return created;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
-
 export async function updateStockCount(id, payload, actor) {
   const now = nowIso();
   if (await isPgMode()) {
@@ -238,48 +177,8 @@ export async function updateStockCount(id, payload, actor) {
     return updated;
   }
 
-  return withJsonTransaction((db) => {
-    const idx = db.stockCounts.findIndex((c) => c.id === id);
-    if (idx === -1) throw new AppError(404, 'سجل الجرد غير موجود', 'NOT_FOUND');
-    const cur = db.stockCounts[idx];
-    if (cur.status !== 'draft') throw new AppError(409, 'لا يمكن تعديل جرد بعد إرساله أو اعتماده', 'INVALID_STATE');
-
-    let nextItems = cur.items;
-    if (Array.isArray(payload.items) && payload.items.length > 0) {
-      nextItems = payload.items.map((item) => {
-        const prod = db.products.find((p) => p.id === item.productId);
-        if (!prod) throw new AppError(404, `الصنف غير موجود`, 'PRODUCT_NOT_FOUND');
-        const systemQty = round3(Number(item.systemQty ?? prod.stockPerWarehouse?.[cur.warehouseId] ?? 0));
-        const actualQty = round3(Number(item.actualQty ?? systemQty));
-        if (actualQty < 0) throw new AppError(400, `الكمية الفعلية لا يمكن أن تكون سالبة`, 'INVALID_QTY');
-        const varianceQty = round3(actualQty - systemQty);
-        return {
-          id: item.id || generateServerId('SCI'),
-          productId: prod.id,
-          productCode: prod.code || '',
-          productBarcode: prod.barcode || '',
-          productName: prod.name,
-          unit: prod.baseUnit || 'قطعة',
-          systemQty,
-          actualQty,
-          varianceQty,
-          varianceType: classifyVariance(varianceQty),
-          reason: String(item.reason || '').trim(),
-        };
-      });
-    }
-
-    db.stockCounts[idx] = {
-      ...cur,
-      date: payload.date || cur.date,
-      notes: payload.notes ?? cur.notes,
-      items: nextItems,
-      updatedAt: now,
-    };
-    return db.stockCounts[idx];
-  });
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
-
 export async function submitStockCount(id, actor) {
   const now = nowIso();
   if (await isPgMode()) {
@@ -303,25 +202,8 @@ export async function submitStockCount(id, actor) {
     return updated;
   }
 
-  const updated = await withJsonTransaction((db) => {
-    const cur = db.stockCounts.find((c) => c.id === id);
-    if (!cur) throw new AppError(404, 'سجل الجرد غير موجود', 'NOT_FOUND');
-    if (cur.status !== 'draft') throw new AppError(409, 'الجرد مُرسل أو مُعتمد بالفعل', 'INVALID_STATE');
-    cur.status = 'submitted';
-    cur.submittedAt = now;
-    cur.updatedAt = now;
-    return cur;
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إرسال جرد المخزن للاعتماد (${updated.countNumber})`,
-    module: 'جرد المخزن',
-    recordId: id,
-  });
-  return updated;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
-
 export async function approveStockCount(id, { reconcileMode = null, notes = '' } = {}, actor) {
   const now = nowIso();
   const dateStr = todayIso();
@@ -454,113 +336,8 @@ export async function approveStockCount(id, { reconcileMode = null, notes = '' }
     return approved.approved;
   }
 
-  // JSON Ledger mode
-  const approved = await withJsonTransaction((db) => {
-    const cur = db.stockCounts.find((c) => c.id === id);
-    if (!cur) throw new AppError(404, 'سجل الجرد غير موجود', 'NOT_FOUND');
-    if (cur.status === 'approved' || cur.status === 'rejected') {
-      throw new AppError(409, 'تم البت في هذا الجرد مسبقاً ولا يمكن إعادة اعتماده', 'ALREADY_DECIDED');
-    }
-
-    const allowNeg = Boolean(db.settings?.allowNegativeStock);
-    const diverged = [];
-    const liveMap = new Map();
-
-    for (const it of cur.items) {
-      const prod = db.products.find((p) => p.id === it.productId);
-      if (!prod) throw new AppError(404, `الصنف ${it.productName} غير موجود`, 'PRODUCT_NOT_FOUND');
-      const liveQty = round3(Number(prod.stockPerWarehouse?.[cur.warehouseId] || 0));
-      liveMap.set(it.productId, { prod, liveQty });
-      if (Math.abs(liveQty - Number(it.systemQty || 0)) > 0.0001) {
-        diverged.push({
-          productId: it.productId,
-          productName: it.productName,
-          snapshotQty: Number(it.systemQty || 0),
-          liveQty,
-          actualQty: Number(it.actualQty || 0),
-        });
-      }
-    }
-
-    if (diverged.length > 0 && !reconcileMode) {
-      throw new AppError(
-        409,
-        `تغير الرصيد الفعلي لبعض الأصناف أثناء فترة الجرد (${diverged.map((d) => `${d.productName}: الدفتري ${d.snapshotQty} ← الحالي ${d.liveQty}`).join('، ')}). اختر طريقة التسوية الآمنة قبل الاعتماد.`,
-        'COUNT_STOCK_CHANGED_DURING_COUNT',
-        { diverged }
-      );
-    }
-
-    const surplusProductIdsJson = [];
-    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    for (const it of cur.items) {
-      const { prod, liveQty } = liveMap.get(it.productId);
-      const targetQty =
-        reconcileMode === 'apply_delta'
-          ? round3(liveQty + Number(it.varianceQty || 0))
-          : round3(Number(it.actualQty || 0));
-      const appliedDelta = round3(targetQty - liveQty);
-      if (targetQty < 0 && !allowNeg) {
-        throw new AppError(409, `اعتماد الجرد يؤدي إلى رصيد سالب للصنف ${it.productName}`, 'NEGATIVE_STOCK_NOT_ALLOWED');
-      }
-      it.liveQtyAtApproval = liveQty;
-
-      if (Math.abs(appliedDelta) > 0.0001) {
-        if (appliedDelta > 0) surplusProductIdsJson.push(prod.id);
-        prod.stockPerWarehouse = { ...(prod.stockPerWarehouse || {}), [cur.warehouseId]: targetQty };
-        db.stockMovements.unshift({
-          id: generateServerId('SM'),
-          date: dateStr,
-          type: 'adjustment',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: cur.warehouseId,
-          warehouseName: cur.warehouseName,
-          quantity: appliedDelta,
-          unitCost: Number(prod.purchasePrice || 0),
-          referenceId: cur.id,
-          referenceNumber: cur.countNumber,
-          notes: `تسوية جرد مخزن (${cur.countNumber}): الرصيد ${liveQty} ← ${targetQty} ${it.reason ? `| ${it.reason}` : ''}`,
-          createdByUserId: actor.id,
-          createdBy: actor.fullName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        });
-      }
-    }
-
-    if (notes) cur.notes = `${cur.notes ? `${cur.notes} | ` : ''}${notes}`;
-    cur.status = 'approved';
-    cur.approvedByUserId = actor.id;
-    cur.approvedByName = actor.fullName;
-    cur.approvedAt = now;
-    cur.updatedAt = now;
-    const backInStockTransition = surplusProductIdsJson.length > 0
-      ? evaluateBackInStockTransitionsJsonTx(db, {
-          productIds: surplusProductIdsJson,
-          triggerSource: 'stock_count',
-          triggerDocId: cur.id,
-          triggerDocNumber: cur.countNumber,
-          actor,
-        })
-      : null;
-    return { approved: cur, backInStockTransition };
-  });
-
-  emitBackInStockEvents(approved.backInStockTransition, actor);
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `اعتماد جرد المخزن (${approved.approved.countNumber}) وتحديث الأرصدة`,
-    module: 'جرد المخزن',
-    recordId: id,
-    newValues: { reconcileMode: reconcileMode || 'exact', itemsCount: approved.approved.items.length },
-  });
-  return approved.approved;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
-
 export async function rejectStockCount(id, { reason }, actor) {
   const cleanReason = String(reason || '').trim();
   if (!cleanReason) throw new AppError(400, 'يرجى توضيح سبب رفض الجرد', 'REASON_REQUIRED');
@@ -593,27 +370,5 @@ export async function rejectStockCount(id, { reason }, actor) {
     return rejected;
   }
 
-  const rejected = await withJsonTransaction((db) => {
-    const cur = db.stockCounts.find((c) => c.id === id);
-    if (!cur) throw new AppError(404, 'سجل الجرد غير موجود', 'NOT_FOUND');
-    if (cur.status === 'approved' || cur.status === 'rejected') {
-      throw new AppError(409, 'تم البت في هذا الجرد مسبقاً', 'ALREADY_DECIDED');
-    }
-    cur.status = 'rejected';
-    cur.rejectionReason = cleanReason;
-    cur.approvedByUserId = actor.id;
-    cur.approvedByName = actor.fullName;
-    cur.approvedAt = now;
-    cur.updatedAt = now;
-    return cur;
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `رفض جرد المخزن (${rejected.countNumber})`,
-    module: 'جرد المخزن',
-    recordId: id,
-    notes: cleanReason,
-  });
-  return rejected;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
