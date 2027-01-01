@@ -8,6 +8,7 @@ let db: any = null;
 let pool: any = null;
 let initialized = false;
 let lockHold: Promise<void> | null = null;
+let releaseBrowserLock: (() => void) | null = null;
 
 function run(sql: string, params: unknown[] = []): any[] {
   const rows: any[] = [];
@@ -41,9 +42,8 @@ async function initialize(): Promise<void> {
 
   // SAH Pool is single-owner per origin. Hold an exclusive Web Lock for the
   // worker lifetime so a second tab cannot initialize another SQLite owner.
-  let releaseLock!: () => void;
   let signalLockAcquired!: () => void;
-  const lockReady = new Promise<void>((resolve) => { releaseLock = resolve; });
+  const lockReady = new Promise<void>((resolve) => { releaseBrowserLock = resolve; });
   const lockAcquired = new Promise<void>((resolve) => { signalLockAcquired = resolve; });
   // Do not leave a second tab waiting forever: the SAH Pool VFS is a
   // single-owner resource, so fail closed when another tab owns the lock.
@@ -124,7 +124,7 @@ function handle(method: string, args: any[] = []): any {
     case 'readMedia': return run('SELECT data_url FROM media_store WHERE media_key = ?', [String(args[0] || '')])[0]?.data_url ?? null;
     case 'writeMedia': execute('INSERT INTO media_store(media_key,data_url,updated_at) VALUES(?,?,?) ON CONFLICT(media_key) DO UPDATE SET data_url=excluded.data_url,updated_at=excluded.updated_at', [String(args[0] || ''), String(args[1] || ''), new Date().toISOString()]); return null;
     case 'shutdown': {
-      try { db?.close(); } finally { db = null; initialized = false; releaseLock(); }
+      try { db?.close(); } finally { db = null; initialized = false; releaseBrowserLock?.(); releaseBrowserLock = null; }
       return null;
     }
     case 'diagnostics': {
@@ -146,6 +146,15 @@ self.addEventListener('message', async (event: MessageEvent<RequestMessage>) => 
     const result = message.method === '__init' ? null : handle(message.method, message.args || []);
     postMessage({ id: message.id, ok: true, result });
   } catch (error) {
+    // Initialization may fail after acquiring the origin-wide Web Lock.
+    // Always release it so a repaired/reloaded tab can retry without a stale owner.
+    if (message.method === '__init') {
+      try { db?.close(); } catch { /* preserve initialization error */ }
+      db = null;
+      initialized = false;
+      releaseBrowserLock?.();
+      releaseBrowserLock = null;
+    }
     postMessage({ id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) });
   }
 });
