@@ -4834,29 +4834,11 @@ export async function addInvoicePayment(invoiceId, paymentData, actor, idempoten
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new AppError(400, 'مبلغ الدفعة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
   }
-  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const out = await withTransaction((client) =>
-      addInvoicePaymentPgTx(client, invoiceId, paymentData, actor, idempotencyKey)
-    );
-    return actor?.role === 'representative' ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice;
-  }
-
-  const out = await withJsonTransaction((db) =>
-    addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idempotencyKey)
+  const out = await withTransaction((client) =>
+    addInvoicePaymentPgTx(client, invoiceId, paymentData, actor, idempotencyKey)
   );
-
-  if (!out.deduplicated) {
-    await recordAuditLog({
-      userId: actor?.id || null,
-      userName: actorName,
-      action: `تسجيل دفعة (${amount}) على فاتورة ${out.invoice.invoiceNumber}`,
-      module: 'المالية',
-      recordId: invoiceId,
-    });
-  }
   return actor?.role === 'representative' ? sanitizeInvoiceForRepresentative(out.invoice) : out.invoice;
 }
 
