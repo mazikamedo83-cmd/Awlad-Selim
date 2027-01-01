@@ -3379,12 +3379,17 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
           [clientUuid]
         );
         if (dup.rows[0]) {
-          if (String(dup.rows[0].representative_id) !== String(representativeId)) {
-            throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
-          }
           const duplicateEntry = mapPgCustodyEntry(dup.rows[0]);
+          if (
+            String(dup.rows[0].representative_id) !== String(representativeId) ||
+            duplicateEntry.entryType !== 'collection_in' ||
+            String(duplicateEntry.relatedCustomerId || '') !== customerId ||
+            round2(Number(duplicateEntry.amount || 0)) !== amount
+          ) {
+            throw new AppError(409, 'معرّف العملية مستخدم بالفعل ببيانات تحصيل مختلفة', 'CLIENT_UUID_CONFLICT');
+          }
           const [customerBalanceRes, custodyBalanceRes] = await Promise.all([
-            client.query('SELECT current_balance FROM customers WHERE id = $1', [customerId]),
+            client.query('SELECT current_balance FROM customers WHERE id = $1', [duplicateEntry.relatedCustomerId]),
             client.query('SELECT current_balance FROM cashboxes WHERE id = $1', [duplicateEntry.custodyCashboxId]),
           ]);
           return {
@@ -3522,10 +3527,15 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
     if (clientUuid) {
       const dup = db.repCustodyLedger.find((e) => e.clientUuid === clientUuid);
       if (dup) {
-        if (String(dup.representativeId) !== String(representativeId)) {
-          throw new AppError(409, 'معرّف العملية مستخدم بالفعل في عهدة مندوب آخر', 'CLIENT_UUID_CONFLICT');
+        if (
+          String(dup.representativeId) !== String(representativeId) ||
+          dup.entryType !== 'collection_in' ||
+          String(dup.relatedCustomerId || '') !== customerId ||
+          round2(Number(dup.amount || 0)) !== amount
+        ) {
+          throw new AppError(409, 'معرّف العملية مستخدم بالفعل ببيانات تحصيل مختلفة', 'CLIENT_UUID_CONFLICT');
         }
-        const duplicateCustomer = db.customers.find((item) => item.id === customerId);
+        const duplicateCustomer = db.customers.find((item) => item.id === dup.relatedCustomerId);
         const duplicateCashbox = db.cashboxes.find((item) => item.id === dup.custodyCashboxId);
         return {
           duplicated: true,
