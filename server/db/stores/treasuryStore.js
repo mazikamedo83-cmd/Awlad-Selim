@@ -3514,7 +3514,6 @@ export async function settleLegacyInTransitBalance(input = {}, actor, { idempote
   const scopedIdem = idempotencyKey ? buildScopedIdemKey('legacy_in_transit_settle', idempotencyKey) : null;
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -3576,53 +3575,8 @@ export async function settleLegacyInTransitBalance(input = {}, actor, { idempote
       if (scopedIdem) await savePgIdempotency(client, scopedIdem, result);
       return result;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(db, scopedIdem);
-      if (dup) return dup;
-    }
-    const legacyCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-    const targetCb = db.cashboxes.find((c) => c.id === targetCashboxId);
-    if (!legacyCb) throw new AppError(404, 'لا يوجد سجل تاريخي لحساب أموال بالطريق', 'NOT_FOUND');
-    if (!targetCb || targetCb.status !== 'active' || targetCb.isArchived || targetCb.id === IN_TRANSIT_ACCOUNT_ID || targetCb.subtype === 'in_transit') {
-      throw new AppError(400, 'الخزينة المستهدفة غير نشطة أو غير صالحة', 'INVALID_TARGET');
-    }
-    if (amount > round2(legacyCb.currentBalance)) {
-      throw new AppError(400, `المبلغ أكبر من الرصيد التاريخي المتاح (${round2(legacyCb.currentBalance)})`, 'AMOUNT_EXCEEDS_BALANCE');
-    }
-    legacyCb.currentBalance = round2(Number(legacyCb.currentBalance) - amount);
-    targetCb.currentBalance = round2(Number(targetCb.currentBalance) + amount);
-    const docNo = formatYearDocNo('LGS', nextJsonSeq(db, 'treasuryTransferNo'));
-    pushJsonLedgerPair(db, {
-      journalGroupId: generateServerId('JGRP'),
-      debitCashbox: targetCb,
-      creditCashbox: legacyCb,
-      amount,
-      entryType: 'legacy_in_transit_settlement',
-      affectsPnl: false,
-      relatedDocType: 'legacy_in_transit_settlement',
-      relatedDocId: generateServerId('LGS'),
-      relatedDocNumber: docNo,
-      description: `تسوية يدوية معتمدة لرصيد تاريخي (${docNo}): ${reason}`,
-      actor,
-      entryDate: todayIso(),
-      sourceKeyBase: `legacy_settle:${scopedIdem || docNo}`,
-    });
-    const result = {
-      settledAmount: amount,
-      remainingLegacyBalance: legacyCb.currentBalance,
-      targetCashboxId: targetCb.id,
-      targetCashboxBalance: targetCb.currentBalance,
-      referenceNumber: docNo,
-    };
-    if (scopedIdem) saveJsonIdempotency(db, scopedIdem, result);
-    return result;
-  });
 }
-
 export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && actor?.role !== 'admin') {
     throw new AppError(403, 'غير مصرح لك بمشاهدة تقارير الخزائن والعهد', 'FORBIDDEN');
