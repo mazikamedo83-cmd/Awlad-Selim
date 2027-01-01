@@ -118,15 +118,9 @@ export function readPriorityStringEnv(names, env = process.env) {
 }
 
 export function isStrictPostgresMode() {
-  // PostgreSQL is the only operational server ledger in every environment.
-  // The JSON ledger is available solely to explicitly opted-in, non-production
-  // test harnesses while legacy tests are being migrated to PostgreSQL fixtures.
-  const allowJsonForTests =
-    process.env.NODE_ENV !== 'production' &&
-    readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) !== true &&
-    readMonotonicStrictBoolEnv(['TEJARTY_IS_PACKAGED', 'AWLAD_IS_PACKAGED']) !== true &&
-    readMonotonicStrictBoolEnv(['TEJARTY_ALLOW_JSON_LEDGER_FOR_TESTS']) === true;
-  if (allowJsonForTests) return false;
+  // PostgreSQL is the only server database in every environment, including
+  // development and test runs. Offline device data belongs in the local
+  // SQLite layer; the server must never switch to a JSON ledger.
   return true;
 }
 
