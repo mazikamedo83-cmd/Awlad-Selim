@@ -261,45 +261,26 @@ export async function updateCustomNeighborhoodCoordinates(neighborhoodId, payloa
       (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
     throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
   }
-
-  let updated;
-  if (await isPgMode()) {
-    updated = await withTransaction(async (client) => {
-      const result = await client.query(
-        `UPDATE geo_neighborhoods
-         SET latitude = $2, longitude = $3
-         WHERE id = $1 AND is_custom = TRUE AND is_active = TRUE
-         RETURNING id, city_id, governorate_id, name, is_custom, latitude, longitude`,
-        [cleanId, latitude, longitude]
-      );
-      if (!result.rows[0]) {
-        const exists = await client.query('SELECT id FROM geo_neighborhoods WHERE id = $1 LIMIT 1', [cleanId]);
-        if (exists.rows[0]) throw new AppError(400, 'يمكن تعديل إحداثيات الأحياء المضافة يدويًا فقط', 'NEIGHBORHOOD_NOT_CUSTOM');
-        throw new AppError(404, 'الحي غير موجود', 'NEIGHBORHOOD_NOT_FOUND');
-      }
-      const row = result.rows[0];
-      return {
-        id: row.id, cityId: row.city_id, governorateId: row.governorate_id,
-        name: row.name, isCustom: Boolean(row.is_custom),
-        latitude: row.latitude == null ? undefined : Number(row.latitude),
-        longitude: row.longitude == null ? undefined : Number(row.longitude),
-      };
-    });
-  } else {
-    updated = await withJsonTransaction(async (db) => {
-      ensureJsonGeoCollections(db);
-      const row = db.customNeighborhoods.find((item) => item && item.id === cleanId && item.isActive !== false);
-      if (!row) {
-        const exists = GEO_NEIGHBORHOODS.some((item) => item.id === cleanId);
-        if (exists) throw new AppError(400, 'يمكن تعديل إحداثيات الأحياء المضافة يدويًا فقط', 'NEIGHBORHOOD_NOT_CUSTOM');
-        throw new AppError(404, 'الحي غير موجود', 'NEIGHBORHOOD_NOT_FOUND');
-      }
-      row.latitude = latitude === null ? undefined : latitude;
-      row.longitude = longitude === null ? undefined : longitude;
-      return { ...row };
-    });
-  }
-
+  const updated = await withTransaction(async (client) => {
+    const result = await client.query(
+      `UPDATE geo_neighborhoods SET latitude = $2, longitude = $3
+       WHERE id = $1 AND is_custom = TRUE AND is_active = TRUE
+       RETURNING id, city_id, governorate_id, name, is_custom, latitude, longitude`,
+      [cleanId, latitude, longitude]
+    );
+    if (!result.rows[0]) {
+      const exists = await client.query('SELECT id FROM geo_neighborhoods WHERE id = $1 LIMIT 1', [cleanId]);
+      if (exists.rows[0]) throw new AppError(400, 'يمكن تعديل إحداثيات الأحياء المضافة يدويًا فقط', 'NEIGHBORHOOD_NOT_CUSTOM');
+      throw new AppError(404, 'الحي غير موجود', 'NEIGHBORHOOD_NOT_FOUND');
+    }
+    const row = result.rows[0];
+    return {
+      id: row.id, cityId: row.city_id, governorateId: row.governorate_id,
+      name: row.name, isCustom: Boolean(row.is_custom),
+      latitude: row.latitude == null ? undefined : Number(row.latitude),
+      longitude: row.longitude == null ? undefined : Number(row.longitude),
+    };
+  });
   await recordAuditLog({
     userId: actor?.id || null,
     userName: String(actor?.fullName || actor?.username || 'النظام'),
@@ -314,99 +295,78 @@ export async function createCustomNeighborhood(payload = {}, actor = null) {
   const name = String(payload.name || '').trim().slice(0, 120);
   const cityId = String(payload.cityId || '').trim();
   const governorateId = String(payload.governorateId || '').trim();
-  if (name.length < 2) {
-    throw new AppError(400, 'يرجى إدخال اسم الحي أو المنطقة (حرفين على الأقل)', 'NEIGHBORHOOD_NAME_REQUIRED');
+  if (name.length < 2) throw new AppError(400, 'يرجى إدخال اسم الحي أو المنطقة (حرفين على الأقل)', 'NEIGHBORHOOD_NAME_REQUIRED');
+  if (!cityId) throw new AppError(400, 'يرجى اختيار المدينة أو المركز أولًا', 'CITY_REQUIRED');
+  const latitude = payload.latitude == null || payload.latitude === '' ? null : Number(payload.latitude);
+  const longitude = payload.longitude == null || payload.longitude === '' ? null : Number(payload.longitude);
+  if ((latitude == null) !== (longitude == null) ||
+      (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+      (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
+      (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
+    throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
   }
-  if (!cityId) {
-    throw new AppError(400, 'يرجى اختيار المدينة أو المركز أولًا', 'CITY_REQUIRED');
-  }
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    const cRes = await pool.query(`SELECT id, governorate_id, name FROM geo_cities WHERE id = $1 LIMIT 1`, [cityId]);
-    const cityRow = cRes.rows[0];
+  const result = await withTransaction(async (client) => {
+    const cityRes = await client.query(
+      `SELECT id, governorate_id, name FROM geo_cities WHERE id = $1 LIMIT 1`, [cityId]
+    );
+    const cityRow = cityRes.rows[0];
     if (!cityRow) throw new AppError(404, 'المدينة المحددة غير موجودة', 'CITY_NOT_FOUND');
     if (governorateId && governorateId !== cityRow.governorate_id) {
       throw new AppError(400, 'المحافظة المحددة لا تتبع المدينة المختارة', 'CITY_GOVERNORATE_MISMATCH');
     }
-    const resolvedGovId = cityRow.governorate_id;
-    const dupRes = await pool.query(
-      `SELECT id, name FROM geo_neighborhoods WHERE city_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
-      [cityRow.id, name]
+    const duplicate = await client.query(
+      `SELECT id, name, is_custom, latitude, longitude FROM geo_neighborhoods
+       WHERE city_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1 FOR UPDATE`, [cityRow.id, name]
     );
-    if (dupRes.rows[0]) {
-      const existing = await pool.query(
-        `SELECT is_custom, latitude, longitude FROM geo_neighborhoods WHERE id = $1 LIMIT 1`,
-        [dupRes.rows[0].id]
-      );
-      const row = existing.rows[0] || {};
+    if (duplicate.rows[0]) {
+      const row = duplicate.rows[0];
       return {
-        id: dupRes.rows[0].id,
-        cityId: cityRow.id,
-        governorateId: resolvedGovId,
-        name: dupRes.rows[0].name,
-        isCustom: Boolean(row.is_custom),
+        id: row.id, cityId: cityRow.id, governorateId: cityRow.governorate_id,
+        name: row.name, isCustom: Boolean(row.is_custom),
         latitude: row.latitude == null ? undefined : Number(row.latitude),
         longitude: row.longitude == null ? undefined : Number(row.longitude),
         alreadyExists: true,
       };
     }
-    const latitude = payload.latitude == null || payload.latitude === '' ? null : Number(payload.latitude);
-    const longitude = payload.longitude == null || payload.longitude === '' ? null : Number(payload.longitude);
-    if ((latitude == null) !== (longitude == null) ||
-        (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
-        (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
-        (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
-      throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
-    }
     const nbId = makeCustomNeighborhoodId(cityRow.id, name);
     const now = nowIso();
-    await pool.query(
+    const inserted = await client.query(
       `INSERT INTO geo_neighborhoods (id, city_id, governorate_id, name, is_custom, is_active, created_at, latitude, longitude)
        VALUES ($1,$2,$3,$4,TRUE,TRUE,$5,$6,$7)
-       ON CONFLICT (id) DO NOTHING`,
-      [nbId, cityRow.id, resolvedGovId, name, now, latitude, longitude]
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id, city_id, governorate_id, name, is_custom, latitude, longitude`,
+      [nbId, cityRow.id, cityRow.governorate_id, name, now, latitude, longitude]
     );
+    if (inserted.rows[0]) return {
+      id: inserted.rows[0].id, cityId: inserted.rows[0].city_id,
+      governorateId: inserted.rows[0].governorate_id, name: inserted.rows[0].name,
+      isCustom: Boolean(inserted.rows[0].is_custom),
+      latitude: inserted.rows[0].latitude == null ? undefined : Number(inserted.rows[0].latitude),
+      longitude: inserted.rows[0].longitude == null ? undefined : Number(inserted.rows[0].longitude),
+      hasAssignedRoute: false,
+    };
+    const raced = await client.query(
+      `SELECT id, city_id, governorate_id, name, is_custom, latitude, longitude
+       FROM geo_neighborhoods WHERE id = $1 LIMIT 1`, [nbId]
+    );
+    const row = raced.rows[0];
+    if (!row) throw new AppError(409, 'تعذر إنشاء الحي بسبب تعارض متزامن', 'NEIGHBORHOOD_CREATE_CONFLICT');
+    return { id: row.id, cityId: row.city_id, governorateId: row.governorate_id, name: row.name,
+      isCustom: Boolean(row.is_custom), latitude: row.latitude == null ? undefined : Number(row.latitude),
+      longitude: row.longitude == null ? undefined : Number(row.longitude), alreadyExists: true };
+  });
+  if (!result.alreadyExists) {
     await recordAuditLog({
       userId: actor?.id || null,
       userName: String(actor?.fullName || actor?.username || 'النظام'),
-      action: `إضافة حي/منطقة جديدة (${name}) في (${cityRow.name})`,
+      action: `إضافة حي/منطقة جديدة (${name}) في قاعدة البيانات`,
       module: 'خطوط السير',
-      recordId: nbId,
+      recordId: result.id,
     }).catch(() => {});
-    return { id: nbId, cityId: cityRow.id, governorateId: resolvedGovId, name, isCustom: true, latitude: latitude ?? undefined, longitude: longitude ?? undefined, hasAssignedRoute: false };
   }
-
-  return withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const city = findStaticCity(cityId, governorateId || '');
-    if (!city) throw new AppError(404, 'المدينة المحددة غير موجودة', 'CITY_NOT_FOUND');
-    const existingStatic = GEO_NEIGHBORHOODS.find(
-      (n) => n.cityId === city.id && n.name.trim().toLowerCase() === name.toLowerCase()
-    );
-    if (existingStatic) return { ...existingStatic, alreadyExists: true };
-    const existingCustom = db.customNeighborhoods.find(
-      (n) => n && n.cityId === city.id && String(n.name || '').trim().toLowerCase() === name.toLowerCase()
-    );
-    if (existingCustom) return { ...existingCustom, alreadyExists: true };
-    const nbId = makeCustomNeighborhoodId(city.id, name);
-    const latitude = payload.latitude == null || payload.latitude === '' ? undefined : Number(payload.latitude);
-    const longitude = payload.longitude == null || payload.longitude === '' ? undefined : Number(payload.longitude);
-    if ((latitude == null) !== (longitude == null) ||
-        (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
-        (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
-        (latitude != null && Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001)) {
-      throw new AppError(400, 'إحداثيات الحي غير صحيحة؛ أدخل خط العرض والطول معًا', 'INVALID_NEIGHBORHOOD_COORDINATES');
-    }
-    const nb = { id: nbId, cityId: city.id, governorateId: city.governorateId, name, latitude, longitude, isCustom: true, isActive: true, createdAt: nowIso() };
-    db.customNeighborhoods.push(nb);
-    return { ...nb, hasAssignedRoute: false };
-  });
+  return result;
 }
 
-/**
- * Resolves governorate/city/neighborhood IDs & canonical names strictly from DB (or static catalog).
- */
 export async function resolveGeoSelectionIds({
   governorateId = '',
   governorate = '',
