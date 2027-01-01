@@ -662,6 +662,7 @@ export function evaluateBackInStockTransitionsJsonTx(
 }
 
 export async function createAvailabilityRequest(input = {}, authContext = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const actor = authContext.user || authContext;
   if (!actor) {
     throw new AppError(401, 'يجب تسجيل الدخول لتقديم طلب توفير الصنف', 'AUTH_REQUIRED');
@@ -915,6 +916,7 @@ export async function createAvailabilityRequest(input = {}, authContext = {}) {
 }
 
 export async function listAvailabilityRequests(authContext = {}, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const actor = authContext.user || authContext;
   if (!actor) {
     throw new AppError(401, 'يجب تسجيل الدخول', 'AUTH_REQUIRED');
@@ -1028,6 +1030,7 @@ export async function listAvailabilityRequests(authContext = {}, filters = {}) {
 }
 
 export async function updateAvailabilityRequestStatus(requestId, payload = {}, actor = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || !canStaffViewAvailabilityRequests(actor)) {
     throw new AppError(403, 'لا تملك صلاحية تحديث حالة طلبات توفير الأصناف', 'FORBIDDEN');
   }
@@ -1161,6 +1164,7 @@ export async function updateAvailabilityRequestStatus(requestId, payload = {}, a
 }
 
 export async function listAdminNotifications(actor = null, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer' || actor.role === 'representative') {
     throw new AppError(403, 'لا تملك صلاحية عرض إشعارات الإدارة', 'FORBIDDEN');
   }
@@ -1196,6 +1200,7 @@ export async function listAdminNotifications(actor = null, filters = {}) {
 }
 
 export async function markAdminNotificationRead(notificationId, actor = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer' || actor.role === 'representative') {
     throw new AppError(403, 'لا تملك صلاحية تحديث إشعارات الإدارة', 'FORBIDDEN');
   }
@@ -1232,6 +1237,7 @@ export async function markAdminNotificationRead(notificationId, actor = null) {
 }
 
 export async function markAllAdminNotificationsRead(actor = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer' || actor.role === 'representative') {
     throw new AppError(403, 'لا تملك صلاحية تحديث إشعارات الإدارة', 'FORBIDDEN');
   }
