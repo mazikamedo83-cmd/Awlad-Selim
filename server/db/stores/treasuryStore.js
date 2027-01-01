@@ -3709,7 +3709,7 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
       if (settlementType === 'return_to_cashbox') {
         if (counterpartyCashboxId === repCb.id) throw new AppError(400, 'لا يمكن رد العهدة إلى نفس خزينة المندوب', 'SAME_ACCOUNT_TRANSFER');
-        const cpRes = await client.query(`SELECT id, is_archived, status, subtype FROM cashboxes WHERE id = $1 LIMIT 1`, [counterpartyCashboxId]);
+        const cpRes = await client.query(`SELECT id, is_archived, status, subtype FROM cashboxes WHERE id = $1 FOR UPDATE`, [counterpartyCashboxId]);
         const cp = cpRes.rows[0];
         if (!cp) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
         if (cp.is_archived || (cp.status || 'active') !== 'active' || cp.subtype === 'in_transit') {
