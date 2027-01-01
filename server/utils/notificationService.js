@@ -389,7 +389,7 @@ export async function listUserNotifications(authCtx, { unreadOnly = false, limit
   );
   return { notifications: rowsRes.rows.map(mapPgUserNotificationRow), unreadCount: Number(cntRes.rows[0]?.cnt || 0) };
 }
-export export async function markUserNotificationRead(notificationId, authCtx) {
+export async function markUserNotificationRead(notificationId, authCtx) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const cleanId = String(notificationId || '').trim();
@@ -408,7 +408,7 @@ export export async function markUserNotificationRead(notificationId, authCtx) {
   );
   return mapPgUserNotificationRow(upd.rows[0]);
 }
-export export async function markAllUserNotificationsRead(authCtx) {
+export async function markAllUserNotificationsRead(authCtx) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const customerId = authCtx?.customerProfile?.id || '';
