@@ -229,8 +229,7 @@ async function idbSet(storeName: string, key: string, value: any): Promise<void>
   assertBrowserStorageWriteAllowed();
   const db = await openIdb();
   if (!db) {
-    lsSet(`${storeName}:${key}`, value);
-    return;
+    throw new Error('SQLite offline storage is unavailable; refusing to write operational data to legacy LocalStorage.');
   }
   await new Promise<void>((resolve, reject) => {
     try {
