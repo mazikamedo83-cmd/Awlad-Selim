@@ -1,6 +1,5 @@
 import { getPool, withTransaction } from '../postgres.js';
 import { createEmptyDatabaseState } from '../jsonLedger.js';
-import { isPgMode } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2 } from '../../utils/errors.js';
 import { recordAuditLog } from './authStore.js';
