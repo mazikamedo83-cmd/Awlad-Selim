@@ -393,6 +393,12 @@ await test('2, 3 & 4. Offline operations queued (CUS-LOC, INV-LOC, PAY, ORD-LOC,
   const queue = await localDb.listSyncQueue(sampleRepUser.id);
   assert.equal(queue.length, 7);
   assert.ok(queue.every((q) => q.holdForDispatchBatch === true && q.dispatchStage === 'محفوظة محليًا'));
+  for (let index = 1; index < queue.length; index += 1) {
+    assert.ok(
+      Date.parse(queue[index].createdAt) > Date.parse(queue[index - 1].createdAt),
+      'Rapid offline operations must keep their original dependency order even when created within one millisecond'
+    );
+  }
 
   const base = buildBaseDbState();
   const projected = overlayPendingQueueOnState(base, queue);

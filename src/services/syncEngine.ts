@@ -220,7 +220,18 @@ export async function enqueueSyncOperation(params: {
   skipPersist?: boolean;
 }): Promise<SyncQueueItem> {
   return withAccountSyncLock(params.userId, async () => {
-  const nowIso = new Date().toISOString();
+  // Keep a strictly increasing local enqueue timestamp. Several operations can be
+  // created within the same millisecond; a timestamp-only sort would then leave
+  // their dependency order to storage iteration order (or reverse it after a
+  // legacy queue merge). A customer must exist before its invoice, and the
+  // invoice must exist before its collection is projected or dispatched.
+  const previousQueue = await localDb.listSyncQueue(params.userId).catch(() => [] as SyncQueueItem[]);
+  const latestQueuedMs = previousQueue.reduce((latest, queued) => {
+    const parsed = Date.parse(String(queued.createdAt || ''));
+    return Number.isFinite(parsed) ? Math.max(latest, parsed) : latest;
+  }, 0);
+  const createdAt = new Date(Math.max(Date.now(), latestQueuedMs + 1)).toISOString();
+  const nowIso = createdAt;
   const item: SyncQueueItem = {
     operationId: params.operationId || buildOperationId(),
     userId: params.userId,
