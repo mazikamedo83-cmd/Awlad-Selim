@@ -489,7 +489,7 @@ try {
     });
     assert.equal(editSaleRes.status, 200, JSON.stringify(editSaleRes.json));
     const editedSaleLines = await getPool().query(
-      'SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\\\d+)$\'))[1]::integer ASC',
+      'SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\d+)$\'))[1]::integer ASC',
       [saleId]
     );
     assert.equal(editedSaleLines.rows.length, 12, 'Editing must retain all 12 submitted invoice lines');
