@@ -2071,17 +2071,14 @@ export async function createPurchaseInvoice(payload, actor, idempotencyKey = '')
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
         const rawInv = await createInvoiceInsidePgTx(client, 'purchase', enrichedPayload, actor);
         const { _backInStockTransition: backInStockTransition, ...invoice } = rawInv;
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice });
         return { deduplicated: false, invoice, backInStockTransition };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
+      });
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
         const rawInv = createInvoiceInsideJsonTx(db, 'purchase', enrichedPayload, actor);
         const { _backInStockTransition: backInStockTransition, ...invoice } = rawInv;
@@ -2452,16 +2449,13 @@ export async function createSalesQuote(payload, actor, idempotencyKey = '') {
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
         const quote = await createInvoiceInsidePgTx(client, 'quote', enrichedPayload, actor);
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { invoice: quote });
         return { deduplicated: false, invoice: quote };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
+      });
         if (dup?.invoice) return { deduplicated: true, invoice: dup.invoice };
         const quote = createInvoiceInsideJsonTx(db, 'quote', enrichedPayload, actor);
         saveJsonIdempotency(scopedIdem, { invoice: quote });
