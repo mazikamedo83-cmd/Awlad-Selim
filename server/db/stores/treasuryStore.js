@@ -1139,7 +1139,6 @@ export async function listTreasuryAccounts(
   { includeSystem = false, includeSuspended = true, includeArchived = true, includeLegacyInTransit = false, subtype = '' } = {}
 ) {
   const showRetiredInTransit = Boolean(includeLegacyInTransit);
-  if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
       ? await pool.query(`SELECT id FROM representatives WHERE user_id = $1 LIMIT 1`, [actor.id])
@@ -1166,27 +1165,7 @@ export async function listTreasuryAccounts(
     );
     const all = res.rows.map(mapPgCashbox);
     return all.filter((acc) => canActorSeeAccount(acc, actor, repProfileId));
-  }
-
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  const repProfileId = resolveRepIdForActor(actor, db.representatives);
-  return db.cashboxes
-    .map(mapJsonCashbox)
-    .filter((acc) => (showRetiredInTransit ? true : (acc.id !== IN_TRANSIT_ACCOUNT_ID || !acc.isSystem) && acc.subtype !== 'in_transit'))
-    .filter((acc) => (includeSystem || showRetiredInTransit ? true : !acc.isSystem))
-    .filter((acc) => (includeSuspended ? true : acc.status === 'active'))
-    .filter((acc) => (includeArchived ? true : !acc.isArchived))
-    .filter((acc) => (subtype ? acc.subtype === subtype : true))
-    .filter((acc) => canActorSeeAccount(acc, actor, repProfileId))
-    .sort((a, b) => {
-      if (Boolean(a.isArchived) !== Boolean(b.isArchived)) return a.isArchived ? 1 : -1;
-      if (Boolean(a.isPrimary) !== Boolean(b.isPrimary)) return a.isPrimary ? -1 : 1;
-      if (Boolean(a.isDefault) !== Boolean(b.isDefault)) return a.isDefault ? -1 : 1;
-      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-    });
 }
-
 export async function createTreasuryAccount(input, actor) {
   if (!hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بإنشاء خزينة أو حساب بنكي جديد', 'FORBIDDEN');
