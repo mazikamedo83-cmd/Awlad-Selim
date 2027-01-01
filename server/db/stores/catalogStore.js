@@ -1941,38 +1941,6 @@ export async function resolveProductUnitPgTx(client, payload = {}, cur = null) {
   return { unitId: null, baseUnit: 'قطعة' };
 }
 
-export function resolveProductUnitJsonTx(db, payload = {}, cur = null) {
-  if (!Array.isArray(db.productUnits)) db.productUnits = [];
-  const hasExplicitUnitId = payload?.unitId !== undefined && String(payload.unitId || '').trim() !== '';
-  if (hasExplicitUnitId) {
-    const unitId = String(payload.unitId).trim();
-    const existing = db.productUnits.find((u) => u.id === unitId);
-    if (!existing) throw new AppError(404, 'الوحدة المحددة غير موجودة', 'UNIT_NOT_FOUND');
-    return { unitId: existing.id, baseUnit: existing.name };
-  }
-
-  if (payload?.baseUnit !== undefined) {
-    const typedName = String(payload.baseUnit || '').trim();
-    if (!typedName) {
-      return cur ? { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit } : { unitId: undefined, baseUnit: 'قطعة' };
-    }
-    const norm = normalizeArabicProductText(typedName);
-    const existing = db.productUnits.find((u) => normalizeArabicProductText(u.name) === norm);
-    if (existing) {
-      return { unitId: existing.id, baseUnit: existing.name };
-    }
-    const newId = generateServerId('UNT');
-    const now = nowIso();
-    db.productUnits.push({ id: newId, name: typedName, shortCode: '', notes: '', status: 'active', createdAt: now, updatedAt: now });
-    return { unitId: newId, baseUnit: typedName };
-  }
-
-  if (cur) {
-    return { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit || 'قطعة' };
-  }
-  return { unitId: undefined, baseUnit: 'قطعة' };
-}
-
 export function findProductDuplicateMatchInList(products = [], candidate = {}) {
   const cleanExcludeId = String(candidate.excludeId || '').trim();
   const pool = cleanExcludeId ? products.filter((p) => p.id !== cleanExcludeId) : products;
@@ -2103,42 +2071,6 @@ async function resolveProductGroupCategoryPgTx(client, payload, cur = null) {
   };
 }
 
-function resolveProductGroupCategoryJsonTx(db, payload, cur = null) {
-  let groupId = payload.groupId !== undefined ? String(payload.groupId || '').trim() : String(cur?.groupId || '').trim();
-  let groupName = '';
-  let categoryId = payload.categoryId !== undefined ? String(payload.categoryId || '').trim() : String(cur?.categoryId || '').trim();
-  let categoryName = payload.category !== undefined ? String(payload.category || '').trim() : String(cur?.category || '').trim();
-
-  if (categoryId) {
-    const cat = (db.categories || []).find((c) => c.id === categoryId);
-    if (!cat) throw new AppError(404, 'التصنيف المحدد غير موجود', 'CATEGORY_NOT_FOUND');
-    const catGroupId = String(cat.groupId || '').trim();
-    if (groupId && catGroupId && catGroupId !== groupId) {
-      throw new AppError(400, 'التصنيف المحدد لا ينتمي إلى المجموعة المختارة', 'CATEGORY_GROUP_MISMATCH');
-    }
-    if (!groupId && catGroupId) {
-      groupId = catGroupId;
-    }
-    categoryName = cat.name;
-    if (cat.groupName && !groupName) groupName = cat.groupName;
-  }
-
-  if (groupId) {
-    const grp = (db.productGroups || []).find((g) => g.id === groupId);
-    if (!grp) throw new AppError(404, 'المجموعة المحددة غير موجودة', 'GROUP_NOT_FOUND');
-    groupName = grp.name;
-  } else if (payload.groupName !== undefined) {
-    groupName = String(payload.groupName || '').trim();
-  }
-
-  return {
-    groupId: groupId || undefined,
-    groupName: groupName || '',
-    categoryId: categoryId || undefined,
-    category: categoryName || 'عام',
-  };
-}
-
 export function generateNextUniqueProductCodeFromList(existingProducts = [], preferredPrefix = 'PRD') {
   const prefix = String(preferredPrefix || 'PRD').trim().replace(/[^A-Za-z0-9_-]/g, '') || 'PRD';
   const existingCodes = new Set(
@@ -2169,10 +2101,6 @@ export function generateNextUniqueProductCodeFromList(existingProducts = [], pre
 export async function generateUniqueProductCodePgTx(client, { preferredPrefix = 'PRD' } = {}) {
   const res = await client.query('SELECT code FROM products');
   return generateNextUniqueProductCodeFromList(res.rows, preferredPrefix);
-}
-
-export function generateUniqueProductCodeJsonTx(db, { preferredPrefix = 'PRD' } = {}) {
-  return generateNextUniqueProductCodeFromList(db?.products || [], preferredPrefix);
 }
 
 export async function previewNextProductCode(preferredPrefix = 'PRD') {
@@ -2770,67 +2698,6 @@ export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, cust
   });
 }
 
-export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null, excludeInvoiceId = null) {
-  const customerId = customerObj.id;
-  const cleanProdId = productId ? String(productId).trim() : null;
-  const cleanExcludeInvoiceId = excludeInvoiceId ? String(excludeInvoiceId).trim() : null;
-  const custInvoices = (db.invoices || [])
-    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed' && (!cleanExcludeInvoiceId || i.id !== cleanExcludeInvoiceId))
-    .sort(
-      (a, b) =>
-        String(b.date || '').localeCompare(String(a.date || '')) ||
-        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
-        String(b.id || '').localeCompare(String(a.id || ''))
-    );
-
-  const confirmedItemsRows = [];
-  for (const inv of custInvoices) {
-    for (const it of inv.items || []) {
-      if (cleanProdId && it.productId !== cleanProdId) continue;
-      if (it.isFreeGift || it.appliedOfferId || it.giftSourceOfferId || Number(it.offerDiscount || 0) > 0) continue;
-      confirmedItemsRows.push({
-        id: inv.id,
-        invoice_number: inv.invoiceNumber || '',
-        date: inv.date || '',
-        product_id: it.productId,
-        unit: it.unit || '',
-        unit_factor: Number(it.unitFactor || 1),
-        quantity: Number(it.quantity || 0),
-        unit_price: Number(it.unitPrice || 0),
-      });
-    }
-  }
-
-  const salesReturnItemsRows = [];
-  for (const r of db.invoiceReturns || []) {
-    if (r.type !== 'sales_return' || r.partyId !== customerId) continue;
-    for (const it of r.items || []) {
-      if (cleanProdId && it.productId !== cleanProdId) continue;
-      salesReturnItemsRows.push({
-        original_invoice_id: r.originalInvoiceId,
-        product_id: it.productId,
-        unit_factor: Number(it.unitFactor || 1),
-        quantity: Number(it.quantity || 0),
-      });
-    }
-  }
-
-  const knownInvoiceNumbers = new Set(
-    (db.invoices || [])
-      .filter((i) => i.customerId === customerId)
-      .map((i) => String(i.invoiceNumber || '').trim())
-      .filter(Boolean)
-  );
-
-  return computeCustomerProductPriceHistoryFromRows({
-    customer: customerObj,
-    productId: cleanProdId,
-    confirmedItemsRows,
-    salesReturnItemsRows,
-    knownInvoiceNumbers,
-  });
-}
-
 export async function syncCustomerPriceHistoryCachePgTx(client, customerId, now = nowIso()) {
   if (!customerId) return null;
   const cRes = await client.query(`SELECT * FROM customers WHERE id = $1 LIMIT 1`, [customerId]);
@@ -2842,15 +2709,6 @@ export async function syncCustomerPriceHistoryCachePgTx(client, customerId, now 
     now,
     customerId,
   ]);
-  return nextHistory;
-}
-
-export function syncCustomerPriceHistoryCacheJsonTx(db, customerId) {
-  if (!customerId) return null;
-  const cust = (db.customers || []).find((c) => c.id === customerId);
-  if (!cust) return null;
-  const nextHistory = getCustomerProductPriceHistoryJsonDb(db, cust, null);
-  cust.priceHistory = nextHistory;
   return nextHistory;
 }
 
