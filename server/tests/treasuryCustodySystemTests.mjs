@@ -54,6 +54,10 @@ assert.ok(treasuryStoreSource.includes("'CUSTODY_CASHBOX_NOT_AVAILABLE'"), 'Cust
 assert.ok(treasuryStoreSource.includes("'CUSTODY_LEDGER_CONFLICT'"), 'Custody approvals must abort when the custody ledger insert conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_JOURNAL_CONFLICT'"), 'Custody approvals must abort when the journal insert conflicts');
 assert.ok(treasuryStoreSource.includes("'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد'"), 'Custody settlement approval must abort when its ledger insert conflicts');
+assert.ok(treasuryStoreSource.includes("'تعذر تسجيل قيد العهدة بسبب تعارض مفتاح الحركة'"), 'JSON custody collection must abort when custody ledger insertion conflicts');
+assert.ok(treasuryStoreSource.includes("'قيد اليومية موجود مسبقاً دون اكتمال حركة التحصيل'"), 'JSON custody collection must abort when journal insertion conflicts');
+assert.ok(treasuryStoreSource.includes("'تعارض في قيد عهدة التحويل الصادر'"), 'Custody transfer must abort when outbound custody ledger insertion conflicts');
+assert.ok(treasuryStoreSource.includes("'TREASURY_JOURNAL_CONFLICT'"), 'Treasury transfer fees must abort when journal insertion conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_LEDGER_CONFLICT'"), 'Customer collection must abort if its custody ledger insert conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_JOURNAL_CONFLICT'"), 'Customer collection must abort if its journal insert conflicts');
 assert.ok(treasuryStoreSource.includes("'بيانات الخزينة المستلمة غير مكتملة لتسوية العهدة'"), 'Custody settlement approval must reject return records without a destination cashbox');
