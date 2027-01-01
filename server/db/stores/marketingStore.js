@@ -491,7 +491,6 @@ function mapPgSectionBrandRow(row) {
 }
 
 async function readRawMarketingState() {
-  if (await isPgMode()) {
     const pool = getPool();
     const [colRes, colProdRes, offerRes, imgRes, bannerRes, brandRes, secBrandRes] = await Promise.all([
       pool.query('SELECT * FROM marketing_collections ORDER BY sort_order ASC, created_at ASC'),
@@ -525,73 +524,6 @@ async function readRawMarketingState() {
       brands: brandRes.rows.map(mapPgBrandRow),
       sectionBrands: secBrandRes.rows.map(mapPgSectionBrandRow),
     };
-  }
-
-  const db = readJsonDatabase();
-  const imgsByOffer = new Map();
-  for (const img of db.marketingOfferImages || []) {
-    const list = imgsByOffer.get(img.offerId) || [];
-    list.push({ ...img });
-    imgsByOffer.set(img.offerId, list);
-  }
-  return {
-    collections: [...(db.marketingCollections || [])].sort(
-      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-    ),
-    collectionProducts: [...(db.marketingCollectionProducts || [])].sort(
-      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-    ),
-    offers: [...(db.marketingOffers || [])]
-      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-      .map((off) => {
-        const allowStacking = off.allowStacking === true;
-        const conflictPolicy = allowStacking ? 'allow_stacking' : (off.conflictPolicy === 'highest_priority' ? 'highest_priority' : 'highest_discount');
-        return {
-          ...off,
-          internalName: off.internalName || '',
-          minQuantity: Math.max(1, Number(off.minQuantity || 1)),
-          buyQty: Math.max(0, Number(off.buyQty || 0)),
-          getQty: Math.max(0, Number(off.getQty || 0)),
-          terms: off.terms || '',
-          allowStacking,
-          saleChannel: VALID_SALE_CHANNELS.has(off.saleChannel) ? off.saleChannel : 'both',
-          conflictPolicy,
-          minCartTotal: round2(Math.max(0, Number(off.minCartTotal || 0))),
-          bundleItems: normalizeBundleItems(off.bundleItems),
-          maxTotalUses:
-            off.maxTotalUses !== null && off.maxTotalUses !== undefined
-              ? Math.max(1, Math.floor(Number(off.maxTotalUses)))
-              : null,
-          maxUsesPerCustomer:
-            off.maxUsesPerCustomer !== null && off.maxUsesPerCustomer !== undefined
-              ? Math.max(1, Math.floor(Number(off.maxUsesPerCustomer)))
-              : null,
-          usageCount: Math.max(0, Math.floor(Number(off.usageCount || 0))),
-          priority: Number.isFinite(Number(off.priority)) ? Math.floor(Number(off.priority)) : 0,
-          targetBrandIds: normalizeIdArray(off.targetBrandIds),
-          targetCustomerGroups: normalizeIdArray(off.targetCustomerGroups),
-          status: deriveOfferStatusFromFlags(off),
-          images: [...(imgsByOffer.get(off.id) || off.images || [])].sort(
-            (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-          ),
-        };
-      }),
-    banners: [...(db.marketingBanners || [])]
-      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-      .map((b) => ({
-        ...b,
-        placement: VALID_BANNER_PLACEMENTS.has(b.placement) ? b.placement : 'hero',
-        badgeText: b.badgeText || '',
-        ctaText: b.ctaText || '',
-        accentTheme: b.accentTheme || '',
-      })),
-    brands: [...(db.marketingBrands || [])].sort(
-      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-    ),
-    sectionBrands: [...(db.marketingSectionBrands || [])].sort(
-      (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
-    ),
-  };
 }
 
 function collectAllUsedMediaUrls(rawState) {
