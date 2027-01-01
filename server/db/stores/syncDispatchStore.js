@@ -690,6 +690,7 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     }
     const op = resolveChainedLocalIdsInOp(rawOp, localIdMap);
     let businessEffectApplied = false;
+    let operationOutcomeRequiresReview = false;
     try {
       const executeOperation = async () => {
         const claim = await deps.claimSyncOperation(op, user, op.deviceId || deviceId || authContext.deviceId);
@@ -747,7 +748,11 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         throw createDatabaseUnavailableError('dispatch_batch_op_connection_error');
       }
       if (!err?.pgTransactionRolledBack && !businessEffectApplied && !isPgConnectionError(err) && err?.code !== 'DATABASE_UNAVAILABLE' && !deps.isConflictError(err)) {
+        // This path did not prove that every nested write was rolled back. The
+        // operation ledger marks it needs_review; never tell the client it is
+        // safely retryable as failed, because that could duplicate a business effect.
         await deps.markSyncOperationFailed(user.id, op.operationId, err?.message);
+        operationOutcomeRequiresReview = true;
       }
       if (deps.isConflictError(err)) {
         const persistConflict = async () => {
@@ -777,12 +782,14 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           error: err.message,
         });
       } else {
-        if (businessEffectApplied) {
+        if (businessEffectApplied || operationOutcomeRequiresReview) {
           opResults.push({
             operationId: op.operationId,
             status: 'needs_review',
-            code: 'SYNC_RESULT_UNCONFIRMED',
-            error: 'تم تنفيذ أثر العملية، لكن تعذر تأكيد سجل المزامنة؛ لا تعاود إرسالها قبل مراجعة حالة العملية على السيرفر',
+            code: businessEffectApplied ? 'SYNC_RESULT_UNCONFIRMED' : 'SYNC_OPERATION_OUTCOME_UNKNOWN',
+            error: businessEffectApplied
+              ? 'تم تنفيذ أثر العملية، لكن تعذر تأكيد سجل المزامنة؛ لا تعاود إرسالها قبل مراجعة حالة العملية على السيرفر'
+              : 'تعذر إثبات تراجع جميع تغييرات العملية؛ أوقفنا إعادة المحاولة التلقائية لحين مراجعة حالتها على السيرفر',
           });
           continue;
         }
