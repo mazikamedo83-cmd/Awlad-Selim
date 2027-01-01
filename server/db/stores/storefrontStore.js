@@ -1,8 +1,7 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction, createEmptyDatabaseState } from '../jsonLedger.js';
+import { createEmptyDatabaseState } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2 } from '../../utils/errors.js';
-import { isPgMode } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 
 function sanitizeSafeStorefrontImage(raw) {
@@ -269,13 +268,11 @@ export function sanitizeStorefrontConfig(raw, { statusOverride, actorName } = {}
 }
 
 async function readExtraSettingsRecord() {
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const res = await pool.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
     return res.rows[0]?.extra_settings || {};
-  }
-  const db = readJsonDatabase();
-  return db.settings?.extraSettings || {};
+  
 }
 
 export async function getPublishedStorefront() {
@@ -556,17 +553,12 @@ export function resolveActiveStorefrontPromo(product, unitName, publishedStorefr
 
 export async function getCustomerFavorites(customerId) {
   if (!customerId) return [];
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const res = await pool.query('SELECT favorite_product_ids FROM customers WHERE id = $1 LIMIT 1', [customerId]);
     const list = res.rows[0]?.favorite_product_ids;
     return Array.isArray(list) ? Array.from(new Set(list.map(String).filter(Boolean))) : [];
-  }
-  const db = readJsonDatabase();
-  const cust = (db.customers || []).find((c) => c.id === customerId);
-  return Array.isArray(cust?.favoriteProductIds)
-    ? Array.from(new Set(cust.favoriteProductIds.map(String).filter(Boolean)))
-    : [];
+  
 }
 
 export async function setCustomerFavorites(customerId, productIds = []) {
@@ -578,7 +570,7 @@ export async function setCustomerFavorites(customerId, productIds = []) {
     : [];
   const now = nowIso();
 
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const res = await pool.query(
       'UPDATE customers SET favorite_product_ids = $1, updated_at = $2 WHERE id = $3 RETURNING id',
@@ -588,20 +580,7 @@ export async function setCustomerFavorites(customerId, productIds = []) {
       throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
     }
     return cleaned;
-  }
-
-  return withJsonTransaction(async (db) => {
-    const idx = (db.customers || []).findIndex((c) => c.id === customerId);
-    if (idx === -1) {
-      throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-    }
-    db.customers[idx] = {
-      ...db.customers[idx],
-      favoriteProductIds: cleaned,
-      updatedAt: now,
-    };
-    return cleaned;
-  });
+  
 }
 
 export async function toggleCustomerFavorite(customerId, productId) {
@@ -714,38 +693,12 @@ function mapPgCartRow(customerId, row) {
   };
 }
 
-function mapJsonCartRow(customerId, row) {
-  if (!row) {
-    return {
-      customerId,
-      items: [],
-      notes: '',
-      revision: 0,
-      lastMutationId: '',
-      isDeleted: false,
-      deletedAt: null,
-      updatedAt: null,
-    };
-  }
-  const isDeleted = Boolean(row.isDeleted);
-  return {
-    customerId: String(row.customerId || customerId),
-    items: isDeleted ? [] : Array.isArray(row.items) ? row.items : [],
-    notes: isDeleted ? '' : String(row.notes || ''),
-    revision: Math.max(0, Number(row.revision) || 0),
-    lastMutationId: String(row.lastMutationId || ''),
-    isDeleted,
-    deletedAt: row.deletedAt || null,
-    updatedAt: row.updatedAt || null,
-  };
-}
-
 export async function getCustomerCart(customerId) {
   const cid = String(customerId || '').trim();
   if (!cid) {
     throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
   }
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const res = await pool.query(
       `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
@@ -755,10 +708,7 @@ export async function getCustomerCart(customerId) {
       [cid]
     );
     return mapPgCartRow(cid, res.rows[0] || null);
-  }
-  const db = readJsonDatabase();
-  const row = (db.customerCarts || []).find((c) => c.customerId === cid) || null;
-  return mapJsonCartRow(cid, row);
+  
 }
 
 export async function saveCustomerCart(customerId, payload = {}) {
@@ -772,7 +722,7 @@ export async function saveCustomerCart(customerId, payload = {}) {
   const mutationId = sanitizeCartMutationId(payload?.mutationId || payload?.idempotencyKey);
   const now = nowIso();
 
-  if (await isPgMode()) {
+  
     return withTransaction(async (client) => {
       const selRes = await client.query(
         `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
@@ -859,61 +809,7 @@ export async function saveCustomerCart(customerId, payload = {}) {
         throw err;
       }
     });
-  }
-
-  return withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.customerCarts)) db.customerCarts = [];
-    const idx = db.customerCarts.findIndex((c) => c.customerId === cid);
-    const existing = idx >= 0 ? db.customerCarts[idx] : null;
-    if (existing) {
-      const current = mapJsonCartRow(cid, existing);
-      if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
-        return { cart: current, deduplicated: true };
-      }
-      if (expectedRevision !== current.revision) {
-        throw new AppError(
-          409,
-          current.isDeleted
-            ? 'تم مسح السلة على الخادم بإصدار أحدث ولا يمكن إعادة كتابة نسخة قديمة فوقها.'
-            : 'توجد نسخة أحدث من السلة على الخادم. يرجى تحديث السلة قبل الحفظ.',
-          'STALE_CART_VERSION',
-          { currentCart: current, expectedRevision, serverRevision: current.revision }
-        );
-      }
-      const next = {
-        customerId: cid,
-        items,
-        notes,
-        revision: current.revision + 1,
-        lastMutationId: mutationId,
-        isDeleted: false,
-        deletedAt: null,
-        updatedAt: now,
-      };
-      db.customerCarts[idx] = next;
-      return { cart: mapJsonCartRow(cid, next), deduplicated: false };
-    }
-    if (expectedRevision > 0) {
-      throw new AppError(
-        409,
-        'إصدار السلة المرسل لا يطابق حالة الخادم الحالية.',
-        'STALE_CART_VERSION',
-        { currentCart: mapJsonCartRow(cid, null), expectedRevision, serverRevision: 0 }
-      );
-    }
-    const created = {
-      customerId: cid,
-      items,
-      notes,
-      revision: 1,
-      lastMutationId: mutationId,
-      isDeleted: false,
-      deletedAt: null,
-      updatedAt: now,
-    };
-    db.customerCarts.push(created);
-    return { cart: mapJsonCartRow(cid, created), deduplicated: false };
-  });
+  
 }
 
 export async function clearCustomerCart(customerId, payload = {}) {
@@ -924,7 +820,7 @@ export async function clearCustomerCart(customerId, payload = {}) {
   const mutationId = sanitizeCartMutationId(payload?.mutationId || payload?.idempotencyKey);
   const now = nowIso();
 
-  if (await isPgMode()) {
+  
     return withTransaction(async (client) => {
       const selRes = await client.query(
         `SELECT customer_id, items_json, notes, revision, last_mutation_id, is_deleted, deleted_at, updated_at
@@ -1000,44 +896,6 @@ export async function clearCustomerCart(customerId, payload = {}) {
         throw err;
       }
     });
-  }
-
-  return withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.customerCarts)) db.customerCarts = [];
-    const idx = db.customerCarts.findIndex((c) => c.customerId === cid);
-    if (idx >= 0) {
-      const current = mapJsonCartRow(cid, db.customerCarts[idx]);
-      if (mutationId && current.lastMutationId && current.lastMutationId === mutationId) {
-        return { cart: current, deduplicated: true, alreadyEmpty: true };
-      }
-      if (current.isDeleted && current.items.length === 0) {
-        return { cart: current, deduplicated: false, alreadyEmpty: true };
-      }
-      const next = {
-        customerId: cid,
-        items: [],
-        notes: '',
-        revision: current.revision + 1,
-        lastMutationId: mutationId,
-        isDeleted: true,
-        deletedAt: now,
-        updatedAt: now,
-      };
-      db.customerCarts[idx] = next;
-      return { cart: mapJsonCartRow(cid, next), deduplicated: false, alreadyEmpty: false };
-    }
-    const tombstone = {
-      customerId: cid,
-      items: [],
-      notes: '',
-      revision: 1,
-      lastMutationId: mutationId,
-      isDeleted: true,
-      deletedAt: now,
-      updatedAt: now,
-    };
-    db.customerCarts.push(tombstone);
-    return { cart: mapJsonCartRow(cid, tombstone), deduplicated: false, alreadyEmpty: true };
-  });
+  
 }
 
