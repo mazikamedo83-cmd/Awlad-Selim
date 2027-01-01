@@ -10,7 +10,6 @@ const VAULT_RECORDS_KEY = 'saved_accounts_v1';
 const VAULT_TOKENS_SECRET_KEY = 'account_vault_tokens_v1';
 const ACTIVE_ACCOUNT_PREF_KEY = 'awlad_selim_active_account_id_v1';
 const RUNTIME_UNLOCKED_KEY = 'awlad_selim_runtime_unlocked_uid';
-const ACCOUNT_INDEX_LS_KEY = 'awlad_selim_saved_accounts_meta_v1';
 
 // Plain Web runtimes must never persist JWTs in IndexedDB/localStorage/Preferences; hold per-tab memory only
 const webInMemoryAccountTokens = new Map<string, { accessToken?: string; refreshToken?: string }>();
@@ -114,14 +113,6 @@ function stripSensitiveTokensForDisplayMeta(records: SavedDeviceAccount[]): Arra
   return records.map(({ accessToken: _a, refreshToken: _r, ...rest }) => rest);
 }
 
-function persistDisplayMetaCache(records: SavedDeviceAccount[]): void {
-  try {
-    localStorage.setItem(ACCOUNT_INDEX_LS_KEY, JSON.stringify(stripSensitiveTokensForDisplayMeta(records)));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 type SealedAccountTokenMap = Record<string, { accessToken?: string; refreshToken?: string }>;
 
 async function loadRawAccounts(): Promise<SavedDeviceAccount[]> {
@@ -206,7 +197,6 @@ async function saveRawAccounts(records: SavedDeviceAccount[]): Promise<void> {
   }
 
   await setKV(VAULT_NAMESPACE, VAULT_RECORDS_KEY, stripSensitiveTokensForDisplayMeta(sorted));
-  persistDisplayMetaCache(sorted);
 }
 
 export async function listSavedAccounts(serverUrl?: string): Promise<SavedDeviceAccount[]> {
