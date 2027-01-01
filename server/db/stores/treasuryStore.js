@@ -3113,7 +3113,6 @@ export async function createCustodySettlement(input, actor, { idempotencyKey = n
   const scopedIdem = buildScopedIdemKey('POST:/api/treasury/custody/settlements', actor, rawIdem);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -3156,65 +3155,8 @@ export async function createCustodySettlement(input, actor, { idempotencyKey = n
       if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, 'POST:/api/treasury/custody/settlements', result);
       return result;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup) return dup;
-    }
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
-      ? repProfileId
-      : cleanStr(input.representativeId, 64) || repProfileId;
-    if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
-    const repCb = ensureRepCustodyCashboxJson(db, representativeId);
-    if (settlementType === 'return_to_cashbox') {
-      if (counterpartyCashboxId === repCb.id) throw new AppError(400, 'لا يمكن رد العهدة إلى نفس خزينة المندوب', 'SAME_ACCOUNT_TRANSFER');
-      const cp = db.cashboxes.find((c) => c.id === counterpartyCashboxId);
-      if (!cp) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
-      if (cp.isArchived || (cp.status || 'active') !== 'active' || cp.subtype === 'in_transit') {
-        throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
-      }
-    }
-    const repName = db.representatives.find((r) => r.id === representativeId)?.name || '';
-    const repTrLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
-    const ts = nowIso();
-    const record = {
-      id: generateServerId('CSTL'),
-      settlementNumber: formatYearDocNo('STL', nextJsonSeq(db, 'custodySettlementNo')),
-      clientUuid,
-      representativeId,
-      representativeName: repName,
-      custodyCashboxId: repCb.id,
-      counterpartyCashboxId,
-      settlementType,
-      amount,
-      settlementDate,
-      relatedDocType,
-      relatedDocId,
-      relatedDocNumber,
-      linkedRepTransferId: repTrLink.id,
-      linkedRepTransferNumber: repTrLink.requestNumber,
-      reason,
-      notes,
-      status: 'pending',
-      requestedByUserId: actor?.id || null,
-      requestedByName: actorName,
-      reviewedByUserId: null,
-      reviewedByName: '',
-      reviewedAt: null,
-      rejectionReason: '',
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    db.repCustodySettlements.push(record);
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, record);
-    return record;
-  });
 }
-
 export async function approveCustodySettlement(settlementId, actor) {
   if (!hasGranularPermission(actor, 'canApproveCustodySettlement')) {
     throw new AppError(403, 'غير مصرح لك باعتماد تسويات أو مرتجعات العهدة', 'FORBIDDEN');
