@@ -73,6 +73,17 @@ export function redactDiagnosticData<T>(input: T, depth = 0): T {
 let cachedEntries: DiagnosticLogEntry[] = [];
 let diagnosticsHydration: Promise<void> | null = null;
 let diagnosticsWriteQueue: Promise<void> = Promise.resolve();
+let diagnosticsMutationVersion = 0;
+
+function mergeDiagnosticEntries(primary: DiagnosticLogEntry[], secondary: DiagnosticLogEntry[]): DiagnosticLogEntry[] {
+  const byId = new Map<string, DiagnosticLogEntry>();
+  for (const entry of [...primary, ...secondary]) {
+    if (entry && typeof entry.id === 'string') byId.set(entry.id, entry);
+  }
+  return [...byId.values()]
+    .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
+    .slice(0, MAX_DIAGNOSTIC_ENTRIES);
+}
 
 async function persistDiagnostics(entries: DiagnosticLogEntry[]): Promise<void> {
   const { setKV } = await import('./localDb');
@@ -81,11 +92,16 @@ async function persistDiagnostics(entries: DiagnosticLogEntry[]): Promise<void> 
 
 async function hydrateDiagnostics(): Promise<void> {
   if (diagnosticsHydration) return diagnosticsHydration;
+  const hydrationVersion = diagnosticsMutationVersion;
   diagnosticsHydration = (async () => {
     const { getKV } = await import('./localDb');
     const stored = await getKV<DiagnosticLogEntry[]>('diagnostics', DIAGNOSTICS_STORAGE_KEY);
     if (Array.isArray(stored)) {
-      cachedEntries = stored.slice(0, MAX_DIAGNOSTIC_ENTRIES);
+      if (hydrationVersion === diagnosticsMutationVersion) {
+        cachedEntries = mergeDiagnosticEntries(stored, cachedEntries);
+      } else {
+        cachedEntries = mergeDiagnosticEntries(cachedEntries, stored);
+      }
       return;
     }
     // Legacy localStorage is import-only. Keep it until SQLite confirms the write.
@@ -98,8 +114,9 @@ async function hydrateDiagnostics(): Promise<void> {
       // Preserve malformed legacy data for manual recovery.
     }
     if (legacy.length) {
-      await persistDiagnostics(legacy);
-      cachedEntries = legacy;
+      const merged = mergeDiagnosticEntries(legacy, cachedEntries);
+      await persistDiagnostics(merged);
+      cachedEntries = merged;
       try { localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY); } catch { /* legacy cleanup is best effort */ }
     }
   })().catch((error) => {
@@ -136,6 +153,7 @@ export function logDiagnostic(params: {
     message: redactDiagnosticString(String(params.message || '').trim()),
     details: params.details ? redactDiagnosticData(params.details) : undefined,
   };
+  diagnosticsMutationVersion += 1;
   cachedEntries = [entry, ...cachedEntries].slice(0, MAX_DIAGNOSTIC_ENTRIES);
   enqueueDiagnosticsWrite(cachedEntries);
   void hydrateDiagnostics().then(() => {
@@ -153,6 +171,7 @@ export function getDiagnostics(): DiagnosticLogEntry[] {
 }
 
 export function clearDiagnostics(): void {
+  diagnosticsMutationVersion += 1;
   cachedEntries = [];
   diagnosticsWriteQueue = diagnosticsWriteQueue.then(async () => {
     const { removeKV } = await import('./localDb');
