@@ -561,8 +561,8 @@ async function runMasterRepairSuite(label) {
       ).json.accessToken;
 
       const ordRes = await req(baseUrl, 'POST', '/api/orders', {
-        token: custToken,
-        body: { items: [{ productId: prodId, unit: 'عبوة', quantity: 5 }] },
+        token: adminToken,
+        body: { customerId: custId, items: [{ productId: prodId, unit: 'عبوة', quantity: 5 }] },
       });
       assert.equal(ordRes.status, 201);
       const orderId = ordRes.json.order.id;

@@ -619,13 +619,8 @@ await (async () => {
       });
       assert.equal(approveRes.status, 200);
 
-      const convertRes = await req(baseUrl, 'POST', `/api/orders/${orderId}/convert-to-invoice`, {
-        token: adminToken,
-        headers: { 'Idempotency-Key': 'ORD-CONV-1' },
-        body: { warehouseId: mainWhId, cashboxId, paidAmount: 0 },
-      });
-      assert.equal(convertRes.status, 201);
-      const linkedInvId = convertRes.json.invoice.id;
+      assert.equal(approveRes.json.invoiceCreated, true, 'Customer-app approval must create the sales invoice automatically');
+      const linkedInvId = approveRes.json.invoice.id;
 
       const customerInvoices = await req(baseUrl, 'GET', '/api/invoices/my', { token: customerToken });
       assert.equal(customerInvoices.status, 200);

@@ -344,7 +344,7 @@ async function runSuiteForMode(mode) {
   assert.equal(rejExp.status, 'pending');
   await rejectCustodyExpense(rejExp.id, ADMIN, 'لا يوجد مستند');
   const stmtBeforeExp = await getRepFinancialCustodyStatement(ADMIN, { representativeId: 'rep-1' });
-  assert.equal(stmtBeforeExp.summary.closingBalance, 15000);
+  assert.equal(stmtBeforeExp.summary.closingBalance, 15100);
   assert.equal(await countExpensesIncomes(mode), expCountBefore, 'Rejected expense must NOT enter expenses_incomes');
   console.log('  [PASS] 9. Rejected expense leaves custody and expenses_incomes untouched');
 

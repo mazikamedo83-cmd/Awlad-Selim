@@ -1266,7 +1266,10 @@ export function overlayPendingQueueOnState(
     } else if (op.operationType === 'record_customer_payment') {
       const finId = `FIN-${op.operationId}`;
       const payAmt = Number(p.amount || 0);
-      if (payAmt > 0 && !financialTransactions.some((t) => t.id === finId)) {
+      const existingFinIndex = financialTransactions.findIndex((t) => t.id === finId);
+      if (existingFinIndex >= 0) {
+        financialTransactions[existingFinIndex] = { ...financialTransactions[existingFinIndex], syncStatus: op.status };
+      } else if (payAmt > 0) {
         const cust = customers.find((c) => c.id === p.customerId);
         if (cust) cust.currentBalance = Number(cust.currentBalance || 0) - payAmt;
         const cb = cashboxes.find((c) => c.id === p.cashboxId);

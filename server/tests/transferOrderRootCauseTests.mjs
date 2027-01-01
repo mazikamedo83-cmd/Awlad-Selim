@@ -383,7 +383,7 @@ async function runSuite(label, isPg, pgWrapper = null) {
       const recvRes = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${transferId}/status`, {
         token: repToken,
         headers: { 'Idempotency-Key': `rt-multi-recv-${label}` },
-        body: { status: 'received', notes: 'تم الاستلام يدوياً' },
+        body: { status: 'received', receivedItems: [{ productId: prodAId, unit: 'قطعة', actualReceivedQty: 10 }, { productId: prodBId, unit: 'قطعة', actualReceivedQty: 6 }], notes: 'تم الاستلام يدوياً' },
       });
       assert.equal(recvRes.status, 200, JSON.stringify(recvRes.json));
       assert.equal(recvRes.json.request?.status ?? recvRes.json.transfer?.status ?? recvRes.json.status, 'received');

@@ -437,9 +437,12 @@ for (const g of EGYPT_GOVERNORATES) {
     };
     GEO_CITIES.push(cityObj);
     cityByIdMap.set(cityId, cityObj);
-    for (const sourceRow of sourceDistricts) {
-      cityByIdMap.set(sourceRow[0], cityObj);
-      sourceDistrictIdToCityId.set(sourceRow[0], cityId);
+    // Only the first matching source district may reuse a legacy city ID.
+    // Same-name districts with different source IDs are distinct administrative
+    // areas and must be added separately by the source-ID pass below.
+    if (sourceDistrict) {
+      cityByIdMap.set(sourceDistrict[0], cityObj);
+      sourceDistrictIdToCityId.set(sourceDistrict[0], cityId);
     }
 
     const seedKey = g.name + '::' + distName;

@@ -572,7 +572,7 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       // Rep A confirms receipt -> Van A now has 10 units
       const confDisp = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${dispReq.id}/status`, {
         token: repAToken,
-        body: { status: 'received', receivedItems: [{ productId: product1.id, unit: 'قطعة', actualReceivedQty: 10 }] },
+        body: { status: 'received', receivedItems: [{ productId: product1.id, unit: product1.baseUnit, actualReceivedQty: 10 }] },
       });
       assert.equal(confDisp.status, 200);
 
@@ -620,7 +620,7 @@ async function runUnifiedSuiteForBackend(label, setupBackendFn) {
       // Rep B confirms receipt -> Van A = 6, Van B = 4
       const confItemB = await req(baseUrl, 'POST', `/api/inventory/rep-item-transfers/${r2rItem.id}/status`, {
         token: repBToken,
-        body: { status: 'received' },
+        body: { status: 'received', receivedItems: [{ productId: product1.id, unit: product1.baseUnit, actualReceivedQty: 4 }] },
       });
       assert.equal(confItemB.status, 200);
 

@@ -592,24 +592,13 @@ async function runModeSuite(modeLabel, pgPool = null) {
       });
       assert.equal(appGift.status, 200);
 
-      // Convert gift order to confirmed invoice atomically (with concurrent duplicate call!)
-      const [conv1, conv2] = await Promise.all([
-        req(baseUrl, 'POST', `/api/orders/${giftOrd.id}/convert-to-invoice`, {
-          token: adminToken,
-          headers: { 'Idempotency-Key': 'gift-conv-key-1' },
-          body: { warehouseId: whMainId, cashboxId: cashboxMainId, paymentType: 'credit', status: 'confirmed' },
-        }),
-        req(baseUrl, 'POST', `/api/orders/${giftOrd.id}/convert-to-invoice`, {
-          token: adminToken,
-          headers: { 'Idempotency-Key': 'gift-conv-key-1' },
-          body: { warehouseId: whMainId, cashboxId: cashboxMainId, paymentType: 'credit', status: 'confirmed' },
-        }),
-      ]);
-      const statuses = [conv1.status, conv2.status].sort();
-      assert.equal(statuses[1], 201);
-      assert.ok(statuses[0] === 200 || statuses[0] === 201 || statuses[0] === 409);
-
-      const invCreated = (conv1.status === 201 ? conv1 : conv2).json.invoice;
+      // Approval itself creates the confirmed credit/COD invoice exactly once.
+      assert.equal(appGift.json.invoiceCreated, true);
+      const appGiftReplay = await req(baseUrl, 'POST', `/api/orders/${giftOrd.id}/approve`, { token: adminToken, body: {} });
+      assert.equal(appGiftReplay.status, 200);
+      assert.equal(appGiftReplay.json.alreadyInvoiced, true);
+      assert.equal(appGiftReplay.json.order.invoiceId, appGift.json.invoice.id);
+      const invCreated = appGift.json.invoice;
       assert.equal(invCreated.grandTotal, 40);
       assert.equal(invCreated.items.length, 2);
       const invGiftItem = invCreated.items.find((i) => i.isFreeGift);

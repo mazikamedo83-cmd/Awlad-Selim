@@ -2879,7 +2879,7 @@ function applyRepItemTransferStatusJsonTx(
 
   const isCustodyDispatch = req.transferMode === 'custody_dispatch';
   const isRepToRep = req.transferMode === 'rep_to_rep';
-  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || req.transfer_mode === 'transfer';
+  const isTwoStageDispatch = isCustodyDispatch || isRepToRep || req.transferMode === 'transfer' || req.transfer_mode === 'transfer';
 
   if (isRepActor) {
     if (status === 'executed') {

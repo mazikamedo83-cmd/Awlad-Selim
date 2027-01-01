@@ -29,6 +29,7 @@ import {
 } from './mode.js';
 import { recordAuditLog, revokeAllUserSessions } from './authStore.js';
 import { recordCustodyCustomerCollection } from './treasuryStore.js';
+import { getRepRouteScope, canRepAccessCustomerByRoute } from './routesStore.js';
 import {
   resolveProductImageInput,
   deleteStoredProductImageFiles,
@@ -1593,6 +1594,42 @@ export async function linkCustomerToUser({ customerId, existingUserId, createUse
   return result;
 }
 
+async function assertRepresentativeCustomerPaymentAccess(customerId, invoiceId, actor) {
+  const repProfile = await getRepresentativeByUserId(actor?.id);
+  if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+  const customer = await getCustomerById(customerId);
+  if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
+  const explicitRepAssignment = Boolean(customer.assignedRepId) || (Array.isArray(customer.allowedRepIds) && customer.allowedRepIds.length > 0);
+  if (explicitRepAssignment && !isCustomerAllowedForRep(customer, repProfile.id)) {
+    throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج نطاقك', 'FORBIDDEN_CUSTOMER_ACCESS');
+  }
+  const routeScope = await getRepRouteScope(repProfile);
+  if (!canRepAccessCustomerByRoute(customer, routeScope)) {
+    throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج خط السير المسند إليك', 'FORBIDDEN_CUSTOMER_ROUTE');
+  }
+  if (!invoiceId) return;
+  let invoice = null;
+  if (await isPgMode()) {
+    const result = await getPool().query('SELECT * FROM invoices WHERE id = $1 LIMIT 1', [invoiceId]);
+    const row = result.rows[0];
+    if (row) invoice = {
+      id: row.id, customerId: row.customer_id, representativeId: row.representative_id,
+      deliveryRepId: row.delivery_rep_id, createdByUserId: row.created_by_user_id,
+      sentByUserId: row.sent_by_user_id, createdBy: row.created_by,
+    };
+  } else {
+    const db = readJsonDatabase();
+    invoice = (db.invoices || []).find((entry) => entry.id === invoiceId) || null;
+  }
+  if (!invoice || String(invoice.customerId || '') !== String(customerId)) {
+    throw new AppError(404, 'الفاتورة غير موجودة لهذا العميل', 'INVOICE_NOT_FOUND');
+  }
+  const isAssignedDeliveryRep = String(invoice.deliveryRepId || '') === String(repProfile.id);
+  if (!isAssignedDeliveryRep && !isRepOwnerOfInvoice(invoice, actor, repProfile)) {
+    throw new AppError(403, 'غير مصرح لك بتحصيل فاتورة تخص مندوباً آخر', 'FORBIDDEN_INVOICE_ACCESS');
+  }
+}
+
 export async function recordCustomerPayment({ customerId, invoiceId, amount, cashboxId, paymentMethod = 'cash', notes = '', date }, actor, idempotencyKey = '') {
   const payAmount = round2(amount);
   if (!Number.isFinite(payAmount) || payAmount <= 0) {
@@ -1610,6 +1647,7 @@ export async function recordCustomerPayment({ customerId, invoiceId, amount, cas
   // Representative collections must enter the representative cash-custody ledger,
   // never the company drawer. The treasury flow also keeps invoice balances untouched.
   if (actor?.role === 'representative') {
+    await assertRepresentativeCustomerPaymentAccess(customerId, invoiceId, actor);
     const custodyResult = await recordCustodyCustomerCollection({
       customerId,
       amount: payAmount,

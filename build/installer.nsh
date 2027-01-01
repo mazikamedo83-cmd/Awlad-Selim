@@ -1,6 +1,7 @@
 ; TEJARTY STORE - Windows Cloud Client Installer
 ; This release is a client of the central DockHosting API.
 ; It does not install, configure, or start local PostgreSQL or a local backend service.
+; Do not launch --smart-setup: this package is a cloud client, not a local-server installer.
 ; Existing application data, offline cache, backups, and PostgreSQL databases are preserved.
 
 !macro preInit

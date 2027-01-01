@@ -808,6 +808,11 @@ export function applySharedInvoiceDesignerSettings(
     return merged;
   };
   const merged = mergeFields(target as unknown as Record<string, any>, source as unknown as Record<string, any>);
+  // Keep role-specific designer elements when explicitly configured; the shared
+  // preview fills them only for a role that has no own elements.
+  if (Array.isArray(target.customElements) && target.customElements.length > 0) {
+    merged.customElements = target.customElements;
+  }
   const paperLayouts = { ...(target.paperLayouts || {}) };
   for (const format of ['a4', 'thermal80', 'thermal58'] as DualPrintFormat[]) {
     const sharedFormat = source.paperLayouts?.[format];
@@ -966,7 +971,7 @@ export interface CustomerConsolidatedRow {
   netTotal: number;
   /**
    * Separate quantities per unit — NEVER sums mismatched units into one number.
-   * Individual product names, quantities, and units are retained in itemDetails; unit prices stay hidden.
+   * Individual product names, quantities, units, unit prices, line totals and discounts are retained in itemDetails.
    */
   unitQuantities: CustomerConsolidatedUnitQty[];
   hasMixedUnits: boolean;
@@ -1898,7 +1903,7 @@ export function buildRepPreparationHtml(
  * Generates an independent printable HTML document for the Customer Consolidated Invoice.
  * Customer-facing layout: grouped strictly by المجموعة (Group/Category) with EXACT 4 columns:
  *   المجموعة | إجمالي الكمية | الوحدة | إجمالي القيمة
- * Each group also lists its original item names, quantities, and units; brand names and per-item unit prices stay hidden,
+ * Each group also lists original item names, quantities, units, unit prices, line totals and discounts; brand metadata stays hidden,
  * zero last-3-prices section, and zero merging of incompatible units into a single misleading number.
  */
 export function buildCustomerConsolidatedHtml(

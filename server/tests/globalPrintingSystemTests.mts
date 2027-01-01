@@ -373,8 +373,8 @@ for (const r of renderers) {
     const htmlB = r.render(settingsB);
 
     // Paper & centering margin on 80mm roll (XP-Q805K: 72mm printable -> 4mm @page side margin, NO double margin)
-    assert.match(htmlA, /@page\s*\{\s*size:\s*auto;\s*margin:\s*0mm 4mm;/);
-    assert.match(htmlB, /@page\s*\{\s*size:\s*auto;\s*margin:\s*0mm 4mm;/);
+    assert.match(htmlA, /@page\s*\{\s*size:\s*80mm auto;\s*margin:\s*0mm 4mm;/);
+    assert.match(htmlB, /@page\s*\{\s*size:\s*80mm auto;\s*margin:\s*0mm 4mm;/);
 
     // Padding reflects configured margins (A: 2mm top / 1.5mm sides; B: 6mm top / 3mm sides / 11mm bottom)
     assert.ok(htmlA.includes('padding: 2mm 1.5mm 8mm 1.5mm'), `${r.label} A should contain 2mm 1.5mm 8mm 1.5mm padding`);
@@ -455,8 +455,8 @@ test('Customer consolidated invoice stays strictly 4 columns with zero item/flav
   assert.ok(!html.includes('table.invoice-table tbody tr { display: block;'), 'Thermal invoice rows must remain horizontal table rows');
   assert.ok(!html.includes('شطة وليمون'), 'Flavor leaked to customer invoice!');
   assert.ok(!html.includes('جبنة متبلة'), 'Flavor leaked to customer invoice!');
-  assert.ok(!html.includes('فلامنكو شطة وليمون'), 'Product name leaked to customer invoice!');
-  assert.ok(!html.includes('سعر الوحدة'), 'Unit price header leaked to customer invoice!');
+  assert.ok(html.includes('فلامنكو شطة وليمون'), 'Customer invoice must retain item-level product names.');
+  assert.ok(html.includes('سعر الوحدة') && html.includes('إجمالي السطر'), 'Customer invoice must retain unit price and line total details.');
 });
 
 // 5. Thermal clipping guard for large side margins on 80mm roll

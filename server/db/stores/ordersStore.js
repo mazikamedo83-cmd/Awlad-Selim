@@ -295,7 +295,7 @@ function enrichOrderCollection(orders, invoiceMap = new Map(), advPaymentsMap = 
       ? invoiceRemainingAmount
       : Math.max(0, round2(totalAmount - advancePaidAmount));
     const requesterType =
-      ord.requesterType || (ord.representativeId ? 'representative' : 'customer');
+      ord.requesterType || (ord.representativeId ? 'representative' : 'staff');
     const submittedByName =
       ord.submittedByName || ord.representativeName || ord.customerName || '';
     const displayMeta = resolveCustomerDisplayOrderMeta(ord.status, Boolean(ord.invoiceId));
@@ -324,7 +324,7 @@ function matchesOrderFilters(ord, filters = {}) {
   if (cleanStatus && ord.status !== cleanStatus) return false;
 
   if (filters.requesterType && filters.requesterType !== 'all') {
-    const type = ord.requesterType || (ord.representativeId ? 'representative' : 'customer');
+    const type = ord.requesterType || (ord.representativeId ? 'representative' : 'staff');
     if (type !== filters.requesterType) return false;
   }
 
@@ -1739,7 +1739,7 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
     if (order.customerId) {
       await emitCentralNotification({
         recipientRole: 'customer',
-        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientUserId: resolvedCustomerUserId || null,
         recipientCustomerId: order.customerId,
         type: 'order_status_updated',
         severity: 'info',
@@ -2413,9 +2413,6 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
   const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
   const ord = ordRes.rows[0];
   if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-  if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
-    throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
-  }
   if (actor?.role === 'representative') {
     const repRes = await client.query(`SELECT id, name FROM representatives WHERE user_id = $1 LIMIT 1`, [actor.id]);
     const repProfile = repRes.rows[0];
@@ -2430,6 +2427,9 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
       throw new AppError(403, 'غير مصرح لك بتسجيل دفعة مقدمة على طلب لا يخصك', 'FORBIDDEN_ORDER_ACCESS');
     }
     await assertRepCustomerRouteAccessPgTx(client, ord.customer_id, repProfile);
+  }
+  if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
+    throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
   }
 
   const custRes = await client.query(`SELECT * FROM customers WHERE id = $1 FOR UPDATE`, [ord.customer_id]);
@@ -2659,9 +2659,6 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
 
   const ord = db.customerItemOrders.find((o) => o.id === orderId);
   if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-  if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
-    throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
-  }
   let repProfile = null;
   if (actor?.role === 'representative') {
     repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
@@ -2679,6 +2676,9 @@ export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, ide
   const cust = db.customers.find((c) => c.id === ord.customerId);
   if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
   if (repProfile) assertRepCustomerRouteAccessJsonTx(db, cust, repProfile);
+  if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
+    throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
+  }
   const hasTreasuryPriv =
     actor?.role === 'admin' ||
     Boolean(actor?.permissions?.canManageCashboxes || actor?.permissions?.canManageAccounts);
@@ -3370,10 +3370,19 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
           ord.delivery_rep_id === repActor.id ||
           ord.representative_id === repActor.id ||
           ord.user_id === actor.id;
-        if (!isOwner) {
-          throw new AppError(403, 'غير مصرح للمندوب بتحويل طلب لا يخصه إلى فاتورة', 'FORBIDDEN_ORDER_ACCESS');
-        }
+        if (!isOwner) throw new AppError(403, 'غير مصرح للمندوب بتحويل طلب لا يخصه إلى فاتورة', 'FORBIDDEN_ORDER_ACCESS');
       }
+      const earlyCustomerId = safePayload.customerId ? String(safePayload.customerId).trim() : '';
+      const earlyCustomerName = safePayload.customerName ? String(safePayload.customerName).trim() : '';
+      const earlyCustomerOverride = (earlyCustomerId && earlyCustomerId !== String(ord.customer_id || '').trim()) ||
+        (!earlyCustomerId && earlyCustomerName && earlyCustomerName !== String(ord.customer_name || '').trim());
+      if (earlyCustomerOverride && actor?.role !== 'admin') throw new AppError(403, 'لا يمكن تغيير العميل المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة فقط', 'FORBIDDEN_ORDER_CUSTOMER_OVERRIDE');
+      const earlyRepId = safePayload.representativeId !== undefined && safePayload.representativeId !== null ? String(safePayload.representativeId).trim() : '';
+      const earlyRepName = safePayload.representativeName !== undefined && safePayload.representativeName !== null ? String(safePayload.representativeName).trim() : '';
+      const earlyBaseRepId = String(ord.delivery_rep_id || ord.representative_id || '').trim();
+      const earlyBaseRepName = String(ord.delivery_rep_name || ord.representative_name || '').trim();
+      const earlyRepOverride = (earlyRepId !== '' && earlyRepId !== earlyBaseRepId) || (earlyRepId === '' && earlyRepName !== '' && earlyRepName !== earlyBaseRepName);
+      if (earlyRepOverride && actor.role !== 'admin' && !actor.permissions?.canManageReps) throw new AppError(403, 'لا يمكن تغيير أو تعيين المندوب المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة أو مسؤول المناديب فقط', 'FORBIDDEN_ORDER_REP_OVERRIDE');
       if (ord.status === 'invoiced' || ord.invoice_id) {
         throw new AppError(409, `تم تحويل هذا الطلب إلى فاتورة مسبقًا (${ord.invoice_number || ord.invoice_id})`, 'ORDER_ALREADY_INVOICED');
       }
@@ -3589,10 +3598,19 @@ export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor,
         ord.deliveryRepId === repActor.id ||
         ord.representativeId === repActor.id ||
         ord.userId === actor.id;
-      if (!isOwner) {
-        throw new AppError(403, 'غير مصرح للمندوب بتحويل طلب لا يخصه إلى فاتورة', 'FORBIDDEN_ORDER_ACCESS');
-      }
+      if (!isOwner) throw new AppError(403, 'غير مصرح للمندوب بتحويل طلب لا يخصه إلى فاتورة', 'FORBIDDEN_ORDER_ACCESS');
     }
+    const earlyCustomerId = safePayload.customerId ? String(safePayload.customerId).trim() : '';
+    const earlyCustomerName = safePayload.customerName ? String(safePayload.customerName).trim() : '';
+    const earlyCustomerOverride = (earlyCustomerId && earlyCustomerId !== String(ord.customerId || '').trim()) ||
+      (!earlyCustomerId && earlyCustomerName && earlyCustomerName !== String(ord.customerName || '').trim());
+    if (earlyCustomerOverride && actor?.role !== 'admin') throw new AppError(403, 'لا يمكن تغيير العميل المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة فقط', 'FORBIDDEN_ORDER_CUSTOMER_OVERRIDE');
+    const earlyRepId = safePayload.representativeId !== undefined && safePayload.representativeId !== null ? String(safePayload.representativeId).trim() : '';
+    const earlyRepName = safePayload.representativeName !== undefined && safePayload.representativeName !== null ? String(safePayload.representativeName).trim() : '';
+    const earlyBaseRepId = String(ord.deliveryRepId || ord.representativeId || '').trim();
+    const earlyBaseRepName = String(ord.deliveryRepName || ord.representativeName || '').trim();
+    const earlyRepOverride = (earlyRepId !== '' && earlyRepId !== earlyBaseRepId) || (earlyRepId === '' && earlyRepName !== '' && earlyRepName !== earlyBaseRepName);
+    if (earlyRepOverride && actor.role !== 'admin' && !actor.permissions?.canManageReps) throw new AppError(403, 'لا يمكن تغيير أو تعيين المندوب المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة أو مسؤول المناديب فقط', 'FORBIDDEN_ORDER_REP_OVERRIDE');
     if (ord.status === 'invoiced' || ord.invoiceId) {
       throw new AppError(409, `تم تحويل هذا الطلب إلى فاتورة مسبقًا (${ord.invoiceNumber || ord.invoiceId})`, 'ORDER_ALREADY_INVOICED');
     }
@@ -4003,16 +4021,17 @@ async function notifyCustomerOrderDeliveryStage(order, stage) {
        LIMIT 1`,
       [order.customerId]
     );
-    customerUserId = String(result.rows[0]?.user_id || '');
+    customerUserId = String(result.rows[0]?.user_id || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : ''));
     orderAlertsEnabled = result.rows[0]?.notification_preferences?.orderAlerts !== false;
   } else {
     const db = readJsonDatabase();
     const customer = (db.customers || []).find((item) => String(item.id) === String(order.customerId));
-    customerUserId = String(customer?.userId || '');
+    customerUserId = String(customer?.userId || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : ''));
     const customerUser = (db.users || []).find((item) => String(item.id) === customerUserId);
     orderAlertsEnabled = customerUser?.notificationPreferences?.orderAlerts !== false;
   }
   if (!orderAlertsEnabled) return;
+  const resolvedCustomerUserId = customerUserId || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : '');
 
   const messages = {
     out_for_delivery: {

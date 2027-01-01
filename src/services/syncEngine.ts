@@ -1191,7 +1191,15 @@ async function executeManualSendSyncUnlocked(params: {
   });
 
   try {
-    const chunkSize = 100;
+    const localIdsCreatedInBatch = new Set(
+      targetOps.flatMap((item) => [item.localId, item.entityId].filter((id): id is string => Boolean(id && id.startsWith('LOC-'))))
+    );
+    const hasInBatchDependencies = targetOps.some((item) =>
+      extractOpLocalReferences(item).some((ref) => localIdsCreatedInBatch.has(ref))
+    );
+    // A manual batch with local-ID dependencies acknowledges each creator before
+    // sending its dependants, so references are rewritten from confirmed server IDs.
+    const chunkSize = hasInBatchDependencies ? 1 : 100;
     const allResults: ServerSendSyncResponse['results'] = [];
     let latestRes: ServerSendSyncResponse | null = null;
 

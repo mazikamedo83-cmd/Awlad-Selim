@@ -329,7 +329,8 @@ async function runSuite(label, isPg) {
 
       const appv = await req(baseUrl, 'POST', `/api/orders/${ord.id}/approve`, { token: staffSalesToken, body: { notes: 'معتمد' } });
       assert.equal(appv.status, 200);
-      assert.equal(appv.json.order.status, 'approved');
+      assert.equal(appv.json.order.status, 'invoiced');
+      assert.equal(appv.json.invoiceCreated, true);
 
       // PATCH preparing
       const prep = await req(baseUrl, 'PATCH', `/api/orders/${ord.id}/stage`, {

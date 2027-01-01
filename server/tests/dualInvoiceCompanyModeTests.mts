@@ -190,16 +190,14 @@ test('2. Customer invoice HTML has exact 5 columns and zero leakage across A4, 8
     assert.ok(custHtml.includes('إجمالي القيمة'));
     assert.ok(!custHtml.includes('الضريبة المضافة') && !custHtml.includes('قيمة الضريبة'), `${fmt}: must not include automatic tax row`);
 
-    // Zero leakage of company mode, unit prices, item names, or flavors
-    assert.ok(!custHtml.includes('سعر الوحدة'), `${fmt}: must not include unit price column`);
+    // Preserve item-level details and prices while keeping separate brand metadata private.
+    assert.ok(custHtml.includes('سعر الوحدة'), `${fmt}: must show item unit prices`);
+    assert.ok(custHtml.includes('إجمالي السطر'), `${fmt}: must show item line totals`);
     assert.ok(!custHtml.includes('شركة تايجر'), `${fmt}: must not leak brand/company name`);
     assert.ok(!custHtml.includes('شركة شبسي'), `${fmt}: must not leak brand/company name`);
-    assert.ok(!custHtml.includes('فلامنكو حار'), `${fmt}: must not leak item name`);
-    assert.ok(!custHtml.includes('فلامنكو جبنة'), `${fmt}: must not leak item name`);
-    assert.ok(!custHtml.includes('شبسي ملح'), `${fmt}: must not leak item name`);
-    assert.ok(!custHtml.includes('حار'), `${fmt}: must not leak flavor`);
-    assert.ok(!custHtml.includes('جبنة'), `${fmt}: must not leak flavor`);
-    assert.ok(!custHtml.includes('ملح'), `${fmt}: must not leak flavor`);
+    assert.ok(custHtml.includes('فلامنكو حار'), `${fmt}: must show the original item name`);
+    assert.ok(custHtml.includes('فلامنكو جبنة'), `${fmt}: must show the original item name`);
+    assert.ok(custHtml.includes('شبسي ملح'), `${fmt}: must show the original item name`);
   }
 
   // Rep invoice MUST remain fully detailed

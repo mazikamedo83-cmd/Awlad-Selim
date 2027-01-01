@@ -361,7 +361,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(cat.json.products[0].units[0].purchasePrice, undefined);
     });
 
-    let orderA, orderB_rejected;
+    let orderA, orderB_rejected, internalOrder;
 
     await test('8. Customer order spoofing defense + cross-customer isolation + zero stock/balance side effects', async () => {
       const beforeProd = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products[0];
@@ -442,22 +442,22 @@ async function runSuiteA_JsonLedgerHttp() {
       });
       assert.equal(reApproveRejected.status, 409);
 
-      // Approve order A
-      const appRes = await req(baseUrl, 'POST', `/api/orders/${orderA.id}/approve`, {
+      // Internal staff-created orders remain in the manual invoice workflow.
+      const internalOrderRes = await req(baseUrl, 'POST', '/api/orders', {
         token: adminToken,
-        body: { notes: 'معتمد للتحويل' },
+        body: { customerId: custA.id, items: [{ productId: prod1.id, unit: 'كرتونة', quantity: 2 }] },
+      });
+      assert.equal(internalOrderRes.status, 201);
+      internalOrder = internalOrderRes.json.order;
+      const appRes = await req(baseUrl, 'POST', `/api/orders/${internalOrder.id}/approve`, {
+        token: adminToken,
+        body: { notes: 'معتمد للتحويل اليدوي' },
       });
       assert.equal(appRes.status, 200);
       assert.equal(appRes.json.order.status, 'approved');
-
-      // Repeated approve -> 409
-      const reApprove = await req(baseUrl, 'POST', `/api/orders/${orderA.id}/approve`, {
-        token: adminToken,
-        body: {},
-      });
+      assert.equal(appRes.json.invoiceCreated, false);
+      const reApprove = await req(baseUrl, 'POST', `/api/orders/${internalOrder.id}/approve`, { token: adminToken, body: {} });
       assert.equal(reApprove.status, 409);
-
-      // Stock still 100 when order is approved!
       const pCheck = (await req(baseUrl, 'GET', '/api/products', { token: adminToken })).json.products[0];
       assert.equal(pCheck.stockPerWarehouse[whMainId], 100);
     });
@@ -466,7 +466,7 @@ async function runSuiteA_JsonLedgerHttp() {
 
     await test('10. Convert approved order to DRAFT invoice (0 stock/balance impact), block 2nd conversion (409), then CONFIRM once', async () => {
       // Convert order A (2 cartons * 12 = 24 pieces) to a DRAFT credit invoice
-      const convRes = await req(baseUrl, 'POST', `/api/orders/${orderA.id}/convert-to-invoice`, {
+      const convRes = await req(baseUrl, 'POST', `/api/orders/${internalOrder.id}/convert-to-invoice`, {
         token: adminToken,
         body: {
           warehouseId: whMainId,
@@ -495,7 +495,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(convRes.json.order.status, 'invoiced');
 
       // Repeated conversion -> 409
-      const doubleConv = await req(baseUrl, 'POST', `/api/orders/${orderA.id}/convert-to-invoice`, {
+      const doubleConv = await req(baseUrl, 'POST', `/api/orders/${internalOrder.id}/convert-to-invoice`, {
         token: adminToken,
         body: { warehouseId: whMainId },
       });
@@ -2509,7 +2509,9 @@ async function runSuiteA_JsonLedgerHttp() {
       const ord9Id = ord9Res.json.order.id;
 
       assert.equal((await req(baseUrl, 'POST', `/api/orders/${ord9Id}/review`, { token: adminToken, body: {} })).status, 200);
-      assert.equal((await req(baseUrl, 'POST', `/api/orders/${ord9Id}/approve`, { token: adminToken, body: {} })).status, 200);
+      const approveOrd9 = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/approve`, { token: adminToken, body: {} });
+      assert.equal(approveOrd9.status, 200);
+      assert.equal(approveOrd9.json.invoiceCreated, true);
 
       const prepRes = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, {
         token: adminToken,
@@ -2524,19 +2526,6 @@ async function runSuiteA_JsonLedgerHttp() {
       });
       assert.equal(assignRes.status, 200);
       assert.equal(assignRes.json.order.status, 'rep_assigned');
-
-      const invOrd9 = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/convert-to-invoice`, {
-        token: adminToken,
-        body: {
-          warehouseId: whMainId,
-          cashboxId: cashboxMainId,
-          status: 'confirmed',
-          paymentType: 'credit',
-          paidAmount: 0,
-        },
-      });
-      assert.equal(invOrd9.status, 201);
-      assert.equal(invOrd9.json.order.status, 'invoiced');
 
       const preparingAfterInvoice = await req(baseUrl, 'POST', `/api/orders/${ord9Id}/stage`, {
         token: adminToken,
@@ -3258,15 +3247,21 @@ async function runSuiteB_PostgresPgMem() {
       const pgCustBForbidden = await req(baseUrlPg, 'GET', `/api/orders/${pgOrder.id}`, { token: pgCustBToken });
       assert.equal(pgCustBForbidden.status, 403);
 
-      const pgApp = await req(baseUrlPg, 'POST', `/api/orders/${pgOrder.id}/approve`, { token: pgAdminToken, body: {} });
-      assert.equal(pgApp.status, 200);
-
       const pgBoot = (await req(baseUrlPg, 'GET', '/api/admin/bootstrap', { token: pgAdminToken })).json.data;
       const whId = pgBoot.warehouses[0].id;
       const cbId = pgBoot.cashboxes[0].id;
       const stockBefore = pgBoot.products.find((p) => p.id === prodId).stockPerWarehouse[whId];
+      const pgInternalOrderRes = await req(baseUrlPg, 'POST', '/api/orders', {
+        token: pgAdminToken,
+        body: { customerId: pgOrder.customerId, items: [{ productId: prodId, unit: 'قطعة', quantity: 3 }] },
+      });
+      assert.equal(pgInternalOrderRes.status, 201);
+      const pgInternalOrder = pgInternalOrderRes.json.order;
+      const pgApp = await req(baseUrlPg, 'POST', `/api/orders/${pgInternalOrder.id}/approve`, { token: pgAdminToken, body: {} });
+      assert.equal(pgApp.status, 200);
+      assert.equal(pgApp.json.invoiceCreated, false);
 
-      const pgConv = await req(baseUrlPg, 'POST', `/api/orders/${pgOrder.id}/convert-to-invoice`, {
+      const pgConv = await req(baseUrlPg, 'POST', `/api/orders/${pgInternalOrder.id}/convert-to-invoice`, {
         token: pgAdminToken,
         body: {
           warehouseId: whId,
@@ -4025,17 +4020,11 @@ async function runSuiteB_PostgresPgMem() {
       const ordId = pgOrd9.json.order.id;
 
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/review`, { token: pgAdminToken, body: {} })).status, 200);
-      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/approve`, { token: pgAdminToken, body: {} })).status, 200);
+      const pgApproveOrd9 = await req(baseUrlPg, 'POST', `/api/orders/${ordId}/approve`, { token: pgAdminToken, body: {} });
+      assert.equal(pgApproveOrd9.status, 200);
+      assert.equal(pgApproveOrd9.json.invoiceCreated, true);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'preparing' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/assign-rep`, { token: pgAdminToken, body: { repId: rep0.id } })).status, 200);
-      assert.equal(
-        (await req(baseUrlPg, 'POST', `/api/orders/${ordId}/convert-to-invoice`, {
-          token: pgAdminToken,
-          body: { warehouseId: wh1, cashboxId: cb1, status: 'confirmed', paymentType: 'credit', paidAmount: 0 },
-        })).status,
-        201
-      );
-      assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'preparing' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgAdminToken, body: { stage: 'out_for_delivery' } })).status, 200);
       assert.equal((await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, { token: pgRepToken, body: { stage: 'delivered' } })).status, 200);
       const collectPgRes = await req(baseUrlPg, 'POST', `/api/orders/${ordId}/stage`, {

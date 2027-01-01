@@ -213,8 +213,14 @@ async function claimSyncOperation(op, user, deviceId = null) {
        RETURNING *`,
       [id, op.operationId, user.id, deviceId || null, op.operationType, op.entityType || 'unknown', op.entityId || null]
     );
-    if (inserted.rows[0]) return { state: 'claimed', record: inserted.rows[0] };
-
+    // pg-mem may return the conflicting row for INSERT ... ON CONFLICT DO NOTHING.
+    // A claim is ours only when the returned primary key equals the ID we generated.
+    const insertedRow = inserted.rows[0];
+    if (insertedRow && String(insertedRow.id) === String(id)) return { state: 'claimed', record: insertedRow };
+    const existing = await findSyncOpDeduplication(user.id, op.operationId);
+    if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
+      return { state: 'deduplicated', record: existing };
+    }
     const retry = await pool.query(
       `UPDATE sync_operation_logs SET status = 'processing', response_json = '{}'::jsonb, created_at = NOW(),
        device_id = COALESCE($3, device_id)
@@ -223,10 +229,6 @@ async function claimSyncOperation(op, user, deviceId = null) {
       [user.id, op.operationId, deviceId || null]
     );
     if (retry.rows[0]) return { state: 'claimed', record: retry.rows[0] };
-    const existing = await findSyncOpDeduplication(user.id, op.operationId);
-    if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
-      return { state: 'deduplicated', record: existing };
-    }
     return { state: 'in_progress', record: existing };
   }
 
@@ -1859,7 +1861,7 @@ router.post(
         }
         businessEffectApplied = true;
         registerCreatedLocalIdMapping(op, result, localIdMap);
-        results.push({ operationId: op.operationId, status: 'synced', result });
+        results.push({ operationId: op.operationId, status: 'synced', ...(result?.deduplicated ? { deduplicated: true } : {}), result });
       } catch (err) {
         if (err?.pgTransactionRolledBack) businessEffectApplied = false;
         if (err?.pgTransactionOutcomeUnknown) { try { await markSyncOperationFailed(user.id, op.operationId, err?.message); } catch { /* retry remains idempotent if the database is unavailable */ } }
@@ -2347,7 +2349,7 @@ router.post(
         }
         businessEffectApplied = true;
         registerCreatedLocalIdMapping(op, result, localIdMap);
-        results.push({ operationId: op.operationId, status: 'synced', result });
+        results.push({ operationId: op.operationId, status: 'synced', ...(result?.deduplicated ? { deduplicated: true } : {}), result });
       } catch (err) {
         
         if (err?.pgTransactionOutcomeUnknown) { try { await markSyncOperationFailed(user.id, op.operationId, err?.message); } catch { /* retry remains idempotent if the database is unavailable */ } }

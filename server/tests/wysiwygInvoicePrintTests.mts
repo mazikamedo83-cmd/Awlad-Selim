@@ -344,8 +344,8 @@ await test('5c. Invoice JPG share actions export JPEG and invoke the native shar
   const printDocSrc = fs.readFileSync(path.join(root, 'src/components/common/PrintDocument.tsx'), 'utf8');
   const dualInvoiceSrc = fs.readFileSync(path.join(root, 'src/components/common/DualInvoicePrintModal.tsx'), 'utf8');
   const nativeSrc = fs.readFileSync(path.join(root, 'src/services/native.ts'), 'utf8');
-  assert.match(printDocSrc, /handleShareInvoiceImage[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?mimeType:\s*'image\/jpeg'[\s\S]*?saveAndShareDocument/);
-  assert.match(dualInvoiceSrc, /handleShareActiveInvoiceJpeg[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?mimeType:\s*'image\/jpeg'[\s\S]*?saveAndShareDocument/);
+  assert.match(printDocSrc, /handleShareInvoiceImage[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?saveAndShareDocument[\s\S]*?mimeType:\s*'image\/jpeg'/);
+  assert.match(dualInvoiceSrc, /handleShareActiveInvoiceJpeg[\s\S]*?renderStandaloneHtmlToJpeg[\s\S]*?saveAndShareDocument[\s\S]*?mimeType:\s*'image\/jpeg'/);
   assert.match(nativeSrc, /Share\.share\([\s\S]*?url:\s*written\.uri/);
 });
 

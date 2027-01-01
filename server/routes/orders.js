@@ -126,39 +126,40 @@ router.post(
   requireStaff,
   requirePermission('canManageSales'),
   asyncHandler(async (req, res) => {
-    // Allow a safe retry if approval succeeded but invoice creation previously failed.
+    // Customer-app orders become sales invoices automatically. Internal staff orders
+    // remain in the regular approval/manual-invoice workflow.
     const currentOrder = await getOrderById(req.params.id, req.auth);
     let order = currentOrder;
-    if (currentOrder.status === 'pending' || currentOrder.status === 'under_review') {
-      order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
-    } else if (currentOrder.status !== 'approved') {
-      if (currentOrder.status === 'invoiced' && currentOrder.invoiceId) {
+    const isCustomerAppOrder = String(currentOrder.requesterType || '').toLowerCase() === 'customer';
+    if (currentOrder.status === 'invoiced' && currentOrder.invoiceId) {
+      setOrderRealtimeTarget(res, currentOrder);
+      return res.json({ ok: true, order: currentOrder, invoiceCreated: true, alreadyInvoiced: true });
+    }
+    if (currentOrder.status === 'approved') {
+      if (currentOrder.invoiceId) {
         setOrderRealtimeTarget(res, currentOrder);
         return res.json({ ok: true, order: currentOrder, invoiceCreated: true, alreadyInvoiced: true });
       }
+      if (!isCustomerAppOrder) {
+        return res.status(409).json({ ok: false, code: 'INVALID_ORDER_TRANSITION', error: 'تم اعتماد الطلب بالفعل، ويمكن تحويله إلى فاتورة من مسار الفواتير المعتاد' });
+      }
+    } else if (currentOrder.status === 'pending' || currentOrder.status === 'under_review') {
+      order = await approveCustomerOrder(req.params.id, req.body || {}, req.auth.user);
+    } else {
       return res.status(409).json({ ok: false, code: 'INVALID_ORDER_TRANSITION', error: 'لا يمكن اعتماد الطلب في حالته الحالية' });
     }
-
-    // Customer-app orders become a normal sales invoice as part of approval.
-    // Credit/COD creates no fictitious cash receipt; recorded advances remain applied.
+    if (String(order.requesterType || '').toLowerCase() !== 'customer') {
+      setOrderRealtimeTarget(res, order);
+      return res.json({ ok: true, order, invoice: null, invoiceCreated: false });
+    }
     const conversion = await convertOrderToInvoice(
       req.params.id,
-      {
-        paymentType: 'credit',
-        paidAtInvoice: 0,
-        notes: `فاتورة تلقائية بعد اعتماد طلب العميل ${order.requestNumber}`,
-      },
+      { paymentType: 'credit', paidAtInvoice: 0, notes: `فاتورة تلقائية بعد اعتماد طلب العميل ${order.requestNumber}` },
       req.auth.user,
       `auto-approval-${req.params.id}`
     );
     setOrderRealtimeTarget(res, conversion.order || order);
-    res.json({
-      ok: true,
-      order: conversion.order || order,
-      invoice: conversion.invoice || null,
-      invoiceCreated: Boolean(conversion.invoice),
-      deduplicated: Boolean(conversion.deduplicated),
-    });
+    res.json({ ok: true, order: conversion.order || order, invoice: conversion.invoice || null, invoiceCreated: Boolean(conversion.invoice), deduplicated: Boolean(conversion.deduplicated) });
   })
 );
 

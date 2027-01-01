@@ -346,13 +346,14 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(repHtml.includes('6220001001'));
   assert.ok(repHtml.includes('secret-bulb-img.png'));
 
-  // Customer HTML MUST display exact 4 columns & strictly omit products, flavors, brands, codes, barcodes, images, unit prices
+  // Customer HTML keeps the four grouped columns and shows item-level quantity, unit, unit price, line total and discount.
   assert.ok(customerHtml.includes('إضاءة ليد'));
   assert.ok(customerHtml.includes('المجموعة'));
   assert.ok(customerHtml.includes('إجمالي الكمية'));
   assert.ok(customerHtml.includes('الوحدة'));
   assert.ok(customerHtml.includes('إجمالي القيمة'));
-  assert.ok(!customerHtml.includes('سعر الوحدة'));
+  assert.ok(customerHtml.includes('سعر الوحدة'));
+  assert.ok(customerHtml.includes('إجمالي السطر'));
   assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
   assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.ok(!customerHtml.includes('براند ألفا المميز'));

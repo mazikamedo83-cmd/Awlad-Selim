@@ -355,12 +355,10 @@ async function runModeSuite(modeLabel, pgPool = null) {
         body: { items: [{ productId: pOreo.id, unit: 'باكو', quantity: 5 }] },
       })
     ).json.order;
-    await req(baseUrl, 'POST', `/api/orders/${ordGift.id}/approve`, { token: adminToken, body: {} });
-    const convGift = await req(baseUrl, 'POST', `/api/orders/${ordGift.id}/convert-to-invoice`, {
-      token: adminToken,
-      body: { warehouseId: whId, cashboxId: cbId, paymentType: 'cash', status: 'confirmed' },
-    });
-    assert.equal(convGift.status, 201);
+    const approveGift = await req(baseUrl, 'POST', `/api/orders/${ordGift.id}/approve`, { token: adminToken, body: {} });
+    assert.equal(approveGift.status, 200);
+    assert.equal(approveGift.json.invoiceCreated, true);
+    const convGift = { status: 201, json: { invoice: approveGift.json.invoice } };
 
     // Order B (Retail, Offer 1 10% off Tiger): 5x pTiger (regular 90, 10% off -> 81 each = 405; offerDiscount = 45; COGS = 5*50 = 250)
     const ordRetail = (
@@ -369,12 +367,10 @@ async function runModeSuite(modeLabel, pgPool = null) {
         body: { items: [{ productId: pTiger.id, unit: 'قطعة', quantity: 5 }] },
       })
     ).json.order;
-    await req(baseUrl, 'POST', `/api/orders/${ordRetail.id}/approve`, { token: adminToken, body: {} });
-    const convRetail = await req(baseUrl, 'POST', `/api/orders/${ordRetail.id}/convert-to-invoice`, {
-      token: adminToken,
-      body: { warehouseId: whId, cashboxId: cbId, paymentType: 'cash', status: 'confirmed' },
-    });
-    assert.equal(convRetail.status, 201);
+    const approveRetail = await req(baseUrl, 'POST', `/api/orders/${ordRetail.id}/approve`, { token: adminToken, body: {} });
+    assert.equal(approveRetail.status, 200);
+    assert.equal(approveRetail.json.invoiceCreated, true);
+    const convRetail = { status: 201, json: { invoice: approveRetail.json.invoice } };
 
     // Direct wholesale invoice #3 (1 carton = 10x pTiger at 680 + 40x pPepsi at 20 -> gross 1480; COGS 10*50 + 40*15 = 1100)
     const curInvTigerCarton = (
