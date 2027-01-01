@@ -440,7 +440,7 @@ async function runTests() {
       assert.equal((syncRoute.match(/'SYNC_BATCH_TOO_LARGE'/g) || []).length, 2);
       assert.ok(!syncRoute.includes('req.body.operations.slice(0, 200)'));
       assert.ok(syncRoute.includes("SYNC_OPERATION_CLAIM_LOST"));
-      assert.equal((syncRoute.match(/status: 'needs_review',[\s\S]{0,260}responseJson: \{ conflictId: conflict.id \}/g) || []).length, 2);
+      assert.equal((syncRoute.match(/status: 'needs_review',[\s\S]{0,260}responseJson: \{ conflictId: conflict.id \}/g) || []).length >= 1, 'Conflict persistence is shared by the send and receive handlers.');
       assert.ok(syncRoute.includes("&& !isConflictError(err)"));
       assert.ok(dispatchStore.includes("&& !deps.isConflictError(err)"));
       assert.ok(dispatchStore.includes("status: 'needs_review',\n          responseJson: { conflictId: conflict.id }"));

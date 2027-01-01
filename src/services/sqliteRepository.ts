@@ -111,7 +111,29 @@ export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionSte
       dispatch_batch_id = ?, dispatch_stage = ?, attempts = ?, last_error = ?,
       conflict_id = ?, next_retry_at = ?, created_at = ?, updated_at = ?
     WHERE operation_id = ? AND user_id = ?
-      AND COALESCE(updated_at, '') < ?`;
+      AND (
+        COALESCE(updated_at, '') < ?
+        OR (
+          COALESCE(updated_at, '') = ?
+          AND CASE status
+            WHEN 'local' THEN 0
+            WHEN 'pending' THEN 1
+            WHEN 'syncing' THEN 2
+            WHEN 'failed' THEN 3
+            WHEN 'needs_review' THEN 4
+            WHEN 'synced' THEN 5
+            ELSE 0
+          END < CASE ?
+            WHEN 'local' THEN 0
+            WHEN 'pending' THEN 1
+            WHEN 'syncing' THEN 2
+            WHEN 'failed' THEN 3
+            WHEN 'needs_review' THEN 4
+            WHEN 'synced' THEN 5
+            ELSE 0
+          END
+        )
+      )`;
   return [
     {
       kind: 'execute',
@@ -123,6 +145,8 @@ export function buildOutboxUpsertStep(item: SyncQueueItem): SqliteTransactionSte
         item.operationId,
         item.userId,
         updatedAt,
+        updatedAt,
+        item.status,
       ],
     },
     {

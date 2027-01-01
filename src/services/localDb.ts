@@ -338,6 +338,16 @@ async function clearMigratedKvCopies(namespace: string, userId: string): Promise
 
 const syncQueueFallbackLocks = new Map<string, Promise<void>>();
 
+function shouldReplaceSyncQueueItem(existing: SyncQueueItem | undefined, incoming: SyncQueueItem): boolean {
+  if (!existing) return true;
+  const existingUpdatedAt = String(existing.updatedAt || existing.createdAt || '');
+  const incomingUpdatedAt = String(incoming.updatedAt || incoming.createdAt || '');
+  if (incomingUpdatedAt > existingUpdatedAt) return true;
+  if (incomingUpdatedAt < existingUpdatedAt) return false;
+  const rank: Record<string, number> = { local: 0, pending: 1, syncing: 2, failed: 3, needs_review: 4, synced: 5 };
+  return (rank[incoming.status] ?? 0) > (rank[existing.status] ?? 0);
+}
+
 async function withSyncQueueFallbackLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
   const key = String(userId);
   const previous = syncQueueFallbackLocks.get(key) || Promise.resolve();
@@ -393,9 +403,7 @@ export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Pro
     for (const item of current) merged.set(item.operationId, item);
     for (const item of queue) {
       const existing = merged.get(item.operationId);
-      const existingUpdatedAt = String(existing?.updatedAt || existing?.createdAt || '');
-      const incomingUpdatedAt = String(item.updatedAt || item.createdAt || '');
-      if (!existing || incomingUpdatedAt > existingUpdatedAt) {
+      if (shouldReplaceSyncQueueItem(existing, item)) {
         merged.set(item.operationId, item);
       }
     }
@@ -425,9 +433,7 @@ export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
     const idx = current.findIndex((q) => q.operationId === item.operationId);
     if (idx >= 0) {
       const existing = current[idx];
-      const existingUpdatedAt = String(existing.updatedAt || existing.createdAt || '');
-      const incomingUpdatedAt = String(item.updatedAt || item.createdAt || '');
-      if (incomingUpdatedAt > existingUpdatedAt) {
+      if (shouldReplaceSyncQueueItem(existing, item)) {
         current[idx] = item;
       }
     } else {

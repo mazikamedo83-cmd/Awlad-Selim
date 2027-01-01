@@ -606,6 +606,7 @@ async function runSuiteA_JsonLedgerHttp() {
     });
 
     await test('12. Concurrency safety: 10 simultaneous customer orders create 10 distinct sequential orders', async () => {
+      const baselineOrderCount = (await req(baseUrl, 'GET', '/api/orders', { token: tokenCustA })).json.orders.length;
       const promises = Array.from({ length: 10 }, (_, idx) =>
         req(baseUrl, 'POST', '/api/orders', {
           token: tokenCustA,
@@ -623,7 +624,7 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(numbers.size, 10, 'All 10 concurrent orders must have unique sequential request numbers!');
 
       const allCustAOrders = (await req(baseUrl, 'GET', '/api/orders', { token: tokenCustA })).json.orders;
-      assert.equal(allCustAOrders.length, 12); // 1 initial + 1 rejected + 10 concurrent
+      assert.equal(allCustAOrders.length, baselineOrderCount + 10, 'Concurrent order creation must add exactly 10 records without assuming unrelated earlier fixture count');
     });
 
     await test('13. Backup export & restore roundtrip works securely', async () => {
