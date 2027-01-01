@@ -154,6 +154,18 @@ function hasTreasuryAuthority(actor) {
   );
 }
 
+function assertReturnCashboxAvailable(cashbox) {
+  if (!cashbox) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+  const archived = Boolean(cashbox.is_archived ?? cashbox.isArchived);
+  const status = String(cashbox.status || 'active').toLowerCase();
+  const subtype = String(cashbox.subtype || '').toLowerCase();
+  const id = String(cashbox.id || '');
+  if (archived || status !== 'active' || subtype === 'in_transit' || id === 'cb-in-transit') {
+    throw new AppError(409, 'لا يمكن تنفيذ المرتجع على خزينة موقوفة أو مؤرشفة أو حساب تحويلات معلّق', 'CASHBOX_NOT_AVAILABLE');
+  }
+  return cashbox;
+}
+
 async function assertSalesPricingPermissionsPgTx(client, actor, saleChannel, totals) {
   if (!actor || actor.role === 'admin') return;
   const perms = actor.permissions || {};
@@ -6179,6 +6191,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
           if (!defCb) throw new AppError(400, 'لا توجد خزينة متاحة للتسوية النقدية', 'CASHBOX_REQUIRED');
           resolvedCbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
         }
+        assertReturnCashboxAvailable(resolvedCbRow);
         resolvedCashboxId = resolvedCbRow.id;
         if (isSalesReturn) {
           const currentCbBal = round2(Number(resolvedCbRow.current_balance || 0));
@@ -6575,6 +6588,7 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       if (!cb) {
         throw new AppError(reqCbId ? 404 : 400, reqCbId ? 'الخزينة المحددة غير موجودة' : 'لا توجد خزينة متاحة للتسوية النقدية', reqCbId ? 'CASHBOX_NOT_FOUND' : 'CASHBOX_REQUIRED');
       }
+      assertReturnCashboxAvailable(cb);
       if (isSalesReturn) {
         const currentCbBal = round2(Number(cb.currentBalance || 0));
         if (currentCbBal < grandTotal) {
@@ -7270,6 +7284,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
           if (!lockedCbRow) {
             throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
           }
+          assertReturnCashboxAvailable(lockedCbRow);
           cashboxId = lockedCbRow.id;
         }
 
@@ -8323,6 +8338,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
             if (!defCb) throw new AppError(404, 'لا توجد خزينة متاحة للتسوية النقدية', 'CASHBOX_NOT_FOUND');
             cbRow = (await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [defCb.id])).rows[0];
           }
+          assertReturnCashboxAvailable(cbRow);
           cashboxId = cbRow.id;
           const currentCbBal = round2(Number(cbRow.current_balance || 0));
           if (currentCbBal < grandTotal) {
@@ -8639,6 +8655,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
               (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
               db.cashboxes[0];
           if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+          assertReturnCashboxAvailable(cb);
           const currentCbBal = round2(Number(cb.currentBalance || 0));
           if (currentCbBal < grandTotal) {
             throw new AppError(
