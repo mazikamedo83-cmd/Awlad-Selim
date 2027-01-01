@@ -546,6 +546,7 @@ await test('Static contract checks: 10-column compact grid, unit-name search, im
   assert.ok(invoiceStoreSrc.includes("'INVALID_CART_OFFER_DISCOUNT'") && invoiceStoreSrc.includes("'INVALID_DISCOUNT_TOTAL'"), 'Invoice normalization must reject invalid invoice-level discounts');
   assert.ok(invoiceStoreSrc.includes("'DISCOUNT_EXCEEDS_SUBTOTAL'"), 'Invoice discounts must not exceed the invoice subtotal');
   assert.ok(invoiceStoreSrc.includes("'INVALID_TAX_TOTAL'") && invoiceStoreSrc.includes("'INVALID_APPLIED_ADVANCE'"), 'Invoice normalization must reject invalid tax and applied-advance amounts');
+  assert.ok(invoiceStoreSrc.includes("'INVALID_PAID_AMOUNT'"), 'Invoice normalization must reject invalid paid amounts');
   const syncSanitizerSrc = readSrc('server/utils/errors.js');
   assert.ok(syncSanitizerSrc.includes("key.toLowerCase() === 'items' ? Math.max(maxArray, 2000) : maxArray"), 'Sync sanitization must not truncate invoice item arrays at the generic 120-entry limit');
   assert.ok(invoiceStoreSrc.includes("productSnapshot: it.productSnapshot && typeof it.productSnapshot === 'object'"), 'Server total normalization must retain the originating immutable product snapshot');
