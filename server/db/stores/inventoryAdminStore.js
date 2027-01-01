@@ -4159,7 +4159,13 @@ export async function updateRepItemTransferStatus(requestId, { status, approvedI
 }
 
 export async function getMobileNotifications(authContext) {
-  const actor = authContext.user;
+  const actor = authContext?.user;
+  if (!actor) {
+    throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHENTICATED');
+  }
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   const settings = await getSystemSettingsSafe();
   const mobileConfig = settings.mobileConfig;
   const notifications = [];
