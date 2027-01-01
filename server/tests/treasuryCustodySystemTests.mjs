@@ -51,6 +51,8 @@ assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_REQUIRED'"), 'Cust
 assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_NOT_FOUND'"), 'Custody return must reject a missing destination cashbox');
 assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_NOT_AVAILABLE'"), 'Custody return must reject a suspended or archived destination cashbox');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_CASHBOX_NOT_AVAILABLE'"), 'Custody expense approval must reject a suspended or archived custody cashbox');
+assert.ok(treasuryStoreSource.includes("'بيانات الخزينة المستلمة غير مكتملة لتسوية العهدة'"), 'Custody settlement approval must reject return records without a destination cashbox');
+
 
 assert.ok(treasuryStoreSource.includes("duplicateEntry.entryType !== 'collection_in'"), 'Collection clientUuid replay must reject a UUID belonging to another custody operation');
 assert.ok(treasuryStoreSource.includes("String(duplicateEntry.relatedCustomerId || '') !== customerId"), 'Collection clientUuid replay must reject a different customer');
