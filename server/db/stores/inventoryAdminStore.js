@@ -10567,6 +10567,9 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
 }
 
 export async function getRepCustodyStatement(repIdParam, filters = {}, actor) {
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   const rep = await resolveTargetRepAndVan(repIdParam, actor);
   const boot = await getStaffBootstrapData(actor);
 
