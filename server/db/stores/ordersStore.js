@@ -1737,6 +1737,12 @@ export async function reviewCustomerOrder(orderId, { notes = '' } = {}, actor) {
       recordId: orderId,
     });
     if (order.customerId) {
+      const customerUserRes = await getPool()
+        .query('SELECT user_id FROM customers WHERE id = $1 LIMIT 1', [order.customerId])
+        .catch(() => null);
+      const resolvedCustomerUserId =
+        customerUserRes?.rows?.[0]?.user_id ||
+        (order.requesterType === 'customer' ? order.createdByUserId || order.userId : null);
       await emitCentralNotification({
         recipientRole: 'customer',
         recipientUserId: resolvedCustomerUserId || null,
