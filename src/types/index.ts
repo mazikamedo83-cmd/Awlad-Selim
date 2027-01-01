@@ -538,6 +538,15 @@ export interface InvoiceItem {
   groupName?: string;
   categoryId?: string;
   categoryName?: string;
+  /** Immutable product details captured when the invoice line is saved. */
+  productSnapshot?: {
+    brand?: string;
+    flavor?: string;
+    class1?: string;
+    class2?: string;
+    color?: string;
+    size?: string;
+  };
   unit: string;
   unitFactor: number;
   quantity: number;
