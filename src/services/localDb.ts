@@ -285,8 +285,8 @@ function legacyValuesEqual(left: unknown, right: unknown): boolean {
  * failure leaves the unverified source untouched so the operation can resume.
  */
 export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrowserMigrationResult> {
-  if (typeof window === 'undefined' || getNativePlatform() !== 'web') {
-    throw new Error('Legacy browser migration is only available in a browser runtime.');
+  if (typeof window === 'undefined') {
+    throw new Error('Legacy browser migration requires a browser storage runtime.');
   }
   const sqlite = getActiveSqliteDriver();
   if (!sqlite) throw new Error('Browser SQLite is unavailable; legacy data was not modified.');
@@ -406,7 +406,7 @@ export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrows
 let legacyBrowserMigrationPromise: Promise<void> | null = null;
 
 async function ensureLegacyBrowserMigration(): Promise<void> {
-  if (typeof window === 'undefined' || getNativePlatform() !== 'web') return;
+  if (typeof window === 'undefined') return;
   if (legacyBrowserMigrationPromise) return legacyBrowserMigrationPromise;
   legacyBrowserMigrationPromise = migrateLegacyBrowserStorageToSqlite().then((result) => {
     if (result.retainedMalformed.length) {
@@ -890,7 +890,7 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
     if (!res?.ok) throw new Error('Electron offline media read failed');
     return res.dataUrl || null;
   }
-  return idbGet<string>(STORE_MEDIA, mediaKey);
+  throw new Error('SQLite offline media storage is unavailable; legacy IndexedDB media was preserved and not used as a fallback.');
 }
 
 export async function listSendReceiveHistory(userId: string): Promise<SendReceiveHistoryEntry[]> {
