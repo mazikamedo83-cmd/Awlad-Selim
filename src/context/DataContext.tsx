@@ -5427,9 +5427,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const retryDispatchBatch = useCallback(
     async (batch: SyncDispatchBatch) => {
-      const ops = Array.isArray(batch.operationsSnapshot) && batch.operationsSnapshot.length > 0
-        ? batch.operationsSnapshot
-        : syncQueue.filter((q) => batch.operationIds.includes(q.operationId));
+      // The server snapshot contains accepted operations only. Failed operations
+      // are deliberately retained in the local queue and linked to the authoritative
+      // batch id; always source retries from that queue, never from the success snapshot.
+      const failedLocalOps = syncQueue.filter(
+        (q) => q.dispatchBatchId === batch.id && q.status === 'failed'
+      );
+      const ops = failedLocalOps.length > 0
+        ? failedLocalOps
+        : Array.isArray(batch.operationsSnapshot) && batch.operationsSnapshot.length > 0
+          ? batch.operationsSnapshot
+          : syncQueue.filter((q) => batch.operationIds.includes(q.operationId) && q.status === 'failed');
       return createAndSendDispatchBatch({
         selectedOperations: ops,
         recipientUserId: batch.recipientUserId,
