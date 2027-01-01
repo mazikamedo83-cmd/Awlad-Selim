@@ -789,7 +789,6 @@ export async function moveNeighborhoodBetweenRoutes(sourceRouteId, payload = {},
   const now = nowIso();
   const actorName = String(actor?.fullName || actor?.username || 'النظام');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const fromRoute = (await client.query(`SELECT * FROM sales_routes WHERE id = $1 FOR UPDATE`, [fromId])).rows[0];
       const toRoute = (await client.query(`SELECT * FROM sales_routes WHERE id = $1 FOR UPDATE`, [toId])).rows[0];
@@ -871,64 +870,6 @@ export async function moveNeighborhoodBetweenRoutes(sourceRouteId, payload = {},
         movedCustomersCount,
       };
     });
-  }
-
-  let out;
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const fromRoute = db.salesRoutes.find((r) => r && r.id === fromId);
-    const toRoute = db.salesRoutes.find((r) => r && r.id === toId);
-    if (!fromRoute) throw new AppError(404, 'خط السير المصدر غير موجود', 'ROUTE_NOT_FOUND');
-    if (!toRoute) throw new AppError(404, 'خط السير المستهدف غير موجود', 'TARGET_ROUTE_NOT_FOUND');
-    const bindingIdx = db.salesRouteNeighborhoods.findIndex((b) => b && b.routeId === fromId && b.neighborhoodId === neighborhoodId);
-    if (bindingIdx < 0) throw new AppError(404, 'الحي المحدد غير مرتبط بخط السير المصدر', 'NEIGHBORHOOD_BINDING_NOT_FOUND');
-    const binding = db.salesRouteNeighborhoods[bindingIdx];
-    if (toRoute.cityId && toRoute.cityId !== binding.cityId) {
-      throw new AppError(400, 'يجب أن يكون خط السير المستهدف ضمن نفس المدينة/المركز', 'CITY_MISMATCH');
-    }
-    db.salesRouteNeighborhoods.splice(bindingIdx, 1);
-    db.salesRouteNeighborhoods.push({
-      id: generateServerId('SRN'),
-      routeId: toId,
-      governorateId: binding.governorateId,
-      cityId: binding.cityId,
-      neighborhoodId: binding.neighborhoodId,
-      neighborhoodName: binding.neighborhoodName,
-      isActiveBinding: toRoute.status === 'active',
-      createdAt: now,
-    });
-    let movedCustomersCount = 0;
-    for (const c of db.customers || []) {
-      if (!c) continue;
-      if (
-        c.governorateId === binding.governorateId &&
-        c.cityId === binding.cityId &&
-        c.neighborhoodId === binding.neighborhoodId &&
-        (c.salesRouteId === fromId || !c.salesRouteId)
-      ) {
-        const oldR = c.salesRouteId;
-        c.salesRouteId = toRoute.status === 'active' ? toId : undefined;
-        c.routeAssignmentStatus = toRoute.status === 'active' ? 'auto_assigned' : 'unassigned';
-        if (toRoute.representativeId) c.assignedRepId = toRoute.representativeId;
-        c.updatedAt = now;
-        db.customerRouteHistory.push({
-          id: generateServerId('CRH'),
-          customerId: c.id,
-          fromRouteId: oldR || undefined,
-          fromRouteName: oldR ? fromRoute.name : '',
-          toRouteId: toRoute.status === 'active' ? toId : undefined,
-          toRouteName: toRoute.status === 'active' ? toRoute.name : '',
-          changedByUserId: actor?.id || undefined,
-          changedByName: actorName,
-          reason,
-          changedAt: now,
-        });
-        movedCustomersCount++;
-      }
-    }
-    out = { neighborhoodId, neighborhoodName: binding.neighborhoodName, fromRouteId: fromId, toRouteId: toId, movedCustomersCount };
-  });
-  return out;
 }
 
 /**
@@ -940,7 +881,6 @@ export async function deleteSalesRoute(routeId, actor = null) {
   if (!cleanId) throw new AppError(400, 'معرف خط السير غير صالح', 'INVALID_ROUTE_ID');
   const actorName = String(actor?.fullName || actor?.username || 'النظام');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const cur = (await client.query(`SELECT * FROM sales_routes WHERE id = $1 FOR UPDATE`, [cleanId])).rows[0];
       if (!cur) throw new AppError(404, 'خط السير غير موجود', 'ROUTE_NOT_FOUND');
@@ -969,36 +909,6 @@ export async function deleteSalesRoute(routeId, actor = null) {
       });
       return { deleted: true, id: cleanId, deletedId: cleanId };
     });
-  }
-
-  let deletedName = '';
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const idx = db.salesRoutes.findIndex((r) => r && r.id === cleanId);
-    if (idx < 0) throw new AppError(404, 'خط السير غير موجود', 'ROUTE_NOT_FOUND');
-    const cur = db.salesRoutes[idx];
-    const custCnt = (db.customers || []).filter((c) => c && (c.salesRouteId === cleanId || c.proposedRouteId === cleanId)).length;
-    const ordCnt = (db.customerOrders || []).filter((o) => o && o.salesRouteId === cleanId).length;
-    const invCnt = (db.invoices || []).filter((i) => i && i.salesRouteId === cleanId).length;
-    if (custCnt > 0 || ordCnt > 0 || invCnt > 0) {
-      throw new AppError(
-        409,
-        `لا يمكن حذف خط السير (${cur.name}) لأنه مرتبط ببيانات عملاء أو طلبات أو فواتير سابقة. يمكنك تعطيله بدلًا من الحذف.`,
-        'ROUTE_IN_USE'
-      );
-    }
-    deletedName = cur.name;
-    db.salesRouteNeighborhoods = db.salesRouteNeighborhoods.filter((b) => b && b.routeId !== cleanId);
-    db.salesRoutes.splice(idx, 1);
-  });
-  await recordAuditLog({
-    userId: actor?.id || null,
-    userName: actorName,
-    action: `حذف خط السير (${deletedName})`,
-    module: 'خطوط السير',
-    recordId: cleanId,
-  });
-  return { deleted: true, id: cleanId, deletedId: cleanId };
 }
 
 /**
@@ -1011,7 +921,6 @@ export async function rebindExistingCustomersByGeo(actor = null) {
   let updatedCount = 0;
   let skippedCount = 0;
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const custs = (
         await client.query(
@@ -1067,57 +976,6 @@ export async function rebindExistingCustomersByGeo(actor = null) {
       }
       return { updatedCount, reboundCount: updatedCount, skippedCount };
     });
-  }
-
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    for (const c of db.customers || []) {
-      if (!c || c.salesRouteId) continue;
-      const geo = await resolveGeoSelectionIds({
-        governorateId: c.governorateId,
-        governorate: c.governorate,
-        cityId: c.cityId,
-        city: c.city,
-        neighborhoodId: c.neighborhoodId,
-        neighborhood: c.neighborhoodName || c.area,
-      }, null, db);
-      if (!geo.neighborhoodId) {
-        skippedCount++;
-        continue;
-      }
-      const resolved = await resolveRouteByGeoIds({
-        governorateId: geo.governorateId,
-        cityId: geo.cityId,
-        neighborhoodId: geo.neighborhoodId,
-      }, null, db);
-      if (resolved.assigned && resolved.route) {
-        if (!c.governorateId) c.governorateId = geo.governorateId || undefined;
-        if (!c.cityId) c.cityId = geo.cityId || undefined;
-        if (!c.neighborhoodId) c.neighborhoodId = geo.neighborhoodId || undefined;
-        if (!c.neighborhoodName) c.neighborhoodName = geo.neighborhoodName || '';
-        c.salesRouteId = resolved.route.id;
-        c.routeAssignmentStatus = 'auto_assigned';
-        if (resolved.route.representativeId && !c.assignedRepId) c.assignedRepId = resolved.route.representativeId;
-        c.updatedAt = now;
-        db.customerRouteHistory.push({
-          id: generateServerId('CRH'),
-          customerId: c.id,
-          fromRouteId: undefined,
-          fromRouteName: '',
-          toRouteId: resolved.route.id,
-          toRouteName: resolved.route.name,
-          changedByUserId: actor?.id || undefined,
-          changedByName: actorName,
-          reason: 'تحديث ربط تلقائي للعملاء الحاليين حسب الموقع الجغرافي',
-          changedAt: now,
-        });
-        updatedCount++;
-      } else {
-        skippedCount++;
-      }
-    }
-  });
-  return { updatedCount, reboundCount: updatedCount, skippedCount };
 }
 
 export async function assignCustomerToRoute(customerId, routeId, actor = null, reason = '') {
@@ -1129,7 +987,6 @@ export async function assignCustomerToRoute(customerId, routeId, actor = null, r
   const histId = generateServerId('CRH');
   const cleanReason = String(reason || '').trim().slice(0, 500) || (cleanRouteId ? 'اعتماد/نقل العميل إلى خط السير' : 'إيقاف إسناد خط السير');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const custRes = await client.query(`SELECT * FROM customers WHERE id = $1 FOR UPDATE`, [cleanCustomerId]);
       const cust = custRes.rows[0];
@@ -1187,62 +1044,6 @@ export async function assignCustomerToRoute(customerId, routeId, actor = null, r
         changedAt: now,
       };
     });
-  }
-
-  let result = null;
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const cust = (db.customers || []).find((c) => c && c.id === cleanCustomerId);
-    if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-
-    const fromRouteId = cust.salesRouteId || null;
-    const fromRoute = fromRouteId ? db.salesRoutes.find((r) => r && r.id === fromRouteId) : null;
-    const toRoute = cleanRouteId ? db.salesRoutes.find((r) => r && r.id === cleanRouteId) : null;
-    if (cleanRouteId && !toRoute) throw new AppError(404, 'خط السير المحدد غير موجود', 'ROUTE_NOT_FOUND');
-
-    cust.salesRouteId = cleanRouteId || undefined;
-    cust.routeAssignmentStatus = cleanRouteId ? 'manual_assigned' : 'unassigned';
-    if (toRoute?.representativeId) {
-      cust.assignedRepId = toRoute.representativeId;
-    }
-    cust.updatedAt = now;
-
-    const histEntry = {
-      id: histId,
-      customerId: cleanCustomerId,
-      fromRouteId: fromRouteId || undefined,
-      fromRouteName: fromRoute?.name || '',
-      toRouteId: cleanRouteId || undefined,
-      toRouteName: toRoute?.name || '',
-      changedByUserId: actor?.id || undefined,
-      changedByName: actorName,
-      reason: cleanReason,
-      changedAt: now,
-    };
-    db.customerRouteHistory.push(histEntry);
-    result = {
-      customerId: cleanCustomerId,
-      salesRouteId: cleanRouteId || undefined,
-      salesRouteName: toRoute?.name || undefined,
-      historyId: histId,
-      changedAt: now,
-      fromRouteId: fromRouteId || undefined,
-      fromRouteName: fromRoute?.name || '',
-    };
-  });
-
-  await recordAuditLog({
-    userId: actor?.id || null,
-    userName: actorName,
-    action: `تغيير خط سير العميل (${cleanCustomerId}) إلى (${result.salesRouteName || 'بدون خط'})`,
-    module: 'خطوط السير',
-    recordId: cleanCustomerId,
-    oldValues: { salesRouteId: result.fromRouteId || null, salesRouteName: result.fromRouteName || '' },
-    newValues: { salesRouteId: result.salesRouteId || null, salesRouteName: result.salesRouteName || '' },
-    notes: cleanReason,
-  });
-
-  return result;
 }
 
 export async function listCustomerRouteHistory(customerId) {
