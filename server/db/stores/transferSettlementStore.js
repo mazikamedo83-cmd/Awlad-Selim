@@ -637,6 +637,7 @@ export function settleAttachedCashOnTransferReceiveJsonTx(db, transferReq, actor
  * (`sent` | `received` | `settled`) settlement batch.
  */
 export async function getPendingRepOperationsSummary({ representativeId, transferOrderId } = {}, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!canViewRepPendingOperations(actor)) {
     throw new AppError(403, 'ليس لديك صلاحية عرض ملخص عمليات المندوب', 'FORBIDDEN_REP_OPERATIONS_VIEW');
   }
@@ -1403,6 +1404,7 @@ export async function getPendingRepOperationsSummary({ representativeId, transfe
  * (`repCopyRetained = true`) until final admin receipt & settlement.
  */
 export async function sendAllPendingRepOperations(payload = {}, actor, idempotencyKey = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role !== 'representative' || !hasGranularPerm(actor, 'canSend')) {
     throw new AppError(403, 'إرسال العمليات المعلقة متاح للمندوب المخول فقط', 'FORBIDDEN_REP_OPERATIONS_SEND');
   }
@@ -1671,6 +1673,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
   }
 }
 export async function listRepSettlementBatches(filters = {}, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!canViewRepSettlementBatches(actor)) {
     throw new AppError(403, 'ليس لديك صلاحية عرض كشوف تسوية المناديب', 'FORBIDDEN_SETTLEMENT_VIEW');
   }
@@ -1712,6 +1715,7 @@ export async function listRepSettlementBatches(filters = {}, actor) {
 }
 
 export async function getRepSettlementBatchDetails(batchId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!canViewRepSettlementBatches(actor)) {
     throw new AppError(403, 'ليس لديك صلاحية عرض تفاصيل التسوية', 'FORBIDDEN_SETTLEMENT_VIEW');
   }
@@ -1744,6 +1748,7 @@ export async function getRepSettlementBatchDetails(batchId, actor) {
  * Marks a sent settlement batch as 'received' (under admin review) without double-posting stock or cash.
  */
 export async function markSettlementBatchReviewed(batchId, payload = {}, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!canAdminSettle(actor)) {
     throw new AppError(403, 'إجراء مراجعة كشف التسوية متاح للإدارة والمخولين فقط', 'FORBIDDEN_SETTLEMENT_REVIEW');
   }
@@ -1837,6 +1842,7 @@ export async function markSettlementBatchReviewed(batchId, payload = {}, actor) 
  * - Marks linked transfer order lifecycleStatus = 'settled' and releases repCopyRetained = false.
  */
 export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempotencyKey = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!canAdminSettle(actor)) {
     throw new AppError(403, 'إجراء «استلام وتسوية» متاح للإدارة والمخولين فقط', 'FORBIDDEN_SETTLEMENT_CONFIRM');
   }
@@ -2366,6 +2372,7 @@ export async function receiveAndSettleBatch(batchId, payload = {}, actor, idempo
  * Returns all 12 required columns + search/filter by rep, date range, and status/lifecycleStatus.
  */
 export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض تقرير أوامر التحويل', 'FORBIDDEN');
   }
