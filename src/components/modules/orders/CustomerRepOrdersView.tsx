@@ -559,11 +559,11 @@ export const CustomerRepOrdersView: React.FC = () => {
             sortValue: (o) => o.createdAt,
             exportValue: (o) => {
               const d = new Date(o.createdAt);
-              return Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d);
+              return Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar-EG' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d);
             },
             render: (ord) => {
               const d = new Date(ord.createdAt);
-              return <span className="font-mono tabular-nums">{Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d)}</span>;
+              return <span className="font-mono tabular-nums">{Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar-EG' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d)}</span>;
             },
           },
           {
