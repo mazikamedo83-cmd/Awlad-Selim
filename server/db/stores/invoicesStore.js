@@ -2613,6 +2613,7 @@ export async function createSalesQuote(payload, actor, idempotencyKey = '') {
   const endpoint = 'POST /api/invoices/quotes';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -4871,6 +4872,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
 
 export async function editInvoice(invoiceId, updates, actor) {
   let invType = null;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const res = await getPool().query(`SELECT type FROM invoices WHERE id = $1 LIMIT 1`, [invoiceId]);
     if (!res.rows[0]) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
@@ -5970,6 +5972,7 @@ export async function addInvoicePayment(invoiceId, paymentData, actor, idempoten
   }
   const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction((client) =>
       addInvoicePaymentPgTx(client, invoiceId, paymentData, actor, idempotencyKey)
@@ -6788,6 +6791,7 @@ export async function listPurchaseReturnRequests(actor = null) {
 
   const redactCashbox = !canViewCashboxBalances(actor);
   let list = [];
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     let reqRes;
@@ -6882,6 +6886,7 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
   const endpoint = 'POST /api/invoices/purchase-return-requests';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -7212,6 +7217,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
   const endpoint = `POST /api/invoices/purchase-return-requests/${requestId}/approve`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -7750,6 +7756,7 @@ export async function rejectPurchaseReturnRequest(requestId, payload = {}, actor
   }
   const now = nowIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const updated = (await isPgMode())
     ? await withTransaction(async (client) => {
         const reqRow = (await client.query(`SELECT * FROM purchase_return_requests WHERE id = $1 FOR UPDATE`, [requestId])).rows[0];
@@ -7817,6 +7824,7 @@ export async function listSalesReturnRequests(actor = null) {
   const redactCashbox = !canViewCashboxBalances(actor);
 
   let list = [];
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     let reqRes;
@@ -7907,6 +7915,7 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
   const endpoint = 'POST /api/invoices/sales-return-requests';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -8256,6 +8265,7 @@ export async function approveSalesReturnRequest(requestId, payload = {}, actor, 
   const endpoint = `POST /api/invoices/sales-return-requests/${requestId}/approve`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -8853,6 +8863,7 @@ export async function rejectSalesReturnRequest(requestId, payload = {}, actor) {
   }
   const now = nowIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const updated = (await isPgMode())
     ? await withTransaction(async (client) => {
         const reqRow = (await client.query(`SELECT * FROM sales_return_requests WHERE id = $1 FOR UPDATE`, [requestId])).rows[0];
@@ -9075,6 +9086,7 @@ export async function getLegacyOwnershipDiagnostics() {
   let returns = [];
   let transactions = [];
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     const [uRes, iRes, rRes, fRes] = await Promise.all([
