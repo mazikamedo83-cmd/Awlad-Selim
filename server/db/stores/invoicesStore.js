@@ -292,8 +292,18 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
     subtotal = round2(subtotal + qty * unitPrice);
     return {
       productId: it.productId,
+      productCode: it.productCode || '',
       productName: it.productName || '',
       barcode: it.barcode || '',
+      groupId: it.groupId || undefined,
+      groupName: it.groupName || '',
+      categoryId: it.categoryId || undefined,
+      categoryName: it.categoryName || '',
+      // Preserve invoice-time metadata through server-side total normalization.
+      // The catalog may change while an offline invoice is waiting to sync.
+      productSnapshot: it.productSnapshot && typeof it.productSnapshot === 'object' && !Array.isArray(it.productSnapshot)
+        ? { ...it.productSnapshot }
+        : undefined,
       unit: it.unit || 'قطعة',
       unitFactor,
       quantity: qty,
