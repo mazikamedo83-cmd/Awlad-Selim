@@ -5190,6 +5190,11 @@ export async function initializeSchema(customPool = null, options = {}) {
       }
     });
 
+    await runTrackedMigrationStep('09u_v44_invoice_item_product_snapshot', 'v44_invoice_item_product_snapshot', async () => {
+      // Additive-only migration: preserve all existing invoice lines and capture catalog details for new/edited lines.
+      await currentPool.query(`ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS product_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb`);
+    });
+
     // Reconcile critical additive columns on every startup as well as through
     // the migration ledger. A previously recorded migration must not mask a
     // partially restored/legacy schema that is missing these report columns.
@@ -5198,6 +5203,7 @@ export async function initializeSchema(customPool = null, options = {}) {
       `ALTER TABLE rep_custody_expenses ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
       `ALTER TABLE rep_custody_settlements ADD COLUMN IF NOT EXISTS custody_cashbox_id VARCHAR(64)`,
       `ALTER TABLE invoice_returns ADD COLUMN IF NOT EXISTS original_invoice_id VARCHAR(64)`,
+      `ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS product_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb`,
     ]) {
       try {
         await currentPool.query(ddl);
