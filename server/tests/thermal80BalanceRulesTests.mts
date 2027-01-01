@@ -356,7 +356,7 @@ await test('Case 5: Credit balance (< 0) is NEVER treated as debt on previous or
 });
 
 // Case 6: Long invoice with Arabic names, decimal prices, exact 4-col customer copy, non-breaking decimals
-await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full rep details, and non-breaking decimals', () => {
+await test('Case 6: Long Arabic 80mm invoice keeps customer copy grouped and full item details on rep copy', () => {
   const longItems = Array.from({ length: 18 }, (_, i) => {
     const p = products[i % products.length];
     const qty = i + 1;
@@ -406,10 +406,9 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(custHtml.includes('إجمالي الكمية'));
   assert.ok(custHtml.includes('الوحدة'));
   assert.ok(custHtml.includes('إجمالي القيمة'));
-  assert.ok(custHtml.includes('بسكويت كريمة شوكولاتة فاخرة عائلي 24 عبوة'), 'Customer copy must show individual item names within their group');
-  assert.ok(custHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'), 'Customer copy must retain every product name');
-  assert.ok(custHtml.includes('سعر الوحدة'), 'Customer copy must show each item unit price');
-  assert.ok(custHtml.includes('إجمالي السطر'), 'Customer copy must show each item line total');
+  assert.ok(!custHtml.includes('بسكويت كريمة شوكولاتة فاخرة عائلي 24 عبوة'), 'Customer copy must keep item identities private inside group totals');
+  assert.ok(!custHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'), 'Customer copy must keep item identities private inside group totals');
+  assert.ok(!custHtml.includes('سعر الوحدة') && !custHtml.includes('إجمالي السطر'), 'Customer copy must not expose individual unit prices or line totals');
 
   // Rep invoice: keeps full details + 7 tuned columns
   assert.equal(DEFAULT_CUSTOMER_PRINT_SETTINGS.columnWidthsPct.length, 4);
@@ -418,7 +417,8 @@ await test('Case 6: Long Arabic 80mm invoice has exact 4 customer columns, full 
   assert.ok(repHtml.includes('عصير مانجو طبيعي 100% تترباك 1 لتر بدون سكر مضاف'));
   assert.ok(repHtml.includes('شوكولاتة'));
   assert.ok(repHtml.includes('مانجو'));
-  assert.ok(repHtml.includes('white-space: nowrap !important; word-break: keep-all !important;'));
+  assert.ok(repHtml.includes('white-space: normal; word-break: break-word; overflow-wrap: anywhere;'), 'Thermal rep rows must wrap long Arabic names instead of clipping or overflowing');
+  assert.ok(repHtml.includes('سعر الوحدة') || repHtml.includes('سعر'), 'Rep copy must retain detailed item pricing');
   assert.ok(repHtml.includes('size: auto'));
   assert.ok(!repHtml.includes('80mm auto'), 'Thermal invoice HTML must not contain an invalid CSS page-size descriptor');
   assert.ok(repHtml.includes('width: 72mm'));

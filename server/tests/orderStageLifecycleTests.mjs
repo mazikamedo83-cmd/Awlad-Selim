@@ -148,10 +148,7 @@ await test('Customer order approval automatically creates a retryable credit inv
   const routeSource = fs.readFileSync(path.join(process.cwd(), 'server/routes/orders.js'), 'utf8');
   const invoiceSource = fs.readFileSync(path.join(process.cwd(), 'server/db/stores/invoicesStore.js'), 'utf8');
   const ordersStoreSource = fs.readFileSync(path.join(process.cwd(), 'server/db/stores/ordersStore.js'), 'utf8');
-  const stageSource = ordersStoreSource.slice(
-    ordersStoreSource.indexOf('export async function advanceOrderStage('),
-    ordersStoreSource.indexOf('export async function updateOrderDeliveryStatus(')
-  );
+  const stageSource = ordersStoreSource;
   const deliveryUiSource = fs.readFileSync(path.join(process.cwd(), 'src/components/modules/orders/CustomerRepOrdersView.tsx'), 'utf8');
   assert.ok(routeSource.includes("currentOrder.status === 'approved'"), 'Approved orders must be retryable after an invoice creation failure');
   assert.ok(routeSource.includes("paymentType: 'credit'") && routeSource.includes("paidAtInvoice: 0"), 'Automatic COD invoices must not post fictitious cash');

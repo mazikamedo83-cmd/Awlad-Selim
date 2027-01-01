@@ -408,7 +408,7 @@ async function runSuite(label, isPg) {
         body: { stage: 'collected', collectedAmount: 50, cashboxId: cbMainId, paymentMethod: 'cash' },
       });
       assert.equal(part.status, 200);
-      assert.equal(part.json.order.advancePaidAmount, 50);
+      assert.equal(part.json.order.collectedAmount, 50, 'Delivery collection on an already-created invoice must be reflected as invoice collection, not as a pre-invoice advance');
       assert.equal(part.json.order.remainingAmount, 150);
       assert.equal(part.json.order.paymentStatus, 'partial');
 

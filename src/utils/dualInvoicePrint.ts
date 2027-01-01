@@ -1997,9 +1997,8 @@ export function buildCustomerConsolidatedHtml(
           ? `${escapeHtml(row.displayUnit)}`
           : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
-      const itemDetailsHtml = (row.itemDetails || []).map((item) =>
-        `<div class="customer-item-detail"><strong>${escapeHtml(item.productName)}</strong> <span>${escapeHtml(formatTotalPiecesValue(item.quantity))} ${escapeHtml(item.unit)}</span><small style="display:block;font-size:8px;line-height:1.35;">${lang === 'en' ? 'Unit price' : 'سعر الوحدة'}: ${Number(item.unitPrice || 0).toFixed(2)} ${cur} · ${lang === 'en' ? 'Line total' : 'إجمالي السطر'}: ${Number(item.lineTotal || 0).toFixed(2)} ${cur}${Number(item.discount || 0) > 0 ? ` · ${lang === 'en' ? 'Discount' : 'خصم'}: ${Number(item.discount).toFixed(2)} ${cur}` : ''}</small></div>`
-      ).join('');
+      // Customer copy is intentionally group-only; the rep preparation copy carries item-level names and prices.
+      const itemDetailsHtml = '';
       const cells = [
         `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong>${itemDetailsHtml}</td>`,
         `<td class="num">${qtyCell}</td>`,
