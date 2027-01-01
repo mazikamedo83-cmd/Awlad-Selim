@@ -351,7 +351,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
                 {matched.isXpQ805k
-                  ? t('متصلة: XP-Q805K', 'Connected: XP-Q805K')
+                  ? t('متصلة: Xprinter 80 مم', 'Connected: Xprinter 80mm')
                   : `${t('متصلة:', 'Connected:')} ${matched.displayName}`}
               </span>
             </span>
@@ -360,7 +360,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>
                 {discovery?.canEnumerateHardware
-                  ? t('XP-Q805K غير متصلة حالياً', 'XP-Q805K not currently detected')
+                  ? t('طابعة Xprinter 80 مم غير متصلة حالياً', 'Xprinter 80mm printer not currently detected')
                   : t('الطباعة عبر نافذة المتصفح/النظام', 'Browser / OS Print Dialog')}
               </span>
             </span>
@@ -418,7 +418,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
                 : 'bg-white dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E]'
             }`}
           >
-            {t('حراري 80 مم (XP-Q805K — افتراضي)', 'Thermal 80mm (XP-Q805K — Default)')}
+            {t('حراري 80 مم (XP-Q808K — افتراضي)', 'Thermal 80mm (XP-Q808K — Default)')}
           </button>
           <button
             type="button"
@@ -597,7 +597,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
                     <Icon className={`w-3.5 h-3.5 shrink-0 ${p.isXpQ805k ? 'text-emerald-700' : 'text-slate-500'}`} />
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 dark:text-[#F3F7FC] truncate">
-                        {p.displayName} {p.isXpQ805k && <span className="text-emerald-700">(XP-Q805K)</span>}
+                        {p.displayName} {p.isXpQ805k && <span className="text-emerald-700">(Xprinter 80mm)</span>}
                       </div>
                       <div className="text-[10px] text-slate-500 truncate">
                         {lang === 'en' ? CONN_LABELS_EN[p.connectionType] : CONN_LABELS_AR[p.connectionType]}
