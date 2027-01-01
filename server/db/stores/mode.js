@@ -999,6 +999,7 @@ export function mapPgInvoiceRow(r, items = [], payments = []) {
       groupName: it.group_name || '',
       categoryId: it.category_id || undefined,
       categoryName: it.category_name || '',
+      productSnapshot: it.product_snapshot && typeof it.product_snapshot === 'object' ? it.product_snapshot : {},
       unit: it.unit,
       unitFactor: Number(it.unit_factor || 1),
       quantity: Number(it.quantity || 0),
