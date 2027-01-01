@@ -21,10 +21,15 @@ class BrowserSqliteWorkerClient implements SqliteDriverAdapter {
       if (message.ok) pending.resolve(message.result);
       else pending.reject(new Error(message.error || 'Browser SQLite worker request failed'));
     });
-    this.worker.addEventListener('error', (event) => {
-      const error = new Error(event.message || 'Browser SQLite worker crashed');
+    const rejectAll = (error: Error) => {
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
+    };
+    this.worker.addEventListener('error', (event) => {
+      rejectAll(new Error(event.message || 'Browser SQLite worker crashed'));
+    });
+    this.worker.addEventListener('messageerror', () => {
+      rejectAll(new Error('Browser SQLite worker returned a message that could not be deserialized.'));
     });
     this.ready = this.request('__init').then(() => undefined);
   }
@@ -34,7 +39,12 @@ class BrowserSqliteWorkerClient implements SqliteDriverAdapter {
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, method, args });
+      try {
+        this.worker.postMessage({ id, method, args });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
