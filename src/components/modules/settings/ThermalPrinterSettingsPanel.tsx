@@ -117,14 +117,14 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
   const validateAndBuild = useCallback(
     (nums: ThermalDraftStrings, meta: typeof draftMeta): { parsed: ThermalPrinterSettings | null; errs: Record<string, string> } => {
       const errs: Record<string, string> = {};
-      const paperW = parseNumberStrict(nums.paperWidthMm);
+      const paperW = defaultPrintMode === 'thermal58' ? 58 : defaultPrintMode === 'a4' ? 210 : 80;
       if (paperW === null || paperW < 20 || paperW > 420) {
         errs.paperWidthMm = t(
           'أدخل عرض ورق اسمي صحيح بين 20 و 420 مم.',
           'Enter a valid nominal paper width between 20 and 420 mm.'
         );
       }
-      const printW = parseNumberStrict(nums.printableWidthMm);
+      const printW = defaultPrintMode === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : defaultPrintMode === 'a4' ? 190 : XPRINTER_PRINT_WIDTH_MM_80;
       if (printW === null || printW < 20) {
         errs.printableWidthMm = t(
           'عرض الطباعة الفعلي يجب أن يكون 20 مم على الأقل.',
@@ -134,13 +134,6 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
         errs.printableWidthMm = t(
           `عرض الطباعة الفعلي (${printW} مم) لا يمكن أن يتجاوز عرض الورق الاسمي (${paperW} مم).`,
           `Printable width (${printW} mm) cannot exceed nominal paper width (${paperW} mm).`
-        );
-      }
-      const fontPct = parseNumberStrict(nums.fontScalePct);
-      if (fontPct === null || fontPct < 60 || fontPct > 200) {
-        errs.fontScalePct = t(
-          'نسبة تكبير الخط يجب أن تكون بين 60% و 200%.',
-          'Font scale must be between 60% and 200%.'
         );
       }
       const copies = parseNumberStrict(nums.copies);
@@ -167,7 +160,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
         defaultPrinterName: meta.defaultPrinterName,
         paperWidthMm: Math.round(paperW! * 10) / 10,
         printableWidthMm: Math.round(printW! * 10) / 10,
-        fontScale: Math.round((fontPct! / 100) * 100) / 100,
+        fontScale: 1,
         density: meta.density,
         copies: copies!,
         autoCut: meta.autoCut,
@@ -180,7 +173,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
       };
       return { parsed, errs: {} };
     },
-    [t, value.updatedAt, value.useArabicRasterForEscPos, value.dpi]
+    [t, value.updatedAt, value.useArabicRasterForEscPos, value.dpi, defaultPrintMode]
   );
 
   // Sync from external value ONLY when explicitly reset OR when user is not editing dirty draft
@@ -475,64 +468,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
           </select>
         </div>
 
-        {/* Nominal Paper Width */}
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 dark:text-[#CBD9EE] mb-0.5">
-            {t('عرض الورق الاسمي (مم):', 'Nominal Paper Width (mm):')}
-          </label>
-          <input
-            type="text"
-            inputMode="decimal"
-            dir="ltr"
-            data-testid="thermal-paper-width-input"
-            value={draftNums.paperWidthMm}
-            onChange={(e) => emitChange({ ...draftNums, paperWidthMm: e.target.value }, draftMeta)}
-            className={`w-full h-8 border bg-white dark:bg-[#081326] rounded-md px-2 font-mono ${
-              errors.paperWidthMm ? 'border-rose-500 ring-1 ring-rose-300' : 'border-slate-300 dark:border-[#2A436E]'
-            }`}
-          />
-          {errors.paperWidthMm && <p className="text-[10px] font-bold text-rose-600 mt-0.5">{errors.paperWidthMm}</p>}
-        </div>
-
-        {/* Actual Printable Width */}
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 dark:text-[#CBD9EE] mb-0.5">
-            {t('عرض الطباعة الفعلي (مم):', 'Actual Printable Width (mm):')}
-          </label>
-          <input
-            type="text"
-            inputMode="decimal"
-            dir="ltr"
-            data-testid="thermal-printable-width-input"
-            value={draftNums.printableWidthMm}
-            onChange={(e) => emitChange({ ...draftNums, printableWidthMm: e.target.value }, draftMeta)}
-            className={`w-full h-8 border bg-white dark:bg-[#081326] rounded-md px-2 font-mono ${
-              errors.printableWidthMm ? 'border-rose-500 ring-1 ring-rose-300' : 'border-slate-300 dark:border-[#2A436E]'
-            }`}
-          />
-          {errors.printableWidthMm && (
-            <p className="text-[10px] font-bold text-rose-600 mt-0.5">{errors.printableWidthMm}</p>
-          )}
-        </div>
-
-        {/* Font Scale (%) */}
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 dark:text-[#CBD9EE] mb-0.5">
-            {t('نسبة تكبير الخط (%):', 'Font Scale (%):')}
-          </label>
-          <input
-            type="text"
-            inputMode="decimal"
-            dir="ltr"
-            data-testid="thermal-font-scale-input"
-            value={draftNums.fontScalePct}
-            onChange={(e) => emitChange({ ...draftNums, fontScalePct: e.target.value }, draftMeta)}
-            className={`w-full h-8 border bg-white dark:bg-[#081326] rounded-md px-2 font-mono ${
-              errors.fontScalePct ? 'border-rose-500 ring-1 ring-rose-300' : 'border-slate-300 dark:border-[#2A436E]'
-            }`}
-          />
-          {errors.fontScalePct && <p className="text-[10px] font-bold text-rose-600 mt-0.5">{errors.fontScalePct}</p>}
-        </div>
+        {/* Paper geometry and invoice font are controlled only by the WYSIWYG invoice designer. */}
 
         {/* Print Density */}
         <div>
