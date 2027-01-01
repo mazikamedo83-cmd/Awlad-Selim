@@ -26,7 +26,6 @@ import { resolveActiveStorefrontPromo } from './storefrontStore.js';
 import { getPublicStorefrontRankingsSnapshot } from './storeAnalyticsStore.js';
 import {
   resolveEffectiveMinOrderPgTx,
-  resolveEffectiveMinOrderJsonTx,
   evaluateMinOrderCheck,
 } from './minOrderStore.js';
 
@@ -3961,9 +3960,7 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
   let minOrderCheck = null;
   if (targetCustomerId || isCustomer) {
     try {
-      const minInfo = (await isPgMode())
-        ? await resolveEffectiveMinOrderPgTx(getPool(), targetCustomerId, { lock: false })
-        : resolveEffectiveMinOrderJsonTx(await readJsonDatabase(), targetCustomerId);
+      const minInfo = await resolveEffectiveMinOrderPgTx(getPool(), targetCustomerId, { lock: false });
       minOrderCheck = evaluateMinOrderCheck(evalResult.grandTotal, minInfo);
     } catch {
       minOrderCheck = null;
