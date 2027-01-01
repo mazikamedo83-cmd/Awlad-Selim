@@ -45,11 +45,31 @@ async function initialize(): Promise<void> {
   let signalLockAcquired!: () => void;
   const lockReady = new Promise<void>((resolve) => { releaseLock = resolve; });
   const lockAcquired = new Promise<void>((resolve) => { signalLockAcquired = resolve; });
-  lockHold = navigator.locks.request('tejarty-web-sqlite-opfs-owner-v1', { mode: 'exclusive' }, async () => {
-    signalLockAcquired();
-    await lockReady;
+  // Do not leave a second tab waiting forever: the SAH Pool VFS is a
+  // single-owner resource, so fail closed when another tab owns the lock.
+  lockHold = navigator.locks.request(
+    'tejarty-web-sqlite-opfs-owner-v1',
+    { mode: 'exclusive', ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new Error('Browser SQLite is already open in another tab. Close the other tab and retry.');
+      signalLockAcquired();
+      await lockReady;
+    },
+  );
+  // Attach a rejection handler immediately so lock acquisition failures do
+  // not become unhandled while initialize() awaits the acquisition signal.
+  void lockHold.catch((error) => {
+    postMessage({
+      type: 'lock-error',
+      error: error instanceof Error ? error.message : String(error),
+    });
   });
-  await lockAcquired;
+  await Promise.race([
+    lockAcquired,
+    lockHold.then(() => {
+      throw new Error('Browser SQLite ownership lock was released unexpectedly.');
+    }),
+  ]);
 
   const sqlite3 = await sqlite3InitModule();
   pool = await sqlite3.installOpfsSAHPoolVfs({ preserveOnInitFailure: true });
@@ -130,6 +150,3 @@ self.addEventListener('message', async (event: MessageEvent<RequestMessage>) => 
   }
 });
 
-self.addEventListener('close', () => {
-  try { db?.close(); } catch { /* ignore shutdown errors */ }
-});
