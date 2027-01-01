@@ -1117,9 +1117,8 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
   // Accounting, customer balances, cashbox balances, custody, and stock were already
   // committed idempotently when the operations were accepted by the server!
   return withDispatchKeyLock([`batch:${batchId}`], async () => {
-    let result;
-    if (await isPgMode()) {
-      result = await withTransaction(async (client) => {
+    await isPgMode();
+    const result = await withTransaction(async (client) => {
         const selRes = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 FOR UPDATE`, [batchId]);
         const lockedBatch = selRes.rows[0] ? mapPgBatchRow(selRes.rows[0], actor) : null;
         if (!lockedBatch) {
@@ -1167,31 +1166,6 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
           batch: refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : lockedBatch,
         };
       });
-    } else {
-      result = await withJsonTransaction((db) => {
-        const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
-        if (!target) {
-          throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
-        }
-        if (!canUserConfirmDispatchBatch(target, actor)) {
-          throw new AppError(403, 'ليس لديك صلاحية تأكيد استلام هذه الدفعة', 'FORBIDDEN_DISPATCH_CONFIRM');
-        }
-        if (target.receiptStatus === 'تم الاستلام') {
-          return { deduplicated: true, batch: sanitizeJsonBatchForViewer(target, actor) };
-        }
-        target.receiptStatus = 'تم الاستلام';
-        target.receivedByUserId = actor.id;
-        target.receivedByName = actor.fullName || actor.username;
-        target.receivedAt = now;
-        if (receivedDeviceId) target.receivedDeviceId = receivedDeviceId;
-        if (discrepancyDetails) target.discrepancyDetails = discrepancyDetails;
-        if (receiptNotes) target.receiptNotes = receiptNotes;
-        target.errorMessage = '';
-        target.rejectionReason = '';
-        target.updatedAt = now;
-        return { deduplicated: false, batch: sanitizeJsonBatchForViewer(target, actor) };
-      });
-    }
 
     if (result.deduplicated) {
       return result;
@@ -1223,9 +1197,8 @@ export async function failDispatchBatchReceipt(batchId, body, actorOrAuth) {
   const now = nowIso();
 
   return withDispatchKeyLock([`batch:${batchId}`], async () => {
-    let updatedBatch;
-    if (await isPgMode()) {
-      updatedBatch = await withTransaction(async (client) => {
+    await isPgMode();
+    const updatedBatch = await withTransaction(async (client) => {
         const selRes = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 FOR UPDATE`, [batchId]);
         const lockedBatch = selRes.rows[0] ? mapPgBatchRow(selRes.rows[0], actor) : null;
         if (!lockedBatch) {
@@ -1253,26 +1226,6 @@ export async function failDispatchBatchReceipt(batchId, body, actorOrAuth) {
         const refreshed = await client.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`, [batchId]);
         return refreshed.rows[0] ? mapPgBatchRow(refreshed.rows[0], actor) : lockedBatch;
       });
-  } else {
-    updatedBatch = await withJsonTransaction((db) => {
-      const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
-      if (!target) {
-        throw new AppError(404, 'دفعة الإرسال غير موجودة', 'DISPATCH_BATCH_NOT_FOUND');
-      }
-      if (!canUserConfirmDispatchBatch(target, actor)) {
-        throw new AppError(403, 'ليس لديك صلاحية تحديث حالة هذه الدفعة', 'FORBIDDEN_DISPATCH_FAIL');
-      }
-      if (target.receiptStatus === 'تم الاستلام') {
-        throw new AppError(409, 'تم تأكيد استلام الدفعة بالفعل ولا يمكن تحويلها إلى تعذر الاستلام', 'ALREADY_CONFIRMED');
-      }
-      target.receiptStatus = 'تعذر الاستلام';
-      target.errorMessage = reason;
-      target.rejectionReason = reason;
-      if (receivedDeviceId) target.receivedDeviceId = receivedDeviceId;
-      target.updatedAt = now;
-      return sanitizeJsonBatchForViewer(target, actor);
-    });
-  }
 
   await recordAuditLog({
     userId: actor.id,
