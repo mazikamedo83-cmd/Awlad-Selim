@@ -2404,6 +2404,9 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
 }
 
 export async function getComprehensiveReport(filters = {}, actor) {
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   const reportType = REPORT_TYPES_LIST.some((t) => t.key === filters.reportType)
     ? String(filters.reportType)
     : 'all';
@@ -4699,6 +4702,9 @@ function buildProductsPnlAnalysis(data, filterOpts = {}) {
 }
 
 export async function getSourceDocumentForReport(docType, docId, actor) {
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   const isRep = actor?.role === 'representative';
   const data = await loadFullReportDataset(actor, { includeAuditLogs: true });
   const { resolveBranchName, resolveCashboxName } = buildBranchResolvers(data);
