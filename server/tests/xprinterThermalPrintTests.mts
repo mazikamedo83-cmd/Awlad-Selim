@@ -100,7 +100,6 @@ console.log('=== Xprinter XP-Q808K / XP-Q805K Thermal Printing Verification Suit
 await test('1. Single-item sales invoice on XP-Q808K 80mm / 72mm (576 dots @ 203 DPI)', () => {
   assert.equal(XPRINTER_TARGET_MODEL, 'Xprinter XP-Q808K');
   assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72, 'XP-Q808K print head is 72mm, not 74mm');
-  assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72);
   assert.equal(XPRINTER_PRINT_WIDTH_MM_58, 48);
   assert.equal(XPRINTER_DPI, 203);
   assert.equal(XPRINTER_DOTS_80, 576);
