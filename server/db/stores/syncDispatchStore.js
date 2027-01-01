@@ -815,11 +815,9 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     }
   }
 
-  if (succeededOps.length === 0) {
-    const firstErr = opResults.find((r) => r.error)?.error || 'تعذر تسجيل أي عملية من الدفعة المحددة على السيرفر';
-    throw new AppError(400, firstErr, 'DISPATCH_BATCH_ALL_FAILED', { opResults });
-  }
-
+  // Persist an authoritative batch even when no operation succeeded. This keeps
+  // per-operation failed/needs_review outcomes available to the receiver and client;
+  // throwing here discarded the structured outcomes and made unknown operations look retryable.
   let salesCount = 0;
   let purchasesCount = 0;
   let returnsCount = 0;
