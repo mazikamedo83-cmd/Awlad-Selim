@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import type { Customer, Representative, User } from '../types';
 import { getKV, removeKV, setKV } from './localDb';
+import { getOfflineServerIdentity } from './api';
 import { tr } from '../i18n/translator';
 
 const CRED_NAMESPACE = 'offline_auth_creds';
@@ -34,9 +35,7 @@ export function normalizeServerOrigin(rawUrl: string): string {
   const clean = String(rawUrl || '').trim().replace(/\/+$/, '');
   if (!clean) {
     try {
-      const offlineIdentity = typeof localStorage !== 'undefined'
-        ? String(localStorage.getItem('awlad_selim_offline_server_identity') || '').trim()
-        : '';
+      const offlineIdentity = getOfflineServerIdentity();
       if (offlineIdentity) {
         const parsedIdentity = new URL(offlineIdentity);
         if (parsedIdentity.protocol === 'https:' && !parsedIdentity.username && !parsedIdentity.password) {
