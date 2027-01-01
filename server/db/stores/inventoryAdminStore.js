@@ -9697,7 +9697,8 @@ if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات ا
 // ==============================================================================
 
 
-  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');export async function exportFullBackup(actor) {
+export async function exportFullBackup(actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     const full = await getStaffBootstrapData(actor);
