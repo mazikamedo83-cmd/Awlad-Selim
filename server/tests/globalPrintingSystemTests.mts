@@ -531,6 +531,15 @@ test('all print roles inherit one shared page-fit layout while keeping role-spec
 });
 
 // 6. A4 mode uses @page margins once and sets body padding: 0 in @media print
+test('All operational record tables use a readable 16px default across desktop and mobile', () => {
+  const tableSrc = fs.readFileSync(path.join(ROOT, 'src/components/common/UnifiedDataTable.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'src/styles/design-system.css'), 'utf8');
+  const reportsSrc = fs.readFileSync(path.join(ROOT, 'src/components/modules/reports/ReportsView.tsx'), 'utf8');
+  assert.ok(tableSrc.includes('cellFontSize = 16'), 'Unified record tables must default to 16px');
+  assert.ok(cssSrc.includes('font-size: 16px;'), 'Legacy record tables must also use 16px');
+  assert.ok(reportsSrc.includes("['--awlad-table-font-size' as any]: '16px'"), 'Reports ledger must use the same 16px readable font');
+});
+
 test('PDF and dual invoice content always wraps to paper width instead of clipping long text', () => {
   const pdfSrc = fs.readFileSync(path.join(ROOT, 'src/components/common/PdfExporter.ts'), 'utf8');
   const dualSrc = fs.readFileSync(path.join(ROOT, 'src/utils/dualInvoicePrint.ts'), 'utf8');
