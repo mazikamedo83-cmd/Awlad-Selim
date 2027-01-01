@@ -538,6 +538,10 @@ async function runSuiteForEngine(label) {
 await test('Static contract checks: 10-column compact grid, unit-name search, image fallback & inline QuickAdd modal', async () => {
   const readSrc = (rel) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
+  const invoiceStoreSrc = readSrc('server/db/stores/invoicesStore.js');
+  assert.ok(invoiceStoreSrc.includes('const suppliedSnapshot = it.productSnapshot'), 'Server must preserve the originating immutable product snapshot when receiving offline invoices');
+  assert.ok(invoiceStoreSrc.includes('JSON.stringify(it.productSnapshot)'), 'PostgreSQL invoice_items.product_snapshot must persist the originating invoice-line snapshot, not current catalog metadata');
+
   const gridSrc = readSrc('src/components/common/EditableItemGrid.tsx');
   for (const header of [
     'صورة الصنف',
