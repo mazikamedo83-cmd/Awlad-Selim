@@ -1396,6 +1396,7 @@ export async function transferStock({ productId, fromWarehouseId, toWarehouseId,
   const endpoint = 'POST /api/inventory/transfer';
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       if (scopedIdem) {
@@ -1554,6 +1555,7 @@ export async function adjustStock({ productId, warehouseId, newQuantity, reason 
   const now = nowIso();
   const dateStr = todayIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const adjTransitionPg = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
@@ -1645,6 +1647,7 @@ export async function recordDamagedStock({ productId, warehouseId, quantity, rea
   const now = nowIso();
   const dateStr = todayIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
@@ -1754,6 +1757,7 @@ export async function createRepTransfer(payload, actor, idempotencyKey = '') {
     note: String(payload?.notes || ''),
   };
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const created = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -2018,6 +2022,7 @@ export async function confirmRepTransfer(transferId, { note = '' } = {}, actor, 
   const now = nowIso();
   const dateStr = todayIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -2279,6 +2284,7 @@ export async function rejectRepTransfer(transferId, { reason = '' } = {}, actor,
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
   const now = nowIso();
   const cleanReason = String(reason || 'مرفوض').trim();
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -3362,6 +3368,7 @@ export async function createRepItemTransfer(payload, actor, idempotencyKey = '')
 
   const isAutoDisp = (transferMode === 'custody_dispatch' || transferMode === 'rep_to_rep') && payload.autoDispatch === true;
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const cleanInvoiceId = payload.invoiceId ? String(payload.invoiceId).trim().slice(0, 64) : '';
     const cleanInvoiceNumber = payload.invoiceNumber ? String(payload.invoiceNumber).trim().slice(0, 64) : '';
@@ -4107,6 +4114,7 @@ export async function updateRepItemTransferStatus(requestId, { status, approvedI
   const now = nowIso();
   const dateStr = todayIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction((client) =>
       applyRepItemTransferStatusPgTx(
@@ -9777,6 +9785,7 @@ export async function recordRepCustodyDelivery(payload, actor, idempotencyKey = 
   const endpoint = 'POST /api/inventory/rep-custody/deliver';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -10078,6 +10087,7 @@ export async function recordRepCustodyReturn(payload, actor, idempotencyKey = ''
   const endpoint = 'POST /api/inventory/rep-custody/return';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -10367,6 +10377,7 @@ export async function recordRepCustodyAdjustment(payload, actor, idempotencyKey 
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey || payload.idempotencyKey);
 
   let out;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     out = await withTransaction(async (client) => {
       if (scopedIdem) {
@@ -11722,6 +11733,7 @@ export async function createRepCustodyReturnRequest(payload, actor, idempotencyK
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey || payload.idempotencyKey);
 
   let out;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
@@ -11980,6 +11992,7 @@ export async function approveRepCustodyReturnRequest(requestId, payload = {}, ac
     inputItems.find((x) => x.productId === productId);
 
   let out;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     out = await withTransaction(async (client) => {
       if (scopedIdem) {
@@ -12412,6 +12425,7 @@ export async function rejectRepCustodyReturnRequest(requestId, payload = {}, act
   const actorName = safeActorName(actor);
 
   let request;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     request = await withTransaction(async (client) => {
       const rRes = await client.query('SELECT * FROM rep_custody_return_requests WHERE id = $1 FOR UPDATE', [requestId]);
