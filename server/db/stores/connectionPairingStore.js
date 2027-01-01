@@ -487,17 +487,10 @@ export async function getConnectionDiscoveryPayload(req = null) {
 }
 
 export async function listPairingTokens() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM pairing_tokens ORDER BY created_at DESC LIMIT 200');
-    return res.rows.map(mapPgPairingTokenRow);
-  }
-  const db = readJsonDatabase();
-  const list = Array.isArray(db.pairingTokens) ? db.pairingTokens : [];
-  return [...list]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 200)
-    .map(mapJsonPairingTokenRecord);
+  await ensureStrictPgReady();
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM pairing_tokens ORDER BY created_at DESC LIMIT 200');
+  return res.rows.map(mapPgPairingTokenRow);
 }
 
 export async function createPairingToken(input = {}, actor = null, req = null) {
@@ -784,73 +777,30 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
 }
 
 export async function revokePairingToken(tokenId, actor = null) {
+  await ensureStrictPgReady();
   const now = nowIso();
-  if (await isPgMode()) {
-    const res = await withTransaction(async (client) => {
-      const upd = await client.query(
-        'UPDATE pairing_tokens SET revoked_at = COALESCE(revoked_at, $1) WHERE id = $2 RETURNING *',
-        [now, tokenId]
-      );
-      if (!upd.rows[0]) {
-        throw new AppError(404, 'رابط الربط غير موجود', 'PAIRING_TOKEN_NOT_FOUND');
-      }
-      return mapPgPairingTokenRow(upd.rows[0]);
-    });
-    await recordAuditLog({
-      userId: actor?.id,
-      userName: actor?.fullName || 'النظام',
-      action: 'إلغاء رابط ربط جهاز',
-      module: 'إعدادات الاتصال والأجهزة',
-      recordId: tokenId,
-    });
-    return { ok: true, tokenRecord: res };
-  }
-
-  const tokenRecord = await withJsonTransaction((db) => {
-    const target = (db.pairingTokens || []).find((t) => t.id === tokenId);
-    if (!target) {
-      throw new AppError(404, 'رابط الربط غير موجود', 'PAIRING_TOKEN_NOT_FOUND');
-    }
-    target.revokedAt = target.revokedAt || now;
-    return mapJsonPairingTokenRecord(target);
+  const res = await withTransaction(async (client) => {
+    const upd = await client.query(
+      'UPDATE pairing_tokens SET revoked_at = COALESCE(revoked_at, $1) WHERE id = $2 RETURNING *',
+      [now, tokenId]
+    );
+    if (!upd.rows[0]) throw new AppError(404, 'رابط الربط غير موجود', 'PAIRING_TOKEN_NOT_FOUND');
+    return mapPgPairingTokenRow(upd.rows[0]);
   });
-  await recordAuditLog({
-    userId: actor?.id,
-    userName: actor?.fullName || 'النظام',
-    action: 'إلغاء رابط ربط جهاز',
-    module: 'إعدادات الاتصال والأجهزة',
-    recordId: tokenId,
-  });
-  return { ok: true, tokenRecord };
+  await recordAuditLog({userId: actor?.id,userName: actor?.fullName || 'النظام',action: 'إلغاء رابط ربط جهاز',module: 'إعدادات الاتصال والأجهزة',recordId: tokenId});
+  return { ok: true, tokenRecord: res };
 }
 
 export async function inspectPairingTokenPublic(rawToken) {
   await ensureStrictPgReady();
   const clean = String(rawToken || '').trim();
-  if (!clean) {
-    return { valid: false, status: 'invalid', tokenRecord: null };
-  }
+  if (!clean) return { valid: false, status: 'invalid', tokenRecord: null };
   const tokenHash = sha256Hex(clean);
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM pairing_tokens WHERE token_hash = $1 LIMIT 1', [tokenHash]);
-    if (!res.rows[0]) return { valid: false, status: 'invalid', tokenRecord: null };
-    const tokenRecord = mapPgPairingTokenRow(res.rows[0]);
-    return {
-      valid: tokenRecord.status === 'active',
-      status: tokenRecord.status,
-      tokenRecord,
-    };
-  }
-  const db = readJsonDatabase();
-  const found = (db.pairingTokens || []).find((t) => t.tokenHash === tokenHash);
-  if (!found) return { valid: false, status: 'invalid', tokenRecord: null };
-  const tokenRecord = mapJsonPairingTokenRecord(found);
-  return {
-    valid: tokenRecord.status === 'active',
-    status: tokenRecord.status,
-    tokenRecord,
-  };
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM pairing_tokens WHERE token_hash = $1 LIMIT 1', [tokenHash]);
+  if (!res.rows[0]) return { valid: false, status: 'invalid', tokenRecord: null };
+  const tokenRecord = mapPgPairingTokenRow(res.rows[0]);
+  return { valid: tokenRecord.status === 'active', status: tokenRecord.status, tokenRecord };
 }
 
 export async function claimPairingToken(input = {}, req = null) {
@@ -1212,19 +1162,10 @@ export async function claimPairingToken(input = {}, req = null) {
 }
 
 export async function listPairedDevices() {
-  let devices = [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM paired_devices ORDER BY last_seen_at DESC LIMIT 300');
-    devices = res.rows.map(mapPairedDeviceRecord);
-  } else {
-    const db = readJsonDatabase();
-    const raw = Array.isArray(db.pairedDevices) ? db.pairedDevices : [];
-    devices = [...raw]
-      .sort((a, b) => new Date(b.lastSeenAt || b.pairedAt).getTime() - new Date(a.lastSeenAt || a.pairedAt).getTime())
-      .map(mapPairedDeviceRecord);
-  }
-
+  await ensureStrictPgReady();
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM paired_devices ORDER BY last_seen_at DESC LIMIT 300');
+  const devices = res.rows.map(mapPairedDeviceRecord);
   const summary = {
     total: devices.length,
     active: devices.filter((d) => d.status === 'active').length,
@@ -1236,104 +1177,33 @@ export async function listPairedDevices() {
 }
 
 export async function approvePairedDevice(deviceId, actor = null) {
+  await ensureStrictPgReady();
   const now = nowIso();
-  if (await isPgMode()) {
-    const device = await withTransaction(async (client) => {
-      const upd = await client.query(
-        `UPDATE paired_devices SET status = 'active', revoked_at = NULL, last_seen_at = COALESCE(last_seen_at, $1)
-         WHERE device_id = $2 RETURNING *`,
-        [now, deviceId]
-      );
-      if (!upd.rows[0]) {
-        throw new AppError(404, 'الجهاز المطلوب اعتماده غير موجود', 'DEVICE_NOT_FOUND');
-      }
-      return mapPairedDeviceRecord(upd.rows[0]);
-    });
-    await recordAuditLog({
-      userId: actor?.id,
-      userName: actor?.fullName || 'النظام',
-      action: 'اعتماد جهاز مرتبط',
-      module: 'إعدادات الاتصال والأجهزة',
-      recordId: deviceId,
-    });
-    return device;
-  }
-
-  const device = await withJsonTransaction((db) => {
-    const dev = (db.pairedDevices || []).find((d) => d.deviceId === deviceId);
-    if (!dev) {
-      throw new AppError(404, 'الجهاز المطلوب اعتماده غير موجود', 'DEVICE_NOT_FOUND');
-    }
-    dev.status = 'active';
-    delete dev.revokedAt;
-    return mapPairedDeviceRecord(dev);
+  const device = await withTransaction(async (client) => {
+    const upd = await client.query(
+      `UPDATE paired_devices SET status = 'active', revoked_at = NULL, last_seen_at = COALESCE(last_seen_at, $1)
+       WHERE device_id = $2 RETURNING *`, [now, deviceId]
+    );
+    if (!upd.rows[0]) throw new AppError(404, 'الجهاز المطلوب اعتماده غير موجود', 'DEVICE_NOT_FOUND');
+    return mapPairedDeviceRecord(upd.rows[0]);
   });
-  await recordAuditLog({
-    userId: actor?.id,
-    userName: actor?.fullName || 'النظام',
-    action: 'اعتماد جهاز مرتبط',
-    module: 'إعدادات الاتصال والأجهزة',
-    recordId: deviceId,
-  });
+  await recordAuditLog({userId: actor?.id,userName: actor?.fullName || 'النظام',action: 'اعتماد جهاز مرتبط',module: 'إعدادات الاتصال والأجهزة',recordId: deviceId});
   return device;
 }
 
 export async function revokePairedDevice(deviceId, actor = null) {
+  await ensureStrictPgReady();
   const now = nowIso();
-  if (await isPgMode()) {
-    const device = await withTransaction(async (client) => {
-      const upd = await client.query(
-        `UPDATE paired_devices SET status = 'revoked', revoked_at = $1 WHERE device_id = $2 RETURNING *`,
-        [now, deviceId]
-      );
-      if (!upd.rows[0]) {
-        throw new AppError(404, 'الجهاز غير موجود في سجل الأجهزة', 'DEVICE_NOT_FOUND');
-      }
-      await client.query(
-        `UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, $1) WHERE device_id = $2`,
-        [now, deviceId]
-      );
-      return mapPairedDeviceRecord(upd.rows[0]);
-    });
-    disconnectRealtimeClients({ deviceId, reason: 'device_revoked' });
-    await recordAuditLog({
-      userId: actor?.id,
-      userName: actor?.fullName || 'النظام',
-      action: 'فصل وإلغاء ربط جهاز',
-      module: 'إعدادات الاتصال والأجهزة',
-      recordId: deviceId,
-    });
-    return device;
-  }
-
-  const device = await withJsonTransaction((db) => {
-    const dev = (db.pairedDevices || []).find((d) => d.deviceId === deviceId);
-    if (!dev) {
-      throw new AppError(404, 'الجهاز غير موجود في سجل الأجهزة', 'DEVICE_NOT_FOUND');
-    }
-    dev.status = 'revoked';
-    dev.revokedAt = now;
-    return mapPairedDeviceRecord(dev);
+  const device = await withTransaction(async (client) => {
+    const upd = await client.query(
+      `UPDATE paired_devices SET status = 'revoked', revoked_at = $1 WHERE device_id = $2 RETURNING *`, [now, deviceId]
+    );
+    if (!upd.rows[0]) throw new AppError(404, 'الجهاز غير موجود في سجل الأجهزة', 'DEVICE_NOT_FOUND');
+    await client.query('UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, $1) WHERE device_id = $2', [now, deviceId]);
+    return mapPairedDeviceRecord(upd.rows[0]);
   });
-
-  const sessions = readJsonSessions();
-  let changed = false;
-  for (const s of sessions) {
-    if (s.deviceId === deviceId && !s.revokedAt) {
-      s.revokedAt = now;
-      changed = true;
-    }
-  }
-  if (changed) writeJsonSessions(sessions);
   disconnectRealtimeClients({ deviceId, reason: 'device_revoked' });
-
-  await recordAuditLog({
-    userId: actor?.id,
-    userName: actor?.fullName || 'النظام',
-    action: 'فصل وإلغاء ربط جهاز',
-    module: 'إعدادات الاتصال والأجهزة',
-    recordId: deviceId,
-  });
+  await recordAuditLog({userId: actor?.id,userName: actor?.fullName || 'النظام',action: 'فصل وإلغاء ربط جهاز',module: 'إعدادات الاتصال والأجهزة',recordId: deviceId});
   return device;
 }
 
