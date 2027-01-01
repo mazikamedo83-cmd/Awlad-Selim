@@ -3973,6 +3973,7 @@ function parseOptionalStringField(rawValue, code, errorMessage, maxLength = 2000
 }
 
 async function notifyCustomerOrderDeliveryStage(order, stage) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!order?.customerId || !['out_for_delivery', 'delivered', 'delivery_failed'].includes(stage)) return;
 
   // Resolve the customer's own account, not the representative who may have created the order.
