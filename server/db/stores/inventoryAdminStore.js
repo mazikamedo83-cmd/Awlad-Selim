@@ -2401,19 +2401,17 @@ export function ensureRepVanWarehouseJsonTx(db, repName, actor, repId = null) {
 
 export async function ensureRepVanWarehouse(repName, actor, repId = null) {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const out = await withTransaction((client) => ensureRepVanWarehousePgTx(client, repName, actor, repId));
-    if (out.created && actor) {
-      await recordAuditLog({
-        userId: actor.id,
-        userName: actor.fullName,
-        action: `إضافة مستودع (${out.warehouse.name})`,
-        module: 'المخزون والمستودعات',
-        recordId: out.warehouse.id,
-      });
-    }
-    return out.warehouse;
+  const out = await withTransaction((client) => ensureRepVanWarehousePgTx(client, repName, actor, repId));
+  if (out.created && actor) {
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `إضافة مستودع (${out.warehouse.name})`,
+      module: 'المخزون والمستودعات',
+      recordId: out.warehouse.id,
+    });
   }
+  return out.warehouse;
 }
 
 async function applyRepItemTransferStatusPgTx(
