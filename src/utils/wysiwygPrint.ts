@@ -1267,12 +1267,17 @@ export async function dispatchStandaloneHtmlPrint(params: {
         // separately laid-out HTML/driver path: it can silently crop columns
         // or change wrapping compared with the preview. A rasterization error
         // stops the job before any bytes reach the printer.
+        // Match the raster width to the WYSIWYG printable width; never exceed the XP-Q805K head.
+        const effectivePrintableWidthMm = Math.min(72, Math.max(20, Number(params.printableWidthMm) || 72));
+        const effectiveWidthDots = Math.min(576, Math.max(8,
+          Math.round(((effectivePrintableWidthMm / 25.4) * 203) / 8) * 8
+        ));
         const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, {
-          printableWidthMm: 72,
+          printableWidthMm: effectivePrintableWidthMm,
           quality: 0.98,
         });
         const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
-          widthDots: 576,
+          widthDots: effectiveWidthDots,
           autoCut: params.autoCut !== false,
         });
         payload = bytesToBase64(rasterBytes);
@@ -1320,12 +1325,17 @@ export async function dispatchStandaloneHtmlPrint(params: {
             return { ok: false, confirmationLevel: 'failed', error: permission?.error || 'لم يتم منح إذن USB للطابعة.' };
           }
         }
+        // Match the raster width to the WYSIWYG printable width; never exceed the XP-Q805K head.
+        const effectivePrintableWidthMm = Math.min(72, Math.max(20, Number(params.printableWidthMm) || 72));
+        const effectiveWidthDots = Math.min(576, Math.max(8,
+          Math.round(((effectivePrintableWidthMm / 25.4) * 203) / 8) * 8
+        ));
         const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, {
-          printableWidthMm: 72,
+          printableWidthMm: effectivePrintableWidthMm,
           quality: 0.98,
         });
         const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
-          widthDots: 576,
+          widthDots: effectiveWidthDots,
           autoCut: params.autoCut !== false,
         });
         const payload = bytesToBase64(rasterBytes);
