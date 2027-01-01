@@ -3048,7 +3048,6 @@ export async function rejectCustodyExpense(expenseId, actor, reason = '') {
   }
   const cleanReason = cleanStr(reason || 'مرفوض', 500);
   const actorName = actor?.fullName || actor?.username || 'النظام';
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const eRes = await client.query(`SELECT * FROM rep_custody_expenses WHERE id = $1 FOR UPDATE`, [expenseId]);
       if (!eRes.rows[0]) throw new AppError(404, 'المصروف غير موجود', 'NOT_FOUND');
@@ -3060,24 +3059,7 @@ export async function rejectCustodyExpense(expenseId, actor, reason = '') {
       );
       return mapPgCustodyExpense(upd.rows[0]);
     });
-  }
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const exp = db.repCustodyExpenses.find((e) => e.id === expenseId);
-    if (!exp) throw new AppError(404, 'المصروف غير موجود', 'NOT_FOUND');
-    if (exp.status !== 'pending') throw new AppError(400, 'يمكن رفض المصروفات المعلقة فقط', 'INVALID_STATE');
-    exp.status = 'rejected';
-    exp.rejectionReason = cleanReason;
-    exp.reviewedByUserId = actor?.id || null;
-    exp.reviewedByName = actorName;
-    exp.reviewedAt = nowIso();
-    exp.updatedAt = nowIso();
-    return exp;
-  });
 }
-
-// ---------- Custody Settlements & Returns ----------
-
 export async function listCustodySettlements(actor, { representativeId, status } = {}) {
   assertCanViewRepCustodyRecords(actor);
   if (await isPgMode()) {
