@@ -938,7 +938,7 @@ async function insertPgSingleLedgerEntry(client, {
       related_doc_type, related_doc_id, related_doc_number, representative_id,
       is_reversal, description, created_by_user_id, created_by_name, entry_date
     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-    ON CONFLICT (source_key) DO NOTHING`,
+    ON CONFLICT (source_key) DO NOTHING RETURNING id`,
     [
       id, entryNo, journalGroupId, sourceKey, cashbox.id, cashbox.name,
       round2(debit), round2(credit), round2(cashbox.currentBalance), entryType, Boolean(affectsPnl),
@@ -946,7 +946,7 @@ async function insertPgSingleLedgerEntry(client, {
       Boolean(isReversal), description, actor?.id || null, actorName, entryDate,
     ]
   );
-  return id;
+  return res.rows[0]?.id || null;
 }
 
 function pushJsonSingleLedgerEntry(db, {
@@ -3456,13 +3456,14 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
         actor,
       });
+      if (!entry) throw new AppError(409, 'تعذر تسجيل قيد العهدة بسبب تعارض مفتاح الحركة', 'CUSTODY_LEDGER_CONFLICT');
       const resolvedSourceDocId = sourceDocId || entry.id;
       const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
       entry.relatedDocType = sourceDocType;
       entry.relatedDocId = resolvedSourceDocId;
       entry.relatedDocNumber = resolvedSourceDocNumber;
 
-      await insertPgSingleLedgerEntry(client, {
+      const journalEntryId = await insertPgSingleLedgerEntry(client, {
         journalGroupId: generateServerId('JGRP'),
         sourceKey: `${sourceKey}:jrn`,
         cashbox: lockedCb,
@@ -3478,6 +3479,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
         actor,
         entryDate,
       });
+      if (!journalEntryId) throw new AppError(409, 'قيد اليومية موجود مسبقاً دون اكتمال حركة التحصيل', 'CUSTODY_JOURNAL_CONFLICT');
 
       const ftxId = generateServerId('FTX');
       const ftxNo = entry.entryNumber;
