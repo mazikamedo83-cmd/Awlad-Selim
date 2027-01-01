@@ -6790,51 +6790,38 @@ export async function listPurchaseReturnRequests(actor = null) {
   const repActor = isRep ? await getRepresentativeByUserId(actor.id) : null;
 
   const redactCashbox = !canViewCashboxBalances(actor);
-  let list = [];
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const pool = getPool();
-    let reqRes;
-    if (isRep) {
-      const clauses = ['requested_by_user_id = $1'];
-      const params = [actor.id];
-      if (repActor?.id) {
-        params.push(repActor.id);
-        clauses.push(`representative_id = $${params.length}`);
-      }
-      reqRes = await pool.query(
-        `SELECT * FROM purchase_return_requests WHERE (${clauses.join(' OR ')}) ORDER BY created_at DESC`,
-        params
-      );
-    } else {
-      reqRes = await pool.query(`SELECT * FROM purchase_return_requests ORDER BY created_at DESC`);
+  const pool = getPool();
+  let reqRes;
+  if (isRep) {
+    const clauses = ['requested_by_user_id = $1'];
+    const params = [actor.id];
+    if (repActor?.id) {
+      params.push(repActor.id);
+      clauses.push(`representative_id = ${params.length}`);
     }
-    if (reqRes.rows.length === 0) return [];
-    const reqIds = reqRes.rows.map((r) => r.id);
-    const prrParams = [];
-    const prrPred = buildPgInPredicate('request_id', reqIds, prrParams);
-    const itemsRes = await pool.query(
-      `SELECT * FROM purchase_return_request_items WHERE ${prrPred}`,
-      prrParams
+    reqRes = await pool.query(
+      `SELECT * FROM purchase_return_requests WHERE (${clauses.join(' OR ')}) ORDER BY created_at DESC`,
+      params
     );
-    const itemsMap = new Map();
-    for (const it of itemsRes.rows) {
-      const listArr = itemsMap.get(it.request_id) || [];
-      listArr.push(it);
-      itemsMap.set(it.request_id, listArr);
-    }
-    list = reqRes.rows.map((r) => mapPgPurchaseReturnRequestRow(r, itemsMap.get(r.id) || []));
   } else {
-    const db = readJsonDatabase();
-    const all = Array.isArray(db.purchaseReturnRequests) ? db.purchaseReturnRequests : [];
-    list = isRep
-      ? all.filter(
-          (r) =>
-            r.requestedByUserId === actor.id ||
-            (repActor?.id && r.representativeId === repActor.id)
-        )
-      : all;
+    reqRes = await pool.query(`SELECT * FROM purchase_return_requests ORDER BY created_at DESC`);
   }
+  if (reqRes.rows.length === 0) return [];
+  const reqIds = reqRes.rows.map((r) => r.id);
+  const prrParams = [];
+  const prrPred = buildPgInPredicate('request_id', reqIds, prrParams);
+  const itemsRes = await pool.query(
+    `SELECT * FROM purchase_return_request_items WHERE ${prrPred}`,
+    prrParams
+  );
+  const itemsMap = new Map();
+  for (const it of itemsRes.rows) {
+    const listArr = itemsMap.get(it.request_id) || [];
+    listArr.push(it);
+    itemsMap.set(it.request_id, listArr);
+  }
+  const list = reqRes.rows.map((r) => mapPgPurchaseReturnRequestRow(r, itemsMap.get(r.id) || []));
 
   if (redactCashbox) {
     return list.map((r) => {
@@ -7823,47 +7810,38 @@ export async function listSalesReturnRequests(actor = null) {
   const repActor = isRep ? await getRepresentativeByUserId(actor.id) : null;
   const redactCashbox = !canViewCashboxBalances(actor);
 
-  let list = [];
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const pool = getPool();
-    let reqRes;
-    if (isRep) {
-      const clauses = ['requested_by_user_id = $1'];
-      const params = [actor.id];
-      if (repActor?.id) {
-        params.push(repActor.id);
-        clauses.push(`representative_id = $${params.length}`);
-      }
-      reqRes = await pool.query(
-        `SELECT * FROM sales_return_requests WHERE (${clauses.join(' OR ')}) ORDER BY created_at DESC`,
-        params
-      );
-    } else {
-      reqRes = await pool.query(`SELECT * FROM sales_return_requests ORDER BY created_at DESC`);
+  const pool = getPool();
+  let reqRes;
+  if (isRep) {
+    const clauses = ['requested_by_user_id = $1'];
+    const params = [actor.id];
+    if (repActor?.id) {
+      params.push(repActor.id);
+      clauses.push(`representative_id = ${params.length}`);
     }
-    if (reqRes.rows.length === 0) return [];
-    const reqIds = reqRes.rows.map((r) => r.id);
-    const srrParams = [];
-    const srrPred = buildPgInPredicate('request_id', reqIds, srrParams);
-    const itemsRes = await pool.query(
-      `SELECT * FROM sales_return_request_items WHERE ${srrPred}`,
-      srrParams
+    reqRes = await pool.query(
+      `SELECT * FROM sales_return_requests WHERE (${clauses.join(' OR ')}) ORDER BY created_at DESC`,
+      params
     );
-    const itemsMap = new Map();
-    for (const it of itemsRes.rows) {
-      const arr = itemsMap.get(it.request_id) || [];
-      arr.push(it);
-      itemsMap.set(it.request_id, arr);
-    }
-    list = reqRes.rows.map((r) => mapPgSalesReturnRequestRow(r, itemsMap.get(r.id) || []));
   } else {
-    const db = readJsonDatabase();
-    const all = Array.isArray(db.salesReturnRequests) ? db.salesReturnRequests : [];
-    list = isRep
-      ? all.filter((r) => r.requestedByUserId === actor.id || (repActor?.id && r.representativeId === repActor.id))
-      : all;
+    reqRes = await pool.query(`SELECT * FROM sales_return_requests ORDER BY created_at DESC`);
   }
+  if (reqRes.rows.length === 0) return [];
+  const reqIds = reqRes.rows.map((r) => r.id);
+  const srrParams = [];
+  const srrPred = buildPgInPredicate('request_id', reqIds, srrParams);
+  const itemsRes = await pool.query(
+    `SELECT * FROM sales_return_request_items WHERE ${srrPred}`,
+    srrParams
+  );
+  const itemsMap = new Map();
+  for (const it of itemsRes.rows) {
+    const arr = itemsMap.get(it.request_id) || [];
+    arr.push(it);
+    itemsMap.set(it.request_id, arr);
+  }
+  const list = reqRes.rows.map((r) => mapPgSalesReturnRequestRow(r, itemsMap.get(r.id) || []));
 
   if (redactCashbox) {
     return list.map((r) => {
@@ -9124,56 +9102,6 @@ export async function getLegacyOwnershipDiagnostics() {
       createdBy: t.created_by || '',
       amount: Number(t.amount || 0),
     }));
-  } else {
-    const db = readJsonDatabase();
-    users = (db.users || []).map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      username: u.username,
-      role: u.role,
-      isActive: u.isActive !== false,
-    }));
-    invoices = (db.invoices || [])
-      .filter((i) => !i.createdByUserId && !i.representativeId && !i.sentByUserId)
-      .slice(0, 200)
-      .map((i) => ({
-        id: i.id,
-        invoiceNumber: i.invoiceNumber,
-        type: i.type,
-        date: i.date,
-        status: i.status,
-        customerId: i.customerId || undefined,
-        supplierId: i.supplierId || undefined,
-        createdBy: i.createdBy || '',
-        grandTotal: Number(i.grandTotal || 0),
-      }));
-    returns = (db.invoiceReturns || [])
-      .filter((r) => !r.createdByUserId)
-      .slice(0, 200)
-      .map((r) => ({
-        id: r.id,
-        returnNumber: r.returnNumber,
-        type: r.type,
-        date: r.date,
-        originalInvoiceId: r.originalInvoiceId || undefined,
-        relatedDocType: r.relatedDocType || undefined,
-        relatedDocId: r.relatedDocId || undefined,
-        relatedDocNumber: r.relatedDocNumber || undefined,
-        createdBy: r.createdBy || '',
-        grandTotal: Number(r.grandTotal || 0),
-      }));
-    transactions = (db.financialTransactions || [])
-      .filter((t) => !t.createdByUserId)
-      .slice(0, 200)
-      .map((t) => ({
-        id: t.id,
-        transactionNumber: t.transactionNumber,
-        type: t.type,
-        date: t.date,
-        relatedDocId: t.relatedDocId || undefined,
-        createdBy: t.createdBy || '',
-        amount: Number(t.amount || 0),
-      }));
   }
 
   const usersByFullName = new Map();
