@@ -169,7 +169,7 @@ async function runTests() {
         assert.ok(fs.existsSync(nshPath), 'build/installer.nsh must exist');
         const nsh = fs.readFileSync(nshPath, 'utf8');
         assert.ok(nsh.includes('central DockHosting API'));
-        assert.ok(nsh.includes('Do not launch --smart-setup'));
+        assert.ok(nsh.includes('do not invoke any local database or backend setup wizard'));
         assert.equal(nsh.includes('--smart-setup --installer'), false, 'Cloud client installer must not launch local Smart Setup');
         assert.ok(nsh.includes('TEJARTY_STORE_Central_Server'));
         assert.ok(nsh.includes('AWLAD_SELIM_Central_Server'));
