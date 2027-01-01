@@ -129,7 +129,6 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       ? XPRINTER_PRINT_WIDTH_MM_80
       : 190;
   const bottomFeedMm = Math.max(0, thermalCfg.bottomFeedMm ?? 8);
-  const fontScale = thermalCfg.fontScale || 1;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -257,7 +256,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       fontScale: 1,
       printSettings: repPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, repPrintSettings]);
+  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, repPrintSettings]);
 
   const customerHtml = useMemo(() => {
     if (!bundle) return '';
@@ -267,10 +266,10 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
-      fontScale: isThermal ? fontScale : undefined,
+      fontScale: 1,
       printSettings: customerPrintSettings,
     });
-  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, customerPrintSettings]);
+  }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, customerPrintSettings]);
 
   const activeHtml = activeTab === 'rep' ? repHtml : customerHtml;
 
