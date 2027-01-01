@@ -168,6 +168,7 @@ async function nextPgSeq(client, seqName) {
 }
 
 export async function allocateUniquePgAccountCode(client, prefix) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const seq = await nextPgSeq(client, 'seq_treasury_account_code');
     const candidate = `${prefix}-${String(seq).padStart(4, '0')}`;
@@ -560,6 +561,7 @@ async function resolveRepProfilePg(client, actor) {
 
 
 export async function ensureRepCustodyCashboxPg(client, repId, repNameFallback = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const repRes = await client.query(`SELECT id, name, user_id, status FROM representatives WHERE id = $1 LIMIT 1`, [repId]);
   const rep = repRes.rows[0];
   if (!rep) {
@@ -674,6 +676,7 @@ export function ensureRepCustodyCashboxJson(db, repId) {
 }
 
 export async function ensureEmployeeCashboxPg(client, employeeId, employeeNameFallback = '', linkedUserIdFallback = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const empRes = await client.query(`SELECT id, full_name, user_id, status FROM employees WHERE id = $1 LIMIT 1`, [employeeId]);
   const emp = empRes.rows[0];
   if (!emp) {
@@ -794,6 +797,7 @@ export async function insertPgLedgerPair(client, {
   entryDate,
   sourceKeyBase,
 }) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const amt = round2(amount);
   const entryNoD = formatYearDocNo('JRN', await nextPgSeq(client, 'seq_custody_entry_no'));
   const entryNoC = formatYearDocNo('JRN', await nextPgSeq(client, 'seq_custody_entry_no'));
@@ -1138,6 +1142,7 @@ export async function listTreasuryAccounts(
   actor,
   { includeSystem = false, includeSuspended = true, includeArchived = true, includeLegacyInTransit = false, subtype = '' } = {}
 ) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const showRetiredInTransit = Boolean(includeLegacyInTransit);
     const pool = getPool();
     const repRes = actor?.id
@@ -1167,6 +1172,7 @@ export async function listTreasuryAccounts(
     return all.filter((acc) => canActorSeeAccount(acc, actor, repProfileId));
 }
 export async function createTreasuryAccount(input, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بإنشاء خزينة أو حساب بنكي جديد', 'FORBIDDEN');
   }
@@ -1253,6 +1259,7 @@ export async function createTreasuryAccount(input, actor) {
 
 }
 export async function updateTreasuryAccount(accountId, input, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بتعديل الخزينة أو الحساب البنكي', 'FORBIDDEN');
   }
@@ -1349,12 +1356,14 @@ export async function updateTreasuryAccount(accountId, input, actor) {
 
 }
 export async function setTreasuryAccountStatus(accountId, status, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const cleanStatus = status === 'suspended' ? 'suspended' : status === 'active' ? 'active' : null;
   if (!cleanStatus) throw new AppError(400, 'حالة الحساب غير صالحة', 'INVALID_STATUS');
   return updateTreasuryAccount(accountId, { status: cleanStatus }, actor);
 }
 
 export async function setPrimaryTreasuryAccount(accountId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
     throw new AppError(403, 'تعيين الخزنة الرئيسية مخصص لمدير النظام فقط', 'FORBIDDEN');
   }
@@ -1435,6 +1444,7 @@ function countJsonCashboxReferences(db, cashboxId) {
 }
 
 export async function archiveTreasuryAccount(accountId, actor, reason = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
     throw new AppError(403, 'أرشفة الخزينة مخصصة لمدير النظام فقط', 'FORBIDDEN');
   }
@@ -1478,6 +1488,7 @@ export async function archiveTreasuryAccount(accountId, actor, reason = '') {
 
 }
 export async function deleteTreasuryAccount(accountId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canCreateCashbox'))) {
     throw new AppError(403, 'حذف الخزينة مخصص لمدير النظام فقط', 'FORBIDDEN');
   }
@@ -1602,6 +1613,7 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
 }
 
 export async function listTreasuryTransfers(actor, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   assertCanViewTreasuryTransfers(actor);
   const { status, transferType, dateFrom, dateTo, cashboxId, representativeId, search } = filters;
     const pool = getPool();
@@ -1663,6 +1675,7 @@ export async function listTreasuryTransfers(actor, filters = {}) {
 
 }
 export async function createTreasuryTransfer(input, actor, { idempotencyKey = null } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const transferType = cleanStr(input.transferType || 'cashbox_to_cashbox', 32);
   if (!TRANSFER_TYPES.includes(transferType)) {
     throw new AppError(400, 'نوع التحويل المالي غير صالح', 'INVALID_TRANSFER_TYPE');
@@ -2219,6 +2232,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
 }
 
 export async function sendTreasuryTransfer(transferId, actor, note = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canCreateTreasuryTransfer') && !hasGranularPermission(actor, 'canDeliverCustody')) {
     throw new AppError(403, 'غير مصرح لك بإرسال التحويل المالي', 'FORBIDDEN');
   }
@@ -2248,6 +2262,7 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
 
 }
 export async function approveTreasuryTransfer(transferId, actor, note = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveTreasuryTransfer')) {
     throw new AppError(403, 'غير مصرح لك باعتماد التحويل المالي', 'FORBIDDEN');
   }
@@ -2268,6 +2283,7 @@ export async function approveTreasuryTransfer(transferId, actor, note = '') {
     });
 }
 export async function confirmTreasuryTransferReceipt(transferId, actor, note = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const canConfirm =
     hasGranularPermission(actor, 'canConfirmTreasuryReceipt') ||
     hasGranularPermission(actor, 'canReceiveCustody');
@@ -2426,6 +2442,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
 
 }
 export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const canReject =
     hasGranularPermission(actor, 'canConfirmTreasuryReceipt') ||
     hasGranularPermission(actor, 'canApproveTreasuryTransfer');
@@ -2495,6 +2512,7 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
 
 }
 export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   // SPECIAL high-sensitivity permission: NO fallback! Admin or explicit true only.
   if (!hasGranularPermission(actor, 'canCancelFinancialTx')) {
     throw new AppError(403, 'إلغاء معاملة مالية مكتملة يتطلب صلاحية خاصة (canCancelFinancialTx)', 'FORBIDDEN');
@@ -2647,6 +2665,7 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
 
 }
 export async function recordCustodyHandover(input, actor, opts = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canDeliverCustody')) {
     throw new AppError(403, 'غير مصرح لك بتسليم عهدة مالية للمندوب', 'FORBIDDEN');
   }
@@ -2663,6 +2682,7 @@ export async function recordCustodyHandover(input, actor, opts = {}) {
 }
 
 export async function recordCustodyDeposit(input, actor, opts = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const canDeposit =
     hasGranularPermission(actor, 'canReceiveCustody') ||
     actor?.role === 'representative';
@@ -2682,6 +2702,7 @@ export async function recordCustodyDeposit(input, actor, opts = {}) {
 }
 
 export async function recordCustodyCustomerCollection(input, actor, { idempotencyKey = null } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const allowed =
     hasGranularPermission(actor, 'canRecordCustomerCollection') ||
     hasGranularPermission(actor, 'canRecordRepCollection') ||
@@ -2859,6 +2880,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
 
 }
 export async function listCustodyExpenses(actor, { representativeId, status } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   assertCanViewRepCustodyRecords(actor);
     const pool = getPool();
     const repRes = actor?.id
@@ -2884,6 +2906,7 @@ export async function listCustodyExpenses(actor, { representativeId, status } = 
     return res.rows.map(mapPgCustodyExpense);
 }
 export async function createCustodyExpense(input, actor, { idempotencyKey = null } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const allowed =
     actor?.role === 'representative' ||
     hasGranularPermission(actor, 'canAddExpense') ||
@@ -2938,6 +2961,7 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
 
 }
 export async function approveCustodyExpense(expenseId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveCustodyExpense')) {
     throw new AppError(403, 'غير مصرح لك باعتماد مصروفات العهدة', 'FORBIDDEN');
   }
@@ -3043,6 +3067,7 @@ export async function approveCustodyExpense(expenseId, actor) {
 
 }
 export async function rejectCustodyExpense(expenseId, actor, reason = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveCustodyExpense')) {
     throw new AppError(403, 'غير مصرح لك برفض مصروفات العهدة', 'FORBIDDEN');
   }
@@ -3061,6 +3086,7 @@ export async function rejectCustodyExpense(expenseId, actor, reason = '') {
     });
 }
 export async function listCustodySettlements(actor, { representativeId, status } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   assertCanViewRepCustodyRecords(actor);
     const pool = getPool();
     const repRes = actor?.id
@@ -3086,6 +3112,7 @@ export async function listCustodySettlements(actor, { representativeId, status }
     return res.rows.map(mapPgCustodySettlement);
 }
 export async function createCustodySettlement(input, actor, { idempotencyKey = null } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const allowed =
     actor?.role === 'representative' ||
     hasGranularPermission(actor, 'canDeliverCustody') ||
@@ -3158,6 +3185,7 @@ export async function createCustodySettlement(input, actor, { idempotencyKey = n
 
 }
 export async function approveCustodySettlement(settlementId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveCustodySettlement')) {
     throw new AppError(403, 'غير مصرح لك باعتماد تسويات أو مرتجعات العهدة', 'FORBIDDEN');
   }
@@ -3273,6 +3301,7 @@ export async function approveCustodySettlement(settlementId, actor) {
 
 }
 export async function rejectCustodySettlement(settlementId, actor, reason = '') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveCustodySettlement')) {
     throw new AppError(403, 'غير مصرح لك برفض تسويات العهدة', 'FORBIDDEN');
   }
@@ -3291,6 +3320,7 @@ export async function rejectCustodySettlement(settlementId, actor, reason = '') 
     });
 }
 export async function getRepFinancialCustodyStatement(actor, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   assertCanViewRepCustodyRecords(actor);
   const { dateFrom, dateTo, entryType, status, invoiceNumber, transferNumber } = filters;
 
@@ -3359,6 +3389,7 @@ export async function getRepFinancialCustodyStatement(actor, filters = {}) {
 
 }
 export async function listMoneyMovements(actor, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const { dateFrom, dateTo, cashboxId, representativeId, entryType, search } = filters;
   const visibleAccounts = await listTreasuryAccounts(actor, { includeSystem: true, includeSuspended: true });
   const visibleIds = new Set(visibleAccounts.map((a) => a.id));
@@ -3400,6 +3431,7 @@ export async function listMoneyMovements(actor, filters = {}) {
 
 }
 export async function listReconciliations(actor, { cashboxId } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && !hasGranularPermission(actor, 'canViewCashboxes')) {
     throw new AppError(403, 'غير مصرح لك بعرض تقارير المطابقة', 'FORBIDDEN');
   }
@@ -3410,6 +3442,7 @@ export async function listReconciliations(actor, { cashboxId } = {}) {
     return res.rows.map(mapPgReconciliation);
 }
 export async function createReconciliation(input, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && !hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بتسجيل جرد ومطابقة للخزينة', 'FORBIDDEN');
   }
@@ -3453,6 +3486,7 @@ export async function createReconciliation(input, actor) {
 
 }
 export async function reviewReconciliation(reconciliationId, actor, status = 'reviewed') {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canApproveTreasuryTransfer') && !hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بمراجعة المطابقة', 'FORBIDDEN');
   }
@@ -3468,6 +3502,7 @@ export async function reviewReconciliation(reconciliationId, actor, status = 're
     });
 }
 export async function getLegacyInTransitReview(actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canViewTreasuryReports'))) {
     throw new AppError(403, 'غير مصرح لك بمراجعة السجل التاريخي لحساب أموال بالطريق', 'FORBIDDEN');
   }
@@ -3502,6 +3537,7 @@ export async function getLegacyInTransitReview(actor) {
     };
 }
 export async function settleLegacyInTransitBalance(input = {}, actor, { idempotencyKey = null } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role !== 'admin') {
     throw new AppError(403, 'تسوية الرصيد التاريخي لحساب أموال بالطريق مخصصة لمدير النظام فقط', 'FORBIDDEN');
   }
@@ -3578,6 +3614,7 @@ export async function settleLegacyInTransitBalance(input = {}, actor, { idempote
 
 }
 export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && actor?.role !== 'admin') {
     throw new AppError(403, 'غير مصرح لك بمشاهدة تقارير الخزائن والعهد', 'FORBIDDEN');
   }
@@ -3689,6 +3726,7 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
 }
 
 export async function syncTreasuryBatchOperations(operations = [], actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!Array.isArray(operations)) {
     throw new AppError(400, 'قائمة عمليات المزامنة غير صالحة', 'VALIDATION_ERROR');
   }
