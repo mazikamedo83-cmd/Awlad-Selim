@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApiApp, initializeServerRuntime } from './app.js';
-import { flushJsonWrites, getDataPaths, refreshDataPathsFromEnv } from './db/jsonLedger.js';
+import { getDataPaths, refreshDataPathsFromEnv } from './db/jsonLedger.js';
 import { closePostgresPool } from './db/postgres.js';
 import { getAuthStatus } from './db/stores/authStore.js';
 import { getSystemSettingsSafe } from './db/stores/catalogStore.js';
@@ -240,7 +240,6 @@ export async function startStandaloneServer(options = {}) {
       await lanDiscovery.close().catch(() => {});
       lanDiscovery = null;
     }
-    await flushJsonWrites();
     await new Promise((resolve) => {
       const timeout = setTimeout(() => {
         for (const socket of activeSockets) {
@@ -260,7 +259,6 @@ export async function startStandaloneServer(options = {}) {
         httpServer.closeIdleConnections();
       }
     });
-    await flushJsonWrites();
     await closePostgresPool();
   };
 
