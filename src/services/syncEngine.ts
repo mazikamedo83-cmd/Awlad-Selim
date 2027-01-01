@@ -1687,10 +1687,33 @@ async function sendDispatchBatchToServerUnlocked(params: {
       ? crypto.randomUUID().slice(0, 8).toUpperCase()
       : Math.random().toString(36).slice(2, 10).toUpperCase();
 
-  const clientBatchUuid = existingDraftBatch?.clientBatchUuid || `CBU-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
-  const idempotencyKey = existingDraftBatch?.idempotencyKey || clientBatchUuid;
-  const draftId = existingDraftBatch?.id || `LOC-DSP-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
-  const orderedOps = [...selectedOperations].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
+  // A local-only draft may reuse its keys after a transport/server failure because
+  // no authoritative dispatch batch was persisted. Once the server has created a
+  // batch, retry only its failed operations under a NEW batch identity. Reusing the
+  // old key would return the old batch's operation list and could strand failures.
+  const retryingPersistedBatch = Boolean(existingDraftBatch && !existingDraftBatch.isLocalOnly);
+  const retryOperations = retryingPersistedBatch
+    ? selectedOperations.filter((op) => op.status === 'failed')
+    : selectedOperations;
+  if (retryingPersistedBatch && retryOperations.length === 0) {
+    throw new Error(tr(
+      'لا توجد عمليات فاشلة قابلة لإعادة الإرسال في الدفعة السابقة؛ العمليات التي تحتاج مراجعة يجب حسمها أولاً',
+      'The previous batch has no failed operations eligible for resend; operations requiring review must be resolved first'
+    ));
+  }
+  const clientBatchUuid =
+    !retryingPersistedBatch && existingDraftBatch?.clientBatchUuid
+      ? existingDraftBatch.clientBatchUuid
+      : `CBU-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
+  const idempotencyKey =
+    !retryingPersistedBatch && existingDraftBatch?.idempotencyKey
+      ? existingDraftBatch.idempotencyKey
+      : clientBatchUuid;
+  const draftId =
+    !retryingPersistedBatch && existingDraftBatch?.id
+      ? existingDraftBatch.id
+      : `LOC-DSP-${Date.now().toString(36).toUpperCase()}-${randSuffix}`;
+  const orderedOps = [...retryOperations].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.operationId).localeCompare(String(b.operationId)));
 
   let salesCount = 0;
   let purchasesCount = 0;
