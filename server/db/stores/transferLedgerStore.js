@@ -1,5 +1,4 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2, round3, canViewCashboxBalances } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
@@ -691,172 +690,8 @@ export async function getTransferOrderLedger(transferId, actor) {
           linkedRepTransferNumber: r.linked_rep_transfer_number || tnum,
           createdAt: isoTimestamp(r.created_at),
         }));
-  } else {
-    const db = readJsonDatabase();
-    const trRow = (db.repItemTransfers || []).find(
-      (r) => r.id === cleanId || r.requestNumber === cleanId
-    );
-    if (!trRow) {
-      throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
-    }
-    const rawStatus = String(trRow.status || 'pending');
-    const lifecycleStatus =
-      trRow.lifecycleStatus ||
-      (rawStatus === 'executed'
-        ? 'sent'
-        : rawStatus === 'received'
-        ? 'received'
-        : rawStatus === 'rejected'
-        ? 'rejected'
-        : rawStatus === 'cancelled'
-        ? 'cancelled'
-        : 'draft');
-    transfer = {
-      ...trRow,
-      lifecycleStatus,
-      goodsTotalValue: round2(Number(trRow.goodsTotalValue || 0)),
-      attachedCashAmount: round2(Number(trRow.attachedCashAmount || 0)),
-    };
-    assertRepOwnership(transfer);
-
-    const tid = transfer.id;
-    const tnum = transfer.requestNumber;
-
-    customerOrder = (db.customerItemOrders || []).find(
-      (o) => o.linkedRepTransferId === tid || (transfer.linkedCustomerOrderId && o.id === transfer.linkedCustomerOrderId)
-    ) || null;
-    if (customerOrder) {
-      customerOrder = {
-        id: customerOrder.id,
-        requestNumber: customerOrder.requestNumber,
-        customerId: customerOrder.customerId,
-        customerName: customerOrder.customerName,
-        deliveryRepId: customerOrder.deliveryRepId,
-        deliveryRepName: customerOrder.deliveryRepName,
-        status: customerOrder.status,
-        totalAmount: round2(Number(customerOrder.totalAmount || 0)),
-        advancePaidAmount: round2(Number(customerOrder.advancePaidAmount || 0)),
-        remainingAmount: round2(Number(customerOrder.remainingAmount || 0)),
-        invoiceId: customerOrder.invoiceId,
-        invoiceNumber: customerOrder.invoiceNumber,
-        linkedRepTransferId: customerOrder.linkedRepTransferId || tid,
-        linkedRepTransferNumber: customerOrder.linkedRepTransferNumber || tnum,
-        createdAt: customerOrder.createdAt,
-      };
-    }
-
-    const matchedInvoices = (db.invoices || []).filter(
-      (i) => i.linkedRepTransferId === tid || (transfer.invoiceId && i.id === transfer.invoiceId)
-    );
-    invoices = matchedInvoices
-      .filter((r) => !(hideCosts && r.type === 'purchase'))
-      .map((r) => ({
-        id: r.id,
-        invoiceNumber: r.invoiceNumber,
-        type: r.type,
-        date: r.date,
-        partyName: r.type === 'purchase' ? r.supplierName || '' : r.customerName || '',
-        representativeId: r.representativeId,
-        representativeName: r.representativeName || '',
-        warehouseName: r.warehouseName || '',
-        grandTotal: round2(Number(r.grandTotal || 0)),
-        paidAmount: round2(Number(r.paidAmount || 0)),
-        remainingAmount: round2(Number(r.remainingAmount || 0)),
-        status: r.status,
-        linkedRepTransferId: r.linkedRepTransferId || tid,
-        linkedRepTransferNumber: r.linkedRepTransferNumber || tnum,
-        linkedCustomerOrderId: r.linkedCustomerOrderId,
-        createdAt: r.createdAt,
-      }));
-
-    for (const inv of db.invoices || []) {
-      for (const p of inv.payments || []) {
-        if (p.linkedRepTransferId === tid) {
-          invoicePayments.push(
-            redactCashboxIfNeeded(
-              {
-                ...p,
-                invoiceId: p.invoiceId || inv.id,
-                invoiceNumber: p.invoiceNumber || inv.invoiceNumber,
-                linkedRepTransferId: tid,
-                linkedRepTransferNumber: tnum,
-              },
-              hideCashbox
-            )
-          );
-        }
-      }
-    }
-
-    orderAdvancePayments = (db.orderAdvancePayments || [])
-      .filter((a) => a.linkedRepTransferId === tid)
-      .map((a) => redactCashboxIfNeeded({ ...a, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    repTransfers = (db.repTransfers || [])
-      .filter((t) => t.linkedRepTransferId === tid)
-      .map((t) => redactCashboxIfNeeded({ ...t, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    treasuryTransfers = (db.treasuryTransfers || [])
-      .filter((t) => t.linkedRepTransferId === tid)
-      .map((t) => redactCashboxIfNeeded({ ...t, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    custodyLedger = (db.repCustodyLedger || [])
-      .filter((e) => e.linkedRepTransferId === tid)
-      .map((e) => redactCashboxIfNeeded({ ...e, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    expenses = (db.expenseIncomes || [])
-      .filter((e) => e.linkedRepTransferId === tid)
-      .map((e) =>
-        redactCashboxIfNeeded(
-          {
-            ...e,
-            voucherNumber: e.voucherNumber || e.recordNumber || e.id,
-            linkedRepTransferId: tid,
-            linkedRepTransferNumber: tnum,
-          },
-          hideCashbox
-        )
-      );
-
-    custodyExpenses = (db.repCustodyExpenses || [])
-      .filter((e) => e.linkedRepTransferId === tid)
-      .map((e) => redactCashboxIfNeeded({ ...e, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    returns = (db.invoiceReturns || [])
-      .filter((r) => r.linkedRepTransferId === tid)
-      .filter((r) => !(hideCosts && r.type === 'purchase_return'))
-      .map((r) => redactCashboxIfNeeded({ ...r, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    salesReturnRequests = (db.salesReturnRequests || [])
-      .filter((r) => r.linkedRepTransferId === tid)
-      .map((r) => ({ ...r, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }));
-
-    purchaseReturnRequests = hideCosts
-      ? []
-      : (db.purchaseReturnRequests || [])
-          .filter((r) => r.linkedRepTransferId === tid)
-          .map((r) => ({ ...r, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }));
-
-    custodyReturnRequests = (db.repCustodyReturnRequests || [])
-      .filter((r) => r.linkedRepTransferId === tid)
-      .map((r) => ({ ...r, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }));
-
-    custodyOperations = (db.repCustodyOperations || [])
-      .filter((op) => op.linkedRepTransferId === tid)
-      .map((op) => ({ ...op, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }));
-
-    custodySettlements = (db.repCustodySettlements || [])
-      .filter((s) => s.linkedRepTransferId === tid)
-      .map((s) => redactCashboxIfNeeded({ ...s, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }, hideCashbox));
-
-    financialTransactions = hideCashbox
-      ? []
-      : (db.financialTransactions || [])
-          .filter((tx) => tx.linkedRepTransferId === tid)
-          .map((tx) => ({ ...tx, linkedRepTransferId: tid, linkedRepTransferNumber: tnum }));
   }
 
-  // Build unified chronological timeline
   const timeline = [];
   if (customerOrder) {
     timeline.push({
@@ -1222,90 +1057,7 @@ export async function linkCustomerOrderToTransferOrder(orderId, transferId, acto
     return out;
   }
 
-  return withJsonTransaction((db) => {
-    const ord = (db.customerItemOrders || []).find((o) => o.id === cleanOrderId);
-    if (!ord) throw new AppError(404, 'طلب العميل غير موجود', 'ORDER_NOT_FOUND');
-    if (['rejected', 'cancelled'].includes(ord.status)) {
-      throw new AppError(409, 'لا يمكن ربط طلب ملغى أو مرفوض بأمر تحويل', 'ORDER_CLOSED');
-    }
-    const tr = (db.repItemTransfers || []).find((r) => r.id === cleanTransferId || r.requestNumber === cleanTransferId);
-    if (!tr) throw new AppError(404, 'أمر التحويل غير موجود', 'TRANSFER_ORDER_NOT_FOUND');
-    if (tr.status === 'rejected' || tr.status === 'cancelled') {
-      throw new AppError(409, 'لا يمكن ربط الطلب بأمر تحويل مرفوض أو ملغى', 'TRANSFER_CLOSED');
-    }
-    if (ord.linkedRepTransferId === tr.id && tr.linkedCustomerOrderId === ord.id) {
-      return {
-        deduplicated: true,
-        orderId: ord.id,
-        orderNumber: ord.requestNumber,
-        transferId: tr.id,
-        transferNumber: tr.requestNumber,
-        representativeId: tr.representativeId,
-        representativeName: tr.representativeName,
-      };
-    }
-    if (ord.linkedRepTransferId && ord.linkedRepTransferId !== tr.id) {
-      throw new AppError(
-        409,
-        `الطلب مربوط بالفعل بأمر تحويل آخر (${ord.linkedRepTransferNumber || ord.linkedRepTransferId})`,
-        'ORDER_ALREADY_LINKED_TO_TRANSFER'
-      );
-    }
-    if (tr.linkedCustomerOrderId && tr.linkedCustomerOrderId !== ord.id) {
-      throw new AppError(
-        409,
-        `أمر التحويل مربوط بالفعل بطلب عميل آخر (${tr.linkedCustomerOrderNumber || tr.linkedCustomerOrderId})`,
-        'TRANSFER_ALREADY_LINKED_TO_ORDER'
-      );
-    }
-
-    ord.linkedRepTransferId = tr.id;
-    ord.linkedRepTransferNumber = tr.requestNumber;
-    if (!ord.deliveryRepId) ord.deliveryRepId = tr.representativeId;
-    if (!ord.deliveryRepName) ord.deliveryRepName = tr.representativeName;
-    ord.version = Number(ord.version || 1) + 1;
-    ord.updatedAt = now;
-    ord.statusHistory = ord.statusHistory || [];
-    ord.statusHistory.push({
-      id: generateServerId('OSH'),
-      fromStatus: ord.status,
-      toStatus: ord.status,
-      changedByName: actorName,
-      reason: notes || `ربط الطلب بأمر التحويل (${tr.requestNumber}) والمندوب (${tr.representativeName || tr.representativeId})`,
-      changedAt: now,
-    });
-
-    tr.linkedCustomerOrderId = ord.id;
-    tr.linkedCustomerOrderNumber = ord.requestNumber;
-
-    if (ord.invoiceId) {
-      const inv = (db.invoices || []).find((i) => i.id === ord.invoiceId);
-      if (inv) {
-        if (!inv.linkedRepTransferId) inv.linkedRepTransferId = tr.id;
-        if (!inv.linkedRepTransferNumber) inv.linkedRepTransferNumber = tr.requestNumber;
-      }
-      if (!tr.invoiceId) {
-        tr.invoiceId = ord.invoiceId;
-        tr.invoiceNumber = ord.invoiceNumber;
-      }
-    }
-
-    return {
-      deduplicated: false,
-      orderId: ord.id,
-      orderNumber: ord.requestNumber,
-      transferId: tr.id,
-      transferNumber: tr.requestNumber,
-      representativeId: tr.representativeId,
-      representativeName: tr.representativeName,
-      invoiceId: ord.invoiceId || tr.invoiceId || undefined,
-      invoiceNumber: ord.invoiceNumber || tr.invoiceNumber || undefined,
-    };
-  });
-}
-
-/**
- * Unified Representative Account Statement (Goods Custody + Financial Custody + Reconciliation).
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED'); (Goods Custody + Financial Custody + Reconciliation).
  * Enforces strict RBAC redacting costs, profits, and internal cashbox metadata for representatives.
  */
 export async function getUnifiedRepAccountStatement(repIdParam, filters = {}, actor) {
@@ -1371,31 +1123,8 @@ export async function getUnifiedRepAccountStatement(repIdParam, filters = {}, ac
     for (const r of retRows.rows) docTransferMap.set(r.return_number, { id: r.linked_rep_transfer_id, number: r.linked_rep_transfer_number || '' });
     for (const r of copRows.rows) docTransferMap.set(r.operation_number, { id: r.linked_rep_transfer_id, number: r.linked_rep_transfer_number || '' });
     for (const r of ritRows.rows) docTransferMap.set(r.request_number, { id: r.id, number: r.request_number });
-  } else {
-    const db = readJsonDatabase();
-    for (const i of db.invoices || []) {
-      if (i.representativeId === resolvedRepId && i.linkedRepTransferId) {
-        docTransferMap.set(i.invoiceNumber, { id: i.linkedRepTransferId, number: i.linkedRepTransferNumber || '' });
-      }
-    }
-    for (const r of db.invoiceReturns || []) {
-      if (r.linkedRepTransferId) {
-        docTransferMap.set(r.returnNumber, { id: r.linkedRepTransferId, number: r.linkedRepTransferNumber || '' });
-      }
-    }
-    for (const op of db.repCustodyOperations || []) {
-      if (op.representativeId === resolvedRepId && op.linkedRepTransferId) {
-        docTransferMap.set(op.operationNumber, { id: op.linkedRepTransferId, number: op.linkedRepTransferNumber || '' });
-      }
-    }
-    for (const rit of db.repItemTransfers || []) {
-      if (rit.representativeId === resolvedRepId) {
-        docTransferMap.set(rit.requestNumber, { id: rit.id, number: rit.requestNumber });
-      }
-    }
   }
 
-  // Enrich & optionally filter goods custody ledger
   let goodsLedger = (goodsRaw.ledger || []).map((line) => {
     const link = docTransferMap.get(line.docNumber);
     return {
