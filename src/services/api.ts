@@ -24,6 +24,27 @@ let inMemoryTokens: StoredTokens | null = null;
 let tokenHydrated = false;
 let lastVaultErrorMessage: string | null = null;
 
+// Synchronous consumers read a cache hydrated from the authoritative SQLite
+// preferences store during startup; browser storage is import-only legacy data.
+const sqlitePreferenceCache = new Map<string, string>();
+let sqlitePreferencesHydration: Promise<void> | null = null;
+
+async function hydrateSqlitePreferenceCache(keys: string[]): Promise<void> {
+  if (!sqlitePreferencesHydration) {
+    sqlitePreferencesHydration = (async () => {
+      for (const key of keys) {
+        try {
+          const value = await getPref(key);
+          if (value !== null) sqlitePreferenceCache.set(key, value);
+        } catch (error) {
+          console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
+        }
+      }
+    })().finally(() => { sqlitePreferencesHydration = null; });
+  }
+  await sqlitePreferencesHydration;
+}
+
 export function shouldPersistTokensInNativeVault(): boolean {
   return isElectronDesktop() || isNativeCapacitor();
 }
@@ -229,38 +250,23 @@ export async function hydrateServerUrlFromNative(): Promise<void> {
     INSTALLATION_ID_KEY,
   ];
   await hydrateNativePreferences(preferenceKeys);
-  // Electron uses its encrypted/local SQLite preference bridge rather than
-  // Capacitor Preferences. Rehydrate these values when the local shell gets a
-  // fresh ephemeral localhost origin (including cached offline startup).
-  if (isElectronDesktop()) {
-    for (const key of preferenceKeys) {
-      try {
-        if (localStorage.getItem(key)) continue;
-        const value = await getPref(key);
-        if (value) localStorage.setItem(key, value);
-      } catch {
-        // Keep startup resilient if one optional preference cannot be restored.
-      }
-    }
-  }
+  await hydrateSqlitePreferenceCache(preferenceKeys);
   await initSecureTokenCache();
   getOrCreatePersistentDeviceId();
 }
 
 export function getFallbackEndpoints(): StoredFallbackEndpoint[] {
   try {
-    const raw = localStorage.getItem(FALLBACK_ENDPOINTS_KEY);
+    const raw = sqlitePreferenceCache.get(FALLBACK_ENDPOINTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
 
 export async function saveFallbackEndpointsAsync(list: StoredFallbackEndpoint[]): Promise<void> {
   try {
-    await setPref(FALLBACK_ENDPOINTS_KEY, JSON.stringify(list || []));
+    const value = JSON.stringify(list || []);\n    await setPref(FALLBACK_ENDPOINTS_KEY, value);\n    sqlitePreferenceCache.set(FALLBACK_ENDPOINTS_KEY, value);
   } catch {
     // ignore
   }
@@ -377,7 +383,7 @@ export function getDefaultConnectionProfiles(): ConnectionProfilesConfig {
 export function getStoredConnectionProfiles(): ConnectionProfilesConfig {
   const defaults = getDefaultConnectionProfiles();
   try {
-    const raw = localStorage.getItem(CONNECTION_PROFILES_KEY);
+    const raw = sqlitePreferenceCache.get(CONNECTION_PROFILES_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaults;
@@ -410,7 +416,7 @@ export function getStoredConnectionProfiles(): ConnectionProfilesConfig {
 
 export async function saveStoredConnectionProfilesAsync(config: ConnectionProfilesConfig): Promise<void> {
   try {
-    await setPref(CONNECTION_PROFILES_KEY, JSON.stringify(config));
+    const value = JSON.stringify(config);\n    await setPref(CONNECTION_PROFILES_KEY, value);\n    sqlitePreferenceCache.set(CONNECTION_PROFILES_KEY, value);
   } catch {
     // ignore storage errors
   }
@@ -778,7 +784,7 @@ export function getConfiguredApiBaseUrl(): string {
   // In packaged Windows offline fallback, keep API traffic on the local shell
   // (whose /api requests intentionally fail into SQLite/outbox handling).
   try {
-    if (localStorage.getItem('awlad_selim_force_offline_mode') === '1') return '';
+    if (sqlitePreferenceCache.get('awlad_selim_force_offline_mode') === '1') return '';
   } catch {
     // ignore storage access errors
   }
@@ -786,7 +792,7 @@ export function getConfiguredApiBaseUrl(): string {
   // main process. It must outrank stale LAN URLs retained from older installations.
   try {
     if (isElectronDesktop()) {
-      const packagedRemote = localStorage.getItem('awlad_selim_packaged_remote_client_url')?.trim() || '';
+      const packagedRemote = sqlitePreferenceCache.get('awlad_selim_packaged_remote_client_url')?.trim() || '';
       if (packagedRemote) {
         const normalizedPackagedRemote = normalizeServerUrl(packagedRemote);
         if (/^https:\/\//i.test(normalizedPackagedRemote) && !isLocalOrIpHost(normalizedPackagedRemote)) {
@@ -807,7 +813,7 @@ export function getConfiguredApiBaseUrl(): string {
 
   let normalizedCustom = '';
   try {
-    const custom = localStorage.getItem(SERVER_URL_KEY)?.trim() || '';
+    const custom = sqlitePreferenceCache.get(SERVER_URL_KEY)?.trim() || '';
     if (custom) normalizedCustom = normalizeServerUrl(custom);
   } catch {
     // ignore
@@ -884,20 +890,16 @@ export function setConfiguredApiBaseUrl(url: string): void {
 }
 
 export function getStoredInstallationId(): string {
-  try {
-    return (localStorage.getItem(INSTALLATION_ID_KEY) || '').trim();
-  } catch {
-    return '';
-  }
+  return (sqlitePreferenceCache.get(INSTALLATION_ID_KEY) || '').trim();
 }
 
 export async function setStoredInstallationIdAsync(installationId: string): Promise<void> {
   const clean = String(installationId || '').trim();
   try {
     if (!clean) {
-      await removePref(INSTALLATION_ID_KEY);
+      await removePref(INSTALLATION_ID_KEY);\n      sqlitePreferenceCache.delete(INSTALLATION_ID_KEY);
     } else {
-      await setPref(INSTALLATION_ID_KEY, clean);
+      await setPref(INSTALLATION_ID_KEY, clean);\n      sqlitePreferenceCache.set(INSTALLATION_ID_KEY, clean);
     }
   } catch {
     // ignore storage errors
