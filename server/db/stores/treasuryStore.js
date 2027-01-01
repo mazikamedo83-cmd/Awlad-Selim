@@ -2641,7 +2641,6 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
   const cleanReason = cleanStr(reason || 'إلغاء بقيد عكسي موثق', 500);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
@@ -2784,126 +2783,8 @@ export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
       });
       return mapPgTransfer(upd.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const trf = db.treasuryTransfers.find((t) => t.id === transferId);
-    if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    if (trf.status === 'cancelled') return trf;
-
-    if (round2(trf.inTransitAmount || 0) > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
-      const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-      const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-      if (sourceCb && inTransitCb) {
-        inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
-        sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) + trf.inTransitAmount);
-        pushJsonLedgerPair(db, {
-          journalGroupId: generateServerId('JGRP'),
-          debitCashbox: sourceCb,
-          creditCashbox: inTransitCb,
-          amount: trf.inTransitAmount,
-          entryType: 'transfer_cancel_reversal',
-          affectsPnl: false,
-          relatedDocType: 'treasury_transfer',
-          relatedDocId: trf.id,
-          relatedDocNumber: trf.transferNumber,
-          representativeId: trf.sourceRepId,
-          isReversal: true,
-          description: `قيد عكسي لإلغاء تحويل تاريخي قيد الاستلام ${trf.transferNumber}: ${cleanReason}`,
-          actor,
-          entryDate: todayIso(),
-          sourceKeyBase: `trf_cancel_rev:${trf.id}`,
-        });
-      }
-    } else if (trf.status === 'completed') {
-      const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-      const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
-      if (round2(targetCb.currentBalance) < trf.amount) {
-        throw new AppError(
-          400,
-          `لا يمكن عكس التحويل لأن رصيد الحساب المستلم "${targetCb.name}" (${round2(targetCb.currentBalance)}) أقل من قيمة التحويل (${trf.amount})`,
-          'INSUFFICIENT_FUNDS_FOR_REVERSAL'
-        );
-      }
-      targetCb.currentBalance = round2(Number(targetCb.currentBalance) - trf.amount);
-      sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) + trf.amount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: sourceCb,
-        creditCashbox: targetCb,
-        amount: trf.amount,
-        entryType: 'transfer_cancel_reversal',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.targetRepId || trf.sourceRepId,
-        isReversal: true,
-        description: `قيد عكسي لإلغاء تحويل مكتمل ${trf.transferNumber}: ${cleanReason}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_cancel_rev:${trf.id}`,
-      });
-      if (trf.sourceRepId || sourceCb.representativeId) {
-        const repId = trf.sourceRepId || sourceCb.representativeId;
-        pushJsonCustodyLedger(db, {
-          sourceKey: `custody_trf_rev_in:${trf.id}:${repId}`,
-          representativeId: repId,
-          representativeName: trf.sourceRepName || sourceCb.name,
-          custodyCashboxId: sourceCb.id,
-          entryType: 'reversal',
-          direction: 'in',
-          amount: trf.amount,
-          balanceAfter: sourceCb.currentBalance,
-          status: 'posted',
-          affectsPnl: false,
-          relatedTransferId: trf.id,
-          relatedTransferNumber: trf.transferNumber,
-          entryDate: todayIso(),
-          notes: `قيد عكسي لإلغاء تحويل ${trf.transferNumber}: ${cleanReason}`,
-          actor,
-        });
-      }
-      if (trf.targetRepId || targetCb.representativeId) {
-        const repId = trf.targetRepId || targetCb.representativeId;
-        pushJsonCustodyLedger(db, {
-          sourceKey: `custody_trf_rev_out:${trf.id}:${repId}`,
-          representativeId: repId,
-          representativeName: trf.targetRepName || targetCb.name,
-          custodyCashboxId: targetCb.id,
-          entryType: 'reversal',
-          direction: 'out',
-          amount: trf.amount,
-          balanceAfter: targetCb.currentBalance,
-          status: 'posted',
-          affectsPnl: false,
-          relatedTransferId: trf.id,
-          relatedTransferNumber: trf.transferNumber,
-          entryDate: todayIso(),
-          notes: `قيد عكسي لإلغاء تحويل ${trf.transferNumber}: ${cleanReason}`,
-          actor,
-        });
-      }
-    }
-
-    trf.status = 'cancelled';
-    trf.inTransitAmount = 0;
-    trf.cancelledByUserId = actor?.id || null;
-    trf.cancelledByName = actorName;
-    trf.cancelledAt = nowIso();
-    trf.cancelReason = cleanReason;
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'cancelled_reversed', cleanReason);
-    trf.version = Number(trf.version || 1) + 1;
-    trf.updatedAt = nowIso();
-    return trf;
-  });
 }
-
-// =========================================================================
-// 3. Representative Financial Custody (Handover, Collection, Deposit, Expense, Settlement)
-// =========================================================================
-
 export async function recordCustodyHandover(input, actor, opts = {}) {
   if (!hasGranularPermission(actor, 'canDeliverCustody')) {
     throw new AppError(403, 'غير مصرح لك بتسليم عهدة مالية للمندوب', 'FORBIDDEN');
