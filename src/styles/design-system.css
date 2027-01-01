@@ -811,3 +811,12 @@ html[dir='ltr'] .tejarty-brand-gradient {
     }
   }
 }
+
+
+/* Readable, adjustable text sizing for dense horizontally scrollable data tables. */
+.awlad-table-font-scaled th,
+.awlad-table-font-scaled td,
+.awlad-table-font-scaled td > *,
+.awlad-table-font-scaled td > * * {
+  font-size: var(--awlad-table-font-size, 12px) !important;
+}
