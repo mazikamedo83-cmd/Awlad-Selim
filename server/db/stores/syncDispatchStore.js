@@ -710,7 +710,8 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       };
       // A dispatch operation's claim, all nested store transactions, and its
       // sync ledger result commit or roll back together on PostgreSQL.
-      const outcome = await ((await isPgMode()) ? withTransaction(executeOperation) : executeOperation());
+      await isPgMode();
+      const outcome = await withTransaction(executeOperation);
       const { claim, result } = outcome;
       if (claim.state === 'deduplicated') {
         const prevRes = claim.record?.response_json || claim.record?.responseJson || {};
@@ -766,7 +767,8 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
           });
           return conflict;
         };
-        const conflict = await ((await isPgMode()) ? withTransaction(persistConflict) : persistConflict());
+        await isPgMode();
+        const conflict = await withTransaction(persistConflict);
         opResults.push({
           operationId: op.operationId,
           status: 'needs_review',
