@@ -7704,7 +7704,7 @@ export async function addCheque(payload, actor) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(new Date(`${dueDate}T00:00:00Z`).getTime())) {
     throw new AppError(400, 'تاريخ استحقاق الشيك مطلوب وبصيغة صحيحة (YYYY-MM-DD)', 'INVALID_DUE_DATE');
   }
-if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const allowedStatuses = new Set(['new', 'pending', 'collected', 'rejected', 'returned']);
   const status = payload?.status !== undefined && payload?.status !== null && String(payload.status).trim() !== ''
     ? String(payload.status).trim()
@@ -7738,6 +7738,7 @@ if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات ا
     createdAt: now,
   };
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       if (cashboxId) {
