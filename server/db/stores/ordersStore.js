@@ -1999,6 +1999,291 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
   throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
+export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor, idempotencyKey = '') {
+  if (!actor || actor.role === 'customer') {
+    throw new AppError(403, 'غير مصرح للعملاء بتحويل الطلبات إلى فواتير', 'FORBIDDEN');
+  }
+  if (actor.role !== 'admin' && !actor.permissions?.canManageSales) {
+    throw new AppError(403, 'ليس لديك صلاحية تحويل الطلبات إلى فواتير مبيعات', 'FORBIDDEN_PERMISSION');
+  }
+  const safePayload = invoicePayload && typeof invoicePayload === 'object' ? { ...invoicePayload } : {};
+  delete safePayload.createdBy;
+  delete safePayload.createdByUserId;
+  delete safePayload.sentBy;
+  delete safePayload.sentByUserId;
+  delete safePayload.approvedBy;
+  delete safePayload.approvedByUserId;
+  delete safePayload.reviewStatus;
+  delete safePayload.dispatchStatus;
+  delete safePayload.linkedCustomerOrderId;
+  delete safePayload.linkedRepTransferId;
+  delete safePayload.linkedRepTransferNumber;
+
+  const repActor = actor?.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
+  if (actor?.role === 'representative' && !repActor) {
+    throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
+  }
+  const hasTreasuryPriv =
+    actor.role === 'admin' ||
+    Boolean(actor.permissions?.canManageCashboxes || actor.permissions?.canManageAccounts);
+
+  if (
+    !repActor &&
+    !hasTreasuryPriv &&
+    (Boolean(safePayload.cashboxId && String(safePayload.cashboxId).trim()) ||
+      Number(safePayload.paidAtInvoice || 0) > 0 ||
+      Number(safePayload.paidAmount || 0) > 0 ||
+      safePayload.paymentType === 'cash')
+  ) {
+    throw new AppError(
+      403,
+      'اختيار الخزينة أو تحصيل النقدية عند تحويل الطلب إلى فاتورة مخصص للإدارة ومسؤولي الخزائن والحسابات فقط',
+      'FORBIDDEN_TREASURY_PERMISSION'
+    );
+  }
+
+  const now = nowIso();
+  const endpoint = `POST /api/orders/${orderId}/convert-to-invoice`;
+  const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+
+  let convLockPids = (Array.isArray(safePayload.items) ? safePayload.items : []).map((it) => it?.productId).filter(Boolean);
+  if (await isPgMode()) {
+    const ordItemRows = (await getPool().query(`SELECT product_id FROM customer_item_order_items WHERE order_id = $1`, [orderId])).rows;
+    convLockPids = [...convLockPids, ...ordItemRows.map((r) => r.product_id).filter(Boolean)];
+  }
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
+  if (await isPgMode()) {
+    const result = await withInventoryLock(convLockPids, () => withTransaction(async (client) => {
+      const dup = await findPgIdempotency(client, scopedIdem);
+      if (dup?.invoice && dup?.order) return { ...dup, deduplicated: true };
+
+      const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
+      const ord = ordRes.rows[0];
+      if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
+      if (repActor) {
+        const isOwner =
+          ord.delivery_rep_id === repActor.id ||
+          ord.representative_id === repActor.id ||
+          ord.user_id === actor.id;
+        if (!isOwner) throw new AppError(403, 'غير مصرح للمندوب بتحويل طلب لا يخصه إلى فاتورة', 'FORBIDDEN_ORDER_ACCESS');
+      }
+      const earlyCustomerId = safePayload.customerId ? String(safePayload.customerId).trim() : '';
+      const earlyCustomerName = safePayload.customerName ? String(safePayload.customerName).trim() : '';
+      const earlyCustomerOverride = (earlyCustomerId && earlyCustomerId !== String(ord.customer_id || '').trim()) ||
+        (!earlyCustomerId && earlyCustomerName && earlyCustomerName !== String(ord.customer_name || '').trim());
+      if (earlyCustomerOverride && actor?.role !== 'admin') throw new AppError(403, 'لا يمكن تغيير العميل المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة فقط', 'FORBIDDEN_ORDER_CUSTOMER_OVERRIDE');
+      const earlyRepId = safePayload.representativeId !== undefined && safePayload.representativeId !== null ? String(safePayload.representativeId).trim() : '';
+      const earlyRepName = safePayload.representativeName !== undefined && safePayload.representativeName !== null ? String(safePayload.representativeName).trim() : '';
+      const earlyBaseRepId = String(ord.delivery_rep_id || ord.representative_id || '').trim();
+      const earlyBaseRepName = String(ord.delivery_rep_name || ord.representative_name || '').trim();
+      const earlyRepOverride = (earlyRepId !== '' && earlyRepId !== earlyBaseRepId) || (earlyRepId === '' && earlyRepName !== '' && earlyRepName !== earlyBaseRepName);
+      if (earlyRepOverride && actor.role !== 'admin' && !actor.permissions?.canManageReps) throw new AppError(403, 'لا يمكن تغيير أو تعيين المندوب المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة أو مسؤول المناديب فقط', 'FORBIDDEN_ORDER_REP_OVERRIDE');
+      if (ord.status === 'invoiced' || ord.invoice_id) {
+        throw new AppError(409, `تم تحويل هذا الطلب إلى فاتورة مسبقًا (${ord.invoice_number || ord.invoice_id})`, 'ORDER_ALREADY_INVOICED');
+      }
+      if (!CONVERTIBLE_ORDER_STATUSES.has(ord.status)) {
+        throw new AppError(409, 'يجب الموافقة على الطلب أولاً قبل تحويله إلى فاتورة مبيعات', 'ORDER_NOT_APPROVED');
+      }
+
+      const reqCustId =
+        safePayload.customerId !== undefined && safePayload.customerId !== null && String(safePayload.customerId).trim() !== ''
+          ? String(safePayload.customerId).trim()
+          : null;
+      const reqCustName =
+        safePayload.customerName !== undefined && safePayload.customerName !== null && String(safePayload.customerName).trim() !== ''
+          ? String(safePayload.customerName).trim()
+          : null;
+      const isCustomerOverride =
+        (reqCustId && reqCustId !== String(ord.customer_id || '').trim()) ||
+        (!reqCustId && reqCustName && reqCustName !== String(ord.customer_name || '').trim());
+      if (isCustomerOverride && actor?.role !== 'admin') {
+        throw new AppError(
+          403,
+          'لا يمكن تغيير العميل المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة فقط',
+          'FORBIDDEN_ORDER_CUSTOMER_OVERRIDE'
+        );
+      }
+
+      const advRes = await client.query(
+        `SELECT * FROM order_advance_payments WHERE order_id = $1 AND status = 'active' FOR UPDATE`,
+        [orderId]
+      );
+      const activeAdvanceSum = round2(advRes.rows.reduce((s, r) => s + Number(r.amount || 0), 0));
+
+      const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      const orderItems = itemsRes.rows;
+
+      const mappedOrderItems = orderItems.map((it) => {
+        const qty = Number(it.quantity);
+        const unitPrice = Number(it.reference_unit_price || 0);
+        const regularUnitPrice =
+          it.regular_unit_price !== null && it.regular_unit_price !== undefined
+            ? Number(it.regular_unit_price)
+            : unitPrice;
+        const offerDiscount = Number(it.offer_discount || 0);
+        const isFreeGift = Boolean(it.is_free_gift);
+        const targetNet =
+          !isFreeGift && offerDiscount > 0
+            ? round2(Math.max(0, regularUnitPrice * qty - offerDiscount))
+            : round2(unitPrice * qty);
+        const nominalNet = round2(unitPrice * qty);
+        const roundingDiscount = !isFreeGift && nominalNet > targetNet ? round2(nominalNet - targetNet) : 0;
+        return {
+          productId: it.product_id,
+          productName: it.product_name,
+          unit: it.unit,
+          unitFactor: Number(it.unit_factor || 1),
+          quantity: qty,
+          unitPrice,
+          regularUnitPrice,
+          offerDiscount,
+          appliedOfferId: it.applied_offer_id || undefined,
+          isFreeGift,
+          giftSourceOfferId: it.gift_source_offer_id || undefined,
+          discount: roundingDiscount,
+        };
+      });
+      const usingCustomItems = !repActor && Array.isArray(safePayload.items) && safePayload.items.length > 0;
+      const itemsForInvoice = usingCustomItems ? safePayload.items : mappedOrderItems;
+      if (!Array.isArray(itemsForInvoice) || itemsForInvoice.length === 0) {
+        throw new AppError(400, 'لا يمكن إصدار فاتورة لهذا الطلب لأن تفاصيل الأصناف غير موجودة. راجع الطلب قبل التحويل.', 'CUSTOMER_ORDER_ITEMS_REQUIRED');
+      }
+      const orderCartDiscount = usingCustomItems ? 0 : round2(Number(ord.cart_offer_discount || 0));
+      const orderItemDiscounts = usingCustomItems
+        ? 0
+        : round2(mappedOrderItems.reduce((s, it) => s + Number(it.discount || 0), 0));
+
+      const paidAtInvoice =
+        activeAdvanceSum > 0
+          ? round2(Math.max(0, Number(safePayload.paidAtInvoice ?? safePayload.paidAmount ?? 0)))
+          : undefined;
+
+      let targetRepId = repActor ? repActor.id : (ord.delivery_rep_id || ord.representative_id || undefined);
+      let targetRepName = repActor ? repActor.name : (ord.delivery_rep_name || ord.representative_name || undefined);
+      let repChangeAudit = '';
+      if (!repActor) {
+        const reqRepId =
+          safePayload.representativeId !== undefined && safePayload.representativeId !== null
+            ? String(safePayload.representativeId).trim()
+            : '';
+        const reqRepName =
+          safePayload.representativeName !== undefined && safePayload.representativeName !== null
+            ? String(safePayload.representativeName).trim()
+            : '';
+        const baseRepId = String(ord.delivery_rep_id || ord.representative_id || '').trim();
+        const baseRepName = String(ord.delivery_rep_name || ord.representative_name || '').trim();
+        const isRepOverride =
+          (reqRepId !== '' && reqRepId !== baseRepId) ||
+          (reqRepId === '' && reqRepName !== '' && reqRepName !== baseRepName);
+        if (isRepOverride && actor.role !== 'admin' && !actor.permissions?.canManageReps) {
+          throw new AppError(
+            403,
+            'لا يمكن تغيير أو تعيين المندوب المرتبط بالطلب عند تحويله إلى فاتورة؛ الصلاحية للإدارة أو مسؤول المناديب فقط',
+            'FORBIDDEN_ORDER_REP_OVERRIDE'
+          );
+        }
+        if (reqRepId !== '') {
+          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE id = $1 LIMIT 1`, [reqRepId])).rows[0];
+          if (!repRow) throw new AppError(404, 'المندوب المستهدف غير موجود', 'REPRESENTATIVE_NOT_FOUND');
+          targetRepId = repRow.id;
+          targetRepName = repRow.name;
+        } else if (isRepOverride && reqRepName !== '') {
+          const repRow = (await client.query(`SELECT id, name FROM representatives WHERE name = $1 LIMIT 1`, [reqRepName])).rows[0];
+          if (!repRow) throw new AppError(404, 'المندوب المستهدف غير موجود', 'REPRESENTATIVE_NOT_FOUND');
+          targetRepId = repRow.id;
+          targetRepName = repRow.name;
+        }
+        if (isRepOverride) {
+          repChangeAudit = ` — تعديل المندوب من (${baseRepName || baseRepId || 'بدون مندوب'}) إلى (${targetRepName || targetRepId})`;
+        }
+      }
+
+      const invoice = await createInvoiceInsidePgTx(
+        client,
+        'sales',
+        {
+          ...safePayload,
+          customerId: ord.customer_id,
+          customerName: ord.customer_name,
+          representativeId: targetRepId,
+          representativeName: targetRepName,
+          cashboxId: repActor || !hasTreasuryPriv ? undefined : safePayload.cashboxId,
+          saleChannel: ord.sale_channel || safePayload.saleChannel || 'wholesale',
+          offerDiscountTotal: usingCustomItems ? 0 : round2(Number(ord.offer_discount_total || 0)),
+          cartOfferId: usingCustomItems ? undefined : (ord.cart_offer_id || undefined),
+          cartOfferDiscount: orderCartDiscount,
+          appliedOfferIds: usingCustomItems ? [] : (Array.isArray(ord.applied_offer_ids) ? ord.applied_offer_ids : []),
+          appliedOffersSnapshot: usingCustomItems ? [] : (Array.isArray(ord.applied_offers_snapshot) ? ord.applied_offers_snapshot : []),
+          discountTotal: repActor ? round2(orderCartDiscount + orderItemDiscounts) : safePayload.discountTotal,
+          taxTotal: repActor ? 0 : safePayload.taxTotal,
+          items: itemsForInvoice,
+          appliedAdvanceAmount: activeAdvanceSum,
+          paidAtInvoice,
+          linkedCustomerOrderId: ord.id,
+          linkedRepTransferId: ord.linked_rep_transfer_id || undefined,
+          linkedRepTransferNumber: ord.linked_rep_transfer_number || undefined,
+          notes: safePayload.notes || `فاتورة محولة من الطلب رقم ${ord.request_number}`,
+        },
+        actor
+      );
+
+      if (ord.linked_rep_transfer_id) {
+        await client.query(
+          `UPDATE rep_item_transfers SET invoice_id = COALESCE(invoice_id, $1), invoice_number = CASE WHEN COALESCE(invoice_number, '') = '' THEN $2 ELSE invoice_number END, linked_customer_order_id = COALESCE(linked_customer_order_id, $3), linked_customer_order_number = CASE WHEN COALESCE(linked_customer_order_number, '') = '' THEN $4 ELSE linked_customer_order_number END WHERE id = $5`,
+          [invoice.id, invoice.invoiceNumber, ord.id, ord.request_number, ord.linked_rep_transfer_id]
+        );
+      }
+
+      if (activeAdvanceSum > 0 && invoice.status === 'confirmed') {
+        await client.query(
+          `UPDATE order_advance_payments SET status = 'applied', applied_invoice_id = $1 WHERE order_id = $2 AND status = 'active'`,
+          [invoice.id, orderId]
+        );
+      }
+
+      await updateOfferRedemptionsForOrderStatusPgTx(
+        client,
+        orderId,
+        invoice.status === 'confirmed' ? 'applied' : 'reserved',
+        { invoiceId: invoice.id, now }
+      );
+
+      const prevStatus = ord.status;
+      await client.query(
+        `UPDATE customer_item_orders SET status = 'invoiced', invoice_id = $1, invoice_number = $2, reviewed_by = COALESCE(reviewed_by, $3), reviewed_by_user_id = COALESCE(reviewed_by_user_id, $4), reviewed_at = COALESCE(reviewed_at, $5), version = COALESCE(version, 1) + 1, updated_at = $5 WHERE id = $6`,
+        [invoice.id, invoice.invoiceNumber, actor.fullName, actor.id, now, orderId]
+      );
+      await client.query(
+        `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
+         VALUES ($1,$2,$3,'invoiced',$4,$5,$6,$7)`,
+        [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, `تحويل الطلب إلى فاتورة مبيعات رقم ${invoice.invoiceNumber} (${invoice.status === 'draft' ? 'مسودة' : 'معتمدة'})${repChangeAudit}`, now]
+      );
+
+      const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
+      const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
+      const payloadOut = { order: mapPgOrderRow(updated.rows[0], orderItems, histRes.rows), invoice };
+      await savePgIdempotency(client, scopedIdem, actor, endpoint, payloadOut);
+      return { deduplicated: false, ...payloadOut, _repChangeAudit: repChangeAudit };
+    }));
+
+    if (!result.deduplicated) {
+      await recordAuditLog({
+        userId: actor.id,
+        userName: actor.fullName,
+        action: `تحويل الطلب (${result.order.requestNumber}) إلى فاتورة (${result.invoice.invoiceNumber})${result._repChangeAudit || ''}`,
+        module: 'طلبات العملاء والمندوبين',
+        recordId: orderId,
+      });
+    }
+    const cleanResult = { deduplicated: result.deduplicated, order: result.order, invoice: result.invoice };
+    return actor?.role === 'representative'
+      ? { ...cleanResult, invoice: sanitizeInvoiceForRepresentative(cleanResult.invoice) }
+      : cleanResult;
+  }
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+}
+
 export async function advanceOrderStage(orderId, payload = {}, authContext = {}) {
   if (typeof orderId !== 'string' || !orderId.trim() || orderId.trim().length > 64) {
     throw new AppError(400, 'معرف الطلب غير صالح', 'INVALID_ORDER_ID');
