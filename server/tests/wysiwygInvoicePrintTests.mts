@@ -375,13 +375,14 @@ await test('6. Blank-page guards verified on wysiwygPrint, Electron main.cjs, an
   assert.ok(wysiwygSrc.includes('inlineHtmlImages'));
   assert.ok(wysiwygSrc.includes('Invoice image export blocked'), 'Invoice image export must report unsafe/unavailable images instead of silently replacing them with transparent pixels');
   assert.ok(wysiwygSrc.includes('could not be embedded safely'), 'Invoice image export failure must explain the image embedding problem');
-  assert.ok(wysiwygSrc.includes('a preview canvas contains cross-origin content'), 'Tainted preview canvases must fail explicitly instead of being silently replaced by transparent pixels');
+  assert.ok(wysiwygSrc.includes('data-export-omitted-canvas'), 'A tainted optional preview canvas must be isolated without aborting the complete invoice export');
   assert.ok(wysiwygSrc.includes('Final allow-list pass on the exact XHTML subtree'), 'Final SVG foreignObject content must receive a second resource allow-list pass');
   assert.ok(wysiwygSrc.includes("xhtmlRoot.querySelectorAll('*')"), 'Imported XHTML descendants must be sanitized before SVG serialization');
   assert.ok(wysiwygSrc.includes('sanitizeCssResources'), 'Imported CSS must have external resource URLs removed before rasterization');
   assert.ok(wysiwygSrc.includes("image.crossOrigin = 'anonymous'"), 'SVG raster image must opt into CORS before loading');
   assert.ok(wysiwygSrc.includes('تعذر تصدير صورة الفاتورة'), 'Canvas taint failures must be surfaced with an actionable invoice export error');
-  assert.ok(!/catch\s*\{\s*const img = doc\.createElement\('img'\);\s*img\.setAttribute\('src', transparentPixel\)/s.test(wysiwygSrc), 'Tainted canvases must never be silently replaced with transparent pixels');
+  assert.ok(wysiwygSrc.includes('Preview graphic omitted because its pixels are not exportable'), 'A tainted canvas fallback must be explicitly marked and must not copy unsafe pixels');
+  assert.ok(wysiwygSrc.includes('canvas.replaceWith(placeholder)'), 'A tainted optional canvas must not throw and block invoice text/image export');
   assert.ok(
     wysiwygSrc.includes("const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))]"),
     'Print sanitizer must inspect the captured root element as well as descendants'
