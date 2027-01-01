@@ -2102,28 +2102,18 @@ export function normalizeArabicProductText(value) {
 }
 
 export async function listProductGroups() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM product_groups ORDER BY sort_order ASC, created_at ASC');
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      description: r.description || '',
-      image: r.image || undefined,
-      sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : 0,
-      status: r.status || 'active',
-      createdAt: isoTimestamp(r.created_at),
-      updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
-    }));
-  }
-  return [...(readJsonDatabase().productGroups || [])]
-    .map((g, idx) => ({
-      ...g,
-      image: g.image || undefined,
-      sortOrder: Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : idx,
-      updatedAt: g.updatedAt || g.createdAt,
-    }))
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM product_groups ORDER BY sort_order ASC, created_at ASC');
+  return res.rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description || '',
+    image: r.image || undefined,
+    sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : 0,
+    status: r.status || 'active',
+    createdAt: isoTimestamp(r.created_at),
+    updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
+  }));
 }
 
 export async function createProductGroup(payload, actor) {
@@ -2366,30 +2356,20 @@ export async function deleteProductGroup(groupId, actor) {
 }
 
 export async function listCategories() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM product_categories ORDER BY sort_order ASC, created_at ASC');
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      groupId: r.group_id || undefined,
-      groupName: r.group_name || '',
-      description: r.description || '',
-      image: r.image || undefined,
-      sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : 0,
-      status: r.status || 'active',
-      createdAt: isoTimestamp(r.created_at),
-      updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
-    }));
-  }
-  return [...(readJsonDatabase().categories || [])]
-    .map((c, idx) => ({
-      ...c,
-      image: c.image || undefined,
-      sortOrder: Number.isFinite(Number(c.sortOrder)) ? Number(c.sortOrder) : idx,
-      updatedAt: c.updatedAt || c.createdAt,
-    }))
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM product_categories ORDER BY sort_order ASC, created_at ASC');
+  return res.rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    groupId: r.group_id || undefined,
+    groupName: r.group_name || '',
+    description: r.description || '',
+    image: r.image || undefined,
+    sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : 0,
+    status: r.status || 'active',
+    createdAt: isoTimestamp(r.created_at),
+    updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
+  }));
 }
 
 export async function createCategory(payload, actor) {
@@ -2713,20 +2693,17 @@ export async function deleteCategory(categoryId, actor) {
 }
 
 export async function listProductUnits() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM product_units_catalog ORDER BY created_at ASC');
-    return res.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      shortCode: r.short_code || '',
-      notes: r.notes || '',
-      status: r.status || 'active',
-      createdAt: isoTimestamp(r.created_at),
-      updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
-    }));
-  }
-  return [...(readJsonDatabase().productUnits || [])];
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM product_units ORDER BY name ASC');
+  return res.rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    abbreviation: r.abbreviation || '',
+    isBaseUnit: Boolean(r.is_base_unit),
+    status: r.status || 'active',
+    createdAt: isoTimestamp(r.created_at),
+    updatedAt: r.updated_at ? isoTimestamp(r.updated_at) : isoTimestamp(r.created_at),
+  }));
 }
 
 export async function createProductUnit(payload, actor) {
