@@ -362,6 +362,7 @@ function resolvePurchaseReceiversFromUsers(usersList = []) {
 }
 
 export async function listPurchaseReceivers() {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     const res = await pool.query(
@@ -378,6 +379,7 @@ export async function listPurchaseReceivers() {
 // ==============================================================================
 
 export async function getStaffBootstrapData(actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const isAdmin = actor.role === 'admin';
   const perms = actor.permissions || {};
   const isRep = actor.role === 'representative';
@@ -6810,6 +6812,7 @@ export async function settleSupplierAdvance({ supplierId, invoiceId, amount, not
 }
 
 export async function getSupplierStatementData(supplierId, actor = null) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (actor?.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض كشف حساب المورد', 'FORBIDDEN_PERMISSION');
   }
@@ -11465,6 +11468,7 @@ export async function getItemMovementReport(filters = {}, actor) {
  * كشف حساب مندوب آمن (يعرض المستحق عليه / له والرصيد الحالي والحالة وحركات التحويل دون كشف تكاليف أو أرباح أو أرصدة خزائن للمندوبين)
  */
 export async function getRepresentativeAccountStatement(repId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بالوصول إلى حسابات المناديب', 'FORBIDDEN');
   }
@@ -11601,6 +11605,7 @@ export async function getRepresentativeAccountStatement(repId, actor) {
 // ==============================================================================
 
 export async function listRepCustodyReturnRequests(actor, filters = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض طلبات إرجاع العهدة', 'FORBIDDEN');
   }
@@ -12862,6 +12867,7 @@ export async function getSendReceiveActivityLog(filters = {}, actor) {
 }
 
 export async function getSyncSourceDocument(docType, docId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض المستندات الأصلية', 'FORBIDDEN');
   }
