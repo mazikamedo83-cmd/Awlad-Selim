@@ -5148,16 +5148,17 @@ export async function getRepDetailedReport(filters = {}, actor) {
     return false;
   };
 
-  const selectedRepInvoices = requestedRepId
+  const hasRepScope = isRepActor || Boolean(requestedRepId);
+  const selectedRepInvoices = hasRepScope
     ? (data.invoices || []).filter(belongsToSelectedRep)
     : [];
-  const selectedRepInvIdSet = requestedRepId
+  const selectedRepInvIdSet = hasRepScope
     ? new Set(selectedRepInvoices.map((i) => i.id))
     : null;
-  // Independent customer receipts are no longer linked to invoice IDs. Scope them
-  // to customers served by the selected representative, while keeping every
-  // receipt as its own report row (including branch-collected receipts).
-  const selectedRepCustomerIdSet = requestedRepId
+  // Customer-balance receipts are independent of invoices in the ledger. For a
+  // rep-specific report, attribute only the part that FIFO-settles this rep's
+  // invoices after opening balances and older invoices are covered.
+  const selectedRepCustomerIdSet = hasRepScope
     ? new Set([
         ...selectedRepInvoices.filter((i) => i.type === 'sales').map((i) => i.customerId).filter(Boolean),
         ...(data.customers || [])
@@ -5549,14 +5550,41 @@ export async function getRepDetailedReport(filters = {}, actor) {
 
   const repUserIds = new Set((data.representatives || []).map((r) => r.userId).filter(Boolean));
   const collections = [];
+  const independentCustomerReceipts = [];
   if (opType === 'all' || opType === 'collection' || opType === 'sales') {
     for (const tx of data.financialTransactions || []) {
       if (tx.type !== 'customer_payment') continue;
       const cid = tx.relatedEntityId || tx.partyId;
-      // A rep-scoped report counts branch receipts only when they are actually linked
-      // to one of this representative's invoices. An unallocated customer balance
-      // receipt must not be attributed to every rep who has ever served that customer.
-      if (selectedRepInvIdSet && (!tx.relatedDocId || !selectedRepInvIdSet.has(tx.relatedDocId))) continue;
+      if (selectedRepCustomerIdSet && !selectedRepCustomerIdSet.has(cid)) continue;
+      if (selectedRepInvIdSet) {
+        const linkedToSelectedRepInvoice = Boolean(tx.relatedDocId && selectedRepInvIdSet.has(tx.relatedDocId));
+        const isIndependentCustomerReceipt = tx.relatedDocType === 'customer_receipt' || !tx.relatedDocId;
+        if (isIndependentCustomerReceipt) {
+          if (!inDateRange(tx.date)) continue;
+          if (customerId && cid !== customerId) continue;
+          if (supplierId || productId || invoiceNumber) continue;
+          if (search) {
+            const hay = [tx.transactionNumber, tx.relatedEntityName, tx.partyName, tx.description, tx.notes].filter(Boolean).join(' ').toLowerCase();
+            if (!hay.includes(search)) continue;
+          }
+          independentCustomerReceipts.push({
+            id: tx.id,
+            transactionNumber: tx.transactionNumber || undefined,
+            date: tx.date,
+            createdAt: tx.createdAt || '',
+            amount: round2(tx.amount || 0),
+            partyId: cid || undefined,
+            partyName: tx.relatedEntityName || tx.partyName || customerMap.get(cid)?.name || 'عميل',
+            paymentMethod: tx.paymentMethod || 'cash',
+            cashboxName: tx.cashboxName || '',
+            collectionLocation: 'branch',
+            createdBy: tx.createdBy || '',
+            notes: tx.notes || '',
+          });
+          continue;
+        }
+        if (!linkedToSelectedRepInvoice) continue;
+      }
       if (!inDateRange(tx.date)) continue;
       if (customerId && cid !== customerId) continue;
       if (supplierId || productId) continue;
@@ -5607,20 +5635,38 @@ export async function getRepDetailedReport(filters = {}, actor) {
   if (opType === 'all' || opType === 'collection' || opType === 'sales') {
       for (const entry of data.repCustodyLedger || []) {
         if (entry.entryType !== 'collection_in' || entry.status !== 'posted') continue;
+      if (isRepActor && entry.representativeId !== ownProfile?.id) continue;
       if (requestedRepId && entry.representativeId !== requestedRepId &&
         !((data.representatives || []).some((rep) => rep.id === requestedRepId && rep.userId === entry.createdByUserId))) continue;
+      const entryCustomerId = entry.partyId || entry.relatedCustomerId;
       if (!inDateRange(entry.date)) continue;
-      if (customerId && entry.partyId !== customerId) continue;
+      if (customerId && entryCustomerId !== customerId) continue;
       if (supplierId || productId) continue;
       if (invoiceNumber && !String(entry.relatedDocNumber || entry.entryNumber || '').toLowerCase().includes(invoiceNumber)) continue;
       if (search && ![entry.entryNumber, entry.relatedDocNumber, entry.partyName, entry.representativeName, entry.createdBy, entry.notes].filter(Boolean).join(' ').toLowerCase().includes(search)) continue;
+      if (selectedRepInvIdSet) {
+        independentCustomerReceipts.push({
+          id: entry.id,
+          transactionNumber: entry.entryNumber,
+          date: entry.date,
+          createdAt: entry.createdAt || '',
+          amount: round2(entry.amount || 0),
+          partyId: entryCustomerId || undefined,
+          partyName: entry.partyName || entry.relatedCustomerName || 'عميل',
+          paymentMethod: entry.paymentMethod || 'cash',
+          cashboxName: entry.cashboxName || '',
+          collectionLocation: 'rep',
+          createdBy: entry.createdBy || entry.representativeName || '',
+          notes: entry.notes || '',
+        });
+      }
       collections.push({
         id: entry.id,
         transactionNumber: entry.entryNumber,
         date: entry.date,
         amount: round2(entry.amount || 0),
-        partyId: entry.partyId || undefined,
-        partyName: entry.partyName || 'عميل',
+        partyId: entryCustomerId || undefined,
+        partyName: entry.partyName || entry.relatedCustomerName || 'عميل',
         paymentMethod: entry.paymentMethod || 'cash',
         cashboxId: entry.cashboxId || undefined,
         cashboxName: entry.cashboxName || '',
@@ -5642,6 +5688,78 @@ export async function getRepDetailedReport(filters = {}, actor) {
       }
     }
   
+  if (selectedRepInvIdSet && independentCustomerReceipts.length) {
+    const receiptsByCustomer = new Map();
+    for (const receipt of independentCustomerReceipts) {
+      const cid = receipt.partyId;
+      if (!cid) continue;
+      const list = receiptsByCustomer.get(cid) || [];
+      list.push(receipt);
+      receiptsByCustomer.set(cid, list);
+    }
+
+    for (const [cid, receipts] of receiptsByCustomer.entries()) {
+      const customer = customerMap.get(cid);
+      const buckets = [];
+      const openingBalance = Number(customer?.openingBalance || 0);
+      if (openingBalance > 0.009) buckets.push({ invoiceId: null, remaining: round2(openingBalance) });
+      const customerInvoices = (data.invoices || [])
+        .filter((inv) => inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId === cid)
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      for (const inv of customerInvoices) {
+        const remaining = Math.max(0, Number(inv.remainingAmount ?? (Number(inv.grandTotal || 0) - Number(inv.paidAmount || 0))));
+        if (remaining > 0.009) buckets.push({ invoiceId: inv.id, remaining: round2(remaining) });
+      }
+      let openingCredit = Math.max(0, -openingBalance);
+      for (const bucket of buckets) {
+        if (openingCredit <= 0.009 || !bucket.invoiceId) continue;
+        const appliedCredit = Math.min(bucket.remaining, openingCredit);
+        bucket.remaining = round2(bucket.remaining - appliedCredit);
+        openingCredit = round2(openingCredit - appliedCredit);
+      }
+
+      receipts.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      for (const receipt of receipts) {
+        let left = round2(receipt.amount || 0);
+        let allocatedToSelectedRepInvoices = 0;
+        for (const bucket of buckets) {
+          if (left <= 0.009) break;
+          if (bucket.remaining <= 0.009) continue;
+          const applied = round2(Math.min(left, bucket.remaining));
+          bucket.remaining = round2(bucket.remaining - applied);
+          left = round2(left - applied);
+          if (receipt.collectionLocation === 'branch' && bucket.invoiceId && selectedRepInvIdSet.has(bucket.invoiceId)) {
+            allocatedToSelectedRepInvoices = round2(allocatedToSelectedRepInvoices + applied);
+          }
+        }
+        if (receipt.collectionLocation === 'branch' && allocatedToSelectedRepInvoices > 0.009) {
+          collections.push({
+            id: receipt.id,
+            transactionNumber: receipt.transactionNumber,
+            date: receipt.date,
+            amount: allocatedToSelectedRepInvoices,
+            partyId: cid,
+            partyName: receipt.partyName || customer?.name || 'عميل',
+            paymentMethod: receipt.paymentMethod || 'cash',
+            cashboxName: receipt.cashboxName || '',
+            relatedDocId: undefined,
+            relatedDocNumber: receipt.transactionNumber,
+            remainingAfter: undefined,
+            isInvoiceLinked: false,
+            collectionLocation: 'branch',
+            collectedByRep: false,
+            collectedByBranch: true,
+            collectorName: receipt.createdBy || '',
+            collectorRole: 'staff',
+            createdBy: receipt.createdBy || '',
+            notes: receipt.notes || '',
+            sourceType: 'customer_balance_fifo_allocation',
+          });
+        }
+      }
+    }
+  }
+
   const confirmedSales = invoices.filter((i) => i.type === 'sales' && i.status === 'confirmed');
   const confirmedPurchases = canPurchase ? invoices.filter((i) => i.type === 'purchase' && i.status === 'confirmed') : [];
   const salesReturns = scopedReturns.filter((r) => r.type === 'sales_return');
