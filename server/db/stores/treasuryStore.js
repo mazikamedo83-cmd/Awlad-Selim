@@ -3363,7 +3363,6 @@ export async function listMoneyMovements(actor, filters = {}) {
   const visibleAccounts = await listTreasuryAccounts(actor, { includeSystem: true, includeSuspended: true });
   const visibleIds = new Set(visibleAccounts.map((a) => a.id));
 
-  if (await isPgMode()) {
     const pool = getPool();
     const params = [];
     const wheres = [];
@@ -3398,25 +3397,8 @@ export async function listMoneyMovements(actor, filters = {}) {
       rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
     }
     return rows;
-  }
 
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  let rows = [...db.treasuryLedgerEntries]
-    .filter((r) => visibleIds.has(r.cashboxId))
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  if (dateFrom) rows = rows.filter((r) => r.entryDate >= dateFrom);
-  if (dateTo) rows = rows.filter((r) => r.entryDate <= dateTo);
-  if (cashboxId) rows = rows.filter((r) => r.cashboxId === cashboxId);
-  if (representativeId) rows = rows.filter((r) => r.representativeId === representativeId);
-  if (entryType) rows = rows.filter((r) => r.entryType === entryType);
-  if (search) {
-    const q = String(search).trim().toLowerCase();
-    rows = rows.filter((r) => `${r.entryNumber} ${r.relatedDocNumber} ${r.cashboxName} ${r.description} ${r.createdByName}`.toLowerCase().includes(q));
-  }
-  return rows;
 }
-
 export async function listReconciliations(actor, { cashboxId } = {}) {
   if (!hasGranularPermission(actor, 'canViewTreasuryReports') && !hasGranularPermission(actor, 'canViewCashboxes')) {
     throw new AppError(403, 'غير مصرح لك بعرض تقارير المطابقة', 'FORBIDDEN');
