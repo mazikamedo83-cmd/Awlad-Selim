@@ -81,7 +81,7 @@ import {
   linkEntityToIdentityManual,
   resolveIdentityConflictManual,
 } from '../db/identityManager.js';
-import { readJsonDatabase, hasJsonDatabaseFile, getDataPaths } from '../db/jsonLedger.js';
+import { getDataPaths } from '../db/jsonLedger.js';
 import {
   requireAuth,
   requireStaff,
@@ -745,15 +745,14 @@ router.post('/migration/run', blockRepAndCustomer, requireAdmin, asyncHandler(as
       error: 'في وضع الإنتاج الصارم (Strict Mode)، يجب تمرير بيانات النسخة الاحتياطية صراحة في الطلب لتنفيذ الترحيل.',
     });
   }
-  if (!req.body?.database && !hasJsonDatabaseFile()) {
+  if (!req.body?.database || typeof req.body.database !== 'object' || Array.isArray(req.body.database)) {
     return res.status(400).json({
       ok: false,
-      code: 'MIGRATION_SOURCE_NOT_FOUND',
-      error: 'لا توجد قاعدة بيانات JSON محلية للترحيل.',
+      code: 'MIGRATION_SOURCE_REQUIRED',
+      error: 'يجب إرسال بيانات النسخة الاحتياطية صراحةً كمصدر للترحيل. لن تتم قراءة قاعدة JSON تلقائيًا.',
     });
   }
-  const source = req.body?.database || readJsonDatabase();
-  const result = await runDataMigration(source, req.auth.user.fullName, { isTestRun: Boolean(req.body?.isTestRun) });
+  const result = await runDataMigration(req.body.database, req.auth.user.fullName, { isTestRun: Boolean(req.body?.isTestRun) });
   if (!result.success) return res.status(500).json({ ok: false, error: result.error, log: result.log });
   res.json({ ok: true, log: result.log });
 }));
