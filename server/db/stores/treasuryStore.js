@@ -3646,8 +3646,48 @@ export async function getTreasuryReports(actor, { dateFrom, dateTo } = {}) {
       }));
     } catch {
       auditLogs = [];
-    } else {
-  }
+    }
+
+  const primaryAccount = accounts.find((a) => a.isPrimary && !a.isArchived) || accounts.find((a) => a.isDefault && !a.isArchived) || null;
+  return {
+    generatedAt: nowIso(),
+    filters: { dateFrom: dateFrom || '', dateTo: dateTo || '' },
+    primaryCashboxId: primaryAccount?.id || null,
+    primaryCashboxName: primaryAccount?.name || '',
+    allCashboxesBalances: accounts,
+    totalFundsBreakdown: {
+      companyCashBalance,
+      bankAndWalletBalance,
+      repCustodyBalance,
+      employeeCashboxBalance,
+      inTransitBalance: legacyInTransitBalance,
+      totalCompanyFunds,
+    },
+    cashboxTransfers: transfers,
+    openRepCustody: repCustodyAccounts.map((a) => ({
+      representativeId: a.representativeId,
+      name: a.name,
+      accountCode: a.accountCode,
+      currentBalance: a.currentBalance,
+      status: a.status,
+    })),
+    employeeCashboxes: employeeCashboxAccounts.map((a) => ({
+      employeeId: a.employeeId,
+      name: a.name,
+      accountCode: a.accountCode,
+      currentBalance: a.currentBalance,
+      status: a.status,
+    })),
+    repCustodyMovement,
+    dailyDeposits,
+    bankOperations,
+    pendingInTransit: pendingTransfers,
+    legacyInTransitReview,
+    reconciliationVariances: reconciliations,
+    auditLogs,
+  };
+}
+
 export async function syncTreasuryBatchOperations(operations = [], actor) {
   if (!Array.isArray(operations)) {
     throw new AppError(400, 'قائمة عمليات المزامنة غير صالحة', 'VALIDATION_ERROR');
