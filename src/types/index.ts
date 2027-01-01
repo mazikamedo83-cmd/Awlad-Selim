@@ -4193,6 +4193,9 @@ export interface ReceivePreviewResponse {
       totalAmount: number;
       sentAt?: string;
       receiptStatus: string;
+      unresolvedOperationsCount?: number;
+      failedOperationsCount?: number;
+      needsReviewOperationsCount?: number;
     }>;
     purchaseInvoices?: Array<{
       id: string;
