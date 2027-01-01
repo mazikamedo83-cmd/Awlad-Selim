@@ -1599,15 +1599,23 @@ async function assertRepresentativeCustomerPaymentAccess(customerId, invoiceId, 
   if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
   const customer = await getCustomerById(customerId);
   if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-  const explicitRepAssignment = Boolean(customer.assignedRepId) || (Array.isArray(customer.allowedRepIds) && customer.allowedRepIds.length > 0);
-  if (explicitRepAssignment && !isCustomerAllowedForRep(customer, repProfile.id)) {
-    throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج نطاقك', 'FORBIDDEN_CUSTOMER_ACCESS');
+
+  const assertCustomerRouteAccess = async () => {
+    const explicitRepAssignment = Boolean(customer.assignedRepId) || (Array.isArray(customer.allowedRepIds) && customer.allowedRepIds.length > 0);
+    if (explicitRepAssignment && !isCustomerAllowedForRep(customer, repProfile.id)) {
+      throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج نطاقك', 'FORBIDDEN_CUSTOMER_ACCESS');
+    }
+    const routeScope = await getRepRouteScope(repProfile);
+    if (!canRepAccessCustomerByRoute(customer, routeScope)) {
+      throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج خط السير المسند إليك', 'FORBIDDEN_CUSTOMER_ROUTE');
+    }
+  };
+
+  if (!invoiceId) {
+    await assertCustomerRouteAccess();
+    return;
   }
-  const routeScope = await getRepRouteScope(repProfile);
-  if (!canRepAccessCustomerByRoute(customer, routeScope)) {
-    throw new AppError(403, 'غير مصرح لك بتحصيل مبالغ من عميل خارج خط السير المسند إليك', 'FORBIDDEN_CUSTOMER_ROUTE');
-  }
-  if (!invoiceId) return;
+
   let invoice = null;
   if (await isPgMode()) {
     const result = await getPool().query('SELECT * FROM invoices WHERE id = $1 LIMIT 1', [invoiceId]);
@@ -1624,10 +1632,17 @@ async function assertRepresentativeCustomerPaymentAccess(customerId, invoiceId, 
   if (!invoice || String(invoice.customerId || '') !== String(customerId)) {
     throw new AppError(404, 'الفاتورة غير موجودة لهذا العميل', 'INVOICE_NOT_FOUND');
   }
-  const isAssignedDeliveryRep = String(invoice.deliveryRepId || '') === String(repProfile.id);
-  if (!isAssignedDeliveryRep && !isRepOwnerOfInvoice(invoice, actor, repProfile)) {
-    throw new AppError(403, 'غير مصرح لك بتحصيل فاتورة تخص مندوباً آخر', 'FORBIDDEN_INVOICE_ACCESS');
+
+  // An explicit invoice assignment takes precedence over the customer's default route.
+  const assignedInvoiceRepId = String(invoice.deliveryRepId || invoice.representativeId || '');
+  if (assignedInvoiceRepId) {
+    if (assignedInvoiceRepId !== String(repProfile.id)) {
+      throw new AppError(403, 'الفاتورة مسندة إلى مندوب آخر', 'FORBIDDEN_INVOICE_ACCESS');
+    }
+    return;
   }
+  if (isRepOwnerOfInvoice(invoice, actor, repProfile)) return;
+  await assertCustomerRouteAccess();
 }
 
 export async function recordCustomerPayment({ customerId, invoiceId, amount, cashboxId, paymentMethod = 'cash', notes = '', date }, actor, idempotencyKey = '') {
