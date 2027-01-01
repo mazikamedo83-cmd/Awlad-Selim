@@ -51,6 +51,7 @@ import {
 } from '../../../utils/flyingCartAnimation';
 import { getCustomerSimplifiedOrderStatus } from '../../../utils/orderCustomerStatus';
 import { usePreferences } from '../../../context/PreferencesContext';
+import { getKV, setKV } from '../../../services/localDb';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from '../../../i18n/translator';
 import {
   fetchMyMinOrderApi,
@@ -257,79 +258,100 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     clearTaxonomyMediaFailures();
   }, [activeTab, data.categories, data.productGroups, marketingCatalog?.version]);
 
-  // Customer cart edits stay on this device until the customer explicitly submits an order.
-  const currentCustomerId = customer?.id || '';
+  // Customer cart is persisted through the local database adapter (SQLite on native
+  // platforms and the configured SQLite web adapter). The old localStorage copy is
+  // imported once and removed only after the database write succeeds.
   const [cartHydratedForCustomerId, setCartHydratedForCustomerId] = useState<string | null>(null);
   const cartStorageKey = (customerId: string) => 'tejarty_customer_cart_v1:' + customerId;
 
   useEffect(() => {
+    let active = true;
     setCartHydratedForCustomerId(null);
     setCartItems([]);
     setOrderNotes('');
-    if (!currentCustomerId) return;
-    if (!Array.isArray(data.products) || data.products.length === 0) return;
+    if (!currentCustomerId || !Array.isArray(data.products) || data.products.length === 0) {
+      return () => { active = false; };
+    }
 
-    let restoredItems: CustomerCartItem[] = [];
-    let restoredNotes = '';
-    try {
-      const raw = window.localStorage.getItem(cartStorageKey(currentCustomerId));
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        restoredNotes = typeof parsed?.notes === 'string' ? parsed.notes : '';
-        if (Array.isArray(parsed?.items)) {
-          restoredItems = parsed.items.flatMap((item: any) => {
-            const product = data.products.find((p) => p.id === item?.productId);
-            const quantity = Number(item?.quantity);
-            const unitFactor = Number(item?.unitFactor || 1);
-            const unitPrice = item?.unitPrice === null || item?.unitPrice === undefined ? undefined : Number(item.unitPrice);
-            if (
-              !product ||
-              !Number.isFinite(quantity) ||
-              quantity <= 0 ||
-              !Number.isFinite(unitFactor) ||
-              unitFactor <= 0 ||
-              (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
-            ) return [];
-            return [{
-              product,
-              quantity,
-              unitName: String(item?.unitName || product.baseUnit),
-              unitFactor,
-              unitPrice,
-            }];
+    const restoreCart = async () => {
+      try {
+        const namespace = 'customer_cart';
+        let saved = await getKV<{ items?: any[]; notes?: string }>(namespace, currentCustomerId);
+        if (!saved) {
+          const legacyRaw = window.localStorage.getItem(cartStorageKey(currentCustomerId));
+          if (legacyRaw) {
+            const legacy = JSON.parse(legacyRaw);
+            if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+              saved = {
+                items: Array.isArray(legacy.items) ? legacy.items : [],
+                notes: typeof legacy.notes === 'string' ? legacy.notes : '',
+              };
+              await setKV(namespace, currentCustomerId, saved);
+              // Preserve the source if migration fails; remove only after durable write.
+              window.localStorage.removeItem(cartStorageKey(currentCustomerId));
+            }
+          }
+        }
+        if (!active) return;
+        const restoredItems: CustomerCartItem[] = [];
+        for (const item of Array.isArray(saved?.items) ? saved.items : []) {
+          const product = data.products.find((p) => p.id === item?.productId);
+          const quantity = Number(item?.quantity);
+          const unitFactor = Number(item?.unitFactor || 1);
+          const unitPrice = item?.unitPrice === null || item?.unitPrice === undefined ? undefined : Number(item.unitPrice);
+          if (
+            !product ||
+            !Number.isFinite(quantity) ||
+            quantity <= 0 ||
+            !Number.isFinite(unitFactor) ||
+            unitFactor <= 0 ||
+            (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
+          ) continue;
+          restoredItems.push({
+            product,
+            quantity,
+            unitName: String(item?.unitName || product.baseUnit),
+            unitFactor,
+            unitPrice,
           });
         }
+        setCartItems(restoredItems);
+        setOrderNotes(typeof saved?.notes === 'string' ? saved.notes : '');
+        setCartHydratedForCustomerId(currentCustomerId);
+      } catch {
+        if (!active) return;
+        setFeedback({ type: 'warning', text: t('تعذر استعادة سلة العميل من قاعدة البيانات المحلية. لم يتم حذف النسخة القديمة.', 'Could not restore the customer cart from local database. The legacy copy was preserved.') });
       }
-    } catch {
-      restoredItems = [];
-      restoredNotes = '';
-    }
-    setCartItems(restoredItems);
-    setOrderNotes(restoredNotes);
-    setCartHydratedForCustomerId(currentCustomerId);
-  }, [currentCustomerId, data.products]);
+    };
+
+    void restoreCart();
+    return () => { active = false; };
+  }, [currentCustomerId, data.products, t]);
 
   useEffect(() => {
     if (!currentCustomerId || cartHydratedForCustomerId !== currentCustomerId) return;
-    try {
-      if (cartItems.length === 0 && !orderNotes.trim()) {
-        window.localStorage.removeItem(cartStorageKey(currentCustomerId));
-        return;
+    const persistCart = async () => {
+      try {
+        if (cartItems.length === 0 && !orderNotes.trim()) {
+          await setKV('customer_cart', currentCustomerId, null);
+          return;
+        }
+        await setKV('customer_cart', currentCustomerId, {
+          items: cartItems.map((item) => ({
+            productId: item.product.id,
+            unitName: item.unitName,
+            unitFactor: item.unitFactor,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice ?? null,
+          })),
+          notes: orderNotes,
+          savedAt: new Date().toISOString(),
+        });
+      } catch {
+        setFeedback({ type: 'warning', text: t('تعذر حفظ سلة العميل في قاعدة البيانات المحلية. أرسل الطلب قبل إغلاق التطبيق.', 'Could not save the customer cart to local database. Submit the order before closing the app.') });
       }
-      window.localStorage.setItem(cartStorageKey(currentCustomerId), JSON.stringify({
-        items: cartItems.map((item) => ({
-          productId: item.product.id,
-          unitName: item.unitName,
-          unitFactor: item.unitFactor,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice ?? null,
-        })),
-        notes: orderNotes,
-        savedAt: new Date().toISOString(),
-      }));
-    } catch {
-      setFeedback({ type: 'warning', text: t('تعذر حفظ نسخة محلية من السلة على هذا الجهاز. أرسل الطلب قبل إغلاق التطبيق.', 'Could not save a local cart copy on this device. Submit the order before closing the app.') });
-    }
+    };
+    void persistCart();
   }, [currentCustomerId, cartHydratedForCustomerId, cartItems, orderNotes, t]);
 
   const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
