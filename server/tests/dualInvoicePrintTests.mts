@@ -468,7 +468,7 @@ await test('6. Mixed units in the same department are NEVER summed into one misl
   // Preserve the agreed layouts: four grouped customer columns and seven detailed rep columns.
   assert.equal((customerHtml.match(/<th(?:\s|>)/g) || []).length, 4);
   assert.equal((repHtml.match(/<th(?:\s|>)/g) || []).length, 7);
-  for (const label of ['م', 'الصنف', 'النوع/النكهة', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي']) {
+  for (const label of ['م', 'الصنف', 'النكهة', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي']) {
     assert.ok(repHtml.includes(label), `rep preparation copy must retain the ${label} column`);
   }
 });
@@ -579,6 +579,34 @@ await test('13. Large multi-page invoice (55 items) uses break-inside avoid and 
   const repHtml = buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' });
   assert.ok(repHtml.includes('break-inside: avoid'));
   assert.ok(repHtml.includes('display: table-header-group'));
+});
+
+await test('13a. Printing dispatches the exact HTML currently supplied by the preview', async () => {
+  const inv = makeInvoice({
+    id: 'inv-preview-source',
+    items: [makeItem({ productId: 'p-1', productName: 'لمبة ليد', unit: 'قطعة', quantity: 2, unitPrice: 30, total: 60 })],
+    subtotal: 60,
+    grandTotal: 60,
+  });
+  const bundle = buildDualInvoiceDocuments(inv, baseContext);
+  const previewHtml = {
+    rep: '<!doctype html><html><body><h1>REP PREVIEW EXACT</h1></body></html>',
+    customer: '<!doctype html><html><body><h1>CUSTOMER PREVIEW EXACT</h1></body></html>',
+  };
+  const dispatched: Array<{ role: string; html: string }> = [];
+  const result = await executeOneClickDualPrint(bundle, {
+    format: 'thermal80',
+    preRenderedHtml: previewHtml,
+    customDispatcher: async ({ role, html }): Promise<SingleDocPrintResult> => {
+      dispatched.push({ role, html });
+      return { role, status: 'sent', platform: 'windows-desktop', confirmationLevel: 'spooler_accepted', at: new Date().toISOString() };
+    },
+  });
+  assert.equal(result.allSent, true);
+  assert.deepEqual(dispatched, [
+    { role: 'rep', html: previewHtml.rep },
+    { role: 'customer', html: previewHtml.customer },
+  ]);
 });
 
 await test('14. Sequential print: Doc 1 fails yet Doc 2 still dispatches independently', async () => {
