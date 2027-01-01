@@ -2044,7 +2044,503 @@ router.get(
         // Invoice headers are intentionally mapped without child rows above for paging;
         // hydrate the real persisted invoice_items here so customer-app invoices retain
         // product, quantity, unit and price details instead of appearing as totals only.
-        items = await hydrateChildItemsBatch(pool, items, 'invoice_items', 'invoice_id');
+        items = await hydrateChildItemsBatch(
+          pool,
+          items,
+          'invoice_items',
+          'invoice_id',
+          // Invoice item IDs end in -ITM-N; lexical ordering puts item 10 before item 2.
+          // Sort by the numeric suffix so every invoice keeps the exact saved line order.
+          "CASE WHEN id ~ '-ITM-[0-9]+
+      } else if (entity === 'stock_counts') {
+        items = await hydrateChildItemsBatch(pool, items, 'stock_count_items', 'count_id');
+      } else if (entity === 'stock_transfers') {
+        items = await hydrateChildItemsBatch(pool, items, 'stock_transfer_request_items', 'transfer_id');
+      } else if (entity === 'rep_item_transfers') {
+        items = await hydrateChildItemsBatch(pool, items, 'rep_item_transfer_items', 'transfer_id');
+      } else if (entity === 'sales_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'sales_return_request_items', 'request_id');
+      } else if (entity === 'purchase_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'purchase_return_request_items', 'request_id');
+      } else if (entity === 'rep_custody_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'rep_custody_return_request_items', 'request_id');
+      }
+
+      // Child rows are hydrated after the initial header mapping; apply the same
+      // recursive cost-field redaction to the completed invoice tree so customer
+      // responses never receive purchase-cost metadata from invoice_items.
+      if (shouldRedact) {
+        items = items.map((item) => redactCostFieldsDeep(item));
+      }
+
+      const lastRaw = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && lastRaw
+          ? encodeCursor({
+              v: normalizeCursorSortValue(lastRaw[sortSpec.sql]),
+              id: lastRaw[def.idCol],
+            })
+          : null;
+
+      return res.json(
+        buildPaginatedResponse({
+          entity,
+          items,
+          total,
+          limit: parsed.limit,
+          hasMore,
+          nextCursor,
+          page: parsed.page,
+        })
+      );
+    }
+
+    // Non-strict local JSON fallback (dev/tests without PostgreSQL)
+    const db = readJsonDatabase();
+    let list;
+    if (def.jsonKey === '__audit_logs__') {
+      list = readJsonAuditLogs();
+    } else if (def.jsonKey === '__invoice_items__') {
+      const allInvoices = Array.isArray(db?.invoices) ? db.invoices : [];
+      const allowedInvoices = allInvoices.filter((inv) => {
+        if (!inv) return false;
+        if (user.role === 'admin') return true;
+        if (user.role === 'customer') {
+          return Boolean(customer?.id) && inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId === customer.id;
+        }
+        if (user.role === 'representative') {
+          const canPurchase = user.permissions?.canCreatePurchase === true || user.permissions?.canManagePurchases === true;
+          const allowedType = inv.type === 'sales' || inv.type === 'quote' || (canPurchase && inv.type === 'purchase');
+          const isOwn = (rep?.id && inv.representativeId === rep.id) || inv.createdByUserId === user.id;
+          return allowedType && isOwn;
+        }
+        const canSales = hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports', 'canManageTransfers']);
+        const canPurchase = hasAnyPerm(user, ['canManagePurchases', 'canCreatePurchase', 'canView', 'canViewReports']);
+        return inv.type === 'purchase' ? canPurchase : canSales;
+      });
+      list = [];
+      for (const inv of allowedInvoices) {
+        for (const it of Array.isArray(inv.items) ? inv.items : []) {
+          list.push({
+            ...it,
+            invoiceId: it.invoiceId || inv.id,
+          });
+        }
+      }
+    } else if (def.jsonKey === '__stock_count_items__') {
+      const allCounts = Array.isArray(db?.stockCounts) ? db.stockCounts : [];
+      list = [];
+      for (const sc of allCounts) {
+        for (const it of Array.isArray(sc?.items) ? sc.items : []) {
+          list.push({
+            ...it,
+            countId: it.countId || sc.id,
+          });
+        }
+      }
+    } else {
+      list = Array.isArray(db?.[def.jsonKey]) ? [...db[def.jsonKey]] : [];
+    }
+
+    if (typeof def.jsonFilter === 'function') {
+      list = list.filter(def.jsonFilter);
+    }
+
+    // Strict RBAC scoping for JSON fallback (mirrors PostgreSQL scopeSql)
+    if (user.role === 'customer') {
+      if (entity === 'sales_invoices') {
+        list = customer?.id
+          ? list.filter((r) => r.customerId === customer.id && r.status === 'confirmed')
+          : [];
+      } else if (entity === 'customer_orders' || entity === 'installments' || entity === 'availability_requests') {
+        list = customer?.id ? list.filter((r) => r.customerId === customer.id) : [];
+      } else if (entity === 'invoice_returns') {
+        list = customer?.id ? list.filter((r) => r.type === 'sales_return' && r.partyId === customer.id) : [];
+      } else if (entity === 'products') {
+        list = list.filter((r) => r.status !== 'inactive');
+      } else if (entity === 'marketing_offers') {
+        list = list.filter((r) => r.status === 'published' && r.isActive !== false);
+      } else if (entity === 'marketing_collections' || entity === 'marketing_brands' || entity === 'marketing_section_brands') {
+        list = list.filter((r) => r.isActive !== false);
+      } else if (entity === 'marketing_banners') {
+        const now = Date.now();
+        list = list.filter((r) => r.isActive !== false && (!r.startsAt || new Date(r.startsAt).getTime() <= now) && (!r.endsAt || new Date(r.endsAt).getTime() >= now));
+      } else if (entity === 'notifications') {
+        list = list.filter(
+          (r) =>
+            r.recipientUserId === user.id ||
+            (customer?.id && r.recipientCustomerId === customer.id)
+        );
+      }
+    } else if (user.role === 'representative') {
+      if (entity === 'sales_invoices' || entity === 'purchase_invoices' || entity === 'quotes') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.createdByUserId === user.id);
+      } else if (entity === 'customer_orders') {
+        list = list.filter(
+          (r) =>
+            (rep?.id && (r.representativeId === rep.id || r.deliveryRepId === rep.id)) ||
+            r.userId === user.id
+        );
+      } else if (entity === 'invoice_returns') {
+        list = list.filter((r) => r.createdByUserId === user.id);
+      } else if (entity === 'sales_return_requests' || entity === 'purchase_return_requests' || entity === 'rep_custody_return_requests') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.requestedByUserId === user.id);
+      } else if (entity === 'customers') {
+        list = rep?.id ? list.filter((r) => r.assignedRepId === rep.id) : [];
+      } else if (entity === 'representatives') {
+        list = rep?.id ? list.filter((r) => r.id === rep.id) : [];
+      } else if (entity === 'warehouses') {
+        list = rep?.warehouseId ? list.filter((r) => r.id === rep.warehouseId) : [];
+      } else if (entity === 'stock_movements') {
+        list = rep?.warehouseId
+          ? list.filter((r) => r.warehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)
+          : [];
+      } else if (entity === 'stock_transfers') {
+        list = list.filter(
+          (r) =>
+            (rep?.warehouseId && (r.sourceWarehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)) ||
+            r.createdByUserId === user.id
+        );
+      } else if (entity === 'sales_routes') {
+        list = rep?.id ? list.filter((r) => r.representativeId === rep.id) : [];
+      } else if (
+        entity === 'rep_transfers' ||
+        entity === 'rep_item_transfers' ||
+        entity === 'rep_custody_operations' ||
+        entity === 'rep_custody_expenses' ||
+        entity === 'rep_custody_settlements' ||
+        entity === 'rep_settlement_batches' ||
+        entity === 'rep_custody_ledger'
+      ) {
+        list = rep?.id
+          ? list.filter((r) => r.representativeId === rep.id || r.senderId === rep.id || r.receiverId === rep.id)
+          : [];
+      } else if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
+      }
+    } else if (user.role !== 'admin') {
+      if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
+      }
+    }
+
+    if (parsed.dateFrom) {
+      list = list.filter((r) => String(r.date || r.createdAt || r.timestamp || '').slice(0, 10) >= parsed.dateFrom);
+    }
+    if (parsed.dateTo) {
+      list = list.filter((r) => String(r.date || r.createdAt || r.timestamp || '').slice(0, 10) <= parsed.dateTo);
+    }
+    if (def.filterCols) {
+      for (const queryParam of Object.keys(def.filterCols)) {
+        const rawVal = req.query?.[queryParam];
+        if (typeof rawVal === 'string' && rawVal.trim() && rawVal.trim() !== 'all') {
+          list = list.filter((r) => String(r?.[queryParam] ?? '') === rawVal.trim());
+        }
+      }
+    }
+    if (parsed.search) {
+      const q = parsed.search.toLowerCase();
+      list = list.filter((r) => {
+        try {
+          return JSON.stringify(r).toLowerCase().includes(q);
+        } catch {
+          return false;
+        }
+      });
+    }
+
+    const mappedItems = list.map((item) => {
+      if (entity === 'installments') {
+        return mapInstallmentScheduleRow(item, false);
+      }
+      if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+        return sanitizeCustomerOrderForResponse(item);
+      }
+      if (user.role === 'customer' && entity === 'sales_invoices') {
+        return redactCostFieldsDeep(sanitizeCustomerInvoiceForResponse(item));
+      }
+      const copy = { ...item };
+      if (entity === 'users') {
+        delete copy.passwordHash;
+        delete copy.passwordAlgo;
+      }
+      if (entity === 'pairing_tokens') {
+        delete copy.tokenHash;
+      }
+      return shouldRedact ? redactCostFieldsDeep(copy) : copy;
+    });
+
+    const sortFieldCamel = sortKey;
+    const result = paginateArrayDeterministically({
+      entity,
+      rows: mappedItems,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue: (r) => r?.[sortFieldCamel] ?? r?.date ?? r?.createdAt ?? r?.timestamp ?? '',
+      getId: (r) => String(r?.id ?? r?.deviceId ?? ''),
+    });
+
+    return res.json(result);
+  })
+);
+
+export default router;
+ THEN substring(id from '-ITM-([0-9]+)
+      } else if (entity === 'stock_counts') {
+        items = await hydrateChildItemsBatch(pool, items, 'stock_count_items', 'count_id');
+      } else if (entity === 'stock_transfers') {
+        items = await hydrateChildItemsBatch(pool, items, 'stock_transfer_request_items', 'transfer_id');
+      } else if (entity === 'rep_item_transfers') {
+        items = await hydrateChildItemsBatch(pool, items, 'rep_item_transfer_items', 'transfer_id');
+      } else if (entity === 'sales_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'sales_return_request_items', 'request_id');
+      } else if (entity === 'purchase_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'purchase_return_request_items', 'request_id');
+      } else if (entity === 'rep_custody_return_requests') {
+        items = await hydrateChildItemsBatch(pool, items, 'rep_custody_return_request_items', 'request_id');
+      }
+
+      // Child rows are hydrated after the initial header mapping; apply the same
+      // recursive cost-field redaction to the completed invoice tree so customer
+      // responses never receive purchase-cost metadata from invoice_items.
+      if (shouldRedact) {
+        items = items.map((item) => redactCostFieldsDeep(item));
+      }
+
+      const lastRaw = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && lastRaw
+          ? encodeCursor({
+              v: normalizeCursorSortValue(lastRaw[sortSpec.sql]),
+              id: lastRaw[def.idCol],
+            })
+          : null;
+
+      return res.json(
+        buildPaginatedResponse({
+          entity,
+          items,
+          total,
+          limit: parsed.limit,
+          hasMore,
+          nextCursor,
+          page: parsed.page,
+        })
+      );
+    }
+
+    // Non-strict local JSON fallback (dev/tests without PostgreSQL)
+    const db = readJsonDatabase();
+    let list;
+    if (def.jsonKey === '__audit_logs__') {
+      list = readJsonAuditLogs();
+    } else if (def.jsonKey === '__invoice_items__') {
+      const allInvoices = Array.isArray(db?.invoices) ? db.invoices : [];
+      const allowedInvoices = allInvoices.filter((inv) => {
+        if (!inv) return false;
+        if (user.role === 'admin') return true;
+        if (user.role === 'customer') {
+          return Boolean(customer?.id) && inv.type === 'sales' && inv.status === 'confirmed' && inv.customerId === customer.id;
+        }
+        if (user.role === 'representative') {
+          const canPurchase = user.permissions?.canCreatePurchase === true || user.permissions?.canManagePurchases === true;
+          const allowedType = inv.type === 'sales' || inv.type === 'quote' || (canPurchase && inv.type === 'purchase');
+          const isOwn = (rep?.id && inv.representativeId === rep.id) || inv.createdByUserId === user.id;
+          return allowedType && isOwn;
+        }
+        const canSales = hasAnyPerm(user, ['canViewInvoices', 'canView', 'canManageSales', 'canViewReports', 'canManageTransfers']);
+        const canPurchase = hasAnyPerm(user, ['canManagePurchases', 'canCreatePurchase', 'canView', 'canViewReports']);
+        return inv.type === 'purchase' ? canPurchase : canSales;
+      });
+      list = [];
+      for (const inv of allowedInvoices) {
+        for (const it of Array.isArray(inv.items) ? inv.items : []) {
+          list.push({
+            ...it,
+            invoiceId: it.invoiceId || inv.id,
+          });
+        }
+      }
+    } else if (def.jsonKey === '__stock_count_items__') {
+      const allCounts = Array.isArray(db?.stockCounts) ? db.stockCounts : [];
+      list = [];
+      for (const sc of allCounts) {
+        for (const it of Array.isArray(sc?.items) ? sc.items : []) {
+          list.push({
+            ...it,
+            countId: it.countId || sc.id,
+          });
+        }
+      }
+    } else {
+      list = Array.isArray(db?.[def.jsonKey]) ? [...db[def.jsonKey]] : [];
+    }
+
+    if (typeof def.jsonFilter === 'function') {
+      list = list.filter(def.jsonFilter);
+    }
+
+    // Strict RBAC scoping for JSON fallback (mirrors PostgreSQL scopeSql)
+    if (user.role === 'customer') {
+      if (entity === 'sales_invoices') {
+        list = customer?.id
+          ? list.filter((r) => r.customerId === customer.id && r.status === 'confirmed')
+          : [];
+      } else if (entity === 'customer_orders' || entity === 'installments' || entity === 'availability_requests') {
+        list = customer?.id ? list.filter((r) => r.customerId === customer.id) : [];
+      } else if (entity === 'invoice_returns') {
+        list = customer?.id ? list.filter((r) => r.type === 'sales_return' && r.partyId === customer.id) : [];
+      } else if (entity === 'products') {
+        list = list.filter((r) => r.status !== 'inactive');
+      } else if (entity === 'marketing_offers') {
+        list = list.filter((r) => r.status === 'published' && r.isActive !== false);
+      } else if (entity === 'marketing_collections' || entity === 'marketing_brands' || entity === 'marketing_section_brands') {
+        list = list.filter((r) => r.isActive !== false);
+      } else if (entity === 'marketing_banners') {
+        const now = Date.now();
+        list = list.filter((r) => r.isActive !== false && (!r.startsAt || new Date(r.startsAt).getTime() <= now) && (!r.endsAt || new Date(r.endsAt).getTime() >= now));
+      } else if (entity === 'notifications') {
+        list = list.filter(
+          (r) =>
+            r.recipientUserId === user.id ||
+            (customer?.id && r.recipientCustomerId === customer.id)
+        );
+      }
+    } else if (user.role === 'representative') {
+      if (entity === 'sales_invoices' || entity === 'purchase_invoices' || entity === 'quotes') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.createdByUserId === user.id);
+      } else if (entity === 'customer_orders') {
+        list = list.filter(
+          (r) =>
+            (rep?.id && (r.representativeId === rep.id || r.deliveryRepId === rep.id)) ||
+            r.userId === user.id
+        );
+      } else if (entity === 'invoice_returns') {
+        list = list.filter((r) => r.createdByUserId === user.id);
+      } else if (entity === 'sales_return_requests' || entity === 'purchase_return_requests' || entity === 'rep_custody_return_requests') {
+        list = list.filter((r) => (rep?.id && r.representativeId === rep.id) || r.requestedByUserId === user.id);
+      } else if (entity === 'customers') {
+        list = rep?.id ? list.filter((r) => r.assignedRepId === rep.id) : [];
+      } else if (entity === 'representatives') {
+        list = rep?.id ? list.filter((r) => r.id === rep.id) : [];
+      } else if (entity === 'warehouses') {
+        list = rep?.warehouseId ? list.filter((r) => r.id === rep.warehouseId) : [];
+      } else if (entity === 'stock_movements') {
+        list = rep?.warehouseId
+          ? list.filter((r) => r.warehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)
+          : [];
+      } else if (entity === 'stock_transfers') {
+        list = list.filter(
+          (r) =>
+            (rep?.warehouseId && (r.sourceWarehouseId === rep.warehouseId || r.targetWarehouseId === rep.warehouseId)) ||
+            r.createdByUserId === user.id
+        );
+      } else if (entity === 'sales_routes') {
+        list = rep?.id ? list.filter((r) => r.representativeId === rep.id) : [];
+      } else if (
+        entity === 'rep_transfers' ||
+        entity === 'rep_item_transfers' ||
+        entity === 'rep_custody_operations' ||
+        entity === 'rep_custody_expenses' ||
+        entity === 'rep_custody_settlements' ||
+        entity === 'rep_settlement_batches' ||
+        entity === 'rep_custody_ledger'
+      ) {
+        list = rep?.id
+          ? list.filter((r) => r.representativeId === rep.id || r.senderId === rep.id || r.receiverId === rep.id)
+          : [];
+      } else if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
+      }
+    } else if (user.role !== 'admin') {
+      if (entity === 'notifications') {
+        list = list.filter((r) => r.recipientUserId === user.id);
+      } else if (entity === 'sync_conflicts') {
+        list = list.filter((r) => r.userId === user.id);
+      } else if (entity === 'sync_dispatch_batches') {
+        list = list.filter((r) => r.senderUserId === user.id || r.recipientUserId === user.id);
+      }
+    }
+
+    if (parsed.dateFrom) {
+      list = list.filter((r) => String(r.date || r.createdAt || r.timestamp || '').slice(0, 10) >= parsed.dateFrom);
+    }
+    if (parsed.dateTo) {
+      list = list.filter((r) => String(r.date || r.createdAt || r.timestamp || '').slice(0, 10) <= parsed.dateTo);
+    }
+    if (def.filterCols) {
+      for (const queryParam of Object.keys(def.filterCols)) {
+        const rawVal = req.query?.[queryParam];
+        if (typeof rawVal === 'string' && rawVal.trim() && rawVal.trim() !== 'all') {
+          list = list.filter((r) => String(r?.[queryParam] ?? '') === rawVal.trim());
+        }
+      }
+    }
+    if (parsed.search) {
+      const q = parsed.search.toLowerCase();
+      list = list.filter((r) => {
+        try {
+          return JSON.stringify(r).toLowerCase().includes(q);
+        } catch {
+          return false;
+        }
+      });
+    }
+
+    const mappedItems = list.map((item) => {
+      if (entity === 'installments') {
+        return mapInstallmentScheduleRow(item, false);
+      }
+      if (user.role === 'customer' && (entity === 'customer_orders' || entity === 'customer_item_orders')) {
+        return sanitizeCustomerOrderForResponse(item);
+      }
+      if (user.role === 'customer' && entity === 'sales_invoices') {
+        return redactCostFieldsDeep(sanitizeCustomerInvoiceForResponse(item));
+      }
+      const copy = { ...item };
+      if (entity === 'users') {
+        delete copy.passwordHash;
+        delete copy.passwordAlgo;
+      }
+      if (entity === 'pairing_tokens') {
+        delete copy.tokenHash;
+      }
+      return shouldRedact ? redactCostFieldsDeep(copy) : copy;
+    });
+
+    const sortFieldCamel = sortKey;
+    const result = paginateArrayDeterministically({
+      entity,
+      rows: mappedItems,
+      limit: parsed.limit,
+      page: parsed.page,
+      cursor: parsed.cursor,
+      sortDir: parsed.sortDir,
+      getSortValue: (r) => r?.[sortFieldCamel] ?? r?.date ?? r?.createdAt ?? r?.timestamp ?? '',
+      getId: (r) => String(r?.id ?? r?.deviceId ?? ''),
+    });
+
+    return res.json(result);
+  })
+);
+
+export default router;
+)::bigint ELSE NULL END, id"
+        );
       } else if (entity === 'stock_counts') {
         items = await hydrateChildItemsBatch(pool, items, 'stock_count_items', 'count_id');
       } else if (entity === 'stock_transfers') {
