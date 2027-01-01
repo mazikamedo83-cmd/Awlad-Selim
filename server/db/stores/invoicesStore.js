@@ -283,12 +283,34 @@ function recomputeInvoiceTotals(payload, existingItems = []) {
   }
   let subtotal = 0;
   const normalizedItems = items.map((it) => {
-    const qty = round3(it.quantity);
+    const rawQty = Number(it.quantity);
+    if (!Number.isFinite(rawQty) || rawQty <= 0) {
+      throw new AppError(400, `كمية الصنف (${it.productName || it.productId}) يجب أن تكون رقمًا أكبر من صفر`, 'INVALID_QUANTITY');
+    }
+    const qty = round3(rawQty);
     if (qty <= 0) throw new AppError(400, `كمية الصنف (${it.productName || it.productId}) يجب أن تكون أكبر من صفر`, 'INVALID_QUANTITY');
-    const unitPrice = round2(it.unitPrice);
-    const discount = round2(it.discount || 0);
-    const unitFactor = Math.max(0.001, Number(it.unitFactor || 1));
-    const lineTotal = round2(Math.max(0, qty * unitPrice - discount));
+
+    const rawUnitPrice = Number(it.unitPrice);
+    if (!Number.isFinite(rawUnitPrice) || rawUnitPrice < 0) {
+      throw new AppError(400, `سعر الصنف (${it.productName || it.productId}) غير صالح`, 'INVALID_UNIT_PRICE');
+    }
+    const unitPrice = round2(rawUnitPrice);
+
+    const rawDiscount = it.discount === undefined || it.discount === null || it.discount === '' ? 0 : Number(it.discount);
+    if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
+      throw new AppError(400, `خصم الصنف (${it.productName || it.productId}) غير صالح`, 'INVALID_ITEM_DISCOUNT');
+    }
+    const discount = round2(rawDiscount);
+    const rawUnitFactor = it.unitFactor === undefined || it.unitFactor === null || it.unitFactor === '' ? 1 : Number(it.unitFactor);
+    if (!Number.isFinite(rawUnitFactor) || rawUnitFactor <= 0) {
+      throw new AppError(400, `معامل تحويل الوحدة للصنف (${it.productName || it.productId}) غير صالح`, 'INVALID_UNIT_FACTOR');
+    }
+    const unitFactor = rawUnitFactor;
+    const grossLineTotal = round2(qty * unitPrice);
+    if (discount > grossLineTotal + 0.009) {
+      throw new AppError(400, `خصم الصنف (${it.productName || it.productId}) أكبر من إجمالي قيمته`, 'ITEM_DISCOUNT_EXCEEDS_LINE_TOTAL');
+    }
+    const lineTotal = round2(Math.max(0, grossLineTotal - discount));
     subtotal = round2(subtotal + qty * unitPrice);
     return {
       productId: it.productId,
