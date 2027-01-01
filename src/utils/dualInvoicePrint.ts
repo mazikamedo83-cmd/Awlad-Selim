@@ -730,6 +730,7 @@ export function renderDesignerElementsHtml(
 
 const copyPrintSettingsCache: Partial<Record<'customer' | 'rep', InvoiceCopyPrintSettings>> = {};
 const copyPrintSettingsHydration: Partial<Record<'customer' | 'rep', Promise<void>>> = {};
+const copyPrintSettingsMutationVersion: Record<'customer' | 'rep', number> = { customer: 0, rep: 0 };
 
 function defaultCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
   return role === 'customer'
@@ -739,21 +740,28 @@ function defaultCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSet
 
 function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
   if (copyPrintSettingsHydration[role]) return;
+  const hydrationVersion = copyPrintSettingsMutationVersion[role];
   copyPrintSettingsHydration[role] = (async () => {
     const { getKV, setKV } = await import('../services/localDb');
     const stored = await getKV<InvoiceCopyPrintSettings>('dual_invoice_print_settings', role);
     if (stored && typeof stored === 'object') {
-      copyPrintSettingsCache[role] = normalizeCopyPrintSettings(stored, role);
+      if (hydrationVersion === copyPrintSettingsMutationVersion[role]) {
+        copyPrintSettingsCache[role] = normalizeCopyPrintSettings(stored, role);
+      }
       return;
     }
+    if (hydrationVersion !== copyPrintSettingsMutationVersion[role]) return;
     try {
       const raw = typeof localStorage !== 'undefined'
         ? localStorage.getItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role})
         : null;
       if (!raw) return;
       const legacy = normalizeCopyPrintSettings(JSON.parse(raw), role);
+      if (hydrationVersion !== copyPrintSettingsMutationVersion[role]) return;
       await setKV('dual_invoice_print_settings', role, legacy);
-      copyPrintSettingsCache[role] = legacy;
+      if (hydrationVersion === copyPrintSettingsMutationVersion[role]) {
+        copyPrintSettingsCache[role] = legacy;
+      }
       try { localStorage.removeItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role}); } catch { /* legacy cleanup only */ }
     } catch (error) {
       console.error('[TEJARTY] SQLite print settings migration failed:', error);
@@ -781,6 +789,7 @@ export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrin
 
 export function saveCopyPrintSettings(role: 'customer' | 'rep', value: InvoiceCopyPrintSettings): void {
   const normalized = normalizeCopyPrintSettings(value, role);
+  copyPrintSettingsMutationVersion[role] += 1;
   copyPrintSettingsCache[role] = normalized;
   void import('../services/localDb').then(({ setKV }) =>
     setKV('dual_invoice_print_settings', role, normalized).then(() => {
