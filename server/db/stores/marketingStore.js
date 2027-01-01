@@ -871,7 +871,6 @@ export async function deleteMarketingCollection(id, { force = false } = {}, acto
   if (!cleanId) throw new AppError(400, 'معرف القسم مطلوب', 'INVALID_COLLECTION_ID');
   let removedUrls = [];
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const allColsRes = await client.query('SELECT * FROM marketing_collections');
       const allCols = allColsRes.rows.map(mapPgCollectionRow);
@@ -934,52 +933,6 @@ export async function deleteMarketingCollection(id, { force = false } = {}, acto
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const allCols = db.marketingCollections || [];
-      const target = allCols.find((c) => c.id === cleanId);
-      if (!target) throw new AppError(404, 'القسم التسويقي غير موجود', 'COLLECTION_NOT_FOUND');
-
-      const childIds = collectDescendantCollectionIds(allCols, cleanId);
-      const linkedOffers = (db.marketingOffers || []).filter(
-        (o) => o.collectionId === cleanId || normalizeIdArray(o.targetCollectionIds).includes(cleanId)
-      );
-      const linkedProductCount = (db.marketingCollectionProducts || []).filter(
-        (cp) => cp.collectionId === cleanId
-      ).length;
-
-      if (!force && (childIds.length > 0 || linkedOffers.length > 0 || linkedProductCount > 0)) {
-        const reasons = [];
-        if (childIds.length > 0) reasons.push(`يحتوي على ${childIds.length} قسم فرعي`);
-        if (linkedProductCount > 0) reasons.push(`مرتبط بعدد ${linkedProductCount} صنف`);
-        if (linkedOffers.length > 0) reasons.push(`مرتبط بعدد ${linkedOffers.length} عرض`);
-        throw new AppError(
-          409,
-          `لا يمكن حذف القسم (${target.name}) لأنه ${reasons.join(' و ')}.`,
-          'COLLECTION_HAS_DEPENDENCIES',
-          { childCount: childIds.length, offerCount: linkedOffers.length, productCount: linkedProductCount }
-        );
-      }
-
-      const idsToDelete = new Set([cleanId, ...childIds]);
-      for (const cid of idsToDelete) {
-        const col = allCols.find((c) => c.id === cid);
-        if (col?.imageUrl) removedUrls.push(col.imageUrl);
-      }
-      db.marketingCollections = allCols.filter((c) => !idsToDelete.has(c.id));
-      db.marketingCollectionProducts = (db.marketingCollectionProducts || []).filter(
-        (cp) => !idsToDelete.has(cp.collectionId)
-      );
-      db.marketingOffers = (db.marketingOffers || []).map((o) => ({
-        ...o,
-        collectionId: idsToDelete.has(o.collectionId) ? null : o.collectionId,
-        targetCollectionIds: normalizeIdArray(o.targetCollectionIds).filter((cid) => !idsToDelete.has(cid)),
-      }));
-      db.marketingBanners = (db.marketingBanners || []).filter(
-        (b) => !(['collection', 'section'].includes(b.targetType) && idsToDelete.has(b.targetId))
-      );
-    });
-  }
 
   if (removedUrls.length > 0) {
     const raw = await readRawMarketingState();
@@ -1451,7 +1404,6 @@ export async function createMarketingOffer(payload = {}, actor = null) {
   const normalized = normalizeOfferPayload(payload, null, id);
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       const sortOrder =
         payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
@@ -1520,26 +1472,6 @@ export async function createMarketingOffer(payload = {}, actor = null) {
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      const sortOrder =
-        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-          ? Number(payload.sortOrder)
-          : (db.marketingOffers || []).reduce((m, o) => Math.max(m, Number(o.sortOrder || 0)), 0) + 1;
-      const { images, ...offerFields } = normalized;
-      db.marketingOffers.unshift({
-        ...offerFields,
-        sortOrder,
-        createdBy: actor?.id || undefined,
-        updatedBy: actor?.id || undefined,
-        createdAt: now,
-        updatedAt: now,
-      });
-      for (const img of images) {
-        db.marketingOfferImages.push({ ...img, createdAt: now });
-      }
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
