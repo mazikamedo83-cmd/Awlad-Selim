@@ -1,16 +1,9 @@
 import { getPool, withTransaction } from '../postgres.js';
-import {
-  withJsonTransaction,
-  readJsonDatabase,
-  readJsonIdempotency,
-  writeJsonIdempotency,
-  nextJsonSequence,
-} from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2 } from '../../utils/errors.js';
-import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
+import { isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
-import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import { resolveActorIdentityPgTx } from '../identityManager.js';
 
 function mapPgAccount(r) {
   return {
@@ -65,7 +58,7 @@ function getTxDelta(type, amount) {
 }
 
 export async function listPersonalAccountsData() {
-  if (await isPgMode()) {
+  {
     const pool = getPool();
     const [accRes, txRes] = await Promise.all([
       pool.query('SELECT * FROM owner_accounts ORDER BY created_at DESC'),
@@ -76,11 +69,8 @@ export async function listPersonalAccountsData() {
       transactions: txRes.rows.map(mapPgTx),
     };
   }
-  const db = readJsonDatabase();
-  return {
-    accounts: [...(db.ownerAccounts || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
-    transactions: [...(db.ownerTransactions || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
-  };
+  }
+
 }
 
 export async function createPersonalAccount(payload, actor) {
@@ -126,55 +116,8 @@ export async function createPersonalAccount(payload, actor) {
     return account;
   }
 
-  const account = await withJsonTransaction((db) => {
-    const acc = {
-      id,
-      ownerName,
-      accountName,
-      description: payload.description || '',
-      openingBalance,
-      currentBalance: openingBalance,
-      status: payload.status || 'active',
-      notes: payload.notes || '',
-      createdBy: actor.fullName,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.ownerAccounts.unshift(acc);
-    if (openingBalance !== 0) {
-      const seq = nextJsonSequence(db, 'ownerTxNo', db.ownerTransactions, 'txNumber', /^OTX-(\d+)$/i);
-      db.ownerTransactions.unshift({
-        id: generateServerId('OTX'),
-        txNumber: `OTX-${String(seq).padStart(5, '0')}`,
-        accountId: id,
-        accountName,
-        ownerName,
-        type: 'opening_balance',
-        amount: openingBalance,
-        date: dateStr,
-        balanceBefore: 0,
-        balanceAfter: openingBalance,
-        notes: 'رصيد افتتاحي للحساب الشخصي',
-        reason: 'تأسيس الحساب',
-        status: 'active',
-        createdByUserId: actor.id,
-        createdBy: actor.fullName,
-        createdAt: now,
-      });
-    }
-    return acc;
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `إنشاء حساب شخصي للمالك (${ownerName} - ${accountName})`,
-    module: 'الحسابات الشخصية للملاك',
-    recordId: id,
-    newValues: { ownerName, accountName, openingBalance },
-  });
-  return account;
 }
+
 
 export async function updatePersonalAccount(id, updates, actor) {
   const now = nowIso();
@@ -209,33 +152,8 @@ export async function updatePersonalAccount(id, updates, actor) {
     return account;
   }
 
-  const account = await withJsonTransaction((db) => {
-    const idx = db.ownerAccounts.findIndex((a) => a.id === id);
-    if (idx === -1) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
-    const cur = db.ownerAccounts[idx];
-    db.ownerAccounts[idx] = {
-      ...cur,
-      ownerName: updates.ownerName ?? cur.ownerName,
-      accountName: updates.accountName ?? cur.accountName,
-      description: updates.description ?? cur.description,
-      status: updates.status ?? cur.status,
-      notes: updates.notes ?? cur.notes,
-      id,
-      currentBalance: cur.currentBalance, // balance is only modified via ledger transactions
-      updatedAt: now,
-    };
-    return db.ownerAccounts[idx];
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `تحديث بيانات الحساب الشخصي (${account.accountName})`,
-    module: 'الحسابات الشخصية للملاك',
-    recordId: id,
-    newValues: updates,
-  });
-  return account;
 }
+
 
 export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
   const type = String(payload.type || '').trim();
@@ -366,108 +284,8 @@ export async function createPersonalTransaction(accountId, payload, actor, idemp
     return result;
   }
 
-  // JSON Ledger mode
-  const result = await withJsonTransaction((db) => {
-    if (cleanIdem) {
-      const idemMap = readJsonIdempotency();
-      if (idemMap[cleanIdem]) {
-        return { deduplicated: true, ...idemMap[cleanIdem] };
-      }
-    }
-
-    const acc = db.ownerAccounts.find((a) => a.id === accountId);
-    if (!acc) throw new AppError(404, 'الحساب الشخصي غير موجود', 'NOT_FOUND');
-    if (acc.status !== 'active') throw new AppError(409, 'هذا الحساب الشخصي موقوف ولا يقبل حركات جديدة', 'ACCOUNT_SUSPENDED');
-
-    const seq = nextJsonSequence(db, 'ownerTxNo', db.ownerTransactions, 'txNumber', /^OTX-(\d+)$/i);
-    const txNumber = `OTX-${String(seq).padStart(5, '0')}`;
-
-    let cbName = '';
-    if (cashboxId) {
-      const cb = db.cashboxes.find((c) => c.id === cashboxId);
-      if (!cb) throw new AppError(404, 'الخزينة المرتبطة غير موجودة', 'CASHBOX_NOT_FOUND');
-      cbName = cb.name;
-      if ((type === 'personal_withdrawal' || type === 'personal_expense') && Number(cb.currentBalance || 0) < absAmt) {
-        throw new AppError(409, `رصيد الخزينة (${cb.name}) غير كافٍ للسحب الشخصي`, 'INSUFFICIENT_CASHBOX');
-      }
-      cb.currentBalance = round2(Number(cb.currentBalance || 0) + delta);
-      const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-      db.financialTransactions.unshift({
-        id: generateServerId('FT'),
-        transactionNumber: `OWN-${Date.now().toString().slice(-6)}`,
-        date: dateStr,
-        type: delta >= 0 ? 'deposit' : 'withdrawal',
-        cashboxId: cb.id,
-        cashboxName: cb.name,
-        balanceAfter: cb.currentBalance,
-        amount: absAmt,
-        category: type === 'personal_deposit' ? 'إيداع شخصي للمالك' : type === 'personal_expense' ? 'مصروف شخصي للمالك' : 'مسحوبات شخصية للمالك',
-        relatedDocType: 'owner_transaction',
-        relatedDocId: txId,
-        relatedDocNumber: txNumber,
-        partyId: acc.id,
-        partyName: `${acc.ownerName} (${acc.accountName})`,
-        description: `${type === 'personal_deposit' ? 'إيداع شخصي' : type === 'personal_expense' ? 'مصروف شخصي' : 'سحب شخصي'} - ${acc.accountName}`,
-        notes,
-        createdByUserId: actor.id,
-        createdBy: actor.fullName,
-        actorIdentityId: actorCtxJson.actorIdentityId,
-        actorEmployeeId: actorCtxJson.actorEmployeeId,
-        actingRole: actorCtxJson.actingRole,
-        createdAt: now,
-      });
-    }
-
-    const balBefore = Number(acc.currentBalance || 0);
-    const balAfter = round2(balBefore + delta);
-    acc.currentBalance = balAfter;
-    acc.updatedAt = now;
-
-    const tx = {
-      id: txId,
-      txNumber,
-      accountId,
-      accountName: acc.accountName,
-      ownerName: acc.ownerName,
-      type,
-      amount: type === 'adjustment' ? delta : absAmt,
-      date: dateStr,
-      cashboxId: cashboxId || undefined,
-      cashboxName: cbName || undefined,
-      balanceBefore: balBefore,
-      balanceAfter: balAfter,
-      notes,
-      reason,
-      status: 'active',
-      idempotencyKey: cleanIdem || undefined,
-      createdByUserId: actor.id,
-      createdBy: actor.fullName,
-      createdAt: now,
-    };
-    db.ownerTransactions.unshift(tx);
-
-    if (cleanIdem) {
-      const idemMap = readJsonIdempotency();
-      idemMap[cleanIdem] = { transaction: tx, account: acc };
-      writeJsonIdempotency(idemMap);
-    }
-    return { deduplicated: false, transaction: tx, account: acc };
-  });
-
-  if (!result.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `تسجيل حركة حساب شخصي (${result.transaction.txNumber} - ${type})`,
-      module: 'الحسابات الشخصية للملاك',
-      recordId: result.transaction.id,
-      oldValues: { balanceBefore: result.transaction.balanceBefore },
-      newValues: { amount: result.transaction.amount, balanceAfter: result.transaction.balanceAfter, cashboxId },
-      notes: reason || notes,
-    });
-  }
-  return result;
 }
+
 
 export async function editPersonalTransaction(txId, updates, actor) {
   const reason = String(updates.reason || '').trim();
@@ -534,54 +352,4 @@ export async function editPersonalTransaction(txId, updates, actor) {
     return { transaction: out.transaction, account: out.account };
   }
 
-  const out = await withJsonTransaction((db) => {
-    const idx = db.ownerTransactions.findIndex((t) => t.id === txId);
-    if (idx === -1) throw new AppError(404, 'الحركة غير موجودة', 'NOT_FOUND');
-    const oldTx = { ...db.ownerTransactions[idx] };
-    const acc = db.ownerAccounts.find((a) => a.id === oldTx.accountId);
-    if (!acc) throw new AppError(404, 'الحساب غير موجود', 'NOT_FOUND');
-
-    const oldDelta = getTxDelta(oldTx.type, Number(oldTx.amount));
-    const newRawAmt = updates.amount !== undefined ? Number(updates.amount) : Number(oldTx.amount);
-    if (!Number.isFinite(newRawAmt) || newRawAmt === 0) throw new AppError(400, 'مبلغ غير صالح', 'INVALID_AMOUNT');
-    const newDelta = getTxDelta(oldTx.type, newRawAmt);
-    const diffDelta = round2(newDelta - oldDelta);
-
-    if (diffDelta !== 0 && oldTx.cashboxId) {
-      const cb = db.cashboxes.find((c) => c.id === oldTx.cashboxId);
-      if (cb) {
-        const nextCb = round2(Number(cb.currentBalance) + diffDelta);
-        if (nextCb < 0) throw new AppError(409, 'تعديل المبلغ يجعل رصيد الخزينة سالباً', 'INSUFFICIENT_CASHBOX');
-        cb.currentBalance = nextCb;
-      }
-    }
-
-    acc.currentBalance = round2(Number(acc.currentBalance) + diffDelta);
-    acc.updatedAt = now;
-
-    const updatedTx = {
-      ...oldTx,
-      amount: oldTx.type === 'adjustment' ? newDelta : round2(Math.abs(newRawAmt)),
-      date: updates.date || oldTx.date,
-      notes: updates.notes ?? oldTx.notes,
-      reason,
-      balanceAfter: round2(Number(oldTx.balanceAfter) + diffDelta),
-      editedBy: actor.fullName,
-      editedAt: now,
-    };
-    db.ownerTransactions[idx] = updatedTx;
-    return { oldValues: oldTx, transaction: updatedTx, account: acc };
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `تعديل حركة شخصية (${out.transaction.txNumber})`,
-    module: 'الحسابات الشخصية للملاك',
-    recordId: txId,
-    oldValues: out.oldValues,
-    newValues: out.transaction,
-    notes: reason,
-  });
-  return { transaction: out.transaction, account: out.account };
 }
