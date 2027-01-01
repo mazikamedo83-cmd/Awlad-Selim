@@ -539,6 +539,8 @@ await test('Static contract checks: 10-column compact grid, unit-name search, im
   const readSrc = (rel) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
   const invoiceStoreSrc = readSrc('server/db/stores/invoicesStore.js');
+  assert.ok(invoiceStoreSrc.includes("productSnapshot: it.productSnapshot && typeof it.productSnapshot === 'object'"), 'Server total normalization must retain the originating immutable product snapshot');
+  assert.ok(invoiceStoreSrc.includes('groupId: it.groupId || undefined') && invoiceStoreSrc.includes('categoryId: it.categoryId || undefined'), 'Server total normalization must retain invoice-time grouping/category metadata');
   assert.ok(invoiceStoreSrc.includes('const suppliedSnapshot = it.productSnapshot'), 'Server must preserve the originating immutable product snapshot when receiving offline invoices');
   assert.ok(invoiceStoreSrc.includes('JSON.stringify(it.productSnapshot)'), 'PostgreSQL invoice_items.product_snapshot must persist the originating invoice-line snapshot, not current catalog metadata');
 
