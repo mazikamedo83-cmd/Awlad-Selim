@@ -1,24 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getPool, withTransaction, isStrictPostgresMode, isUsingInjectedPool } from './postgres.js';
-import { readJsonDatabase, withJsonTransaction } from './jsonLedger.js';
 import { generateServerId } from '../utils/crypto.js';
 import { AppError, normalizePhoneDigits, nowIso } from '../utils/errors.js';
-import {
-  isPgMode,
-  isoTimestamp,
-} from './stores/mode.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function resolveIdentityDataDir() {
-  // Resolve lazily because optional .env files are loaded after ES module imports.
-  const configuredDataDir = process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR;
-  return configuredDataDir
-    ? path.resolve(configuredDataDir)
-    : path.join(__dirname, '..', 'data');
-}
+import { isoTimestamp } from './stores/mode.js';
 
 export const ENTITY_TYPE_TO_TABLE = {
   user: 'users',
@@ -1649,9 +1632,8 @@ function runSafeIdentityAuditCore({
 }
 
 export async function runSafeIdentityAuditAndBackfill({ targetPool = null, executedBy = 'النظام', createBackup = true } = {}) {
-  const usePg = Boolean(targetPool) || (await isPgMode());
+  {
 
-  if (usePg) {
     const pool = targetPool || getPool();
     return withTransaction(async (client) => {
       const [uRes, eRes, cRes, rRes, sRes, idnRes, roleRes, cfRes] = await Promise.all([
@@ -1829,76 +1811,9 @@ export async function runSafeIdentityAuditAndBackfill({ targetPool = null, execu
     }, pool);
   }
 
-  // JSON mode (with immutable pre-backfill snapshot if requested)
-  let backupFile = null;
-  if (createBackup) {
-    try {
-      const dataDir = resolveIdentityDataDir();
-      const dbFile = path.join(dataDir, 'database.json');
-      if (fs.existsSync(dbFile)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-        backupFile = path.join(dataDir, `database.pre_identity_audit.${Date.now()}.bak.json`);
-        fs.copyFileSync(dbFile, backupFile);
-      }
-    } catch {
-      // non-fatal on restricted fs
-    }
-  }
-
-  const stats = await withJsonTransaction((db) => {
-    const auditResult = runSafeIdentityAuditCore({
-      users: db.users || [],
-      employees: db.employees || [],
-      customers: db.customers || [],
-      representatives: db.representatives || [],
-      suppliers: db.suppliers || [],
-      existingIdentities: db.identities || [],
-      existingRoles: db.identityRoles || [],
-      existingConflicts: db.identityConflicts || [],
-    });
-
-    db.identities = auditResult.identities;
-    db.identityRoles = auditResult.identityRoles;
-    db.identityConflicts = auditResult.conflicts;
-
-    for (const u of db.users || []) {
-      const upd = auditResult.recordUpdates.users.get(u.id);
-      if (upd) {
-        u.identityId = upd.identityId;
-        if (!u.employeeId && upd.employeeId) u.employeeId = upd.employeeId;
-      }
-    }
-    for (const e of db.employees || []) {
-      const upd = auditResult.recordUpdates.employees.get(e.id);
-      if (upd) {
-        e.identityId = upd.identityId;
-        if (!e.userId && upd.userId) e.userId = upd.userId;
-      }
-    }
-    for (const c of db.customers || []) {
-      const upd = auditResult.recordUpdates.customers.get(c.id);
-      if (upd) c.identityId = upd.identityId;
-    }
-    for (const r of db.representatives || []) {
-      const upd = auditResult.recordUpdates.representatives.get(r.id);
-      if (upd) r.identityId = upd.identityId;
-    }
-    for (const s of db.suppliers || []) {
-      const upd = auditResult.recordUpdates.suppliers.get(s.id);
-      if (upd) {
-        s.identityId = upd.identityId;
-        if (!s.userId && upd.userId) s.userId = upd.userId;
-      }
-    }
-
-    return auditResult.stats;
-  });
-
-  return { ok: true, mode: 'json', executedBy, backupFile, ...stats };
 }
-
 export async function listIdentitiesOverview() {
-  if (await isPgMode()) {
+  {
     const pool = getPool();
     const [idnRes, roleRes, cfRes] = await Promise.all([
       pool.query(`SELECT * FROM identities ORDER BY created_at DESC`),
@@ -1921,22 +1836,6 @@ export async function listIdentitiesOverview() {
     return { identities, identityRoles: (roleRes.rows || []).map(mapPgIdentityRoleRow), conflicts };
   }
 
-  const db = readJsonDatabase();
-  const rolesByIdn = new Map();
-  for (const r of db.identityRoles || []) {
-    const arr = rolesByIdn.get(r.identityId) || [];
-    arr.push(r);
-    rolesByIdn.set(r.identityId, arr);
-  }
-  const identities = (db.identities || []).map((idn) => ({
-    ...idn,
-    roles: rolesByIdn.get(idn.id) || [],
-  }));
-  return {
-    identities,
-    identityRoles: db.identityRoles || [],
-    conflicts: db.identityConflicts || [],
-  };
 }
 
 export async function linkEntityToIdentityManual({ targetType, targetId, identityId = null, linkEmployeeId = null, linkUserId = null }, actor) {
@@ -1947,7 +1846,7 @@ export async function linkEntityToIdentityManual({ targetType, targetId, identit
   const cleanLinkEmployeeId = linkEmployeeId ? String(linkEmployeeId).trim() : null;
   const cleanLinkUserId = linkUserId ? String(linkUserId).trim() : null;
 
-  if (await isPgMode()) {
+  {
     const result = await withTransaction(async (client) => {
       const table = ENTITY_TYPE_TO_TABLE[targetType];
       const targetRes = await client.query(`SELECT * FROM ${table} WHERE id = $1 FOR UPDATE`, [targetId]);
@@ -2048,105 +1947,6 @@ export async function linkEntityToIdentityManual({ targetType, targetId, identit
     return { ok: true, ...result, linkedBy: actor?.fullName };
   }
 
-  const result = await withJsonTransaction((db) => {
-    const listKey =
-      targetType === 'user'
-        ? 'users'
-        : targetType === 'employee'
-        ? 'employees'
-        : targetType === 'representative'
-        ? 'representatives'
-        : targetType === 'customer'
-        ? 'customers'
-        : 'suppliers';
-    const target = (db[listKey] || []).find((x) => x.id === targetId);
-    if (!target) throw new AppError(404, 'السجل المطلوب ربطه غير موجود', 'ENTITY_NOT_FOUND');
-
-    if (targetType === 'user' && cleanLinkEmployeeId) {
-      if (target.role === 'customer') {
-        throw new AppError(400, 'لا يمكن ربط حساب العميل بملف موظف', 'INVALID_ROLE_EMPLOYEE_LINK');
-      }
-      const emp = (db.employees || []).find((e) => e.id === cleanLinkEmployeeId);
-      if (!emp) throw new AppError(404, 'سجل الموظف المحدد للربط غير موجود', 'EMPLOYEE_NOT_FOUND');
-      if ((emp.userId && emp.userId !== targetId) || (db.users || []).some((u) => u.employeeId === cleanLinkEmployeeId && u.id !== targetId)) {
-        throw new AppError(409, 'ملف الموظف المختار مربوط مسبقًا بحساب مستخدم آخر', 'EMPLOYEE_ALREADY_LINKED');
-      }
-      if (target.employeeId && target.employeeId !== cleanLinkEmployeeId) {
-        const oldEmp = (db.employees || []).find((e) => e.id === target.employeeId);
-        if (oldEmp && oldEmp.userId === targetId) oldEmp.userId = undefined;
-        if (target.identityId) {
-          splitDetachedEmployeeUserIdentityJsonTx(db, {
-            detachType: 'employee',
-            detachId: target.employeeId,
-            sharedIdentityId: target.identityId,
-            now,
-          });
-        }
-      }
-    } else if (targetType === 'employee' && cleanLinkUserId) {
-      const usr = (db.users || []).find((u) => u.id === cleanLinkUserId);
-      if (!usr) throw new AppError(404, 'حساب المستخدم المحدد للربط غير موجود', 'USER_NOT_FOUND');
-      if (usr.role === 'customer') {
-        throw new AppError(400, 'لا يمكن ربط ملف موظف بحساب عميل', 'INVALID_ROLE_EMPLOYEE_LINK');
-      }
-      if ((usr.employeeId && usr.employeeId !== targetId) || (db.employees || []).some((e) => e.userId === cleanLinkUserId && e.id !== targetId)) {
-        throw new AppError(409, 'حساب المستخدم المختار مربوط مسبقًا بملف موظف آخر', 'USER_ALREADY_LINKED_TO_EMPLOYEE');
-      }
-      if (target.userId && target.userId !== cleanLinkUserId) {
-        const oldUsr = (db.users || []).find((u) => u.id === target.userId);
-        if (oldUsr && oldUsr.employeeId === targetId) oldUsr.employeeId = undefined;
-        if (target.identityId) {
-          splitDetachedEmployeeUserIdentityJsonTx(db, {
-            detachType: 'user',
-            detachId: target.userId,
-            sharedIdentityId: target.identityId,
-            now,
-          });
-        }
-      }
-    }
-
-    let resolvedIdentityId = attachRecordToIdentityJsonTx(db, {
-      entityType: targetType,
-      entityId: targetId,
-      fullName: target.fullName || target.name || targetId,
-      phone: target.phone || '',
-      nationalId: target.nationalId || '',
-      address: target.address || '',
-      explicitIdentityId: identityId || null,
-      linkedEmployeeId: cleanLinkEmployeeId,
-      linkedUserId: cleanLinkUserId,
-      now,
-    });
-
-    if (targetType === 'user' && cleanLinkEmployeeId) {
-      target.employeeId = cleanLinkEmployeeId;
-      const emp = (db.employees || []).find((e) => e.id === cleanLinkEmployeeId);
-      if (emp) emp.userId = targetId;
-      resolvedIdentityId = alignEmployeeUserIdentityJsonTx(db, {
-        userId: targetId,
-        employeeId: cleanLinkEmployeeId,
-        preferredIdentityId: identityId || resolvedIdentityId,
-        now,
-      });
-    } else if (targetType === 'employee' && cleanLinkUserId) {
-      target.userId = cleanLinkUserId;
-      const usr = (db.users || []).find((u) => u.id === cleanLinkUserId);
-      if (usr) usr.employeeId = targetId;
-      resolvedIdentityId = alignEmployeeUserIdentityJsonTx(db, {
-        userId: cleanLinkUserId,
-        employeeId: targetId,
-        preferredIdentityId: identityId || resolvedIdentityId,
-        now,
-      });
-    } else if (cleanLinkUserId) {
-      target.userId = cleanLinkUserId;
-    }
-
-    return { identityId: resolvedIdentityId };
-  });
-
-  return { ok: true, ...result, linkedBy: actor?.fullName };
 }
 
 export async function resolveIdentityConflictManual(conflictId, { status = 'resolved', resolutionNotes = '' }, actor) {
@@ -2156,7 +1956,7 @@ export async function resolveIdentityConflictManual(conflictId, { status = 'reso
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
+  {
     const updated = await withTransaction(async (client) => {
       const existing = await client.query(`SELECT * FROM identity_conflicts WHERE id = $1 FOR UPDATE`, [conflictId]);
       if (!existing.rows[0]) throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
@@ -2170,20 +1970,4 @@ export async function resolveIdentityConflictManual(conflictId, { status = 'reso
     return { ok: true, conflict: updated };
   }
 
-  const updated = await withJsonTransaction((db) => {
-    const cf = (db.identityConflicts || []).find((c) => c.id === conflictId);
-    if (!cf) throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
-    cf.status = status;
-    cf.resolutionNotes = resolutionNotes || '';
-    if (status === 'pending_review') {
-      cf.resolvedBy = undefined;
-      cf.resolvedAt = undefined;
-    } else {
-      cf.resolvedBy = actor?.fullName || actor?.id || 'admin';
-      cf.resolvedAt = now;
-    }
-    return cf;
-  });
-
-  return { ok: true, conflict: updated };
 }
