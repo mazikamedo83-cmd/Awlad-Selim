@@ -103,6 +103,10 @@ function handle(method: string, args: any[] = []): any {
     case 'kvRemove': execute('DELETE FROM kv_store WHERE namespace = ? AND key = ?', [String(args[0] || ''), String(args[1] || '')]); return null;
     case 'readMedia': return run('SELECT data_url FROM media_store WHERE media_key = ?', [String(args[0] || '')])[0]?.data_url ?? null;
     case 'writeMedia': execute('INSERT INTO media_store(media_key,data_url,updated_at) VALUES(?,?,?) ON CONFLICT(media_key) DO UPDATE SET data_url=excluded.data_url,updated_at=excluded.updated_at', [String(args[0] || ''), String(args[1] || ''), new Date().toISOString()]); return null;
+    case 'shutdown': {
+      try { db?.close(); } finally { db = null; initialized = false; releaseLock(); }
+      return null;
+    }
     case 'diagnostics': {
       const counts: Record<string, number> = {};
       for (const table of ['products','customers','invoices','sync_outbox','sync_conflicts','sync_dispatch_batches','send_receive_history']) {
