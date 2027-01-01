@@ -284,7 +284,7 @@ export function selectTargetThermalPrinter(
 
 /**
  * Generates an official TEJARTY STORE diagnostic test receipt for Xprinter XP-Q808K / XP-Q805K
- * verifying 80mm paper / 72mm printable width, connected Arabic shaping, mixed AR/EN,
+ * verifying 80mm paper / 72mm printable width (4mm side margins), connected Arabic shaping, mixed AR/EN,
  * decimal numbers, edge borders (no clipping), and auto-cutter bottom feed margin.
  */
 export function buildThermalTestReceiptHtml(params: {
