@@ -90,7 +90,6 @@ async function persistDualPrintHistory(entries: DualPrintLogEntry[]): Promise<vo
 
 async function hydrateDualPrintHistory(): Promise<void> {
   if (dualPrintHistoryHydration) return dualPrintHistoryHydration;
-  const hydrationVersion = dualPrintHistoryMutationVersion;
   dualPrintHistoryHydration = (async () => {
     const { getKV } = await import('./localDb');
     const saved = await getKV<DualPrintLogEntry[]>('print_history', PRINT_LOG_STORAGE_KEY);
