@@ -7972,6 +7972,7 @@ export async function addRepresentative(payload, actor) {
   const opening = 0;
   assertValidEgyptianMobilePhone(payload.phone);
   const now = nowIso();
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (payload.userId) {
@@ -8126,6 +8127,7 @@ export async function updateRepresentative(id, updates, actor = null) {
   const safeUpdates = { ...(updates || {}) };
   delete safeUpdates.openingBalance;
   delete safeUpdates.currentBalance;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM representatives WHERE id = $1 FOR UPDATE', [id]);
@@ -8245,6 +8247,7 @@ export async function addEmployee(payload, actor = null) {
   const linkedUserId = String(cleanPayload.userId || '').trim() || null;
   const now = nowIso();
   let resolvedIdentityId;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   if (await isPgMode()) {
     resolvedIdentityId = await withTransaction(async (client) => {
@@ -8413,6 +8416,7 @@ export async function updateEmployee(id, updates, actor = null) {
   const { basicSalary: _ignoredBasicSalary, ...cleanUpdates } = updates || {};
   const now = nowIso();
   let empName = cleanUpdates.name || '';
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM employees WHERE id = $1 FOR UPDATE', [id]);
@@ -8992,6 +8996,7 @@ export async function renameCategoryGlobal(categoryId, newName, actor) {
   const cleanName = String(newName || '').trim();
   if (!cleanName) throw new AppError(400, 'يرجى كتابة الاسم الجديد للتصنيف', 'INVALID_CATEGORY_NAME');
   const norm = normalizeArabicProductText(cleanName);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
