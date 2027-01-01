@@ -2513,6 +2513,9 @@ async function computeReceivePreviewData(auth, options = {}) {
         totalAmount: Number(b.totalSalesAmount || 0) + Number(b.totalCashAmount || 0),
         sentAt: b.sentAt,
         receiptStatus: b.receiptStatus,
+        unresolvedOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status !== 'synced').length,
+        failedOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status === 'failed').length,
+        needsReviewOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status === 'needs_review').length,
       });
     }
   }
