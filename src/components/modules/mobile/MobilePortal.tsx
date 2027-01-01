@@ -107,54 +107,59 @@ export const MobilePortal: React.FC = () => {
     marketingAlerts: boolean;
     vibrationEnabled: boolean;
     quietHoursEnabled: boolean;
-  }>(() => {
-    try {
-      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(notifStorageKey) : null;
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          soundEnabled: parsed.soundEnabled !== false,
-          dispatchAlerts: parsed.dispatchAlerts !== false,
-          orderAlerts: parsed.orderAlerts !== false,
-          marketingAlerts: parsed.marketingAlerts !== false,
-          vibrationEnabled: parsed.vibrationEnabled === true,
-          quietHoursEnabled: parsed.quietHoursEnabled === true,
-        };
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true, marketingAlerts: true, vibrationEnabled: false, quietHoursEnabled: false };
-  });
+  }>(() => ({
+    soundEnabled: true,
+    dispatchAlerts: true,
+    orderAlerts: true,
+    marketingAlerts: true,
+    vibrationEnabled: false,
+    quietHoursEnabled: false,
+  }));
 
   useEffect(() => {
-    const loadFromStorage = () => {
+    let active = true;
+    const loadFromSqlite = async () => {
       try {
-        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(notifStorageKey) : null;
-        if (raw) {
-          const parsed = JSON.parse(raw);
+        const { getKV, setKV } = await import('../../../services/localDb');
+        const stored = await getKV<typeof notifPrefs>('notification_preferences', notifStorageKey);
+        if (stored && active) {
           setNotifPrefs({
+            soundEnabled: stored.soundEnabled !== false,
+            dispatchAlerts: stored.dispatchAlerts !== false,
+            orderAlerts: stored.orderAlerts !== false,
+            marketingAlerts: stored.marketingAlerts !== false,
+            vibrationEnabled: stored.vibrationEnabled === true,
+            quietHoursEnabled: stored.quietHoursEnabled === true,
+          });
+          return;
+        }
+        // Import the former browser preference only after SQLite is available.
+        const legacy = typeof window !== 'undefined' ? window.localStorage.getItem(notifStorageKey) : null;
+        if (legacy) {
+          const parsed = JSON.parse(legacy);
+          const normalized = {
             soundEnabled: parsed.soundEnabled !== false,
             dispatchAlerts: parsed.dispatchAlerts !== false,
             orderAlerts: parsed.orderAlerts !== false,
             marketingAlerts: parsed.marketingAlerts !== false,
             vibrationEnabled: parsed.vibrationEnabled === true,
             quietHoursEnabled: parsed.quietHoursEnabled === true,
-          });
+          };
+          await setKV('notification_preferences', notifStorageKey, normalized);
+          if (!active) return;
+          setNotifPrefs(normalized);
+          try { window.localStorage.removeItem(notifStorageKey); } catch { /* keep legacy copy if cleanup fails */ }
         }
-      } catch {
-        // ignore storage errors
+      } catch (error) {
+        console.error('[TEJARTY] SQLite notification preferences load failed:', error);
       }
     };
-    loadFromStorage();
-    const handler = () => loadFromStorage();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('awlad-notif-prefs-changed', handler);
-    }
+    void loadFromSqlite();
+    const handler = () => { void loadFromSqlite(); };
+    if (typeof window !== 'undefined') window.addEventListener('awlad-notif-prefs-changed', handler);
     return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('awlad-notif-prefs-changed', handler);
-      }
+      active = false;
+      if (typeof window !== 'undefined') window.removeEventListener('awlad-notif-prefs-changed', handler);
     };
   }, [notifStorageKey]);
 
@@ -165,7 +170,9 @@ export const MobilePortal: React.FC = () => {
       if (!active || !preferences) return;
       setNotifPrefs((prev) => {
         const next = { ...prev, ...preferences };
-        try { window.localStorage.setItem(notifStorageKey, JSON.stringify(next)); } catch {}
+        import('../../../services/localDb').then(({ setKV }) =>
+          setKV('notification_preferences', notifStorageKey, next)
+        ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
         return next;
       });
     }).catch(() => {});
@@ -175,16 +182,11 @@ export const MobilePortal: React.FC = () => {
   const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => {
     setNotifPrefs((prev) => {
       const next = { ...prev, [key]: !prev[key] };
-      try {
-        window.localStorage.setItem(notifStorageKey, JSON.stringify(next));
-        if (key === 'soundEnabled') window.localStorage.setItem('tejarty_notification_sound', next.soundEnabled ? 'on' : 'off');
-        if (key === 'orderAlerts') window.localStorage.setItem('tejarty_notification_orders', next.orderAlerts ? 'on' : 'off');
-        if (key === 'marketingAlerts') window.localStorage.setItem('tejarty_notification_marketing', next.marketingAlerts ? 'on' : 'off');
-        window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-        if (key !== 'dispatchAlerts') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
-      } catch {
-        // ignore storage errors
-      }
+      import('../../../services/localDb').then(({ setKV }) =>
+        setKV('notification_preferences', notifStorageKey, next)
+      ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
+      window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
+      if (key !== 'dispatchAlerts') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
       return next;
     });
   };
