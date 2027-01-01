@@ -261,11 +261,24 @@ async function recordSyncOpLog(entry) {
        (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'needs_review',$8,$9)
        ON CONFLICT (user_id, operation_id) DO UPDATE
-       SET status = 'needs_review', response_json = EXCLUDED.response_json,
+       SET operation_type = EXCLUDED.operation_type,
+           entity_type = EXCLUDED.entity_type,
+           status = 'needs_review',
+           response_json = EXCLUDED.response_json,
            device_id = COALESCE(EXCLUDED.device_id, sync_operation_logs.device_id),
            entity_id = COALESCE(EXCLUDED.entity_id, sync_operation_logs.entity_id),
            created_at = EXCLUDED.created_at
        WHERE sync_operation_logs.status IN ('failed','needs_review','processing')
+         AND (sync_operation_logs.operation_type = 'unknown'
+              OR sync_operation_logs.operation_type = EXCLUDED.operation_type)
+         AND (sync_operation_logs.entity_type = 'unknown'
+              OR sync_operation_logs.entity_type = EXCLUDED.entity_type)
+         AND (sync_operation_logs.entity_id IS NULL
+              OR EXCLUDED.entity_id IS NULL
+              OR sync_operation_logs.entity_id = EXCLUDED.entity_id)
+         AND (sync_operation_logs.device_id IS NULL
+              OR EXCLUDED.device_id IS NULL
+              OR sync_operation_logs.device_id = EXCLUDED.device_id)
        RETURNING id`,
       [generateServerId('SYNL'), entry.operationId, entry.userId, entry.deviceId || null,
         entry.operationType, entry.entityType || 'unknown', entry.entityId || null,
