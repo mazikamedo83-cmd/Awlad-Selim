@@ -3260,6 +3260,8 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
 }
 }
 
+const round3Qty = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+
 function computeCustomerProductPriceHistoryFromRows({
   customer,
   productId = null,
