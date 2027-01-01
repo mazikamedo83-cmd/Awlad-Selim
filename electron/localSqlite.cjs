@@ -41,7 +41,7 @@ function splitSqlDefinitions(source) {
 
 function ensureSchemaColumns(db) {
   for (const statement of SCHEMA_STATEMENTS) {
-    const match = statement.match(/^CREATE TABLE IF NOT EXISTS\s+([A-Za-z_][\\w]*)\s*\\(([\\s\\S]*)\\)\\s*$/i);
+    const match = statement.match(/^CREATE TABLE IF NOT EXISTS\s+([A-Za-z_][\w]*)\s*\(([\s\S]*)\)\s*$/i);
     if (!match) continue;
     const [, tableName, definitions] = match;
     const existing = new Set(
@@ -50,8 +50,8 @@ function ensureSchemaColumns(db) {
     );
 
     for (const definition of splitSqlDefinitions(definitions)) {
-      if (/^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK)\\b/i.test(definition)) continue;
-      const column = definition.match(/^([A-Za-z_][\\w]*|"(?:[^"]|"")+")\\s+([\\s\\S]+)$/);
+      if (/^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK)\b/i.test(definition)) continue;
+      const column = definition.match(/^([A-Za-z_][\w]*|"(?:[^"]|"")+")\s+([\s\S]+)$/);
       if (!column) continue;
       const columnName = column[1].replace(/^"|"$/g, '').replace(/""/g, '"');
       if (existing.has(columnName.toLowerCase())) continue;
@@ -60,10 +60,10 @@ function ensureSchemaColumns(db) {
       // SQLite cannot add a required column without a constant default to a
       // populated table, so legacy additions are nullable until data is backfilled.
       const additiveDefinition = `${columnName} ${column[2]}`
-        .replace(/\\s+NOT\\s+NULL\\b/gi, '')
-        .replace(/\\s+PRIMARY\\s+KEY\\b/gi, '')
-        .replace(/\\s+UNIQUE\\b/gi, '')
-        .replace(/\\s+REFERENCES\\s+[^ ]+(?:\\s+ON\\s+DELETE\\s+\\w+)?/gi, '');
+        .replace(/\s+NOT\s+NULL\b/gi, '')
+        .replace(/\s+PRIMARY\s+KEY\b/gi, '')
+        .replace(/\s+UNIQUE\b/gi, '')
+        .replace(/\s+REFERENCES\s+[^ ]+(?:\s+ON\s+DELETE\s+\w+)?/gi, '');
       db.exec(`ALTER TABLE "${tableName}" ADD COLUMN ${additiveDefinition}`);
       existing.add(columnName.toLowerCase());
     }
@@ -409,13 +409,13 @@ function openLocalSqlite(options = {}) {
   try {
     // Create missing tables before reconciling columns on existing tables.
     for (const stmt of SCHEMA_STATEMENTS) {
-      if (/^CREATE TABLE IF NOT EXISTS\\b/i.test(stmt.trim())) db.exec(stmt);
+      if (/^CREATE TABLE IF NOT EXISTS\b/i.test(stmt.trim())) db.exec(stmt);
     }
     ensureSchemaColumns(db);
     // Index creation follows additive column migration so old databases with
     // partially upgraded tables cannot fail before their missing columns exist.
     for (const stmt of SCHEMA_STATEMENTS) {
-      if (/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\\b/i.test(stmt.trim())) db.exec(stmt);
+      if (/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\b/i.test(stmt.trim())) db.exec(stmt);
     }
     db.exec(`PRAGMA user_version = ${LATEST_SQLITE_SCHEMA_VERSION};`);
     db.exec('COMMIT');
