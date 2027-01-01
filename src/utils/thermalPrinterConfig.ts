@@ -192,7 +192,8 @@ export function classifyPrinterInfo(
   const combined = `${name} ${displayName} ${driverName}`.toLowerCase();
   const portLower = portName.toLowerCase();
 
-  const isXpQ805k = /xp[-_\s]?q?805k|q805k/i.test(combined);
+  // Legacy property retained for API compatibility; both Q808K and Q805K use the same 576-dot print head.
+  const isXpQ805k = /xp[-_\s]?q?80[58]k|q80[58]k/i.test(combined);
   const isXprinter =
     isXpQ805k ||
     /xprinter|xp[-_\s]?q?808k?|xp[-_\s]?80|xp[-_\s]?58|pos[-_\s]?80|thermal/i.test(combined) ||
