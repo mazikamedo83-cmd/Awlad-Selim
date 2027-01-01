@@ -7568,9 +7568,7 @@ export async function approvePurchaseReturnRequest(requestId, payload = {}, acto
               (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active' && c.isDefault) ||
               (db.cashboxes || []).find((c) => !c.isArchived && (c.status || 'active') === 'active') ||
               db.cashboxes[0];
-          if (!cb) {
-            throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
-          }
+          assertReturnCashboxAvailable(cb);
         }
 
         const whId = orig.warehouseId || reqObj.warehouseId;
