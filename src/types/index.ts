@@ -1345,9 +1345,9 @@ export interface ThermalLayoutProfile {
 export interface ThermalPrinterSettings {
   /** Target hardware profile identifier */
   targetModel: string;
-  /** Selected OS / USB printer identifier (empty = auto-detect XP-Q805K or ask user; never silently hijack unrelated printer) */
+  /** Selected OS / USB printer identifier (empty = auto-detect XP-Q808K / compatible XP-Q805K or ask user; never silently hijack unrelated printer) */
   defaultPrinterName: string;
-  /** Nominal paper roll / sheet width in mm (80mm default for Xprinter XP-Q805K, 58mm, or 210mm A4) */
+  /** Nominal paper roll / sheet width in mm (80mm default for Xprinter XP-Q808K / compatible XP-Q805K, 58mm, or 210mm A4) */
   paperWidthMm: number;
   /** Actual printable inner width in mm (~72mm default on XP-Q805K; freely editable e.g. 55mm without clamping to 60) */
   printableWidthMm: number;
