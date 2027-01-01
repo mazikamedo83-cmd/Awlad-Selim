@@ -3415,11 +3415,8 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
   const reqBaseByProd = aggregateRequestedBaseQtyByProduct(evalResult.allItems);
   const checkProdIds = Array.from(reqBaseByProd.keys());
   if (checkProdIds.length > 0) {
-    if (await isPgMode()) {
       reservedByProd = await computeReservedQtyByProductPgTx(getPool(), checkProdIds);
-    } else {
-      reservedByProd = computeReservedQtyByProductJsonTx(readJsonDatabase(), checkProdIds);
-    }
+
   }
 
   const stockWarnings = [];
@@ -3562,7 +3559,6 @@ export async function getPublishedMarketingCatalogForActor(
   const offerIds = (rawState.offers || []).map((o) => o.id);
 
   const prodAndSettings = await (async () => {
-    if (await isPgMode()) {
       const pool = getPool();
       const [pRes, uRes, sRes] = await Promise.all([
         pool.query(
@@ -3647,32 +3643,6 @@ export async function getPublishedMarketingCatalogForActor(
         demandByProductId,
         usageStats,
       };
-    }
-    const db = readJsonDatabase();
-    const prods = (db.products || []).filter((p) => p.status === 'active');
-    const mobileCfg = db.settings?.extraSettings?.mobileConfig || db.settings?.mobileConfig || {};
-    const demandByProductId = new Map();
-    for (const inv of db.invoices || []) {
-      if (inv.type !== 'sales' || inv.status !== 'confirmed') continue;
-      for (const it of inv.items || []) {
-        if (!it.productId) continue;
-        demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
-      }
-    }
-    for (const ord of db.customerItemOrders || []) {
-      if (ord.status === 'rejected' || ord.status === 'cancelled') continue;
-      for (const it of ord.items || []) {
-        if (!it.productId) continue;
-        demandByProductId.set(it.productId, (demandByProductId.get(it.productId) || 0) + Number(it.quantity || 0));
-      }
-    }
-    const usageStats = loadOfferUsageStatsJson(db, offerIds, customerId);
-    return {
-      products: prods,
-      allowCustomerPriceView: mobileCfg.allowCustomerPriceView !== false,
-      demandByProductId,
-      usageStats,
-    };
   })();
 
   const hiddenSet = new Set(normalizeIdArray(publishedStorefront?.hiddenProductIds));
