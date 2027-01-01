@@ -9034,8 +9034,7 @@ export async function recordInvoicePrint(invoiceId, actor = null, { customerProf
       }
       return { isReprint: true };
     }
-    const canFirstPrint = perms.canPrint === true;
-    if (!canFirstPrint) {
+    if (perms.canPrint !== true) {
       throw new AppError(403, 'ليس لديك صلاحية طباعة الفاتورة', 'FORBIDDEN_PRINT');
     }
     return { isReprint: false };
