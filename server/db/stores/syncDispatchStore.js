@@ -520,41 +520,22 @@ export async function getDispatchBatchDetails(batchId, actor) {
     throw new AppError(403, 'ليس لديك صلاحية الاطلاع على دفعة الإرسال المحددة', 'FORBIDDEN_DISPATCH_ACCESS');
   }
 
-  let auditTrail = [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const aRes = await pool.query(
-      `SELECT id, timestamp, user_id, user_name, action, module, record_id, notes
-       FROM audit_logs WHERE record_id = $1 ORDER BY timestamp ASC LIMIT 50`,
-      [batch.id]
-    );
-    auditTrail = aRes.rows.map((r) => ({
-      id: r.id,
-      timestamp: isoTimestamp(r.timestamp),
-      userId: r.user_id || undefined,
-      userName: r.user_name || '',
-      action: r.action,
-      module: r.module,
-      recordId: r.record_id || undefined,
-      details: r.notes || '',
-    }));
-  } else {
-    const logs = readJsonAuditLogs();
-    auditTrail = logs
-      .filter((l) => l && l.recordId === batch.id)
-      .map((l) => ({
-        id: l.id,
-        timestamp: l.timestamp,
-        userId: l.userId || undefined,
-        userName: l.userName || '',
-        action: l.action,
-        module: l.module,
-        recordId: l.recordId || undefined,
-        details: l.details || l.notes || '',
-      }))
-      .sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
-      .slice(-50);
-  }
+  await isPgMode();
+  const aRes = await getPool().query(
+    `SELECT id, timestamp, user_id, user_name, action, module, record_id, notes
+     FROM audit_logs WHERE record_id = $1 ORDER BY timestamp ASC LIMIT 50`,
+    [batch.id]
+  );
+  const auditTrail = aRes.rows.map((r) => ({
+    id: r.id,
+    timestamp: isoTimestamp(r.timestamp),
+    userId: r.user_id || undefined,
+    userName: r.user_name || '',
+    action: r.action,
+    module: r.module,
+    recordId: r.record_id || undefined,
+    details: r.notes || '',
+  }));
 
   return { batch, auditTrail };
 }
