@@ -57,8 +57,6 @@ import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
 import { attachRecordToIdentityPgTx, assertCrossRolePhoneUniquePgTx, resolveIdentityContextForUserPg } from '../identityManager.js';
 
