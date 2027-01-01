@@ -1484,7 +1484,6 @@ export async function deleteTreasuryAccount(accountId, actor) {
   const id = cleanStr(accountId, 64);
   if (!id) throw new AppError(400, 'معرّف الخزينة مطلوب', 'VALIDATION_ERROR');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
@@ -1543,110 +1542,8 @@ export async function deleteTreasuryAccount(accountId, actor) {
         message: `تم حذف الخزينة «${acc.name}» نهائيًا لعدم وجود أي رصيد أو حركات مرتبطة بها.`,
       };
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const idx = db.cashboxes.findIndex((c) => c.id === id);
-    if (idx < 0) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
-    const cb = db.cashboxes[idx];
-    if (cb.isPrimary || cb.isDefault) {
-      throw new AppError(400, 'لا يمكن حذف الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
-    }
-    if (Math.abs(round2(cb.currentBalance || 0)) > 0.001) {
-      throw new AppError(
-        400,
-        `لا يمكن حذف الخزينة لوجود رصيد (${round2(cb.currentBalance)}). يرجى تسوية وتحويل الرصيد إلى خزنة أخرى أولًا ثم الأرشفة أو الحذف.`,
-        'CASHBOX_HAS_BALANCE'
-      );
-    }
-    const refCount = countJsonCashboxReferences(db, id);
-    if (refCount > 0) {
-      cb.status = 'suspended';
-      cb.isArchived = true;
-      cb.archivedAt = nowIso();
-      cb.isSystem = false;
-      cb.updatedAt = nowIso();
-      return {
-        mode: 'archived',
-        refCount,
-        account: mapJsonCashbox(cb),
-        message: `تحتوي الخزينة «${cb.name}» على ${refCount} سجل/حركة تاريخية؛ تم أرشفتها وتعطيلها بدل الحذف المادي للحفاظ على سلامة الحسابات.`,
-      };
-    }
-    const removed = db.cashboxes.splice(idx, 1)[0];
-    return {
-      mode: 'deleted',
-      refCount: 0,
-      deletedId: removed.id,
-      message: `تم حذف الخزينة «${removed.name}» نهائيًا لعدم وجود أي رصيد أو حركات مرتبطة بها.`,
-    };
-  });
 }
-
-// =========================================================================
-// 2. Standalone Financial Transfers (All 7 Types + In-Transit + Reversals)
-// =========================================================================
-
-async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetCb, actor) {
-  const isSrcRep = sourceCb.subtype === 'rep_cashbox' || Boolean(transfer.sourceRepId);
-  const isTgtRep = targetCb.subtype === 'rep_cashbox' || Boolean(transfer.targetRepId);
-
-  if (isSrcRep) {
-    const repId = transfer.sourceRepId || sourceCb.representativeId;
-    if (repId) {
-      const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_out' : 'deposit_out';
-      const entry = await insertPgCustodyLedger(client, {
-        sourceKey: `custody_trf_out:${transfer.id}:${repId}`,
-        representativeId: repId,
-        representativeName: transfer.sourceRepName || sourceCb.name,
-        custodyCashboxId: sourceCb.id,
-        entryType,
-        direction: 'out',
-        amount: transfer.amount,
-        balanceAfter: sourceCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedTransferId: transfer.id,
-        relatedTransferNumber: transfer.transferNumber,
-        linkedRepTransferId: transfer.linkedRepTransferId || null,
-        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
-        entryDate: transfer.transferDate,
-        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
-        actor,
-      });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
-    }
-  }
-
-  if (isTgtRep) {
-    const repId = transfer.targetRepId || targetCb.representativeId;
-    if (repId) {
-      const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_in' : 'handover_in';
-      const entry = await insertPgCustodyLedger(client, {
-        sourceKey: `custody_trf_in:${transfer.id}:${repId}`,
-        representativeId: repId,
-        representativeName: transfer.targetRepName || targetCb.name,
-        custodyCashboxId: targetCb.id,
-        entryType,
-        direction: 'in',
-        amount: transfer.amount,
-        balanceAfter: targetCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedTransferId: transfer.id,
-        relatedTransferNumber: transfer.transferNumber,
-        linkedRepTransferId: transfer.linkedRepTransferId || null,
-        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
-        entryDate: transfer.transferDate,
-        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
-        actor,
-      });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
-    }
-  }
-}
-
 function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor) {
   const isSrcRep = sourceCb.subtype === 'rep_cashbox' || Boolean(transfer.sourceRepId);
   const isTgtRep = targetCb.subtype === 'rep_cashbox' || Boolean(transfer.targetRepId);
