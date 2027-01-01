@@ -101,14 +101,16 @@ export function normalizeThermalPrinterSettings(
 
 let cachedLocalPrinterSettings: Partial<ThermalPrinterSettings> | null = null;
 let localPrinterSettingsHydration: Promise<void> | null = null;
+let localPrinterSettingsMutationVersion = 0;
 
 export async function hydrateLocalPrinterSettings(): Promise<void> {
   if (localPrinterSettingsHydration) return localPrinterSettingsHydration;
+  const hydrationVersion = localPrinterSettingsMutationVersion;
   localPrinterSettingsHydration = (async () => {
     const { getKV, setKV } = await import('../services/localDb');
     const stored = await getKV<Partial<ThermalPrinterSettings>>('printer_settings', LOCAL_PRINTER_SETTINGS_KEY);
     if (stored && typeof stored === 'object') {
-      cachedLocalPrinterSettings = stored;
+      if (hydrationVersion === localPrinterSettingsMutationVersion) cachedLocalPrinterSettings = stored;
       return;
     }
     // Legacy localStorage is import-only and is removed only after SQLite commits.
@@ -120,9 +122,9 @@ export async function hydrateLocalPrinterSettings(): Promise<void> {
     } catch {
       // Leave malformed legacy settings untouched for recovery.
     }
-    if (legacy) {
+    if (legacy && hydrationVersion === localPrinterSettingsMutationVersion) {
       await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, legacy);
-      cachedLocalPrinterSettings = legacy;
+      if (hydrationVersion === localPrinterSettingsMutationVersion) cachedLocalPrinterSettings = legacy;
       try { localStorage.removeItem(LOCAL_PRINTER_SETTINGS_KEY); } catch { /* best-effort cleanup */ }
     }
   })().catch((error) => {
@@ -144,6 +146,7 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
     ...normalizeThermalPrinterSettings(next),
     updatedAt: next.updatedAt || new Date().toISOString(),
   };
+  localPrinterSettingsMutationVersion += 1;
   cachedLocalPrinterSettings = normalized;
   void (async () => {
     const { setKV } = await import('../services/localDb');
