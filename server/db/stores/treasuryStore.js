@@ -2574,7 +2574,6 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
   const cleanReason = cleanStr(reason || 'مرفوض', 500);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
@@ -2632,55 +2631,8 @@ export async function rejectTreasuryTransfer(transferId, actor, reason = '') {
       );
       return mapPgTransfer(upd.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const trf = db.treasuryTransfers.find((t) => t.id === transferId);
-    if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    const targetCb = db.cashboxes.find((c) => c.id === trf.targetCashboxId);
-    if (!targetCb) throw new AppError(404, 'الخزينة المستهدفة غير موجودة', 'NOT_FOUND');
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    assertAccountAccessible(targetCb, actor, repProfileId);
-    // Authorization precedes all terminal-state/idempotency responses.
-    if (trf.status === 'completed') throw new AppError(400, 'لا يمكن رفض تحويل مكتمل؛ استخدم الإلغاء بقيد عكسي', 'INVALID_STATE');
-    if (trf.status === 'rejected' || trf.status === 'cancelled') return trf;
-    if (trf.inTransitAmount > 0 && (trf.status === 'sent' || trf.status === 'pending_receipt')) {
-      const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-      const inTransitCb = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID);
-      inTransitCb.currentBalance = round2(Number(inTransitCb.currentBalance) - trf.inTransitAmount);
-      sourceCb.currentBalance = round2(Number(sourceCb.currentBalance) + trf.inTransitAmount);
-      pushJsonLedgerPair(db, {
-        journalGroupId: generateServerId('JGRP'),
-        debitCashbox: sourceCb,
-        creditCashbox: inTransitCb,
-        amount: trf.inTransitAmount,
-        entryType: 'transfer_reject_reversal',
-        affectsPnl: false,
-        relatedDocType: 'treasury_transfer',
-        relatedDocId: trf.id,
-        relatedDocNumber: trf.transferNumber,
-        representativeId: trf.sourceRepId,
-        isReversal: true,
-        description: `رد مبلغ تحويل مرفوض ${trf.transferNumber}: ${cleanReason}`,
-        actor,
-        entryDate: todayIso(),
-        sourceKeyBase: `trf_reject_rev:${trf.id}`,
-      });
-    }
-    trf.status = 'rejected';
-    trf.inTransitAmount = 0;
-    trf.rejectedByUserId = actor?.id || null;
-    trf.rejectedByName = actorName;
-    trf.rejectedAt = nowIso();
-    trf.rejectionReason = cleanReason;
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'rejected', cleanReason);
-    trf.version = Number(trf.version || 1) + 1;
-    trf.updatedAt = nowIso();
-    return trf;
-  });
 }
-
 export async function cancelTreasuryTransfer(transferId, actor, reason = '') {
   // SPECIAL high-sensitivity permission: NO fallback! Admin or explicit true only.
   if (!hasGranularPermission(actor, 'canCancelFinancialTx')) {
