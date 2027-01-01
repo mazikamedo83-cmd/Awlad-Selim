@@ -68,27 +68,60 @@ export function isInvoiceDualPrintLocked(invoiceId: string): boolean {
   return activePrintLocks.has(String(invoiceId || ''));
 }
 
-export function getDualPrintHistory(invoiceId?: string): DualPrintLogEntry[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(PRINT_LOG_STORAGE_KEY);
-    const list: DualPrintLogEntry[] = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return [];
-    return invoiceId ? list.filter((e) => e.invoiceId === invoiceId) : list;
-  } catch {
-    return [];
-  }
+export let cachedDualPrintHistory: DualPrintLogEntry[] = [];
+let dualPrintHistoryHydration: Promise<void> | null = null;
+let dualPrintHistoryQueue: Promise<void> = Promise.resolve();
+
+async function persistDualPrintHistory(entries: DualPrintLogEntry[]): Promise<void> {
+  const { setKV } = await import('./localDb');
+  await setKV('print_history', PRINT_LOG_STORAGE_KEY, entries.slice(0, MAX_LOG_ENTRIES));
+}
+
+async function hydrateDualPrintHistory(): Promise<void> {
+  if (dualPrintHistoryHydration) return dualPrintHistoryHydration;
+  dualPrintHistoryHydration = (async () => {
+    const { getKV } = await import('./localDb');
+    const saved = await getKV<DualPrintLogEntry[]>('print_history', PRINT_LOG_STORAGE_KEY);
+    if (Array.isArray(saved)) {
+      cachedDualPrintHistory = saved.slice(0, MAX_LOG_ENTRIES);
+      return;
+    }
+    let legacy: DualPrintLogEntry[] = [];
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PRINT_LOG_STORAGE_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) legacy = parsed.slice(0, MAX_LOG_ENTRIES);
+    } catch {
+      // Keep malformed legacy data untouched for recovery.
+    }
+    if (legacy.length) {
+      await persistDualPrintHistory(legacy);
+      cachedDualPrintHistory = legacy;
+      try { localStorage.removeItem(PRINT_LOG_STORAGE_KEY); } catch { /* best-effort cleanup */ }
+    }
+  })().catch((error) => {
+    dualPrintHistoryHydration = null;
+    throw error;
+  });
+  return dualPrintHistoryHydration;
+}
+
+function getDualPrintHistory(invoiceId?: string): DualPrintLogEntry[] {
+  void hydrateDualPrintHistory().catch((error) => console.error('[TEJARTY] SQLite print history read failed:', error));
+  const entries = cachedDualPrintHistory;
+  return invoiceId ? entries.filter((entry) => entry.invoiceId === invoiceId) : entries.slice();
 }
 
 function appendDualPrintLog(entry: DualPrintLogEntry): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const prev = getDualPrintHistory();
-    const next = [entry, ...prev].slice(0, MAX_LOG_ENTRIES);
-    localStorage.setItem(PRINT_LOG_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Non-fatal: logging failure must never affect invoice/print flow
-  }
+  cachedDualPrintHistory = [entry, ...cachedDualPrintHistory].slice(0, MAX_LOG_ENTRIES);
+  const snapshot = cachedDualPrintHistory.slice();
+  dualPrintHistoryQueue = dualPrintHistoryQueue.then(async () => {
+    await hydrateDualPrintHistory();
+    await persistDualPrintHistory(snapshot);
+  }).catch((error) => {
+    // Printing must not be blocked, but history is never redirected to a JSON fallback.
+    console.error('[TEJARTY] SQLite print history persistence failed:', error);
+  });
 }
 
 export async function listDesktopPrinters(): Promise<AvailablePrinterInfo[]> {
