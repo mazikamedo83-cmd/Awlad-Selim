@@ -481,36 +481,49 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     };
   }, []);
 
-  // Fetch authoritative minimum order policy from server with offline cache fallback
+  // Cache the authoritative server policy through the local database adapter.
+  // Import the former localStorage entry once and remove it only after SQLite/adapter persistence.
   useEffect(() => {
     const cacheKey = `tejarty_min_order_policy_${customer?.id || 'me'}`;
-    try {
-      const cached = localStorage.getItem(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached) as MinOrderPolicy;
-        if (parsed && typeof parsed === 'object') {
-          setMinOrderPolicy((prev) => prev || parsed);
-        }
-      }
-    } catch {
-      // ignore invalid cache
-    }
-
     let active = true;
-    fetchMyMinOrderApi(customer?.id)
-      .then((res) => {
-        if (active && res?.ok && res.policy) {
-          setMinOrderPolicy(res.policy);
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify(res.policy));
-          } catch {
-            // ignore storage quota errors
+
+    const restorePolicy = async () => {
+      try {
+        let cached = await getKV<MinOrderPolicy>('customer_policy_cache', customer?.id || 'me');
+        if (!cached) {
+          const legacyRaw = window.localStorage.getItem(cacheKey);
+          if (legacyRaw) {
+            const parsed = JSON.parse(legacyRaw) as MinOrderPolicy;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              cached = parsed;
+              await setKV('customer_policy_cache', customer?.id || 'me', parsed);
+              window.localStorage.removeItem(cacheKey);
+            }
           }
+        }
+        if (active && cached && typeof cached === 'object') {
+          setMinOrderPolicy((prev) => prev || cached);
+        }
+      } catch {
+        // Keep the legacy entry untouched if reading or migration fails.
+      }
+    };
+
+    void restorePolicy();
+    fetchMyMinOrderApi(customer?.id)
+      .then(async (res) => {
+        if (!active || !res?.ok || !res.policy) return;
+        setMinOrderPolicy(res.policy);
+        try {
+          await setKV('customer_policy_cache', customer?.id || 'me', res.policy);
+        } catch {
+          // Server policy remains authoritative for this session; don't fall back to localStorage writes.
         }
       })
       .catch(() => {
-        // Offline or unreachable — cached policy stays active; backend enforces on submit
+        // Offline or unreachable — cached policy stays active; backend enforces on submit.
       });
+
     return () => {
       active = false;
     };
