@@ -1854,7 +1854,7 @@ export function buildRepPreparationHtml(
     ${!repPs?.hiddenFields?.includes('statusLabel') ? `<div class="meta-item" data-field="statusLabel"><span class="meta-label">${lang === 'en' ? 'Status:' : 'الحالة:'}</span> <strong>${escapeHtml(doc.statusLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('paymentTypeLabel') ? `<div class="meta-item" data-field="paymentTypeLabel"><span class="meta-label">${lang === 'en' ? 'Payment:' : 'الدفع:'}</span> <strong>${escapeHtml(doc.paymentTypeLabel)}</strong></div>` : ''}
     ${!repPs?.hiddenFields?.includes('itemsCount') ? `<div class="meta-item" data-field="itemsCount"><span class="meta-label">${lang === 'en' ? 'Items Count:' : 'عدد الأصناف:'}</span> <strong>${escapeHtml(doc.itemsCount)}</strong></div>` : ''}
-    ${showTotalPieces && !repPs?.hiddenFields?.includes('totalPieces') ? `<div class="meta-item" data-field="totalPieces"><span class="meta-label">${lang === 'en' ? 'Total Pieces:' : 'إجمالي عدد القطع:'}</span> <strong class="num">${escapeHtml(formatTotalPiecesValue(resolvedTotalPieces))} ${pieceWord}</strong></div>` : ''}
+    <!-- Invoice-wide total pieces is shown once in the totals box below, matching the customer copy. -->
   </div>
   ${elsMeta}
 
