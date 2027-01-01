@@ -3471,7 +3471,6 @@ export async function getLegacyInTransitReview(actor) {
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canViewTreasuryReports'))) {
     throw new AppError(403, 'غير مصرح لك بمراجعة السجل التاريخي لحساب أموال بالطريق', 'FORBIDDEN');
   }
-  if (await isPgMode()) {
     const pool = getPool();
     const accRes = await pool.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [IN_TRANSIT_ACCOUNT_ID]);
     const account = accRes.rows[0] ? mapPgCashbox(accRes.rows[0]) : null;
@@ -3501,27 +3500,7 @@ export async function getLegacyInTransitReview(actor) {
         createdAt: isoTimestamp(r.created_at),
       })),
     };
-  }
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  const account = db.cashboxes.find((c) => c.id === IN_TRANSIT_ACCOUNT_ID) || null;
-  const historicalEntries = (db.treasuryLedgerEntries || [])
-    .filter((e) => e.cashboxId === IN_TRANSIT_ACCOUNT_ID)
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    .slice(0, 200);
-  const pendingLegacyTransfers = (db.treasuryTransfers || []).filter(
-    (t) => round2(t.inTransitAmount || 0) > 0 && (t.status === 'sent' || t.status === 'pending_receipt')
-  );
-  return {
-    exists: Boolean(account),
-    retired: true,
-    currentBalance: round2(account?.currentBalance || 0),
-    hasHistoricalEntries: historicalEntries.length > 0,
-    pendingLegacyTransfers,
-    historicalEntries,
-  };
 }
-
 export async function settleLegacyInTransitBalance(input = {}, actor, { idempotencyKey = null } = {}) {
   if (!actor || actor.role !== 'admin') {
     throw new AppError(403, 'تسوية الرصيد التاريخي لحساب أموال بالطريق مخصصة لمدير النظام فقط', 'FORBIDDEN');
