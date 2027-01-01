@@ -439,17 +439,10 @@ export async function listDispatchBatches(actor, filters = {}) {
     throw new AppError(403, 'غير مصرح للعملاء بالوصول لدفعات الاستلام والإرسال', 'FORBIDDEN');
   }
   const repProfile = actor.role === 'representative' ? await getRepresentativeByUserId(actor.id) : null;
-  let rows = [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(`SELECT * FROM sync_dispatch_batches ORDER BY created_at DESC LIMIT 400`);
-    rows = res.rows.map((r) => mapPgBatchRow(r, actor));
-  } else {
-    const db = readJsonDatabase();
-    rows = [...(db.syncDispatchBatches || [])]
-      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-      .map((b) => sanitizeJsonBatchForViewer(b, actor));
-  }
+  await isPgMode();
+  const pool = getPool();
+  const res = await pool.query(`SELECT * FROM sync_dispatch_batches ORDER BY created_at DESC LIMIT 400`);
+  const rows = res.rows.map((r) => mapPgBatchRow(r, actor));
 
   return rows.filter((b) => {
     if (!canUserViewDispatchBatch(b, actor, repProfile)) return false;
@@ -472,63 +465,39 @@ export async function listDispatchBatches(actor, filters = {}) {
 
 async function getRawDispatchBatchById(batchId, actor = null) {
   if (!batchId) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`, [batchId]);
-    return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
-  }
-  const db = readJsonDatabase();
-  const found = (db.syncDispatchBatches || []).find((b) => b.id === batchId) || null;
-  return found ? sanitizeJsonBatchForViewer(found, actor) : null;
+  await isPgMode();
+  const res = await getPool().query(`SELECT * FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`, [batchId]);
+  return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
 }
 
 async function findBatchByIdempotency(clientBatchUuid, idempotencyKey, actor = null) {
   // Idempotency keys are scoped to the sender: another account must never receive
   // an existing sender's batch as a deduplicated response.
   if (!actor?.id) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT * FROM sync_dispatch_batches
-       WHERE sender_user_id = $3
-         AND (client_batch_uuid = $1 OR idempotency_key = $2)
-       ORDER BY created_at DESC LIMIT 1`,
-      [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
-    );
-    return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
-  }
-  const db = readJsonDatabase();
-  const found = (db.syncDispatchBatches || []).find(
-    (b) =>
-      (b.senderUserId || b.sender_user_id) === actor.id &&
-      ((clientBatchUuid && b.clientBatchUuid === clientBatchUuid) ||
-       (idempotencyKey && b.idempotencyKey === idempotencyKey))
+  await isPgMode();
+  const res = await getPool().query(
+    `SELECT * FROM sync_dispatch_batches
+     WHERE sender_user_id = $3
+       AND (client_batch_uuid = $1 OR idempotency_key = $2)
+     ORDER BY created_at DESC LIMIT 1`,
+    [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
   );
-  return found ? sanitizeJsonBatchForViewer(found, actor) : null;
+  return res.rows[0] ? mapPgBatchRow(res.rows[0], actor) : null;
 }
 
 async function assertDispatchKeysBelongToSender(clientBatchUuid, idempotencyKey, actor) {
   if (!actor?.id) throw new AppError(401, 'تعذر تحديد صاحب دفعة الإرسال', 'AUTH_REQUIRED');
   let collision = false;
-  if (await isPgMode()) {
-    const res = await getPool().query(
-      `SELECT 1
-       FROM sync_dispatch_batches
-       WHERE sender_user_id <> $3
-         AND (client_batch_uuid = $1 OR idempotency_key = $2)
-       LIMIT 1`,
-      [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
-    );
-    collision = Boolean(res.rows[0]);
-  } else {
-    const db = readJsonDatabase();
-    collision = (db.syncDispatchBatches || []).some(
-      (batch) =>
-        (batch.senderUserId || batch.sender_user_id) !== actor.id &&
-        ((clientBatchUuid && batch.clientBatchUuid === clientBatchUuid) ||
-         (idempotencyKey && batch.idempotencyKey === idempotencyKey))
-    );
-  }
+  await isPgMode();
+  const res = await getPool().query(
+    `SELECT 1
+     FROM sync_dispatch_batches
+     WHERE sender_user_id <> $3
+       AND (client_batch_uuid = $1 OR idempotency_key = $2)
+     LIMIT 1`,
+    [clientBatchUuid || '__none__', idempotencyKey || '__none__', actor.id]
+  );
+  collision = Boolean(res.rows[0]);
   if (collision) {
     throw new AppError(
       409,
