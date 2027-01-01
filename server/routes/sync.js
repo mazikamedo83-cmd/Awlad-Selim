@@ -2509,8 +2509,25 @@ async function computeReceivePreviewData(auth, options = {}) {
     }
   }
 
+  const batchById = new Map((allBatches || []).map((batch) => [String(batch.id), batch]));
+  const retryChildBatchIds = new Set();
+  for (const candidate of allBatches || []) {
+    const parentIds = new Set(
+      (candidate.operationsSnapshot || [])
+        .map((op) => String(op?.retryOfBatchId || ''))
+        .filter(Boolean)
+    );
+    // A retry child is an implementation detail of its original logical dispatch.
+    // Keep it out of the receive list when the original batch still exists; the
+    // original batch is the single receipt/audit unit for the complete operation set.
+    if (parentIds.size === 1 && batchById.has([...parentIds][0])) {
+      retryChildBatchIds.add(String(candidate.id));
+    }
+  }
+
   const eligibleBatchMap = new Map();
   for (const b of allBatches || []) {
+    if (retryChildBatchIds.has(String(b.id))) continue;
     const retriedSuccessfully = retrySyncedOperationIdsByParent.get(String(b.id)) || new Set();
     const unresolvedOperations = (b.operationsSnapshot || []).filter(
       (op) => op?.status !== 'synced' && !retriedSuccessfully.has(String(op?.operationId || ''))
