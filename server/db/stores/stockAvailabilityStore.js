@@ -1,5 +1,5 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
+import { nextJsonSequence } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
@@ -488,7 +488,7 @@ export async function evaluateBackInStockTransitionsPgTx(
 }
 
 /**
- * JSON Ledger parity helper for automatic back-in-stock detection inside withJsonTransaction.
+ * PostgreSQL helper for automatic back-in-stock detection.
  */
 export async function createAvailabilityRequest(input = {}, authContext = {}) {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
@@ -650,98 +650,7 @@ export async function createAvailabilityRequest(input = {}, authContext = {}) {
     return out;
   }
 
-  const out = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.stockAvailabilityRequests)) db.stockAvailabilityRequests = [];
-    if (idempotencyKey) {
-      const existingIdem = db.stockAvailabilityRequests.find((r) => r.idempotencyKey === idempotencyKey);
-      if (existingIdem) {
-        return { request: { ...existingIdem }, deduplicated: true };
-      }
-    }
-
-    const customer = (db.customers || []).find((c) => c.id === customerId);
-    if (!customer) {
-      throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-    }
-    const product = (db.products || []).find((p) => p.id === productId);
-    if (!product || String(product.status || 'active') !== 'active') {
-      throw new AppError(404, 'الصنف غير موجود أو غير نشط', 'PRODUCT_NOT_FOUND');
-    }
-    const warehouses = Array.isArray(db.warehouses) ? db.warehouses : [];
-    const sellableQty = computeProductSellableQty(product, warehouses);
-    const minStockLevel = Number(product.minStockLevel || 0);
-    if (sellableQty > minStockLevel) {
-      throw new AppError(
-        400,
-        'الصنف متوفر حاليًا بالمخزون ويمكنك إضافته للسلة مباشرة',
-        'PRODUCT_ALREADY_IN_STOCK'
-      );
-    }
-
-    const openExisting = db.stockAvailabilityRequests.find(
-      (r) =>
-        r.customerId === customer.id &&
-        r.productId === product.id &&
-        ['new', 'waiting_restock', 'back_in_stock'].includes(r.status)
-    );
-    if (openExisting) {
-      openExisting.requestedQty = round3(Math.max(Number(openExisting.requestedQty || 1), requestedQty));
-      if (notes) openExisting.notes = notes;
-      openExisting.updatedAt = nowIso();
-      return { request: { ...openExisting }, deduplicated: true };
-    }
-
-    const seq = nextJsonSequence(db, 'stockAvailabilityReqNo', db.stockAvailabilityRequests, 'requestNumber', /(\d+)$/);
-    const requestNumber = `REQ-AVL-${String(seq).padStart(5, '0')}`;
-    const now = nowIso();
-    const record = {
-      id: generateServerId('AVR'),
-      requestNumber,
-      customerId: customer.id,
-      customerName: customer.shopName ? `${customer.name} (${customer.shopName})` : customer.name,
-      customerPhone: customer.phone || '',
-      userId: actor.id,
-      productId: product.id,
-      productCode: product.code || '',
-      productName: product.name,
-      productUnit: product.baseUnit || '',
-      requestedQty,
-      notes,
-      stockAtRequest: sellableQty,
-      minStockAtRequest: minStockLevel,
-      status: 'new',
-      statusHistory: [
-        {
-          status: 'new',
-          byUserId: actor.id,
-          byName: actor.fullName || customer.name || 'عميل',
-          notes: notes || 'طلب توفير صنف غير متوفر من المتجر',
-          at: now,
-        },
-      ],
-      idempotencyKey: idempotencyKey || undefined,
-      originDeviceId: originDeviceId || undefined,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.stockAvailabilityRequests.unshift(record);
-    return { request: { ...record }, deduplicated: false };
-  });
-
-  await recordAuditLog({
-    actor,
-    action: 'CREATE_AVAILABILITY_REQUEST',
-    module: 'storefront',
-    entityId: out.request.id,
-    newValues: {
-      requestNumber: out.request.requestNumber,
-      productId: out.request.productId,
-      requestedQty: out.request.requestedQty,
-      deduplicated: out.deduplicated,
-    },
-    notes: `طلب توفير الصنف ${out.request.productName}`,
-  });
-  return out;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function listAvailabilityRequests(authContext = {}, filters = {}) {
@@ -805,24 +714,7 @@ export async function listAvailabilityRequests(authContext = {}, filters = {}) {
       const mapped = mapPgProductRow(r, []);
       productsMap.set(mapped.id, mapped);
     }
-  } else {
-    const db = readJsonDatabase();
-    warehouses = Array.isArray(db.warehouses) ? db.warehouses : [];
-    for (const p of db.products || []) {
-      productsMap.set(p.id, p);
-    }
-    const custId = authContext.customerProfile?.id;
-    if (isCustomer && !custId) {
-      return { requests: [], groupedByProduct: [], unreadCount: 0 };
-    }
-    requests = (db.stockAvailabilityRequests || [])
-      .filter((r) => {
-        if (isCustomer && r.customerId !== custId) return false;
-        if (statusFilter && statusFilter !== 'all' && r.status !== statusFilter) return false;
-        if (productIdFilter && r.productId !== productIdFilter) return false;
-        return true;
-      })
-      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
   }
 
   let enriched = requests.map((r) => {
@@ -954,42 +846,7 @@ export async function updateAvailabilityRequestStatus(requestId, payload = {}, a
     return updated;
   }
 
-  const updated = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.stockAvailabilityRequests)) db.stockAvailabilityRequests = [];
-    const cur = db.stockAvailabilityRequests.find((r) => r.id === cleanId);
-    if (!cur) {
-      throw new AppError(404, 'طلب التوفير غير موجود', 'AVAILABILITY_REQUEST_NOT_FOUND');
-    }
-    cur.status = nextStatus;
-    cur.updatedAt = now;
-    cur.statusHistory = Array.isArray(cur.statusHistory) ? cur.statusHistory : [];
-    cur.statusHistory.push({
-      status: nextStatus,
-      byUserId: actor.id,
-      byName: actor.fullName || actor.username || '',
-      notes: notes || '',
-      at: now,
-    });
-    if (['reviewed', 'customer_notified', 'closed'].includes(nextStatus)) {
-      cur.reviewedByUserId = actor.id;
-      cur.reviewedByName = actor.fullName || actor.username || '';
-    }
-    if (nextStatus === 'reviewed' && !cur.reviewedAt) cur.reviewedAt = now;
-    if (nextStatus === 'customer_notified' && !cur.notifiedCustomerAt) cur.notifiedCustomerAt = now;
-    if (nextStatus === 'closed' && !cur.closedAt) cur.closedAt = now;
-    if (nextStatus === 'back_in_stock' && !cur.becameAvailableAt) cur.becameAvailableAt = now;
-    return { ...cur };
-  });
-
-  await recordAuditLog({
-    actor,
-    action: 'UPDATE_AVAILABILITY_REQUEST_STATUS',
-    module: 'storefront',
-    entityId: updated.id,
-    newValues: { status: nextStatus, notes },
-    notes: `تحديث حالة طلب توفير الصنف ${updated.requestNumber} إلى ${nextStatus}`,
-  });
-  return updated;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function listAdminNotifications(actor = null, filters = {}) {
@@ -1016,16 +873,7 @@ export async function listAdminNotifications(actor = null, filters = {}) {
     };
   }
 
-  const db = readJsonDatabase();
-  const all = Array.isArray(db.adminNotifications) ? db.adminNotifications : [];
-  const sorted = all
-    .slice()
-    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  const filtered = unreadOnly ? sorted.filter((n) => !n.isRead) : sorted;
-  return {
-    notifications: filtered.slice(0, limit),
-    unreadCount: all.filter((n) => !n.isRead).length,
-  };
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function markAdminNotificationRead(notificationId, actor = null) {
@@ -1051,18 +899,7 @@ export async function markAdminNotificationRead(notificationId, actor = null) {
     return mapPgAdminNotificationRow(res.rows[0]);
   }
 
-  return await withJsonTransaction((db) => {
-    if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
-    const item = db.adminNotifications.find((n) => n.id === cleanId);
-    if (!item) {
-      throw new AppError(404, 'الإشعار غير موجود', 'NOTIFICATION_NOT_FOUND');
-    }
-    item.isRead = true;
-    item.readByUserId = actor.id;
-    item.readAt = item.readAt || now;
-    item.updatedAt = now;
-    return { ...item };
-  });
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function markAllAdminNotificationsRead(actor = null) {
@@ -1083,20 +920,7 @@ export async function markAllAdminNotificationsRead(actor = null) {
     return { ok: true, updatedCount: Number(res.rowCount || 0) };
   }
 
-  return await withJsonTransaction((db) => {
-    if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
-    let count = 0;
-    for (const item of db.adminNotifications) {
-      if (!item.isRead) {
-        item.isRead = true;
-        item.readByUserId = actor.id;
-        item.readAt = item.readAt || now;
-        item.updatedAt = now;
-        count++;
-      }
-    }
-    return { ok: true, updatedCount: count };
-  });
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export { isRepVanWarehouse, computeProductSellableQty };
