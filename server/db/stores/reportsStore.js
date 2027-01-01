@@ -135,14 +135,14 @@ function buildPgRepOwnInvPred(alias, actor, repProfile, params) {
 }
 
 export async function loadFullReportDataset(actor, filterHints = {}) {
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
   const settings = await getSystemSettingsSafe();
   const isRep = actor?.role === 'representative';
   const isRepCanPurchase = isRep && Boolean(actor?.permissions?.canCreatePurchase || actor?.permissions?.canManagePurchases);
   const repProfile = isRep ? await getRepresentativeByUserId(actor.id) : null;
 
-  if (!(await isPgMode())) {
-    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  }
   if (await isPgMode()) {
     const pool = getPool();
     const parsedHintParty = parseUnifiedPartyFilter(filterHints);
