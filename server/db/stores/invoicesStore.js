@@ -1535,7 +1535,19 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
     it.groupName = it.groupName || pRow.group_name || '';
     it.categoryId = it.categoryId || pRow.category_id || undefined;
     it.categoryName = it.categoryName || pRow.category || '';
-    it.productSnapshot = { brand: pRow.brand || '', class1: pRow.class1 || '', class2: pRow.class2 || '', color: pRow.color || '', size: pRow.size || '', flavor: pRow.class1 || '' };
+    // Preserve the immutable line snapshot created on the originating device.
+    // The current catalog row may have changed before a queued/offline invoice is received.
+    const suppliedSnapshot = it.productSnapshot && typeof it.productSnapshot === 'object'
+      ? it.productSnapshot
+      : {};
+    it.productSnapshot = {
+      brand: String(suppliedSnapshot.brand ?? pRow.brand ?? ''),
+      class1: String(suppliedSnapshot.class1 ?? pRow.class1 ?? ''),
+      class2: String(suppliedSnapshot.class2 ?? pRow.class2 ?? ''),
+      color: String(suppliedSnapshot.color ?? pRow.color ?? ''),
+      size: String(suppliedSnapshot.size ?? pRow.size ?? ''),
+      flavor: String(suppliedSnapshot.flavor ?? suppliedSnapshot.class1 ?? pRow.class1 ?? ''),
+    };
     const dbCost = Number(pRow.purchase_price || 0);
     it.purchasePriceAtTime = (actor?.role === 'representative' && type !== 'purchase')
       ? dbCost
@@ -1566,7 +1578,7 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
         it.appliedOfferId || null,
         Boolean(it.isFreeGift),
         it.giftSourceOfferId || null,
-        JSON.stringify({ brand: pRow.brand || '', class1: pRow.class1 || '', class2: pRow.class2 || '', color: pRow.color || '', size: pRow.size || '', flavor: pRow.class1 || '' }),
+        JSON.stringify(it.productSnapshot),
       ]
     );
   }
