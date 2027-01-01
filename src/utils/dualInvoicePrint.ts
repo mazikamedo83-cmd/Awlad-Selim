@@ -1733,7 +1733,7 @@ export function buildRepPreparationHtml(
   const repHeaderLabels = [
     { label: lang === 'en' ? '#' : 'م', isNum: true },
     { label: lang === 'en' ? 'Item' : 'الصنف', isNum: false },
-    { label: lang === 'en' ? 'Type / Flavor' : 'النوع/النكهة', isNum: false },
+    { label: lang === 'en' ? 'Flavor' : 'النكهة', isNum: false },
     { label: lang === 'en' ? 'Qty' : 'الكمية', isNum: true },
     { label: lang === 'en' ? 'Unit' : 'الوحدة', isNum: false },
     { label: lang === 'en' ? 'Unit Price' : 'سعر الوحدة', isNum: true },
