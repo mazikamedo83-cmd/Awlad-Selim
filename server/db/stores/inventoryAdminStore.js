@@ -1304,6 +1304,7 @@ export async function createWarehouse(payload, actor) {
   const code = String(payload.code || `WH-${Date.now().toString().slice(-4)}`).trim();
   const name = String(payload.name || '').trim();
   if (!name) throw new AppError(400, 'اسم المستودع مطلوب', 'INVALID_WAREHOUSE_NAME');
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const now = nowIso();
 
   if (await isPgMode()) {
@@ -1331,6 +1332,7 @@ export async function createWarehouse(payload, actor) {
 }
 
 export async function updateWarehouse(warehouseId, updates, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const wh = await withTransaction(async (client) => {
       const r = await client.query('SELECT * FROM warehouses WHERE id = $1 FOR UPDATE', [warehouseId]);
@@ -1360,6 +1362,7 @@ export async function updateWarehouse(warehouseId, updates, actor) {
 }
 
 export async function deleteWarehouse(warehouseId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const r = await client.query('SELECT * FROM warehouses WHERE id = $1 FOR UPDATE', [warehouseId]);
@@ -6230,6 +6233,7 @@ export async function createSupplier(payload, actor) {
   const now = nowIso();
   const phone = String(payload.phone || '').trim();
   const normPhone = normalizePhoneDigits(phone);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   let resolvedIdentityId;
 
   if (await isPgMode()) {
@@ -6325,6 +6329,7 @@ export async function updateSupplier(id, updates, actor) {
   const now = nowIso();
   let oldSupplierSnapshot = null;
   let newSupplierSnapshot = null;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM suppliers WHERE id = $1 FOR UPDATE', [id]);
@@ -6456,6 +6461,7 @@ export async function updateSupplier(id, updates, actor) {
 }
 
 export async function deleteSupplier(id, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const used = await getPool().query('SELECT id FROM invoices WHERE supplier_id = $1 LIMIT 1', [id]);
     if (used.rows[0]) throw new AppError(409, 'لا يمكن حذف مورد مرتبط بفواتير مشتريات', 'SUPPLIER_IN_USE');
