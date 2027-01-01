@@ -1262,39 +1262,44 @@ export async function dispatchStandaloneHtmlPrint(params: {
         return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${selectedPrinter.name}" is not a detected USB Xprinter; direct 80mm ESC/POS printing was not sent.` };
       }
       if (selectedPrinter?.isXprinter && selectedPrinter?.isUsb) {
-        // Windows primary path: Chromium prints sanitized Arabic/RTL HTML
-        // directly through the installed Xprinter driver, avoiding SVG/canvas
-        // raster export and its recurring tainted-canvas failure.
-        // Never send a second job after the spooler has been invoked: a timeout
-        // or driver error may still mean the first job was accepted.
-        if (typeof desktopPrintBridge.printHtmlDocument === 'function') {
-          const nativeResult = await desktopPrintBridge.printHtmlDocument({
-            html: params.html,
-            jobName: params.jobName,
-            format: 'thermal80',
-            deviceName: String(selectedPrinter.name),
-            silent: Boolean(params.silent),
-            copies,
-            contentHeightMm: params.contentHeightMm,
+        let payload: string;
+        try {
+          // Preferred path: Chromium renders Arabic/RTL to a 576-dot bitmap,
+          // then the Xprinter receives a native ESC/POS raster job over USB.
+          const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, { printableWidthMm: 72, quality: 0.98 });
+          const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
+            widthDots: 576,
             autoCut: params.autoCut !== false,
-            bottomFeedMm: params.bottomFeedMm,
           });
-          if (nativeResult?.ok) {
-            return { ok: true, confirmationLevel: 'spooler_accepted' };
+          payload = bytesToBase64(rasterBytes);
+        } catch (rasterError: any) {
+          // Safe fallback: if SVG/canvas export is tainted by a browser resource,
+          // send the same invoice HTML to Chromium's native 80mm print pipeline.
+          // This runs before any RAW bytes are sent, so no duplicate job is possible.
+          if (typeof desktopPrintBridge.printHtmlDocument === 'function') {
+            const fallback = await desktopPrintBridge.printHtmlDocument({
+              html: params.html,
+              jobName: params.jobName,
+              format: 'thermal80',
+              deviceName: String(selectedPrinter.name),
+              silent: Boolean(params.silent),
+              copies,
+              contentHeightMm: params.contentHeightMm,
+              autoCut: params.autoCut !== false,
+              bottomFeedMm: params.bottomFeedMm,
+            });
+            if (fallback?.ok) {
+              return { ok: true, confirmationLevel: 'spooler_accepted', usedFallback: true };
+            }
+            return {
+              ok: false,
+              confirmationLevel: 'failed',
+              error: (fallback?.error || 'Native 80mm HTML print fallback failed') +
+                ' | Raster error: ' + (rasterError?.message || String(rasterError)),
+            };
           }
-          return {
-            ok: false,
-            confirmationLevel: 'failed',
-            error: nativeResult?.error || 'Native 80mm Xprinter print was rejected by the Windows spooler.',
-          };
+          throw rasterError;
         }
-        // Compatibility fallback for an older desktop preload without native HTML print.
-        const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, { printableWidthMm: 72, quality: 0.98 });
-        const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
-          widthDots: 576,
-          autoCut: params.autoCut !== false,
-        });
-        const payload = bytesToBase64(rasterBytes);
         for (let copy = 0; copy < copies; copy++) {
           const rawResult = await desktopPrintBridge.printRawEscPos({
             deviceName: String(selectedPrinter.name),
