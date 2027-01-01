@@ -27,6 +27,10 @@ function excludeAiStudioAssetsPlugin(): Plugin {
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), excludeAiStudioAssetsPlugin()],
+    // sqlite-wasm must stay out of Vite's dependency pre-bundling; it is loaded inside a module worker.
+    optimizeDeps: {
+      exclude: ['@sqlite.org/sqlite-wasm'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
