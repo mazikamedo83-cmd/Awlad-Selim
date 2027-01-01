@@ -311,6 +311,9 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
     // SQLite is authoritative when available. Surface write failures instead of
     // reporting success after only a legacy mirror or browser fallback write.
     await sqlite.kvSet(namespace, key, value);
+    // Retire any older browser copy after SQLite commits; otherwise a later
+    // SQLite delete could resurrect this stale value.
+    await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
@@ -334,6 +337,8 @@ export async function removeKV(namespace: string, key: string): Promise<void> {
   if (sqlite) {
     // Do not let a failed authoritative delete leave a stale value readable.
     await sqlite.kvRemove(namespace, key);
+    // Clear old copies after the authoritative delete so they cannot be re-imported.
+    await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
   }
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
@@ -674,6 +679,8 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
     // hard capability error, never permission to split writes into legacy stores.
     if (!sqlite.writeMedia) throw new Error('Active SQLite driver does not support media writes');
     await sqlite.writeMedia(mediaKey, dataUrl);
+    // Retire legacy media only after the authoritative SQLite write succeeds.
+    await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
     return;
   }
   const electronDb = getElectronOfflineBridge();
