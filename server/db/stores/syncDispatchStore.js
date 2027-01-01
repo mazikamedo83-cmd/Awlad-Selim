@@ -690,6 +690,42 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   const succeededOps = [];
   const docSummary = [];
 
+  // Retry lineage is server-validated before ANY business operation is executed.
+  // A client cannot attach an arbitrary parent ID to hide a batch or resolve another
+  // sender's unresolved operation during the later receipt reconciliation.
+  const retryParents = new Map();
+  for (const retryOp of rawOps) {
+    const parentId = String(retryOp?.retryOfBatchId || '').trim();
+    if (!parentId) continue;
+    if (!retryOp?.operationId || !retryOp?.operationType) {
+      throw new AppError(400, 'بيانات عملية إعادة المحاولة غير مكتملة', 'INVALID_DISPATCH_RETRY_OPERATION');
+    }
+    let parent = retryParents.get(parentId);
+    if (!parent) {
+      const parentResult = await getPool().query(
+        `SELECT id, sender_user_id, recipient_user_id, receipt_status,
+                operation_ids, operations_snapshot
+         FROM sync_dispatch_batches WHERE id = $1 LIMIT 1`,
+        [parentId]
+      );
+      parent = parentResult.rows[0] || null;
+      if (!parent ||
+          String(parent.sender_user_id) !== String(user.id) ||
+          String(parent.recipient_user_id) !== String(recipientUserId) ||
+          parent.receipt_status === 'تم الاستلام') {
+        throw new AppError(409, 'دفعة إعادة المحاولة الأصلية غير موجودة أو لا تخص نفس المرسل والمستلم أو تم استلامها بالفعل', 'DISPATCH_RETRY_PARENT_INVALID');
+      }
+      retryParents.set(parentId, parent);
+    }
+    const parentOps = Array.isArray(parent.operations_snapshot) ? parent.operations_snapshot : [];
+    const original = parentOps.find((item) => String(item?.operationId || '') === String(retryOp.operationId));
+    if (!original ||
+        String(original.operationType || '') !== String(retryOp.operationType || '') ||
+        String(original.entityType || 'unknown') !== String(retryOp.entityType || 'unknown')) {
+      throw new AppError(409, 'عملية إعادة المحاولة لا تطابق العملية الموجودة في الدفعة الأصلية', 'DISPATCH_RETRY_OPERATION_MISMATCH');
+    }
+  }
+
   for (const rawOp of rawOps) {
     if (!rawOp || typeof rawOp !== 'object' || !rawOp.operationId || !rawOp.operationType) {
       opResults.push({
