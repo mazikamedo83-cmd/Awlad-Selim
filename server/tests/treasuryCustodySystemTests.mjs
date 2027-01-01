@@ -53,6 +53,7 @@ assert.ok(treasuryStoreSource.includes("'COUNTERPARTY_CASHBOX_NOT_AVAILABLE'"), 
 assert.ok(treasuryStoreSource.includes("'CUSTODY_CASHBOX_NOT_AVAILABLE'"), 'Custody expense approval must reject a suspended or archived custody cashbox');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_LEDGER_CONFLICT'"), 'Custody approvals must abort when the custody ledger insert conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_JOURNAL_CONFLICT'"), 'Custody approvals must abort when the journal insert conflicts');
+assert.ok(treasuryStoreSource.includes("'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد'"), 'Custody settlement approval must abort when its ledger insert conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_LEDGER_CONFLICT'"), 'Customer collection must abort if its custody ledger insert conflicts');
 assert.ok(treasuryStoreSource.includes("'CUSTODY_JOURNAL_CONFLICT'"), 'Customer collection must abort if its journal insert conflicts');
 assert.ok(treasuryStoreSource.includes("'بيانات الخزينة المستلمة غير مكتملة لتسوية العهدة'"), 'Custody settlement approval must reject return records without a destination cashbox');
