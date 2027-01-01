@@ -318,9 +318,11 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
 
 
  // Scenario 5b: Windows 80mm USB Xprinter uses direct ESC/POS raster output
-await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS raster job before PDF fallback', () => {
+await test('5b. Windows thermal80 Xprinter uses native Chromium HTML printing to avoid tainted-canvas raster failures', () => {
   const printSrc = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
-  assert.ok(printSrc.includes('buildEscPosRasterFromJpeg'), 'Thermal USB path must encode the invoice as ESC/POS raster');
+  assert.ok(printSrc.includes('desktopPrintBridge.printHtmlDocument'), 'Windows Xprinter must use native Chromium HTML printing as the primary path');
+  assert.ok(printSrc.includes('Native 80mm Xprinter print was rejected'), 'Native print failures must be surfaced without silently reporting success');
+  assert.ok(printSrc.includes('Never send a second job after the spooler has been invoked'), 'Windows must not duplicate a job after an uncertain spooler response');
   const electronSrc = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
   assert.ok(electronSrc.includes('isXpQ808k'), 'Windows printer discovery must recognize XP-Q808K model names');
   assert.match(electronSrc, /while \(offset < bytes\.Length\)[\s\S]*?offset \+= writtenNow;/, 'RAW spooler must retry partial WritePrinter writes until the complete raster is sent');
@@ -328,9 +330,9 @@ await test('5b. Windows thermal80 Xprinter USB dispatches a 576-dot ESC/POS rast
   assert.match(electronSrc, /docStarted && !EndDocPrinter\(hPrinter\)/, 'RAW spooler must detect EndDocPrinter failures');
   assert.match(electronSrc, /!ClosePrinter\(hPrinter\)/, 'RAW spooler must detect ClosePrinter failures');
   assert.match(electronSrc, /StartDocPrinter failed:[\s\S]*?StartPagePrinter failed:/, 'RAW spooler must report document/page startup failures');
-  assert.ok(printSrc.includes('widthDots: 576'), '80mm Xprinter output must target 576 dots');
-  assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Windows must dispatch bytes through the native RAW spooler');
-  assert.ok(printSrc.includes('selectedPrinter?.isXprinter && selectedPrinter?.isUsb'), 'Direct ESC/POS must only target a detected USB Xprinter');
+  assert.ok(printSrc.includes('widthDots: 576'), 'Legacy/Android 80mm Xprinter raster output must target 576 dots');
+  assert.ok(printSrc.includes('desktopPrintBridge.printRawEscPos'), 'Legacy compatibility and Android paths retain direct RAW spooler support');
+  assert.ok(printSrc.includes('selectedPrinter?.isXprinter && selectedPrinter?.isUsb'), 'Thermal dispatch must only target a detected USB Xprinter');
   assert.ok(printSrc.includes('normalizePrinterName'), 'Explicit printer matching must tolerate harmless whitespace and case differences');
   assert.ok(printSrc.includes('is not currently available'), 'An unavailable explicitly selected printer must fail clearly instead of silently falling back');
   assert.ok(printSrc.includes('direct 80mm ESC/POS printing was not sent'), 'A selected non-USB/non-Xprinter device must not be silently treated as a RAW thermal job');

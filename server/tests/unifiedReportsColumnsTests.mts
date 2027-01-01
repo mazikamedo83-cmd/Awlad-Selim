@@ -118,8 +118,8 @@ assert.ok(quantityCellAt >= 0 && quantityCellAt < returnedCellAt && returnedCell
 assert.ok(src.includes("c.key !== 'unitCost' && c.key !== 'totalCost'"), 'Representatives must not receive unit or total cost columns');
 assert.ok(src.includes("!isRepRole && <>"), 'Cost cells must be omitted from representative table rows');
 
-assert.ok(ordersSrc.includes("minWidth: 125"), 'Customer/shop column must retain readable width');
-assert.ok(ordersSrc.includes("minWidth: 104"), 'Order actions column must retain readable width');
+assert.ok(ordersSrc.includes("minWidth: '125px'"), 'Customer/shop column must retain readable width');
+assert.ok(ordersSrc.includes("minWidth: '104px'"), 'Order actions column must retain readable width');
 
 assert.ok(fs.readFileSync(path.resolve(process.cwd(), 'src/styles/design-system.css'), 'utf8').includes('padding: 3px 5px'), 'Record tables must use compact cell padding');
 assert.ok(fs.readFileSync(path.resolve(process.cwd(), 'src/styles/design-system.css'), 'utf8').includes('white-space: normal !important'), 'Long record values must wrap instead of expanding rows and columns');
