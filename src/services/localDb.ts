@@ -458,7 +458,7 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
     // Electron's desktop bridge is the authoritative SQLite store. A missing key is null, not a reason to resurrect an IndexedDB copy.
     return (res.value ?? null) as T | null;
   }
-  return idbGet<T>(STORE_KV, `${namespace}::${key}`);
+  throw new Error('SQLite offline storage is unavailable; legacy IndexedDB data was preserved and not used as a fallback.');
 }
 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
@@ -484,8 +484,8 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
       return;
     }
   }
-  if (!sqlite) {
-    await idbSet(STORE_KV, `${namespace}::${key}`, value);
+  if (!sqlite && !electronDb) {
+    throw new Error('SQLite offline storage is unavailable; refusing to write operational data to IndexedDB.');
   }
 }
 
@@ -514,7 +514,7 @@ export async function removeKV(namespace: string, key: string): Promise<void> {
   // intentionally forbidden because it would turn a successful SQLite delete
   // into a reported failure.
   if (!sqlite && !electronDb) {
-    await idbRemove(STORE_KV, `${namespace}::${key}`);
+    throw new Error('SQLite offline storage is unavailable; refusing to delete operational data through a legacy IndexedDB fallback.');
   }
 }
 
@@ -848,7 +848,7 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
     if (!result?.ok) throw new Error('Electron offline media write failed');
     return;
   }
-  await idbSet(STORE_MEDIA, mediaKey, dataUrl);
+  throw new Error('SQLite offline media storage is unavailable; refusing to write media to IndexedDB.');
 }
 
 export async function readMedia(mediaKey: string): Promise<string | null> {
