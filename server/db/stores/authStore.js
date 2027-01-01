@@ -90,154 +90,54 @@ const ACCESS_TOKEN_TTL_SEC = 900; // 15 minutes
 const REFRESH_TOKEN_TTL_DAYS = 30;
 
 export async function recordAuditLog({
-  userId = null,
-  userName = 'النظام',
-  actorIdentityId = null,
-  actorEmployeeId = null,
-  actingRole = null,
-  action,
-  module,
-  recordId = null,
-  oldValues = null,
-  newValues = null,
-  ipAddress = '',
-  deviceInfo = '',
-  notes = '',
-  client = null,
+  userId = null, userName = 'النظام', actorIdentityId = null, actorEmployeeId = null,
+  actingRole = null, action, module, recordId = null, oldValues = null, newValues = null,
+  ipAddress = '', deviceInfo = '', notes = '', client = null,
 }) {
-  const id = generateServerId('AUD');
-  const timestamp = nowIso();
-  const detailsText =
-    notes ||
-    (newValues && typeof newValues === 'object' ? JSON.stringify(newValues) : String(action || ''));
-
-  if (client || (await isPgMode())) {
-    const executor = client || getPool();
-    if (executor) {
-      try {
-        let resolvedIdentityId = actorIdentityId || null;
-        let resolvedEmployeeId = actorEmployeeId || null;
-        let resolvedActingRole = actingRole || null;
-        if (userId && (!resolvedIdentityId || !resolvedEmployeeId || !resolvedActingRole)) {
-          const uRes = await executor.query(
-            `SELECT role, identity_id, employee_id FROM users WHERE id = $1 LIMIT 1`,
-            [userId]
-          );
-          if (uRes.rows[0]) {
-            resolvedIdentityId = resolvedIdentityId || uRes.rows[0].identity_id || null;
-            resolvedEmployeeId = resolvedEmployeeId || uRes.rows[0].employee_id || null;
-            resolvedActingRole = resolvedActingRole || uRes.rows[0].role || null;
-          }
-        }
-        await executor.query(
-          `INSERT INTO audit_logs (id, timestamp, user_id, user_name, actor_identity_id, actor_employee_id, acting_role, action, module, record_id, old_values, new_values, ip_address, device_info, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-          [
-            id,
-            timestamp,
-            userId,
-            userName,
-            resolvedIdentityId,
-            resolvedEmployeeId,
-            resolvedActingRole ? String(resolvedActingRole).slice(0, 32) : null,
-            action,
-            module,
-            recordId,
-            oldValues ? JSON.stringify(oldValues) : null,
-            newValues ? JSON.stringify(newValues) : null,
-            ipAddress || '',
-            deviceInfo || '',
-            detailsText,
-          ]
-        );
-      } catch (err) {
-        if (client) throw err;
-        if (isStrictPostgresMode() && isPgConnectionError(err)) {
-          markPgUnavailable('audit_log_connection_error');
-          throw createDatabaseUnavailableError('audit_log_connection_error');
-        }
-        console.error('[AuditLog PG Error]:', sanitizePgErrorMessage(err?.message));
+  const id = generateServerId('AUD'), timestamp = nowIso();
+  const detailsText = notes || (newValues && typeof newValues === 'object' ? JSON.stringify(newValues) : String(action || ''));
+  const executor = client || getPool();
+  try {
+    let resolvedIdentityId = actorIdentityId || null, resolvedEmployeeId = actorEmployeeId || null, resolvedActingRole = actingRole || null;
+    if (userId && (!resolvedIdentityId || !resolvedEmployeeId || !resolvedActingRole)) {
+      const uRes = await executor.query('SELECT role, identity_id, employee_id FROM users WHERE id = $1 LIMIT 1', [userId]);
+      if (uRes.rows[0]) {
+        resolvedIdentityId ||= uRes.rows[0].identity_id || null;
+        resolvedEmployeeId ||= uRes.rows[0].employee_id || null;
+        resolvedActingRole ||= uRes.rows[0].role || null;
       }
     }
-  } else {
-    let resolvedIdentityId = actorIdentityId || undefined;
-    let resolvedEmployeeId = actorEmployeeId || undefined;
-    let resolvedActingRole = actingRole || undefined;
-    if (userId && userId !== 'system' && (!resolvedIdentityId || !resolvedEmployeeId || !resolvedActingRole)) {
-      try {
-        const db = readJsonDatabase();
-        const u = (db.users || []).find((x) => x.id === userId);
-        if (u) {
-          resolvedIdentityId = resolvedIdentityId || u.identityId || undefined;
-          resolvedEmployeeId = resolvedEmployeeId || u.employeeId || undefined;
-          resolvedActingRole = resolvedActingRole || u.role || undefined;
-        }
-      } catch {
-        // ignore
-      }
+    await executor.query(
+      `INSERT INTO audit_logs (id,timestamp,user_id,user_name,actor_identity_id,actor_employee_id,acting_role,action,module,record_id,old_values,new_values,ip_address,device_info,notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [id,timestamp,userId,userName,resolvedIdentityId,resolvedEmployeeId,resolvedActingRole ? String(resolvedActingRole).slice(0,32) : null,
+       action,module,recordId,oldValues ? JSON.stringify(oldValues) : null,newValues ? JSON.stringify(newValues) : null,ipAddress || '',deviceInfo || '',detailsText]
+    );
+  } catch (err) {
+    if (client) throw err;
+    if (isStrictPostgresMode() && isPgConnectionError(err)) {
+      markPgUnavailable('audit_log_connection_error');
+      throw createDatabaseUnavailableError('audit_log_connection_error');
     }
-    await appendJsonAuditLog({
-      id,
-      timestamp,
-      userId: userId || 'system',
-      userName,
-      actorIdentityId: resolvedIdentityId,
-      actorEmployeeId: resolvedEmployeeId,
-      actingRole: resolvedActingRole,
-      action,
-      module,
-      recordId: recordId || undefined,
-      oldValues: oldValues ?? undefined,
-      newValues: newValues ?? undefined,
-      details: detailsText,
-      ipAddress: ipAddress || '',
-      deviceInfo: deviceInfo || '',
-    });
+    console.error('[AuditLog PG Error]:', sanitizePgErrorMessage(err?.message));
+    throw err;
   }
-
-  return {
-    id,
-    timestamp,
-    userId: userId || 'system',
-    userName,
-    actorIdentityId: actorIdentityId || undefined,
-    actorEmployeeId: actorEmployeeId || undefined,
-    actingRole: actingRole || undefined,
-    action,
-    module,
-    recordId: recordId || undefined,
-    oldValues: oldValues ?? undefined,
-    newValues: newValues ?? undefined,
-    details: detailsText,
-  };
+  return { id,timestamp,userId:userId || 'system',userName,actorIdentityId:actorIdentityId || undefined,
+    actorEmployeeId:actorEmployeeId || undefined,actingRole:actingRole || undefined,action,module,
+    recordId:recordId || undefined,oldValues:oldValues ?? undefined,newValues:newValues ?? undefined,details:detailsText };
 }
 
 export async function listAuditLogs(limit = 300) {
   const safeLimit = Math.min(2000, Math.max(1, Number(limit) || 300));
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT id, timestamp, user_id, user_name, actor_identity_id, actor_employee_id, acting_role, action, module, record_id, old_values, new_values, notes
-       FROM audit_logs ORDER BY timestamp DESC LIMIT $1`,
-      [safeLimit]
-    );
-    return res.rows.map((r) => ({
-      id: r.id,
-      timestamp: isoTimestamp(r.timestamp),
-      userId: r.user_id || 'system',
-      userName: r.user_name || 'النظام',
-      actorIdentityId: r.actor_identity_id || undefined,
-      actorEmployeeId: r.actor_employee_id || undefined,
-      actingRole: r.acting_role || undefined,
-      action: r.action,
-      module: r.module,
-      recordId: r.record_id || undefined,
-      oldValues: r.old_values ?? undefined,
-      newValues: r.new_values ?? undefined,
-      details: r.notes || (r.new_values ? JSON.stringify(r.new_values) : r.action),
-    }));
-  }
-  return readJsonAuditLogs().slice(0, safeLimit);
+  const res = await getPool().query(
+    `SELECT id,timestamp,user_id,user_name,actor_identity_id,actor_employee_id,acting_role,action,module,record_id,old_values,new_values,notes
+     FROM audit_logs ORDER BY timestamp DESC LIMIT $1`, [safeLimit]
+  );
+  return res.rows.map((r) => ({ id:r.id,timestamp:isoTimestamp(r.timestamp),userId:r.user_id || 'system',
+    userName:r.user_name || 'النظام',actorIdentityId:r.actor_identity_id || undefined,
+    actorEmployeeId:r.actor_employee_id || undefined,actingRole:r.acting_role || undefined,
+    action:r.action,module:r.module,recordId:r.record_id || undefined,oldValues:r.old_values ?? undefined,
+    newValues:r.new_values ?? undefined,details:r.notes || (r.new_values ? JSON.stringify(r.new_values) : r.action) }));
 }
 
 function isPrivateLanAddress(rawIpInput) {
@@ -276,90 +176,43 @@ function logBootstrapEvent(level, event, details = {}) {
 }
 
 export async function ensureInstallationId() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
+  return withTransaction(async (client) => {
+    const res = await client.query('SELECT id, extra_settings FROM system_settings ORDER BY id LIMIT 1 FOR UPDATE');
     let row = res.rows[0];
     const existingId = String(row?.extra_settings?.installationId || '').trim();
     if (existingId) return existingId;
-
     const instId = generateServerId('INST');
     if (!row) {
-      await pool.query(
-        `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings)
-         VALUES ('default', 'تجارتي ستور', 'شركة تجارتي ستور لتجارة الجملة والتوزيع', 'ج.م', 'thermal80', 'شكرًا لتعاملكم معنا', FALSE, $1)
-         ON CONFLICT (id) DO NOTHING`,
-        [JSON.stringify({ installationId: instId })]
+      await client.query(
+        `INSERT INTO system_settings (id,company_name,company_subtitle,currency,default_print_mode,invoice_notes,allow_negative_stock,extra_settings)
+         VALUES ('default','تجارتي ستور','شركة تجارتي ستور لتجارة الجملة والتوزيع','ج.م','thermal80','شكرًا لتعاملكم معنا',FALSE,$1)
+         ON CONFLICT (id) DO NOTHING`, [JSON.stringify({installationId:instId})]
       );
-      const refetch = await pool.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
-      row = refetch.rows[0];
-      const winnerId = String(row?.extra_settings?.installationId || '').trim();
-      if (winnerId) return winnerId;
-    }
-
-    if (row) {
-      const nextExtra = { ...(row.extra_settings || {}), installationId: instId };
-      await pool.query('UPDATE system_settings SET extra_settings = $1 WHERE id = $2', [
-        JSON.stringify(nextExtra),
-        row.id,
-      ]);
+      const again = await client.query('SELECT extra_settings FROM system_settings WHERE id = $1', ['default']);
+      const winner = String(again.rows[0]?.extra_settings?.installationId || '').trim();
+      if (winner) return winner;
+      await client.query('UPDATE system_settings SET extra_settings = $1 WHERE id = $2',
+        [JSON.stringify({installationId:instId}), 'default']);
+    } else {
+      await client.query('UPDATE system_settings SET extra_settings = $1 WHERE id = $2',
+        [JSON.stringify({...row.extra_settings,installationId:instId}),row.id]);
     }
     return instId;
-  }
-
-  const db = readJsonDatabase();
-  if (db.installationId && String(db.installationId).trim()) {
-    return String(db.installationId).trim();
-  }
-  return withJsonTransaction((working) => {
-    if (!working.installationId || !String(working.installationId).trim()) {
-      working.installationId = generateServerId('INST');
-    }
-    return working.installationId;
   });
 }
 
 export async function getAuthStatus() {
   const installationId = await ensureInstallationId();
   const requiresBootstrapSecret = Boolean(String(process.env.BOOTSTRAP_ADMIN_SECRET || '').trim());
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT COUNT(*)::int AS cnt, COUNT(*) FILTER (WHERE role = 'admin')::int AS admin_cnt FROM users`
-    );
-    const count = Number(res.rows[0]?.cnt || 0);
-    const adminsCount = Number(res.rows[0]?.admin_cnt || 0);
-    const managerRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id = 'general-manager' LIMIT 1`);
-    const generalManagerUserId = String(managerRes.rows[0]?.admin_user_id || '').trim();
-    const serverAdminRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id = 'singleton' LIMIT 1`);
-    const serverAdminInitialized = Boolean(String(serverAdminRes.rows[0]?.admin_user_id || '').trim());
-    return {
-      serverAdminInitialized,
-      needsAdminSetup: !generalManagerUserId,
-      requiresBootstrapSecret,
-      usersCount: count,
-      adminsCount,
-      installationId,
-      mode: 'postgresql-enterprise',
-    };
-  }
-  const db = readJsonDatabase();
-  const count = Array.isArray(db.users) ? db.users.length : 0;
-  const adminsCount = Array.isArray(db.users)
-    ? db.users.filter((u) => u?.role === 'admin').length
-    : 0;
-  const generalManagerUserId = String(db.generalManagerUserId || '').trim();
-  const hasLegacyAdmin = adminsCount > 0 && !generalManagerUserId;
-  const serverAdminInitialized = Boolean(String(db.serverAdminUserId || '').trim()) || hasLegacyAdmin;
-  return {
-    serverAdminInitialized,
-    needsAdminSetup: !generalManagerUserId,
-    requiresBootstrapSecret,
-    usersCount: count,
-    adminsCount,
-    installationId,
-    mode: 'local-json-ledger',
-  };
+  const pool = getPool();
+  const res = await pool.query(`SELECT COUNT(*)::int AS cnt,COUNT(*) FILTER (WHERE role='admin')::int AS admin_cnt FROM users`);
+  const managerRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id='general-manager' LIMIT 1`);
+  const serverAdminRes = await pool.query(`SELECT admin_user_id FROM system_bootstrap_lock WHERE id='singleton' LIMIT 1`);
+  const generalManagerUserId = String(managerRes.rows[0]?.admin_user_id || '').trim();
+  return { serverAdminInitialized:Boolean(String(serverAdminRes.rows[0]?.admin_user_id || '').trim()),
+    needsAdminSetup:!generalManagerUserId,requiresBootstrapSecret,
+    usersCount:Number(res.rows[0]?.cnt || 0),adminsCount:Number(res.rows[0]?.admin_cnt || 0),
+    installationId,mode:'postgresql-enterprise' };
 }
 
 function constantTimeEqualSecret(provided, expected) {
