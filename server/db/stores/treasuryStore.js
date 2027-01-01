@@ -2222,7 +2222,6 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
   if (!hasGranularPermission(actor, 'canCreateTreasuryTransfer') && !hasGranularPermission(actor, 'canDeliverCustody')) {
     throw new AppError(403, 'غير مصرح لك بإرسال التحويل المالي', 'FORBIDDEN');
   }
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
@@ -2246,32 +2245,8 @@ export async function sendTreasuryTransfer(transferId, actor, note = '') {
       );
       return mapPgTransfer(upd.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const trf = db.treasuryTransfers.find((t) => t.id === transferId);
-    if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    if (trf.status !== 'draft' && trf.status !== 'pending_send') {
-      throw new AppError(400, `لا يمكن إرسال تحويل في حالة (${trf.status})`, 'INVALID_STATE');
-    }
-    const sourceCb = db.cashboxes.find((c) => c.id === trf.sourceCashboxId);
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    if (sourceCb) assertAccountAccessible(sourceCb, actor, repProfileId);
-    const totalRequired = round2(trf.amount + trf.feeAmount);
-    if (!sourceCb || round2(sourceCb.currentBalance) < totalRequired) {
-      throw new AppError(400, `الرصيد غير كافٍ في "${sourceCb?.name || ''}"`, 'INSUFFICIENT_FUNDS');
-    }
-    trf.status = 'pending_receipt';
-    trf.inTransitAmount = 0;
-    trf.sentAt = nowIso();
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'sent', note || 'إرسال أمر التحويل بانتظار تأكيد الاستلام اليدوي');
-    trf.version = Number(trf.version || 1) + 1;
-    trf.updatedAt = nowIso();
-    return trf;
-  });
 }
-
 export async function approveTreasuryTransfer(transferId, actor, note = '') {
   if (!hasGranularPermission(actor, 'canApproveTreasuryTransfer')) {
     throw new AppError(403, 'غير مصرح لك باعتماد التحويل المالي', 'FORBIDDEN');
