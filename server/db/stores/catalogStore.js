@@ -3509,8 +3509,7 @@ export async function updateProduct(productId, updates, actor) {
 }
 
 export async function deleteProduct(productId, actor) {
-  if (await isPgMode()) {
-    const name = await withTransaction(async (client) => {
+  const name = await withTransaction(async (client) => {
       const pRes = await client.query('SELECT * FROM products WHERE id = $1 FOR UPDATE', [productId]);
       if (!pRes.rows[0]) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
       const [invUsed, retUsed, ordUsed, scUsed, trUsed, ritUsed, custUsed, cRetUsed, sReqUsed, pReqUsed, movUsed] = await Promise.all([
@@ -3548,41 +3547,11 @@ export async function deleteProduct(productId, actor) {
     deleteStoredProductImageFiles(productId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف صنف (${name})`, module: 'المخزون', recordId: productId });
     return { ok: true };
-  }
-
-  const name = await withJsonTransaction(async (db) => {
-    const prod = db.products.find((p) => p.id === productId);
-    if (!prod) throw new AppError(404, 'الصنف غير موجود', 'PRODUCT_NOT_FOUND');
-    const invUsed = (db.invoices || []).some((inv) => Array.isArray(inv.items) && inv.items.some((it) => it.productId === productId));
-    const retUsed = (db.invoiceReturns || []).some((ret) => Array.isArray(ret.items) && ret.items.some((it) => it.productId === productId));
-    const ordUsed = (db.customerItemOrders || []).some((o) => Array.isArray(o.items) && o.items.some((it) => it.productId === productId));
-    const scUsed = (db.stockCounts || []).some((c) => Array.isArray(c.items) && c.items.some((it) => it.productId === productId));
-    const trUsed = (db.stockTransferRequests || []).some((t) => Array.isArray(t.items) && t.items.some((it) => it.productId === productId));
-    const ritUsed = (db.repItemTransfers || []).some((t) => Array.isArray(t.items) && t.items.some((it) => it.productId === productId));
-    const custUsed = (db.repCustodyOperations || []).some((op) => op.productId === productId);
-    const cRetUsed = (db.repCustodyReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
-    const sReqUsed = (db.salesReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
-    const pReqUsed = (db.purchaseReturnRequests || []).some((r) => Array.isArray(r.items) && r.items.some((it) => it.productId === productId));
-    const movUsed = (db.stockMovements || []).some(
-      (m) => m.productId === productId && m.type !== 'opening' && m.movementType !== 'opening'
-    );
-    if (invUsed || retUsed || ordUsed || scUsed || trUsed || ritUsed || custUsed || cRetUsed || sReqUsed || pReqUsed || movUsed) {
-      throw new AppError(409, 'لا يمكن حذف صنف مرتبط بفواتير أو طلبات أو حركات موثقة. يمكنك إيقافه أو أرشفته بدلاً من الحذف.', 'PRODUCT_REFERENCED');
-    }
-    db.products = db.products.filter((p) => p.id !== productId);
-    db.stockMovements = (db.stockMovements || []).filter((m) => m.productId !== productId);
-    return prod.name;
-  });
-  deleteStoredProductImageFiles(productId);
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف صنف (${name})`, module: 'المخزون', recordId: productId });
-  return { ok: true };
-}
 
 export async function deleteImportedProductsBatch({ batchId = null, deleteAllImported = true } = {}, actor) {
   const cleanBatchId = batchId ? String(batchId).trim() : null;
 
-  if (await isPgMode()) {
-    const result = await withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
       const targetsRes = cleanBatchId
         ? await client.query(`SELECT id, name, code FROM products WHERE import_batch_id = $1 AND imported_from_file = TRUE`, [cleanBatchId])
         : await client.query(`SELECT id, name, code FROM products WHERE imported_from_file = TRUE`);
@@ -3650,196 +3619,6 @@ export async function deleteImportedProductsBatch({ batchId = null, deleteAllImp
       recordId: cleanBatchId || 'all_imported',
     });
     return result;
-  }
-
-  const result = await withJsonTransaction(async (db) => {
-    const targets = (db.products || []).filter((p) =>
-      cleanBatchId ? Boolean(p.importedFromFile) && p.importBatchId === cleanBatchId : Boolean(p.importedFromFile)
-    );
-    if (targets.length === 0) {
-      return { deletedCount: 0, skippedCount: 0, skippedItems: [] };
-    }
-
-    const referencedIds = new Set();
-    for (const inv of db.invoices || []) {
-      for (const it of inv.items || []) referencedIds.add(it.productId);
-    }
-    for (const ret of db.invoiceReturns || []) {
-      for (const it of ret.items || []) referencedIds.add(it.productId);
-    }
-    for (const ord of db.customerItemOrders || []) {
-      for (const it of ord.items || []) referencedIds.add(it.productId);
-    }
-    for (const sc of db.stockCounts || []) {
-      for (const it of sc.items || []) referencedIds.add(it.productId);
-    }
-    for (const tr of db.stockTransferRequests || []) {
-      for (const it of tr.items || []) referencedIds.add(it.productId);
-    }
-    for (const rit of db.repItemTransfers || []) {
-      for (const it of rit.items || []) referencedIds.add(it.productId);
-    }
-    for (const mv of db.stockMovements || []) {
-      const mType = mv.type || mv.movementType;
-      if (mType && mType !== 'opening') {
-        referencedIds.add(mv.productId);
-      }
-    }
-
-    const deletableSet = new Set();
-    const skippedItems = [];
-    for (const t of targets) {
-      if (referencedIds.has(t.id)) {
-        skippedItems.push({ id: t.id, name: t.name, code: t.code });
-      } else {
-        deletableSet.add(t.id);
-      }
-    }
-
-    if (deletableSet.size > 0) {
-      db.products = (db.products || []).filter((p) => !deletableSet.has(p.id));
-      db.stockMovements = (db.stockMovements || []).filter((m) => !deletableSet.has(m.productId));
-    }
-
-    return {
-      deletedCount: deletableSet.size,
-      skippedCount: skippedItems.length,
-      skippedItems,
-    };
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `مسح الأصناف المستوردة من الملفات (تم حذف ${result.deletedCount} وتجاوز ${result.skippedCount} مستخدم في فواتير/حركات)`,
-    module: 'المخزون',
-    recordId: cleanBatchId || 'all_imported',
-  });
-  return result;
-}
-
-let pgSupportsWindowFunctions = null;
-
-const round3Qty = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
-
-function computeCustomerProductPriceHistoryFromRows({
-  customer,
-  productId = null,
-  confirmedItemsRows = [],
-  salesReturnItemsRows = [],
-  knownInvoiceNumbers = new Set(),
-}) {
-  const historyMap = {};
-  const seenOpKeysByProd = new Map();
-  const cleanProdId = productId ? String(productId).trim() : null;
-
-  // Map returned base quantity per (originalInvoiceId, productId)
-  const returnedBaseBudget = new Map();
-  for (const r of salesReturnItemsRows || []) {
-    const origInvId = String(r.original_invoice_id || r.originalInvoiceId || '').trim();
-    const pid = String(r.product_id || r.productId || '').trim();
-    if (!origInvId || !pid) continue;
-    if (cleanProdId && pid !== cleanProdId) continue;
-    const retFactor = Math.max(0.0001, Number(r.unit_factor ?? r.unitFactor ?? 1) || 1);
-    const retBase = round3Qty(Number(r.quantity || 0) * retFactor);
-    if (retBase <= 0) continue;
-    const k = `${origInvId}::${pid}`;
-    returnedBaseBudget.set(k, round3Qty((returnedBaseBudget.get(k) || 0) + retBase));
-  }
-
-  const pushActualSaleEntry = (prodId, entry) => {
-    const priceNum = round2(Number(entry.price || 0));
-    if (priceNum <= 0) return;
-    const priceKey = priceNum.toFixed(2);
-    const opKey = entry.invoiceId
-      ? `${entry.invoiceId}::${priceKey}`
-      : `legacy::${String(entry.invoiceNumber || '').trim()}::${String(entry.date || '').trim()}::${priceKey}`;
-    let seen = seenOpKeysByProd.get(prodId);
-    if (!seen) {
-      seen = new Set();
-      seenOpKeysByProd.set(prodId, seen);
-    }
-    if (seen.has(opKey)) return;
-    const list = historyMap[prodId] || [];
-    if (list.length >= 3) return;
-    seen.add(opKey);
-    list.unshift(entry);
-    historyMap[prodId] = list;
-  };
-
-  for (const row of confirmedItemsRows || []) {
-    const prodId = String(row.product_id || row.productId || '').trim();
-    if (!prodId) continue;
-    if (cleanProdId && prodId !== cleanProdId) continue;
-    const invId = String(row.id || row.invoiceId || '').trim();
-    const factor = Math.max(0.0001, Number(row.unit_factor ?? row.unitFactor ?? 1) || 1);
-    const rawQty = Number(row.quantity || 0);
-    const soldBase = round3Qty(rawQty * factor);
-    const budgetKey = `${invId}::${prodId}`;
-    const budget = Number(returnedBaseBudget.get(budgetKey) || 0);
-    const usedRet = Math.min(soldBase, Math.max(0, budget));
-    if (usedRet > 0) {
-      returnedBaseBudget.set(budgetKey, round3Qty(budget - usedRet));
-    }
-    const netBase = round3Qty(soldBase - usedRet);
-    // Exclude 100%-returned invoice lines from active price history
-    if (netBase <= 0.0001) continue;
-    const netQty = usedRet > 0 ? round3Qty(netBase / factor) : rawQty;
-
-    const rawDate = row.date;
-    const dateStr = rawDate instanceof Date ? rawDate.toISOString().split('T')[0] : String(rawDate || '').split('T')[0];
-
-    pushActualSaleEntry(prodId, {
-      invoiceId: invId,
-      price: Number(row.unit_price ?? row.unitPrice ?? 0),
-      quantity: netQty,
-      date: dateStr,
-      invoiceNumber: row.invoice_number ?? row.invoiceNumber ?? '',
-      unit: row.unit || '',
-      unitFactor: Number(row.unit_factor ?? row.unitFactor ?? 1) || 1,
-    });
-  }
-
-  // Fallback ONLY for legacy entries stored on customer.priceHistory that do NOT map to any DB invoice
-  const rawLegacy = customer?.priceHistory || customer?.price_history || {};
-  for (const [prodId, entries] of Object.entries(rawLegacy)) {
-    if (cleanProdId && prodId !== cleanProdId) continue;
-    if (!Array.isArray(entries) || entries.length === 0) continue;
-    const existingList = historyMap[prodId] || [];
-    if (existingList.length >= 3) continue;
-    const validLegacy = entries.filter((entry) => {
-      if (typeof entry === 'object' && entry !== null && entry.invoiceNumber) {
-        return !knownInvoiceNumbers.has(String(entry.invoiceNumber).trim());
-      }
-      return existingList.length === 0;
-    });
-    if (validLegacy.length === 0) continue;
-    for (let i = validLegacy.length - 1; i >= 0; i--) {
-      const entry = validLegacy[i];
-      const normalized =
-        typeof entry === 'object' && entry !== null
-          ? {
-              price: Number(entry.price || 0),
-              quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
-              date: String(entry.date || ''),
-              invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
-              unit: String(entry.unit || ''),
-              unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
-            }
-          : {
-              price: Number(entry || 0),
-              quantity: 0,
-              date: String(customer?.createdAt || customer?.created_at || '').split('T')[0],
-              invoiceNumber: 'سجل تاريخي',
-              unit: '',
-              unitFactor: 1,
-            };
-      pushActualSaleEntry(prodId, normalized);
-    }
-  }
-
-  return historyMap;
-}
 
 export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, customerRow, productId = null, excludeInvoiceId = null) {
   const customerId = customerRow.id;
