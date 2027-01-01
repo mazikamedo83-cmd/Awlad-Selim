@@ -1115,19 +1115,13 @@ async function assertRepresentativeCustomerPaymentAccess(customerId, invoiceId, 
     return;
   }
 
-  let invoice = null;
-  if (await isPgMode()) {
-    const result = await getPool().query('SELECT * FROM invoices WHERE id = $1 LIMIT 1', [invoiceId]);
-    const row = result.rows[0];
-    if (row) invoice = {
-      id: row.id, customerId: row.customer_id, representativeId: row.representative_id,
-      deliveryRepId: row.delivery_rep_id, createdByUserId: row.created_by_user_id,
-      sentByUserId: row.sent_by_user_id, createdBy: row.created_by,
-    };
-  } else {
-    const db = readJsonDatabase();
-    invoice = (db.invoices || []).find((entry) => entry.id === invoiceId) || null;
-  }
+  const result = await getPool().query('SELECT * FROM invoices WHERE id = $1 LIMIT 1', [invoiceId]);
+  const row = result.rows[0];
+  const invoice = row ? {
+    id: row.id, customerId: row.customer_id, representativeId: row.representative_id,
+    deliveryRepId: row.delivery_rep_id, createdByUserId: row.created_by_user_id,
+    sentByUserId: row.sent_by_user_id, createdBy: row.created_by,
+  } : null;
   if (!invoice || String(invoice.customerId || '') !== String(customerId)) {
     throw new AppError(404, 'الفاتورة غير موجودة لهذا العميل', 'INVOICE_NOT_FOUND');
   }
