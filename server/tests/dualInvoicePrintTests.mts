@@ -220,11 +220,13 @@ await test('1a. App invoice item without snapshot name resolves its catalog name
   assert.ok(buildRepPreparationHtml(bundle.repInvoice, settings, { format: 'a4', lang: 'ar' }).includes(products.find((product) => product.id === 'p-1')!.name));
   assert.equal(bundle.customerInvoice.rows[0].itemDetails[0].productName, products.find((product) => product.id === 'p-1')?.name);
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
-  assert.ok(customerHtml.includes(products.find((product) => product.id === 'p-1')!.name), 'customer copy HTML must render the recovered product name, not only retain it in the data model');
-  assert.ok(customerHtml.includes('2 قطعة'), 'customer copy HTML must render the line quantity and unit');
+  assert.ok(customerHtml.includes('إضاءة ليد'), 'customer copy renders the group name');
+  assert.ok(!customerHtml.includes(products.find((product) => product.id === 'p-1')!.name), 'customer copy stays consolidated and does not list individual product names');
+  assert.ok(customerHtml.includes('إجمالي الكمية'));
+  assert.ok(customerHtml.includes('الوحدة'));
 });
 
-await test('1a2. Customer invoice prints each app item with quantity, unit, unit price, line total and line discount', () => {
+await test('1a2. Customer invoice shows grouped value without exposing item-level prices', () => {
   const inv = makeInvoice({
     items: [
       makeItem({ productId: 'p-1', productName: 'لمبة ليد 12 وات سيكريت ألفا', unit: 'قطعة', quantity: 2, unitPrice: 30, discount: 5, total: 55 }),
@@ -241,12 +243,12 @@ await test('1a2. Customer invoice prints each app item with quantity, unit, unit
   assert.equal(line.lineTotal, 55);
   assert.equal(line.discount, 5);
   const html = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
-  assert.ok(html.includes('سعر الوحدة'));
-  assert.ok(html.includes('30.00'));
-  assert.ok(html.includes('إجمالي السطر'));
+  assert.ok(html.includes('المجموعة'));
+  assert.ok(html.includes('إجمالي الكمية'));
+  assert.ok(html.includes('إجمالي القيمة'));
   assert.ok(html.includes('55.00'));
-  assert.ok(html.includes('خصم'));
-  assert.ok(html.includes('5.00'));
+  assert.ok(!html.includes('سعر الوحدة'));
+  assert.ok(!html.includes('إجمالي السطر'));
 });
 
 await test('1b. Missing catalog record never drops an app invoice line from either copy', () => {
@@ -292,8 +294,9 @@ await test('2. Multiple items in the same department consolidate into ONE custom
     'كابل نحاس 2مم براند بيتا',
   ]);
   const customerHtml = buildCustomerConsolidatedHtml(bundle.customerInvoice, settings, { format: 'a4', lang: 'ar' });
-  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
-  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
+  assert.ok(customerHtml.includes('إضاءة ليد'));
+  assert.ok(!customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(!customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.equal(bundle.customerInvoice.isReconciled, true);
 });
 
@@ -346,16 +349,16 @@ await test('4. Multiple brands in same group appear in Rep HTML and are STRICTLY
   assert.ok(repHtml.includes('6220001001'));
   assert.ok(repHtml.includes('secret-bulb-img.png'));
 
-  // Customer HTML keeps the four grouped columns and shows item-level quantity, unit, unit price, line total and discount.
+  // Customer HTML keeps only the four agreed group-level columns and no item-level prices or names.
   assert.ok(customerHtml.includes('إضاءة ليد'));
   assert.ok(customerHtml.includes('المجموعة'));
   assert.ok(customerHtml.includes('إجمالي الكمية'));
   assert.ok(customerHtml.includes('الوحدة'));
   assert.ok(customerHtml.includes('إجمالي القيمة'));
-  assert.ok(customerHtml.includes('سعر الوحدة'));
-  assert.ok(customerHtml.includes('إجمالي السطر'));
-  assert.ok(customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
-  assert.ok(customerHtml.includes('كابل نحاس 2مم براند بيتا'));
+  assert.ok(!customerHtml.includes('سعر الوحدة'));
+  assert.ok(!customerHtml.includes('إجمالي السطر'));
+  assert.ok(!customerHtml.includes('لمبة ليد 12 وات سيكريت ألفا'));
+  assert.ok(!customerHtml.includes('كابل نحاس 2مم براند بيتا'));
   assert.ok(!customerHtml.includes('براند ألفا المميز'));
   assert.ok(!customerHtml.includes('براند بيتا الكهربائي'));
   assert.ok(!customerHtml.includes('EL-1001'));
