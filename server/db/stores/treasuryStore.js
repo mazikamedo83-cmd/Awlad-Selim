@@ -1361,7 +1361,6 @@ export async function setPrimaryTreasuryAccount(accountId, actor) {
   const id = cleanStr(accountId, 64);
   if (!id) throw new AppError(400, 'معرّف الخزنة مطلوب', 'VALIDATION_ERROR');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const targetRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!targetRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
@@ -1393,30 +1392,8 @@ export async function setPrimaryTreasuryAccount(accountId, actor) {
       });
       return updated;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const target = db.cashboxes.find((c) => c.id === id);
-    if (!target) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
-    if (target.isArchived || target.status !== 'active') {
-      throw new AppError(400, 'يجب تفعيل الخزنة وإخراجها من الأرشيف قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
-    }
-    if (target.id === IN_TRANSIT_ACCOUNT_ID || target.subtype === 'in_transit' || target.isSystem) {
-      throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى أو حساب نظام كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
-    }
-    for (const c of db.cashboxes) {
-      c.isPrimary = false;
-      c.isDefault = false;
-    }
-    target.isPrimary = true;
-    target.isDefault = true;
-    target.isSystem = false;
-    target.updatedAt = nowIso();
-    return mapJsonCashbox(target);
-  });
 }
-
 async function countPgCashboxReferences(client, cashboxId) {
   const checks = [
     [`SELECT COUNT(*)::int AS c FROM treasury_transfers WHERE source_cashbox_id = $1 OR target_cashbox_id = $1`, [cashboxId]],
