@@ -42,20 +42,14 @@ async function initialize(): Promise<void> {
   // SAH Pool is single-owner per origin. Hold an exclusive Web Lock for the
   // worker lifetime so a second tab cannot initialize another SQLite owner.
   let releaseLock!: () => void;
+  let signalLockAcquired!: () => void;
   const lockReady = new Promise<void>((resolve) => { releaseLock = resolve; });
+  const lockAcquired = new Promise<void>((resolve) => { signalLockAcquired = resolve; });
   lockHold = navigator.locks.request('tejarty-web-sqlite-opfs-owner-v1', { mode: 'exclusive' }, async () => {
-    postMessage({ type: 'lock-acquired' });
+    signalLockAcquired();
     await lockReady;
   });
-  await new Promise<void>((resolve) => {
-    const handler = (event: MessageEvent) => {
-      if (event.data?.type === 'lock-acquired') {
-        removeEventListener('message', handler);
-        resolve();
-      }
-    };
-    addEventListener('message', handler);
-  });
+  await lockAcquired;
 
   const sqlite3 = await sqlite3InitModule();
   pool = await sqlite3.installOpfsSAHPoolVfs({ preserveOnInitFailure: true });
