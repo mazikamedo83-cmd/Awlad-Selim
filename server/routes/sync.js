@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { getPool, isPgConnectionError, withTransaction } from '../db/postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../db/jsonLedger.js';
 import {
   isPgMode,
   isStrictPostgresMode,
@@ -188,149 +187,95 @@ async function findSyncOpDeduplication(userId, operationId) {
 // the operation is known not to have committed; connection-loss ambiguity keeps
 // it processing so a retry cannot duplicate stock or financial effects.
 async function claimSyncOperation(op, user, deviceId = null) {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const id = generateServerId('SYNL');
-    const inserted = await pool.query(
-      `INSERT INTO sync_operation_logs
-       (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'processing','{}'::jsonb,NOW())
-       ON CONFLICT (user_id, operation_id) DO NOTHING
-       RETURNING *`,
-      [id, op.operationId, user.id, deviceId || null, op.operationType, op.entityType || 'unknown', op.entityId || null]
-    );
-    // pg-mem may return the conflicting row for INSERT ... ON CONFLICT DO NOTHING.
-    // A claim is ours only when the returned primary key equals the ID we generated.
-    const insertedRow = inserted.rows[0];
-    if (insertedRow && String(insertedRow.id) === String(id)) return { state: 'claimed', record: insertedRow };
-    const existing = await findSyncOpDeduplication(user.id, op.operationId);
-    if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
-      return { state: 'deduplicated', record: existing };
-    }
-    const retry = await pool.query(
-      `UPDATE sync_operation_logs SET status = 'processing', response_json = '{}'::jsonb, created_at = NOW(),
-       device_id = COALESCE($3, device_id)
-       WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'
-       RETURNING *`,
-      [user.id, op.operationId, deviceId || null]
-    );
-    if (retry.rows[0]) return { state: 'claimed', record: retry.rows[0] };
-    return { state: 'in_progress', record: existing };
+  await isPgMode();
+  const pool = getPool();
+  const id = generateServerId('SYNL');
+  const inserted = await pool.query(
+    `INSERT INTO sync_operation_logs
+     (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'processing','{}'::jsonb,NOW())
+     ON CONFLICT (user_id, operation_id) DO NOTHING
+     RETURNING *`,
+    [id, op.operationId, user.id, deviceId || null, op.operationType, op.entityType || 'unknown', op.entityId || null]
+  );
+  const insertedRow = inserted.rows[0];
+  if (insertedRow && String(insertedRow.id) === String(id)) return { state: 'claimed', record: insertedRow };
+  const existing = await findSyncOpDeduplication(user.id, op.operationId);
+  if (existing && (existing.status === 'synced' || existing.status === 'deduplicated')) {
+    return { state: 'deduplicated', record: existing };
   }
-
-  let outcome = { state: 'in_progress', record: null };
-  await withJsonTransaction((db) => {
-    db.syncOperationLogs ||= [];
-    const existing = db.syncOperationLogs.find((entry) => entry.userId === user.id && entry.operationId === op.operationId);
-    if (!existing) {
-      const record = {
-        id: generateServerId('SYNL'), operationId: op.operationId, userId: user.id,
-        deviceId: deviceId || null, operationType: op.operationType, entityType: op.entityType || 'unknown',
-        entityId: op.entityId || null, status: 'processing', responseJson: {}, createdAt: nowIso(),
-      };
-      db.syncOperationLogs.unshift(record);
-      outcome = { state: 'claimed', record };
-    } else if (existing.status === 'failed') {
-      Object.assign(existing, { status: 'processing', responseJson: {}, createdAt: nowIso(), deviceId: deviceId || existing.deviceId });
-      outcome = { state: 'claimed', record: existing };
-    } else if (existing.status === 'synced' || existing.status === 'deduplicated') {
-      outcome = { state: 'deduplicated', record: existing };
-    } else {
-      outcome = { state: 'in_progress', record: existing };
-    }
-    if (db.syncOperationLogs.length > 5000) {
-      // Never evict active claims: doing so would allow an in-flight operation ID to execute twice.
-      const excess = db.syncOperationLogs.length - 5000;
-      for (let index = db.syncOperationLogs.length - 1; index >= 0 && excess > 0; index -= 1) {
-        const status = db.syncOperationLogs[index]?.status;
-        if (status === 'synced' || status === 'deduplicated' || status === 'failed') {
-          db.syncOperationLogs.splice(index, 1);
-          excess -= 1;
-        }
-      }
-    }
-  });
-  return outcome;
+  const retry = await pool.query(
+    `UPDATE sync_operation_logs SET status = 'processing', response_json = '{}'::jsonb, created_at = NOW(),
+     device_id = COALESCE($3, device_id)
+     WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'
+     RETURNING *`,
+    [user.id, op.operationId, deviceId || null]
+  );
+  if (retry.rows[0]) return { state: 'claimed', record: retry.rows[0] };
+  return { state: 'in_progress', record: existing };
 }
 
 async function markSyncOperationFailed(userId, operationId, errorMessage) {
-  // This helper is reserved for outcomes that cannot be proven rolled back
-  // (for example, a lost COMMIT acknowledgement). Never turn an uncertain
-  // financial/stock result into an automatically retryable failed claim.
+  // Uncertain outcomes must remain non-retryable until explicitly reviewed.
   const responseJson = {
     error: String(errorMessage || 'Operation failed').slice(0, 500),
     requiresReview: true,
     outcome: 'unknown',
   };
-  if (await isPgMode()) {
-    const pool = getPool();
-    const updated = await pool.query(
-      `UPDATE sync_operation_logs SET status = 'needs_review', response_json = $3
-       WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'`,
-      [userId, operationId, JSON.stringify(responseJson)]
+  await isPgMode();
+  const pool = getPool();
+  const updated = await pool.query(
+    `UPDATE sync_operation_logs SET status = 'needs_review', response_json = $3
+     WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'`,
+    [userId, operationId, JSON.stringify(responseJson)]
+  );
+  if (updated.rowCount === 0) {
+    await pool.query(
+      `INSERT INTO sync_operation_logs
+       (id, operation_id, user_id, operation_type, entity_type, status, response_json, created_at)
+       VALUES ($1,$2,$3,'unknown','unknown','needs_review',$4,NOW())
+       ON CONFLICT (user_id, operation_id) DO UPDATE
+       SET status = 'needs_review', response_json = EXCLUDED.response_json, created_at = NOW()
+       WHERE sync_operation_logs.status IN ('failed','needs_review','processing')`,
+      [generateServerId('SYNL'), operationId, userId, JSON.stringify(responseJson)]
     );
-    if (updated.rowCount === 0) {
-      await pool.query(
-        `INSERT INTO sync_operation_logs
-         (id, operation_id, user_id, operation_type, entity_type, status, response_json, created_at)
-         VALUES ($1,$2,$3,'unknown','unknown','needs_review',$4,NOW())
-         ON CONFLICT (user_id, operation_id) DO UPDATE
-         SET status = 'needs_review', response_json = EXCLUDED.response_json, created_at = NOW()
-         WHERE sync_operation_logs.status IN ('failed','needs_review','processing')`,
-        [generateServerId('SYNL'), operationId, userId, JSON.stringify(responseJson)]
-      );
-    }
-    return;
   }
-  await withJsonTransaction((db) => {
-    const row = (db.syncOperationLogs || []).find((entry) => entry.userId === userId && entry.operationId === operationId && entry.status === 'processing');
-    if (row) { row.status = 'needs_review'; row.responseJson = responseJson; }
-  });
 }
 
 async function recordSyncOpLog(entry) {
   const now = nowIso();
-  if (await isPgMode()) {
-    const updated = await getPool().query(
-      `UPDATE sync_operation_logs
-       SET device_id = COALESCE($3, device_id), operation_type = $4, entity_type = $5,
-           entity_id = COALESCE($6, entity_id), status = $7, response_json = $8, created_at = $9
-       WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'
+  await isPgMode();
+  const updated = await getPool().query(
+    `UPDATE sync_operation_logs
+     SET device_id = COALESCE($3, device_id), operation_type = $4, entity_type = $5,
+         entity_id = COALESCE($6, entity_id), status = $7, response_json = $8, created_at = $9
+     WHERE user_id = $1 AND operation_id = $2 AND status = 'processing'
+     RETURNING id`,
+    [entry.userId, entry.operationId, entry.deviceId || null, entry.operationType, entry.entityType,
+      entry.entityId || null, entry.status, JSON.stringify(entry.responseJson || {}), now]
+  );
+  const updatedCount = Array.isArray(updated.rows) ? updated.rows.length : Number(updated.rowCount || 0);
+  if (updatedCount !== 1 && entry.status === 'needs_review') {
+    const inserted = await getPool().query(
+      `INSERT INTO sync_operation_logs
+       (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'needs_review',$8,$9)
+       ON CONFLICT (user_id, operation_id) DO UPDATE
+       SET status = 'needs_review', response_json = EXCLUDED.response_json,
+           device_id = COALESCE(EXCLUDED.device_id, sync_operation_logs.device_id),
+           entity_id = COALESCE(EXCLUDED.entity_id, sync_operation_logs.entity_id),
+           created_at = EXCLUDED.created_at
+       WHERE sync_operation_logs.status IN ('failed','needs_review','processing')
        RETURNING id`,
-      [entry.userId, entry.operationId, entry.deviceId || null, entry.operationType, entry.entityType,
-       entry.entityId || null, entry.status, JSON.stringify(entry.responseJson || {}), now]
+      [generateServerId('SYNL'), entry.operationId, entry.userId, entry.deviceId || null,
+        entry.operationType, entry.entityType || 'unknown', entry.entityId || null,
+        JSON.stringify(entry.responseJson || {}), now]
     );
-    const updatedCount = Array.isArray(updated.rows) ? updated.rows.length : Number(updated.rowCount || 0);
-    if (updatedCount !== 1 && entry.status === 'needs_review') {
-      const inserted = await getPool().query(
-        `INSERT INTO sync_operation_logs
-         (id, operation_id, user_id, device_id, operation_type, entity_type, entity_id, status, response_json, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'needs_review',$8,$9)
-         ON CONFLICT (user_id, operation_id) DO UPDATE
-         SET status = 'needs_review', response_json = EXCLUDED.response_json,
-             device_id = COALESCE(EXCLUDED.device_id, sync_operation_logs.device_id),
-             entity_id = COALESCE(EXCLUDED.entity_id, sync_operation_logs.entity_id),
-             created_at = EXCLUDED.created_at
-         WHERE sync_operation_logs.status IN ('failed','needs_review','processing')
-         RETURNING id`,
-        [generateServerId('SYNL'), entry.operationId, entry.userId, entry.deviceId || null,
-         entry.operationType, entry.entityType || 'unknown', entry.entityId || null,
-         JSON.stringify(entry.responseJson || {}), now]
-      );
-      if (inserted.rowCount === 1) return;
-    }
-    if (updatedCount !== 1) {
-      throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
-    }
-    return;
+    if (inserted.rowCount === 1) return;
   }
-  await withJsonTransaction((db) => {
-    const row = (db.syncOperationLogs || []).find((l) => l.userId === entry.userId && l.operationId === entry.operationId);
-    if (!row || row.status !== 'processing') {
-      throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
-    }
-    Object.assign(row, { ...entry, createdAt: now });
-  });
+  if (updatedCount !== 1) {
+    throw new AppError(409, 'تعذر تأكيد نتيجة المزامنة لأن حجز العملية لم يعد نشطًا؛ يلزم فحص العملية قبل إعادة المحاولة', 'SYNC_OPERATION_CLAIM_LOST');
+  }
 }
 
 async function executeClaimedSyncOperation({ op, user, authContext, deviceId, responseJson, onEffectApplied }) {
