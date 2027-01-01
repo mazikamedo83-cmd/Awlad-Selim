@@ -67,8 +67,9 @@ export async function listPersonalAccountsData() {
       accounts: accRes.rows.map(mapPgAccount),
       transactions: txRes.rows.map(mapPgTx),
     };
-  }
-}export async function createPersonalAccount(payload, actor) {
+}
+
+export async function createPersonalAccount(payload, actor) {
   const ownerName = String(payload.ownerName || '').trim();
   const accountName = String(payload.accountName || '').trim();
   if (!ownerName || !accountName) {
@@ -108,7 +109,9 @@ export async function listPersonalAccountsData() {
       newValues: { ownerName, accountName, openingBalance },
     });
     return account;
-}export async function updatePersonalAccount(id, updates, actor) {
+}
+
+export async function updatePersonalAccount(id, updates, actor) {
   const now = nowIso();
     const account = await withTransaction(async (client) => {
       const existing = await client.query('SELECT * FROM owner_accounts WHERE id = $1 FOR UPDATE', [id]);
