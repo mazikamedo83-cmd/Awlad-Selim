@@ -40,7 +40,6 @@ import {
 import { AppError } from '../utils/errors.js';
 import { getPool } from '../db/postgres.js';
 import { isPgMode } from '../db/stores/mode.js';
-import { readJsonDatabase } from '../db/jsonLedger.js';
 import { emitCentralNotification } from '../utils/notificationService.js';
 
 const router = Router();
@@ -50,26 +49,19 @@ async function notifyCustomersAboutPublishedOffer(offer, actorUserId = '') {
   if (!offer || (offer.status && offer.status !== 'published') || offer.isPublished === false || offer.isActive === false) return;
   const offerId = String(offer.id || offer.offerId || '').trim();
   if (!offerId) return;
+  if (!(await isPgMode())) return;
   let recipients = [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const result = await pool.query(
-      `SELECT c.id AS customer_id, c.user_id, c.name, c.customer_group, c.governorate, c.area, u.notification_preferences
-       FROM customers c
-       JOIN users u ON u.id = c.user_id
-       WHERE c.status = 'active'
-         AND COALESCE(c.account_status, 'active') = 'active'
-         AND u.is_active = TRUE
-         AND u.role = 'customer'`
-    );
-    recipients = result.rows || [];
-  } else {
-    const db = readJsonDatabase();
-    const users = new Map((db.users || []).filter((u) => u.isActive !== false && u.role === 'customer').map((u) => [u.id, u]));
-    recipients = (db.customers || [])
-      .filter((c) => c.status === 'active' && (!c.accountStatus || c.accountStatus === 'active') && c.userId && users.has(c.userId))
-      .map((c) => ({ customer_id: c.id, user_id: c.userId, name: c.name, customer_group: c.customerGroup, governorate: c.governorate, area: c.area, notification_preferences: users.get(c.userId)?.notificationPreferences || {} }));
-  }
+  const pool = getPool();
+  const result = await pool.query(
+    `SELECT c.id AS customer_id, c.user_id, c.name, c.customer_group, c.governorate, c.area, u.notification_preferences
+     FROM customers c
+     JOIN users u ON u.id = c.user_id
+     WHERE c.status = 'active'
+       AND COALESCE(c.account_status, 'active') = 'active'
+       AND u.is_active = TRUE
+       AND u.role = 'customer'`
+  );
+  recipients = result.rows || [];
   recipients = recipients.filter((customer) => customer.notification_preferences?.marketingAlerts !== false);
   const targetIds = Array.isArray(offer.targetCustomerIds) ? offer.targetCustomerIds.map(String) : [];
   const targetGroups = Array.isArray(offer.targetCustomerGroups) ? offer.targetCustomerGroups.map((v) => String(v).trim().toLowerCase()) : [];
