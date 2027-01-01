@@ -794,4 +794,4 @@ await test('19. Structural verification of Windows Electron IPC, Android NativeP
   assert.ok(salesViewTsx.includes('طباعة الفاتورة'));
 });
 
-console.log(`\nALL ${passed}/15 TEST BLOCKS (17 SCENARIOS) PASSED.`);
+console.log(`\nALL ${passed} TEST BLOCKS PASSED.`);
