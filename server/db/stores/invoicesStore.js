@@ -5559,6 +5559,14 @@ export async function addInvoicePaymentPgTx(client, invoiceId, paymentData, acto
   if (!cashboxId) throw new AppError(400, 'لا توجد خزينة متاحة لتسجيل الدفعة', 'CASHBOX_REQUIRED');
   const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [cashboxId]);
   if (!cbRes.rows[0]) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+  if (
+    cbRes.rows[0].is_archived ||
+    String(cbRes.rows[0].status || 'active').toLowerCase() !== 'active' ||
+    ['in_transit'].includes(String(cbRes.rows[0].subtype || '').toLowerCase()) ||
+    cbRes.rows[0].id === 'cb-in-transit'
+  ) {
+    throw new AppError(409, 'لا يمكن تسجيل دفعة على خزينة موقوفة أو مؤرشفة أو حساب تحويلات معلّق', 'CASHBOX_NOT_AVAILABLE');
+  }
 
   const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
   const overpaymentSurplus = isSales && amount > remNow + 0.01 ? round2(amount - invoiceApplied) : 0;
@@ -5803,6 +5811,14 @@ export function addInvoicePaymentJsonTx(db, invoiceId, paymentData, actor, idemp
         eligibleCbs[0] ||
         null;
   if (!cb) throw new AppError(404, 'الخزينة المحددة غير موجودة', 'CASHBOX_NOT_FOUND');
+  if (
+    cb.isArchived ||
+    String(cb.status || 'active').toLowerCase() !== 'active' ||
+    ['in_transit'].includes(String(cb.subtype || '').toLowerCase()) ||
+    cb.id === 'cb-in-transit'
+  ) {
+    throw new AppError(409, 'لا يمكن تسجيل دفعة على خزينة موقوفة أو مؤرشفة أو حساب تحويلات معلّق', 'CASHBOX_NOT_AVAILABLE');
+  }
 
   const invoiceApplied = isSales ? round2(Math.min(amount, remNow)) : amount;
   const overpaymentSurplus = isSales && amount > remNow + 0.01 ? round2(amount - invoiceApplied) : 0;
