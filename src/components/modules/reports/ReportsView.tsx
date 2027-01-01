@@ -1917,11 +1917,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           {/* Scrollable Compact Single-Row Table Container (vertical scroll with sticky column headers; zero artificial 1680px horizontal blowup) */}
           <div ref={reportScrollRef} className="min-w-0 flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
             <table
-              className="w-max border-collapse text-[9.5px] awlad-tabular awlad-single-row-table"
+              className="w-max border-collapse text-base awlad-tabular awlad-single-row-table awlad-table-font-scaled"
               style={{
                 tableLayout: 'fixed',
                 width: 'max-content',
-                minWidth: `${Math.max(visibleColumns.length * 76, 760)}px`,
+                minWidth: `${Math.max(visibleColumns.length * 104, 1040)}px`,
+                ['--awlad-table-font-size' as any]: '16px',
               }}
             >
               <thead className="sticky top-0 z-20 bg-[var(--tejarty-navy-950)] text-white border-b border-[var(--tejarty-blue-800)]">
