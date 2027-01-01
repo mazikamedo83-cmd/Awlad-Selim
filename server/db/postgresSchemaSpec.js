@@ -160,6 +160,7 @@ export const CORE_REQUIRED_COLUMNS = {
     'id',
     'invoice_id',
     'product_id',
+    'product_snapshot',
     'regular_unit_price',
     'offer_discount',
     'applied_offer_id',
