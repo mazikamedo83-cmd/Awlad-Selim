@@ -1,10 +1,8 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { withJsonTransaction, readJsonDatabase } from '../jsonLedger.js';
-import { ensureRepCustodyCashboxPg, ensureRepCustodyCashboxJson } from './treasuryStore.js';
+import { ensureRepCustodyCashboxPg } from './treasuryStore.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2 } from '../../utils/errors.js';
-import { isPgMode } from './mode.js';
-import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import { resolveActorIdentityPgTx } from '../identityManager.js';
 
 export const ALLOWED_INTERVAL_TYPES = new Set([
   'daily',
@@ -145,9 +143,6 @@ function assertAdmin(actor, message = 'هذه العملية متاحة للإد
 
 export async function setCustomerScheduledCollectionEnabled({ customerId, enabled }, actor) {
   assertAdmin(actor, 'تفعيل أو إيقاف التحصيل المجدول متاح للإدارة فقط.');
-  if (!(await isPgMode())) {
-    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ لم يتم تنفيذ التغيير.', 'POSTGRESQL_REQUIRED');
-  }
   const cid = String(customerId || '').trim();
   if (!cid) throw new AppError(400, 'معرّف العميل مطلوب.', 'CUSTOMER_REQUIRED');
   const flag = Boolean(enabled);
@@ -182,9 +177,6 @@ export async function listPaymentPlans({ customerId, status } = {}, actor) {
 }
 
 async function listPaymentPlansInternal({ customerId, status } = {}) {
-  if (!(await isPgMode())) {
-    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ تعذر تحميل جداول السداد.', 'POSTGRESQL_REQUIRED');
-  }
   const clauses = [];
   const params = [];
   if (customerId) {
@@ -208,9 +200,6 @@ export async function getMyPaymentPlans(actor, ownCustomerId) {
   }
   const cid = String(ownCustomerId || '').trim();
   if (!cid) throw new AppError(404, 'حسابك غير مربوط بملف عميل.', 'CUSTOMER_PROFILE_REQUIRED');
-  if (!(await isPgMode())) {
-    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ تعذر تحميل بيانات السداد.', 'POSTGRESQL_REQUIRED');
-  }
 
   const cRes = await getPool().query(
     `SELECT id, code, name, current_balance, scheduled_collection_enabled FROM customers WHERE id = $1 LIMIT 1`,
@@ -300,8 +289,7 @@ export async function createPaymentPlan(payload, actor) {
   ];
 
   // Note: creating a payment plan NEVER adds debt to customers.current_balance!
-  if (await isPgMode()) {
-    const created = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
       const cRes = await client.query(
         `SELECT id, name, scheduled_collection_enabled FROM customers WHERE id = $1 FOR UPDATE`,
         [customerId]
@@ -355,47 +343,6 @@ export async function createPaymentPlan(payload, actor) {
     return created;
   }
 
-  let created = null;
-  await withJsonTransaction((db) => {
-    const cust = (db.customers || []).find((c) => c.id === customerId);
-    if (!cust) throw new AppError(404, 'العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    if (!cust.scheduledCollectionEnabled) {
-      if (payload?.enableForCustomer === true) {
-        cust.scheduledCollectionEnabled = true;
-      } else {
-        throw new AppError(
-          400,
-          'التحصيل المجدول غير مفعّل لهذا العميل. يجب تفعيله أولاً من الإدارة.',
-          'SCHEDULED_COLLECTION_DISABLED'
-        );
-      }
-    }
-    const row = {
-      id,
-      scheduleNumber,
-      customerId: cust.id,
-      customerName: cust.name,
-      invoiceId: payload?.invoiceId || undefined,
-      invoiceNumber: String(payload?.invoiceNumber || ''),
-      totalAmount,
-      paidAmount: 0,
-      remainingAmount: totalAmount,
-      numberOfInstallments: items.length,
-      intervalType,
-      intervalDays,
-      startDate,
-      status: 'active',
-      items,
-      auditLog,
-      notes: String(payload?.notes || ''),
-      createdBy: actor.fullName || actor.username || 'الإدارة',
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (!Array.isArray(db.installments)) db.installments = [];
-    db.installments.unshift(row);
-    created = mapScheduleRow(row, false);
-  });
   return created;
 }
 
@@ -457,8 +404,7 @@ export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDat
     };
   };
 
-  if (await isPgMode()) {
-    return withTransaction(async (client) => {
+  return withTransaction(async (client) => {
       const sRes = await client.query(`SELECT * FROM installments WHERE id = $1 FOR UPDATE`, [scheduleId]);
       const sched = sRes.rows[0];
       if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
@@ -484,21 +430,6 @@ export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDat
     });
   }
 
-  let updated = null;
-  await withJsonTransaction((db) => {
-    const sched = (db.installments || []).find((s) => s.id === scheduleId);
-    if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
-    const result = applyUpdate(sched.items || [], sched.auditLog || []);
-    sched.items = result.nextItems;
-    sched.totalAmount = result.totalAmount;
-    sched.paidAmount = result.paidAmount;
-    sched.remainingAmount = result.remainingAmount;
-    sched.status = result.status;
-    sched.auditLog = result.nextAuditLog;
-    sched.updatedAt = now;
-    updated = mapScheduleRow(sched, false);
-  });
-  return updated;
 }
 
 /**
@@ -525,8 +456,7 @@ export async function recordScheduledPayment(
   const isRep = actor.role === 'representative';
   const methodLabel = paymentMethod === 'transfer' ? 'تحويل' : paymentMethod === 'card' ? 'بطاقة' : 'نقدي';
 
-  if (await isPgMode()) {
-    return withTransaction(async (client) => {
+  return withTransaction(async (client) => {
       const sRes = await client.query(`SELECT * FROM installments WHERE id = $1 FOR UPDATE`, [scheduleId]);
       const sched = sRes.rows[0];
       if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
@@ -680,125 +610,4 @@ export async function recordScheduledPayment(
     });
   }
 
-  let output = null;
-  await withJsonTransaction((db) => {
-    const sched = (db.installments || []).find((s) => s.id === scheduleId);
-    if (!sched) throw new AppError(404, 'جدول السداد غير موجود.', 'NOT_FOUND');
-    const items = Array.isArray(sched.items) ? [...sched.items] : [];
-    const targetIdx = items.findIndex((it) => it.id === itemId);
-    if (targetIdx === -1) throw new AppError(404, 'الدفعة غير موجودة.', 'INSTALLMENT_ITEM_NOT_FOUND');
-
-    const target = enrichItemStatus(items[targetIdx], dateStr);
-    const itemRem = round2(target.amount - target.paidAmount);
-    if (itemRem <= 0.005) throw new AppError(400, 'هذه الدفعة مسددة بالكامل بالفعل.', 'ALREADY_PAID');
-    if (amt > itemRem + 0.005) {
-      throw new AppError(
-        400,
-        `المبلغ المدخل (${amt.toFixed(2)}) أكبر من المتبقي على هذه الدفعة (${itemRem.toFixed(2)}).`,
-        'AMOUNT_EXCEEDS_REMAINING'
-      );
-    }
-
-    let resolvedCb = null;
-    if (isRep) {
-      const rep = (db.representatives || []).find((r) => r.userId === actor.id);
-      if (!rep) throw new AppError(403, 'حساب المندوب غير مرتبط بملف مندوب.', 'REP_NOT_FOUND');
-      const repCb = ensureRepCustodyCashboxJson(db, rep.id);
-      if (cashboxId && cashboxId !== repCb.id) {
-        throw new AppError(403, 'المندوب يمكنه التحصيل داخل خزينته الشخصية فقط.', 'FORBIDDEN_CASHBOX');
-      }
-      resolvedCb = repCb;
-    } else {
-      const chosenId = String(cashboxId || '').trim();
-      resolvedCb = (db.cashboxes || []).find((c) => c.id === chosenId);
-    }
-    if (!resolvedCb) throw new AppError(404, 'الخزينة غير موجودة.', 'CASHBOX_NOT_FOUND');
-
-    const txId = generateServerId('FT');
-    const txNumber = `RCP-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
-    const paymentEntry = {
-      transactionId: txId,
-      transactionNumber: txNumber,
-      amount: amt,
-      date: dateStr,
-      createdAt: now,
-      paymentMethod: methodLabel,
-      cashboxId: resolvedCb.id,
-      cashboxName: resolvedCb.name,
-      recordedByUserId: actor.id,
-      recordedByName: actor.fullName || actor.username || '',
-      recordedByRole: actor.role,
-      notes: String(notes || '').trim(),
-    };
-
-    const nextPaid = round2(target.paidAmount + amt);
-    const updatedItem = enrichItemStatus(
-      {
-        ...target,
-        paidAmount: nextPaid,
-        paidDate: nextPaid >= target.amount - 0.005 ? dateStr : target.paidDate,
-        payments: [...(target.payments || []), paymentEntry],
-      },
-      dateStr
-    );
-    items[targetIdx] = updatedItem;
-
-    sched.items = items;
-    sched.paidAmount = round2(items.reduce((acc, it) => acc + Number(it.paidAmount || 0), 0));
-    sched.remainingAmount = round2(Math.max(0, Number(sched.totalAmount || 0) - sched.paidAmount));
-    sched.status = sched.remainingAmount <= 0.005 ? 'completed' : 'active';
-    sched.auditLog = [
-      ...(Array.isArray(sched.auditLog) ? sched.auditLog : []),
-      {
-        id: generateServerId('AUD'),
-        action: 'payment_recorded',
-        at: now,
-        byUserId: actor.id,
-        byName: actor.fullName || actor.username || '',
-        itemId,
-        installmentNumber: updatedItem.installmentNumber,
-        amount: amt,
-        transactionNumber: txNumber,
-        cashboxName: resolvedCb.name,
-      },
-    ];
-    sched.updatedAt = now;
-
-    resolvedCb.currentBalance = round2(Number(resolvedCb.currentBalance || 0) + amt);
-    const cust = (db.customers || []).find((c) => c.id === sched.customerId);
-    if (cust) cust.currentBalance = round2(Number(cust.currentBalance || 0) - amt);
-
-    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    if (!Array.isArray(db.financialTransactions)) db.financialTransactions = [];
-    db.financialTransactions.unshift({
-      id: txId,
-      transactionNumber: txNumber,
-      date: dateStr,
-      type: 'customer_payment',
-      cashboxId: resolvedCb.id,
-      cashboxName: resolvedCb.name,
-      balanceAfter: resolvedCb.currentBalance,
-      amount: amt,
-      category: 'سداد قسط مجدول',
-      relatedDocType: 'installment_schedule',
-      relatedDocId: scheduleId,
-      relatedDocNumber: sched.scheduleNumber,
-      partyId: sched.customerId,
-      partyName: sched.customerName,
-      description: `سداد دفعة رقم ${updatedItem.installmentNumber} من جدول ${sched.scheduleNumber} (${methodLabel})`,
-      notes: String(notes || '').trim(),
-      createdByUserId: actor.id,
-      createdBy: actor.fullName || actor.username || '',
-      actorIdentityId: actorCtxJson.actorIdentityId,
-      actorEmployeeId: actorCtxJson.actorEmployeeId,
-      actingRole: actorCtxJson.actingRole,
-      createdAt: now,
-    });
-
-    output = {
-      schedule: mapScheduleRow(sched, false),
-      receipt: paymentEntry,
-    };
-  });
-  return output;
 }
