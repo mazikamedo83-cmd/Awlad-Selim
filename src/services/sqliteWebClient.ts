@@ -3,7 +3,7 @@ import type { SqliteDiagnostics, SqliteDriverAdapter, SqliteTransactionStep } fr
 type WorkerReply = { id: number; ok: boolean; result?: any; error?: string };
 
 class BrowserSqliteWorkerClient implements SqliteDriverAdapter {
-  readonly engineName = 'custom:sqlite' as const;
+  readonly engineName = 'web:sqlite-opfs-sahpool' as const;
   private worker: Worker;
   private sequence = 0;
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
