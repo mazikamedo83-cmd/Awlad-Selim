@@ -946,7 +946,8 @@ export async function renderStandaloneHtmlToJpeg(
     .replace(/url\(\s*(['"]?)(?:https?:)?\/\/[^)]*?\1\s*\)/gi, 'none')
     .replace(/<link\b[^>]*rel\s*=\s*(['"])stylesheet\1[^>]*>/gi, '')
     .replace(/(<(?:image|use)\b[^>]*(?:href|xlink:href)\s*=\s*)(['"])(?:https?:)?\/\/[^'"]*\2/gi, '$1$2$2');
-  const widthPx = Math.max(320, Math.min(1600, Math.round((Number(options.printableWidthMm) || 72) * 96 / 25.4)));
+  // Match the CSS raster frame to the configured printable paper width.
+  const widthPx = Math.max(150, Math.min(1600, Math.round((Number(options.printableWidthMm) || 72) * 96 / 25.4)));
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + widthPx + 'px;height:1000px;border:0;visibility:hidden;';
@@ -1034,8 +1035,9 @@ export async function renderStandaloneHtmlToJpeg(
     foreignObject.appendChild(xhtmlRoot);
     svgNode.appendChild(foreignObject);
     const svg = new XMLSerializer().serializeToString(svgNode);
-    const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-    try {
+    // Use a data URL so Chromium can rasterize the sanitized foreignObject SVG.
+    const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    {
       const image = new Image();
       image.crossOrigin = 'anonymous';
       await new Promise<void>((resolve, reject) => {
@@ -1044,13 +1046,15 @@ export async function renderStandaloneHtmlToJpeg(
         image.src = svgUrl;
       });
       const canvas = document.createElement('canvas');
-      canvas.width = measuredWidth;
-      canvas.height = measuredHeight;
+      // Rasterize up to the thermal head's 576-dot width for sharper text.
+      const scale = Math.max(1, Math.min(576 / measuredWidth, Math.sqrt(18000000 / (measuredWidth * measuredHeight))));
+      canvas.width = Math.round(measuredWidth * scale);
+      canvas.height = Math.round(measuredHeight * scale);
       const context = canvas.getContext('2d');
       if (!context) throw new Error('JPEG canvas is unavailable');
       context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, measuredWidth, measuredHeight);
-      context.drawImage(image, 0, 0, measuredWidth, measuredHeight);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
       let dataUrl: string;
       try {
         dataUrl = canvas.toDataURL('image/jpeg', Math.max(0.65, Math.min(0.95, Number(options.quality) || 0.88)));
@@ -1059,8 +1063,6 @@ export async function renderStandaloneHtmlToJpeg(
       }
       if (!dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Invoice JPEG encoding failed');
       return dataUrl.slice('data:image/jpeg;base64,'.length);
-    } finally {
-      URL.revokeObjectURL(svgUrl);
     }
   } finally {
     frame.remove();
