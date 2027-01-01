@@ -857,7 +857,7 @@ export function pushJsonLedgerPair(db, {
   const drKey = `${sourceKeyBase}:dr`;
   const crKey = `${sourceKeyBase}:cr`;
   if (db.treasuryLedgerEntries.some((e) => e.sourceKey === drKey || e.sourceKey === crKey)) {
-    return null;
+    throw new AppError(409, 'تعارض في قيد اليومية المزدوج', 'TREASURY_JOURNAL_CONFLICT');
   }
   const dr = {
     id: generateServerId('TLE'),
@@ -946,7 +946,9 @@ async function insertPgSingleLedgerEntry(client, {
       Boolean(isReversal), description, actor?.id || null, actorName, entryDate,
     ]
   );
-  return res.rows[0]?.id || null;
+  const insertedId = res.rows[0]?.id || null;
+  if (!insertedId) throw new AppError(409, 'قيد اليومية موجود مسبقاً', 'TREASURY_JOURNAL_CONFLICT');
+  return insertedId;
 }
 
 function pushJsonSingleLedgerEntry(db, {
@@ -966,7 +968,9 @@ function pushJsonSingleLedgerEntry(db, {
   actor,
   entryDate,
 }) {
-  if (db.treasuryLedgerEntries.some((e) => e.sourceKey === sourceKey)) return null;
+  if (db.treasuryLedgerEntries.some((e) => e.sourceKey === sourceKey)) {
+    throw new AppError(409, 'قيد اليومية موجود مسبقاً', 'TREASURY_JOURNAL_CONFLICT');
+  }
   const entry = {
     id: generateServerId('TLE'),
     entryNumber: formatYearDocNo('JRN', nextJsonSeq(db, 'custodyEntryNo')),
@@ -1050,15 +1054,16 @@ async function insertPgCustodyLedger(client, payload) {
       payload.relatedDocNumber || entryNo,
     ]
   );
-  return res.rows[0] ? mapPgCustodyEntry(res.rows[0]) : null;
+  if (!res.rows[0]) throw new AppError(409, 'قيد العهدة موجود مسبقاً', 'CUSTODY_LEDGER_CONFLICT');
+  return mapPgCustodyEntry(res.rows[0]);
 }
 
 function pushJsonCustodyLedger(db, payload) {
   if (payload.sourceKey && db.repCustodyLedger.some((e) => e.sourceKey === payload.sourceKey)) {
-    return null;
+    throw new AppError(409, 'قيد العهدة موجود مسبقاً', 'CUSTODY_LEDGER_CONFLICT');
   }
   if (payload.clientUuid && db.repCustodyLedger.some((e) => e.clientUuid === payload.clientUuid)) {
-    return null;
+    throw new AppError(409, 'معرف عملية العهدة مستخدم مسبقاً', 'CUSTODY_LEDGER_CONFLICT');
   }
   const id = generateServerId('CLD');
   const entryNumber = formatYearDocNo('CL', nextJsonSeq(db, 'custodyEntryNo'));
