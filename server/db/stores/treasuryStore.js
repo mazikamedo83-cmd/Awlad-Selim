@@ -1259,7 +1259,6 @@ export async function updateTreasuryAccount(accountId, input, actor) {
   const id = cleanStr(accountId, 64);
   if (!id) throw new AppError(400, 'معرّف الحساب مطلوب', 'VALIDATION_ERROR');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const existingRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [id]);
       if (!existingRes.rows[0]) throw new AppError(404, 'الخزينة أو الحساب غير موجود', 'NOT_FOUND');
@@ -1347,74 +1346,8 @@ export async function updateTreasuryAccount(accountId, input, actor) {
       });
       return updated;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const cb = db.cashboxes.find((c) => c.id === id);
-    if (!cb) throw new AppError(404, 'الخزينة أو الحساب غير موجود', 'NOT_FOUND');
-    if (cb.isSystem && cb.id !== IN_TRANSIT_ACCOUNT_ID) {
-      throw new AppError(400, 'حساب النظام محمي ولا يمكن تعديله', 'SYSTEM_ACCOUNT_LOCKED');
-    }
-    const nextStatus = input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : cb.status;
-    if ((cb.isPrimary || cb.isDefault) && nextStatus === 'suspended') {
-      throw new AppError(400, 'لا يمكن تعطيل الخزنة الرئيسية قبل تعيين خزنة رئيسية بديلة', 'PRIMARY_CASHBOX_PROTECTED');
-    }
-    const wantsPrimary = input.isPrimary === true || input.isDefault === true;
-    if (wantsPrimary && (id === IN_TRANSIT_ACCOUNT_ID || cb.subtype === 'in_transit')) {
-      throw new AppError(400, 'لا يمكن تعيين حساب أموال بالطريق الملغى كخزنة رئيسية', 'INVALID_PRIMARY_CASHBOX');
-    }
-    if (wantsPrimary && nextStatus !== 'active') {
-      throw new AppError(400, 'يجب تفعيل الخزنة أولًا قبل تعيينها كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
-    }
-    if (input.name !== undefined) {
-      const nextName = cleanStr(input.name, 160);
-      if (!nextName) throw new AppError(400, 'الاسم مطلوب', 'VALIDATION_ERROR');
-      cb.name = nextName;
-    }
-    if (input.subtype !== undefined) {
-      const nextSub = deriveSubtype(input.subtype, input.type || cb.type);
-      if (nextSub === 'in_transit' && cb.subtype !== 'in_transit') throw new AppError(400, 'نوع غير مسموح', 'INVALID_SUBTYPE');
-      if (nextSub === 'rep_cashbox' && cb.representativeId && cb.subtype !== 'rep_cashbox') {
-        if (db.cashboxes.some((c) => c.id !== id && c.representativeId === cb.representativeId && c.subtype === 'rep_cashbox')) {
-          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
-        }
-      }
-      if (nextSub === 'employee_cashbox' && cb.employeeId && cb.subtype !== 'employee_cashbox') {
-        if (db.cashboxes.some((c) => c.id !== id && c.employeeId === cb.employeeId && c.subtype === 'employee_cashbox')) {
-          throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا الموظف ولا يمكن إنشاء خزنتين لنفس الموظف', 'DUPLICATE_EMPLOYEE_CASHBOX');
-        }
-      }
-      cb.subtype = nextSub;
-      cb.type = deriveLegacyType(nextSub, cb.type);
-    }
-    if (input.accountNumber !== undefined) cb.accountNumber = cleanStr(input.accountNumber, 128);
-    if (input.branchId !== undefined) cb.branchId = cleanStr(input.branchId, 64) || null;
-    if (input.responsibleUserId !== undefined) cb.responsibleUserId = cleanStr(input.responsibleUserId, 64) || null;
-    if (input.responsibleUserName !== undefined) cb.responsibleUserName = cleanStr(input.responsibleUserName, 160);
-    if (Array.isArray(input.allowedUserIds)) {
-      cb.allowedUserIds = Array.from(new Set(input.allowedUserIds.map((u) => cleanStr(u, 64)).filter(Boolean)));
-    }
-    if (input.notes !== undefined) cb.notes = cleanStr(input.notes, 1000);
-    cb.isSystem = false;
-    cb.status = nextStatus;
-    if (nextStatus === 'active') {
-      cb.isArchived = false;
-      cb.archivedAt = null;
-    }
-    if (wantsPrimary) {
-      for (const other of db.cashboxes) {
-        other.isPrimary = false;
-        other.isDefault = false;
-      }
-      cb.isPrimary = true;
-      cb.isDefault = true;
-    }
-    cb.updatedAt = nowIso();
-    return mapJsonCashbox(cb);
-  });
 }
-
 export async function setTreasuryAccountStatus(accountId, status, actor) {
   const cleanStatus = status === 'suspended' ? 'suspended' : status === 'active' ? 'active' : null;
   if (!cleanStatus) throw new AppError(400, 'حالة الحساب غير صالحة', 'INVALID_STATUS');
