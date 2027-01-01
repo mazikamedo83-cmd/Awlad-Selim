@@ -118,16 +118,16 @@ export function readPriorityStringEnv(names, env = process.env) {
 }
 
 export function isStrictPostgresMode() {
-  if (readMonotonicStrictBoolEnv(['TEJARTY_REQUIRE_POSTGRES', 'AWLAD_REQUIRE_POSTGRES']) === true) {
-    return true;
-  }
-  if (
-    readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) === true &&
-    readMonotonicStrictBoolEnv(['TEJARTY_IS_PACKAGED', 'AWLAD_IS_PACKAGED']) === true
-  ) {
-    return true;
-  }
-  return process.env.NODE_ENV === 'production';
+  // PostgreSQL is the only operational server ledger in every environment.
+  // The JSON ledger is available solely to explicitly opted-in, non-production
+  // test harnesses while legacy tests are being migrated to PostgreSQL fixtures.
+  const allowJsonForTests =
+    process.env.NODE_ENV !== 'production' &&
+    readMonotonicStrictBoolEnv(['TEJARTY_ELECTRON', 'AWLAD_ELECTRON']) !== true &&
+    readMonotonicStrictBoolEnv(['TEJARTY_IS_PACKAGED', 'AWLAD_IS_PACKAGED']) !== true &&
+    readMonotonicStrictBoolEnv(['TEJARTY_ALLOW_JSON_LEDGER_FOR_TESTS']) === true;
+  if (allowJsonForTests) return false;
+  return true;
 }
 
 export function sanitizePgErrorMessage(rawMessage) {
