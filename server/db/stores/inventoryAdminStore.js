@@ -2373,6 +2373,32 @@ export async function ensureRepVanWarehousePgTx(client, repName, actor, repId = 
   return { warehouse: wh, created };
 }
 
+export function ensureRepVanWarehouseJsonTx(db, repName, actor, repId = null) {
+  const cleanName = String(repName || '').trim();
+  const name = `سيارة المندوب - ${cleanName}`;
+  let wh = (db.warehouses || []).find((w) => w.name === name);
+  let created = false;
+  if (!wh) {
+    const id = generateServerId('WH');
+    const code = buildUniqueVanWarehouseCode();
+    wh = {
+      id,
+      name,
+      code,
+      location: 'مخزون سيارة مندوب',
+      managerName: cleanName,
+      phone: null,
+      isDefault: false,
+      status: 'active',
+    };
+    db.warehouses.push(wh);
+    created = true;
+  }
+  const rep = (db.representatives || []).find((r) => (repId ? r.id === repId : r.name === cleanName));
+  if (rep && !rep.warehouseId) rep.warehouseId = wh.id;
+  return { warehouse: wh, created };
+}
+
 export async function ensureRepVanWarehouse(repName, actor, repId = null) {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
