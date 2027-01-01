@@ -414,7 +414,10 @@ async function clearMigratedKvCopies(namespace: string, userId: string): Promise
     const result = await electronDb.remove(namespace, userId);
     if (!result?.ok) throw new Error('Could not clear migrated legacy sync queue from Electron storage');
   }
-  await idbRemove(STORE_KV, `${namespace}::${userId}`);
+  // This cleanup is post-commit legacy maintenance, not a browser fallback
+  // write. Use the migration-only remover so native SQLite platforms do not
+  // trip the guard that correctly blocks ordinary IndexedDB operations.
+  await removeLegacyStorageValue(STORE_KV, `${namespace}::${userId}`);
 }
 
 const syncQueueFallbackLocks = new Map<string, Promise<void>>();
