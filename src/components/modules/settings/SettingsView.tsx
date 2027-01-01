@@ -1744,7 +1744,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-[#21375C] pb-1.5">
               <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#F3F7FC] flex items-center gap-1.5">
                 <Printer className="w-4 h-4 text-blue-900 dark:text-[#85B8FF]" />
-                <span>{t('مصمم الفواتير ومعاينة WYSIWYG — المصدر الوحيد لتنسيق الطباعة', 'Printer, Paper & Dual-Invoice Layout Settings (Single Source of Truth)')}</span>
+                <span>{t('مصمم الفواتير ومعاينة WYSIWYG — المصدر الوحيد لتنسيق الطباعة', 'WYSIWYG Invoice Designer & Live Preview — Sole Print Layout Source')}</span>
               </h3>
               {(isCompanyDirty || isPrintModeDirty || thermalDirty || layoutDirty) && (
                 <span className="text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
