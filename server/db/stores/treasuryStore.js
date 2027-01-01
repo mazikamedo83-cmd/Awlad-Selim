@@ -3707,6 +3707,15 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
         : cleanStr(input.representativeId, 64) || repProfile?.id;
       if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
       const repCb = await ensureRepCustodyCashboxPg(client, representativeId);
+      if (settlementType === 'return_to_cashbox') {
+        if (counterpartyCashboxId === repCb.id) throw new AppError(400, 'لا يمكن رد العهدة إلى نفس خزينة المندوب', 'SAME_ACCOUNT_TRANSFER');
+        const cpRes = await client.query(`SELECT id, is_archived, status, subtype FROM cashboxes WHERE id = $1 LIMIT 1`, [counterpartyCashboxId]);
+        const cp = cpRes.rows[0];
+        if (!cp) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
+        if (cp.is_archived || (cp.status || 'active') !== 'active' || cp.subtype === 'in_transit') {
+          throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
+        }
+      }
       const repRes = await client.query(`SELECT name FROM representatives WHERE id = $1 LIMIT 1`, [representativeId]);
       const repTrLink = await resolveOptionalRepTransferPg(client, input.linkedRepTransferId, input.linkedRepTransferNumber);
       const id = generateServerId('CEXP');
@@ -3743,6 +3752,14 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       : cleanStr(input.representativeId, 64) || repProfileId;
     if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
     const repCb = ensureRepCustodyCashboxJson(db, representativeId);
+    if (settlementType === 'return_to_cashbox') {
+      if (counterpartyCashboxId === repCb.id) throw new AppError(400, 'لا يمكن رد العهدة إلى نفس خزينة المندوب', 'SAME_ACCOUNT_TRANSFER');
+      const cp = db.cashboxes.find((c) => c.id === counterpartyCashboxId);
+      if (!cp) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
+      if (cp.isArchived || (cp.status || 'active') !== 'active' || cp.subtype === 'in_transit') {
+        throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
+      }
+    }
     const repName = db.representatives.find((r) => r.id === representativeId)?.name || '';
     const repTrLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
     const ts = nowIso();
@@ -4074,6 +4091,9 @@ export async function createCustodySettlement(input, actor, { idempotencyKey = n
   const relatedDocId = cleanStr(input.relatedDocId, 64);
   const relatedDocNumber = cleanStr(input.relatedDocNumber, 64);
   const counterpartyCashboxId = cleanStr(input.counterpartyCashboxId, 64) || null;
+  if (settlementType === 'return_to_cashbox' && !counterpartyCashboxId) {
+    throw new AppError(400, 'يجب تحديد الخزينة المستلمة عند رد عهدة المندوب', 'COUNTERPARTY_CASHBOX_REQUIRED');
+  }
   const clientUuid = cleanStr(input.clientUuid, 128) || null;
   const rawIdem = cleanStr(idempotencyKey || input.idempotencyKey || clientUuid, 128) || null;
   const scopedIdem = buildScopedIdemKey('POST:/api/treasury/custody/settlements', actor, rawIdem);
@@ -4212,10 +4232,17 @@ export async function approveCustodySettlement(settlementId, actor) {
         }
         repCb.currentBalance = round2(repCb.currentBalance - stl.amount);
         await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [repCb.currentBalance, repCb.id]);
-        if (stl.settlementType === 'return_to_cashbox' && stl.counterpartyCashboxId) {
+        if (stl.settlementType === 'return_to_cashbox') {
+          if (!stl.counterpartyCashboxId || stl.counterpartyCashboxId === repCb.id) {
+            throw new AppError(409, 'بيانات الخزينة المستلمة غير صالحة لتسوية العهدة', 'COUNTERPARTY_CASHBOX_REQUIRED');
+          }
           const cpRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [stl.counterpartyCashboxId]);
           const cpCb = mapPgCashbox(cpRes.rows[0]);
-          if (cpCb) {
+          if (!cpCb) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
+          if (cpCb.isArchived || cpCb.status !== 'active' || cpCb.subtype === 'in_transit') {
+            throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
+          }
+          {
             cpCb.currentBalance = round2(cpCb.currentBalance + stl.amount);
             await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [cpCb.currentBalance, cpCb.id]);
             await insertPgLedgerPair(client, {
@@ -4305,8 +4332,15 @@ export async function approveCustodySettlement(settlementId, actor) {
       }
       repCb.currentBalance = round2(Number(repCb.currentBalance) - stl.amount);
       if (stl.settlementType === 'return_to_cashbox' && stl.counterpartyCashboxId) {
+        if (!stl.counterpartyCashboxId || stl.counterpartyCashboxId === repCb.id) {
+          throw new AppError(409, 'بيانات الخزينة المستلمة غير صالحة لتسوية العهدة', 'COUNTERPARTY_CASHBOX_REQUIRED');
+        }
         const cpCb = db.cashboxes.find((c) => c.id === stl.counterpartyCashboxId);
-        if (cpCb) {
+        if (!cpCb) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
+        if (cpCb.isArchived || (cpCb.status || 'active') !== 'active' || cpCb.subtype === 'in_transit') {
+          throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
+        }
+        {
           cpCb.currentBalance = round2(Number(cpCb.currentBalance) + stl.amount);
           pushJsonLedgerPair(db, {
             journalGroupId: generateServerId('JGRP'),
