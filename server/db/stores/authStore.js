@@ -530,6 +530,8 @@ export async function bootstrapAdmin(
       });
 
       return sanitizeUserForRole(created);
+    });
+}
 
 function sanitizeCustomerProfileForSelf(profile) {
   if (!profile || typeof profile !== 'object') return profile || null;
@@ -1602,6 +1604,7 @@ export async function registerMobileAccount(payload = {}, meta = {}) {
     }
 
     return result.response;
+  });
 }
 
 export async function refreshUserSession({ refreshToken, deviceId = '', deviceInfo = '', ipAddress = '' }) {
