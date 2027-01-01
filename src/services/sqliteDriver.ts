@@ -1,4 +1,5 @@
-import { getNativeLocalSqlitePlugin } from './native';
+import { getNativeLocalSqlitePlugin, getNativePlatform } from './native';
+import { getBrowserSqliteDriver } from './sqliteWebClient';
 
 export interface SqliteTransactionStep {
   sql: string;
@@ -263,6 +264,12 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
         };
       },
     };
+  }
+
+  // Browser-only persistent SQLite uses OPFS through a dedicated module worker.
+  // Electron and Android have already selected their native SQLite adapters.
+  if (typeof window !== 'undefined' && getNativePlatform() === 'web' && typeof Worker !== 'undefined') {
+    return getBrowserSqliteDriver();
   }
 
   return null;
