@@ -1826,7 +1826,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                     width:
                       previewFormat === 'a4'
                         ? '794px'
-                        : `${Math.max(180, Math.round((effectivePreviewThermal.paperWidthMm || (previewFormat === 'thermal58' ? 58 : 80)) * 3.78))}px`,
+                        : `${Math.max(180, Math.round((previewFormat === 'thermal58' ? 58 : 80) * 3.78))}px`,
                     minHeight: '420px',
                     height: '480px',
                   }}
