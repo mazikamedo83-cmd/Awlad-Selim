@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
 import { getPool, withTransaction } from '../db/postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../db/jsonLedger.js';
-import { isPgMode } from '../db/stores/mode.js';
 import { generateServerId } from './crypto.js';
 import { AppError } from './errors.js';
 import { broadcastRealtimeEvent } from '../realtime/hub.js';
@@ -227,7 +225,7 @@ async function persistDeliveries(deliveries, notificationId, overallStatus) {
        WHERE id = $4::varchar`,
       [overallStatus, sentAt, now, notificationId]
     );
-  }, { pool });
+  }, pool);
 }
 /**
  * Create a persistent notification in `admin_notifications` (when targeting admin)
@@ -262,7 +260,7 @@ export async function emitCentralNotification({
   let deduplicated = false;
   let targetDevices = [];
 
-  if (await isPgMode()) {
+  {
     const pool = getPool();
     const res = await pool.query(
       `INSERT INTO user_notifications
@@ -324,72 +322,6 @@ export async function emitCentralNotification({
       );
       targetDevices = dRes.rows || [];
     }
-  } else {
-    const out = await withJsonTransaction((db) => {
-      if (!Array.isArray(db.userNotifications)) db.userNotifications = [];
-      const existing = db.userNotifications.find((n) => n.dedupKey === safeDedup);
-      if (existing) {
-        return { notif: { ...existing }, deduplicated: true, devices: [] };
-      }
-      const nObj = {
-        id: notifId,
-        recipientUserId: recipientUserId || null,
-        recipientCustomerId: recipientCustomerId || null,
-        recipientRole,
-        type: cleanType,
-        severity,
-        title: cleanTitle,
-        body: cleanBody,
-        message: cleanBody,
-        entityType: entityType || '',
-        entityId: entityId || '',
-        relatedId: entityId || '',
-        actionRoute: actionRoute || '',
-        dedupKey: safeDedup,
-        metadata: metadata || {},
-        isRead: false,
-        readAt: null,
-        pushStatus: 'pending',
-        pushSentAt: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      db.userNotifications.unshift(nObj);
-
-      if (alsoAdminNotification) {
-        if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
-        const adminDedup = safeDedup.slice(0, 160);
-        if (!db.adminNotifications.some((a) => a.dedupKey === adminDedup)) {
-          db.adminNotifications.unshift({
-            id: generateServerId('ANF'),
-            type: cleanType,
-            title: cleanTitle,
-            message: cleanBody,
-            entityType: entityType || '',
-            entityId: entityId || '',
-            dedupKey: adminDedup,
-            metadata: metadata || {},
-            isRead: false,
-            createdAt: now,
-            updatedAt: now,
-          });
-        }
-      }
-
-      const allDevices = Array.isArray(db.pushDevices) ? db.pushDevices : [];
-      const matchedDevices =
-        recipientRole === 'admin'
-          ? allDevices.filter((d) => d.isActive && (d.role === 'admin' || d.role === 'manager'))
-          : recipientUserId
-          ? allDevices.filter((d) => d.isActive && d.userId === recipientUserId)
-          : [];
-
-      return { notif: nObj, deduplicated: false, devices: matchedDevices };
-    });
-
-    createdNotif = out.notif;
-    deduplicated = out.deduplicated;
-    targetDevices = out.devices;
   }
 
   if (deduplicated) {
@@ -427,7 +359,7 @@ export async function emitCentralNotification({
   };
 }
 
-export export async function listUserNotifications(authCtx, { unreadOnly = false, limit = 100 } = {}) {
+export async function listUserNotifications(authCtx, { unreadOnly = false, limit = 100 } = {}) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const safeLimit = Math.max(1, Math.min(200, Number(limit || 100)));
@@ -514,109 +446,42 @@ export async function registerPushDevice(payload = {}, actor = null) {
   const deviceId = String(payload.deviceId || '').trim().slice(0, 128);
   const pushToken = String(payload.pushToken || '').trim();
   const platform = ['android', 'ios', 'web', 'windows'].includes(String(payload.platform || '').toLowerCase())
-    ? String(payload.platform).toLowerCase()
-    : 'web';
+    ? String(payload.platform).toLowerCase() : 'web';
   const pushProvider = ['fcm', 'webpush', 'local'].includes(String(payload.pushProvider || '').toLowerCase())
-    ? String(payload.pushProvider).toLowerCase()
-    : 'fcm';
+    ? String(payload.pushProvider).toLowerCase() : 'fcm';
   const deviceName = String(payload.deviceName || '').trim().slice(0, 120);
   const appVersion = String(payload.appVersion || '').trim().slice(0, 40);
-
-  if (!deviceId || !pushToken) {
-    throw new AppError(400, 'معرف الجهاز ورمز الإشعارات (pushToken) مطلوبان', 'INVALID_PUSH_DEVICE');
-  }
+  if (!deviceId || !pushToken) throw new AppError(400, 'معرف الجهاز ورمز الإشعارات (pushToken) مطلوبان', 'INVALID_PUSH_DEVICE');
   const now = nowIso();
-  const id = generateServerId('PDV');
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `INSERT INTO push_devices (id, user_id, role, device_id, platform, push_provider, push_token, device_name, app_version, is_active, last_seen_at, created_at, updated_at)
-       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::text, $9::varchar, TRUE, $10::timestamptz, $10::timestamptz, $10::timestamptz)
-       ON CONFLICT (user_id, device_id, platform)
-       DO UPDATE SET role = EXCLUDED.role, push_provider = EXCLUDED.push_provider, push_token = EXCLUDED.push_token, device_name = EXCLUDED.device_name, app_version = EXCLUDED.app_version, is_active = TRUE, last_seen_at = EXCLUDED.last_seen_at, updated_at = EXCLUDED.updated_at
-       RETURNING *`,
-      [id, actor.id, actor.role, deviceId, platform, pushProvider, pushToken, deviceName, appVersion, now]
-    );
-    return mapPgPushDeviceRow(res.rows[0]);
-  }
-
-  return await withJsonTransaction((db) => {
-    if (!Array.isArray(db.pushDevices)) db.pushDevices = [];
-    const existing = db.pushDevices.find((d) => d.userId === actor.id && d.deviceId === deviceId && d.platform === platform);
-    if (existing) {
-      existing.role = actor.role;
-      existing.pushProvider = pushProvider;
-      existing.pushToken = pushToken;
-      existing.deviceName = deviceName;
-      existing.appVersion = appVersion;
-      existing.isActive = true;
-      existing.lastSeenAt = now;
-      existing.updatedAt = now;
-      return { ...existing, pushToken: undefined, pushTokenMasked: `${pushToken.slice(0, 6)}...${pushToken.slice(-4)}` };
-    }
-    const row = {
-      id,
-      userId: actor.id,
-      role: actor.role,
-      deviceId,
-      platform,
-      pushProvider,
-      pushToken,
-      deviceName,
-      appVersion,
-      isActive: true,
-      lastSeenAt: now,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.pushDevices.unshift(row);
-    return { ...row, pushToken: undefined, pushTokenMasked: `${pushToken.slice(0, 6)}...${pushToken.slice(-4)}` };
-  });
+  const pool = getPool();
+  const res = await pool.query(
+    `INSERT INTO push_devices (id, user_id, role, device_id, platform, push_provider, push_token, device_name, app_version, is_active, last_seen_at, created_at, updated_at)
+     VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::text, $9::varchar, TRUE, $10::timestamptz, $10::timestamptz, $10::timestamptz)
+     ON CONFLICT (user_id, device_id, platform)
+     DO UPDATE SET role = EXCLUDED.role, push_provider = EXCLUDED.push_provider, push_token = EXCLUDED.push_token, device_name = EXCLUDED.device_name, app_version = EXCLUDED.app_version, is_active = TRUE, last_seen_at = EXCLUDED.last_seen_at, updated_at = EXCLUDED.updated_at
+     RETURNING *`,
+    [generateServerId('PDV'), actor.id, actor.role, deviceId, platform, pushProvider, pushToken, deviceName, appVersion, now]
+  );
+  return mapPgPushDeviceRow(res.rows[0]);
 }
 
 export async function deactivatePushDevice(deviceId, actor = null) {
   if (!actor?.id) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const cleanDid = String(deviceId || '').trim();
-  const now = nowIso();
-  if (await isPgMode()) {
-    const pool = getPool();
-    await pool.query(
-      `UPDATE push_devices SET is_active = FALSE, updated_at = $1 WHERE user_id = $2 AND device_id = $3`,
-      [now, actor.id, cleanDid]
-    );
-    return { ok: true };
-  }
-  await withJsonTransaction((db) => {
-    for (const d of db.pushDevices || []) {
-      if (d.userId === actor.id && d.deviceId === cleanDid) {
-        d.isActive = false;
-        d.updatedAt = now;
-      }
-    }
-  });
+  await getPool().query(
+    `UPDATE push_devices SET is_active = FALSE, updated_at = $1 WHERE user_id = $2 AND device_id = $3`,
+    [nowIso(), actor.id, cleanDid]
+  );
   return { ok: true };
 }
 
 export async function listPushDevices(actor = null) {
   if (!actor?.id) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const isAdmin = actor.role === 'admin' || actor.role === 'manager';
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = isAdmin
-      ? await pool.query(`SELECT * FROM push_devices ORDER BY updated_at DESC LIMIT 200`)
-      : await pool.query(`SELECT * FROM push_devices WHERE user_id = $1 ORDER BY updated_at DESC`, [actor.id]);
-    return res.rows.map(mapPgPushDeviceRow);
-  }
-  const db = readJsonDatabase();
-  const list = Array.isArray(db.pushDevices) ? db.pushDevices : [];
-  return list
-    .filter((d) => isAdmin || d.userId === actor.id)
-    .map((d) => ({
-      ...d,
-      pushToken: undefined,
-      pushTokenMasked: d.pushToken ? `${String(d.pushToken).slice(0, 6)}...${String(d.pushToken).slice(-4)}` : '',
-    }));
+  const res = isAdmin
+    ? await getPool().query(`SELECT * FROM push_devices ORDER BY updated_at DESC LIMIT 200`)
+    : await getPool().query(`SELECT * FROM push_devices WHERE user_id = $1 ORDER BY updated_at DESC`, [actor.id]);
+  return res.rows.map(mapPgPushDeviceRow);
 }
 
 export async function getNotificationDeliveries(notificationId, actor = null) {
@@ -624,63 +489,26 @@ export async function getNotificationDeliveries(notificationId, actor = null) {
     throw new AppError(403, 'صلاحية عرض سجل إرسال الإشعارات مقتصرة على الإدارة', 'FORBIDDEN');
   }
   const cleanId = String(notificationId || '').trim();
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT * FROM notification_deliveries WHERE notification_id = $1 ORDER BY created_at DESC`,
-      [cleanId]
-    );
-    return res.rows.map((r) => ({
-      id: r.id,
-      notificationId: r.notification_id,
-      recipientUserId: r.recipient_user_id,
-      deviceId: r.device_id,
-      channel: r.channel,
-      status: r.status,
-      errorMessage: r.error_message || '',
-      createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
-    }));
-  }
-  const db = readJsonDatabase();
-  return (db.notificationDeliveries || []).filter((d) => d.notificationId === cleanId);
+  const res = await getPool().query(
+    `SELECT * FROM notification_deliveries WHERE notification_id = $1 ORDER BY created_at DESC`,
+    [cleanId]
+  );
+  return res.rows.map((r) => ({
+    id: r.id, notificationId: r.notification_id, recipientUserId: r.recipient_user_id,
+    deviceId: r.device_id, channel: r.channel, status: r.status,
+    errorMessage: r.error_message || '',
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+  }));
 }
 
 export async function recordCustomerActivationLog({
-  customerId,
-  userId = null,
-  action,
-  previousStatus = null,
-  newStatus = null,
-  reason = '',
-  actorUserId = null,
-  actorName = '',
-  metadata = {},
+  customerId, userId = null, action, previousStatus = null, newStatus = null,
+  reason = '', actorUserId = null, actorName = '', metadata = {},
 }) {
   const now = nowIso();
-  const id = generateServerId('CAL');
-  if (await isPgMode()) {
-    const pool = getPool();
-    await pool.query(
-      `INSERT INTO customer_activation_logs (id, customer_id, user_id, action, previous_status, new_status, reason, actor_user_id, actor_name, metadata, created_at)
-       VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::varchar, $9::text, $10::jsonb, $11::timestamptz)`,
-      [id, customerId, userId, action, previousStatus, newStatus, reason || '', actorUserId, actorName || '', JSON.stringify(metadata || {}), now]
-    );
-    return;
-  }
-  await withJsonTransaction((db) => {
-    if (!Array.isArray(db.customerActivationLogs)) db.customerActivationLogs = [];
-    db.customerActivationLogs.unshift({
-      id,
-      customerId,
-      userId,
-      action,
-      previousStatus,
-      newStatus,
-      reason: reason || '',
-      actorUserId,
-      actorName: actorName || '',
-      metadata: metadata || {},
-      createdAt: now,
-    });
-  });
+  await getPool().query(
+    `INSERT INTO customer_activation_logs (id, customer_id, user_id, action, previous_status, new_status, reason, actor_user_id, actor_name, metadata, created_at)
+     VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::varchar, $9::text, $10::jsonb, $11::timestamptz)`,
+    [generateServerId('CAL'), customerId, userId, action, previousStatus, newStatus, reason || '', actorUserId, actorName || '', JSON.stringify(metadata || {}), now]
+  );
 }
