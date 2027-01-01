@@ -475,6 +475,33 @@ try {
       'Invoice API must return all lines in numeric item order'
     );
 
+    // Regression: editing a multi-line invoice with the complete editor payload must preserve every line.
+    const editSaleRes = await req(baseUrl, 'PUT', `/api/invoices/${saleId}`, {
+      token: adminToken,
+      body: {
+        reason: 'اختبار الحفاظ على جميع سطور الفاتورة عند التعديل',
+        items: [
+          ...Array.from({ length: 10 }, () => ({ productId, productName: 'مكرونة قلم مصري 400 جم', unit: 'كيس', unitFactor: 1, quantity: 1, unitPrice: 15 })),
+          { productId, productName: 'مكرونة قلم مصري 400 جم', unit: 'كيس', unitFactor: 1, quantity: 5, unitPrice: 15 },
+          { productId, productName: 'مكرونة قلم مصري 400 جم', unit: 'كيس', unitFactor: 1, quantity: 5, unitPrice: 15 },
+        ],
+      },
+    });
+    assert.equal(editSaleRes.status, 200, JSON.stringify(editSaleRes.json));
+    const editedSaleLines = await getPool().query(
+      'SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\\\d+)$\'))[1]::integer ASC',
+      [saleId]
+    );
+    assert.equal(editedSaleLines.rows.length, 12, 'Editing must retain all 12 submitted invoice lines');
+    assert.deepEqual(
+      editedSaleLines.rows.map((row) => Number(row.quantity)),
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5],
+      'Editing must retain every line quantity in numeric order'
+    );
+    const fetchedEditedSale = await req(baseUrl, 'GET', `/api/invoices/${saleId}`, { token: adminToken });
+    assert.equal(fetchedEditedSale.status, 200, JSON.stringify(fetchedEditedSale.json));
+    assert.equal(fetchedEditedSale.json.invoice.items.length, 12, 'Edited invoice API must return all 12 lines');
+
     // Customer payment +50
     const payRes = await req(baseUrl, 'POST', `/api/invoices/${saleId}/payments`, {
       token: adminToken,
