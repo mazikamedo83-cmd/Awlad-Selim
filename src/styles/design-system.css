@@ -774,18 +774,28 @@ html[dir='ltr'] .tejarty-brand-gradient {
 
   :where(table):not(.print-container table):not(.print-only table),
   .awlad-table-scroll > table {
-    min-width: 760px;
-    width: max(100%, 760px);
+    min-width: 620px;
+    width: max(100%, 620px);
     max-width: none;
     table-layout: fixed;
   }
 
   :where(table):not(.print-container table):not(.print-only table) :is(th, td) {
+    box-sizing: border-box;
     min-width: 0;
     max-width: 100%;
-    white-space: normal;
+    padding: 3px 5px;
+    font-size: 10px;
+    line-height: 1.2;
+    white-space: normal !important;
     overflow-wrap: anywhere;
     word-break: normal;
+    vertical-align: middle;
+  }
+
+  :where(table):not(.print-container table):not(.print-only table) :is(th, td) * {
+    white-space: inherit;
+    overflow-wrap: anywhere;
   }
 
   /* Numbers may wrap at safe boundaries in narrow fixed-width columns. */

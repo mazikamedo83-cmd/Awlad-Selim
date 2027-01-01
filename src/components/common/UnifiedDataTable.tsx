@@ -370,7 +370,7 @@ export function UnifiedDataTable<T>({
     );
   };
 
-  const padCell = compact ? 'px-1.5 py-1' : 'px-2 py-1.5';
+  const padCell = compact ? 'px-1 py-0.5' : 'px-1.5 py-1';
 
   return (
     <div className="bg-white dark:bg-[#0E1C36] rounded-lg border border-slate-200 dark:border-[#21375C] overflow-hidden flex flex-col">
@@ -435,7 +435,7 @@ export function UnifiedDataTable<T>({
       )}
 
       <div ref={scrollContainerRef} className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
-        <table className="w-full text-[11.5px] text-start border-collapse awlad-tabular awlad-single-row-table">
+        <table className={`w-full text-[10px] text-start border-collapse awlad-tabular awlad-single-row-table ${compact ? 'awlad-table-compact' : ''}`}>
           <thead className="bg-[var(--tejarty-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
               {selectable && (
