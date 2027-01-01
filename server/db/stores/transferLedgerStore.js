@@ -123,6 +123,7 @@ function redactProductCostsIfNeeded(item, hideCosts) {
  * creating any extra financial movement.
  */
 export async function getTransferOrderLedger(transferId, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض دفتر أمر التحويل', 'FORBIDDEN');
   }
@@ -1153,6 +1154,7 @@ export async function getTransferOrderLedger(transferId, actor) {
  * Prevents duplicate linking, enforces rep consistency, and records order stage history.
  */
 export async function linkCustomerOrderToTransferOrder(orderId, transferId, actor, { notes = '' } = {}) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح بربط طلب العميل بأمر التحويل', 'FORBIDDEN');
   }
@@ -1370,6 +1372,7 @@ export async function linkCustomerOrderToTransferOrder(orderId, transferId, acto
  * Enforces strict RBAC redacting costs, profits, and internal cashbox metadata for representatives.
  */
 export async function getUnifiedRepAccountStatement(repIdParam, filters = {}, actor) {
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض كشف حساب المندوب الموحد', 'FORBIDDEN');
   }
