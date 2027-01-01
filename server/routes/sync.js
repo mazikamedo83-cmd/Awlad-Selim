@@ -2495,9 +2495,29 @@ async function computeReceivePreviewData(auth, options = {}) {
   }
 
   const allBatches = await listDispatchBatches(user, {});
+  // A retry is a separate immutable dispatch batch. Only explicit server-accepted
+  // outcomes in a child batch can resolve a failed operation in its parent batch.
+  const retrySyncedOperationIdsByParent = new Map();
+  for (const retryBatch of allBatches || []) {
+    for (const op of retryBatch.operationsSnapshot || []) {
+      const parentId = String(op?.retryOfBatchId || '');
+      if (!parentId || op?.status !== 'synced' || !op?.operationId) continue;
+      if (!retrySyncedOperationIdsByParent.has(parentId)) {
+        retrySyncedOperationIdsByParent.set(parentId, new Set());
+      }
+      retrySyncedOperationIdsByParent.get(parentId).add(String(op.operationId));
+    }
+  }
+
   const eligibleBatchMap = new Map();
   for (const b of allBatches || []) {
-    if (isBatchEligibleForManualReceive(b, user, allowRetryFailedBatches)) {
+    const retriedSuccessfully = retrySyncedOperationIdsByParent.get(String(b.id)) || new Set();
+    const unresolvedOperations = (b.operationsSnapshot || []).filter(
+      (op) => op?.status !== 'synced' && !retriedSuccessfully.has(String(op?.operationId || ''))
+    );
+    const failedOperationsCount = unresolvedOperations.filter((op) => op?.status === 'failed').length;
+    const needsReviewOperationsCount = unresolvedOperations.filter((op) => op?.status === 'needs_review').length;
+    if (unresolvedOperations.length === 0 && isBatchEligibleForManualReceive(b, user, allowRetryFailedBatches)) {
       eligibleBatchMap.set(b.id, b);
       const isFromRep = Boolean(b.representativeId || (b.senderUserId && repUserIds.has(String(b.senderUserId))));
       incomingBatches.push({
@@ -2513,9 +2533,9 @@ async function computeReceivePreviewData(auth, options = {}) {
         totalAmount: Number(b.totalSalesAmount || 0) + Number(b.totalCashAmount || 0),
         sentAt: b.sentAt,
         receiptStatus: b.receiptStatus,
-        unresolvedOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status !== 'synced').length,
-        failedOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status === 'failed').length,
-        needsReviewOperationsCount: (b.operationsSnapshot || []).filter((op) => op?.status === 'needs_review').length,
+        unresolvedOperationsCount: unresolvedOperations.length,
+        failedOperationsCount,
+        needsReviewOperationsCount,
       });
     }
   }
