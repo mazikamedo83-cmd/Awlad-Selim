@@ -3989,12 +3989,6 @@ async function notifyCustomerOrderDeliveryStage(order, stage) {
     );
     customerUserId = String(result.rows[0]?.user_id || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : ''));
     orderAlertsEnabled = result.rows[0]?.notification_preferences?.orderAlerts !== false;
-  } else {
-    const db = readJsonDatabase();
-    const customer = (db.customers || []).find((item) => String(item.id) === String(order.customerId));
-    customerUserId = String(customer?.userId || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : ''));
-    const customerUser = (db.users || []).find((item) => String(item.id) === customerUserId);
-    orderAlertsEnabled = customerUser?.notificationPreferences?.orderAlerts !== false;
   }
   if (!orderAlertsEnabled) return;
   const resolvedCustomerUserId = customerUserId || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : '');
