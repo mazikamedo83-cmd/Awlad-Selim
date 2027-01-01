@@ -526,6 +526,7 @@ export const CustomerRepOrdersView: React.FC = () => {
         columns={[
           {
             key: 'requestNumber',
+            minWidth: 145,
             header: t('رقم الطلب', 'Order #'),
             sortValue: (o) => o.createdAt,
             exportValue: (o) => o.requestNumber,
@@ -540,6 +541,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'customerName',
+            minWidth: 245,
             header: t('العميل / المحل', 'Customer / Shop'),
             sortValue: (o) => o.customerName,
             exportValue: (o) => o.customerName,
@@ -561,6 +563,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'source',
+            minWidth: 155,
             header: t('المصدر', 'Source'),
             sortValue: (o) =>
               o.requesterType === 'representative' || Boolean(o.representativeId)
@@ -583,6 +586,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'itemsCount',
+            minWidth: 78,
             header: t('الأصناف', 'Items'),
             align: 'center',
             sortValue: (o) => o.items?.length || 0,
@@ -591,6 +595,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'total',
+            minWidth: 150,
             header: t('الإجمالي', 'Total'),
             align: 'center',
             sortValue: (o) => o.invoiceTotal ?? getOrderTotal(o),
@@ -611,6 +616,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'advance',
+            minWidth: 135,
             header: t('المدفوع مقدماً', 'Advance Paid'),
             align: 'center',
             sortValue: (o) => Number(o.invoicePaidAmount ?? o.advancePaidAmount ?? 0),
@@ -635,6 +641,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'status',
+            minWidth: 140,
             header: t('الحالة', 'Status'),
             align: 'center',
             sortValue: (o) => getStatusLabel(o.status),
@@ -647,6 +654,7 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'actions',
+            minWidth: 160,
             header: t('الإجراءات', 'Actions'),
             align: 'center',
             sortable: false,

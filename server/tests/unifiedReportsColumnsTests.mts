@@ -75,6 +75,10 @@ assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:  
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])
 assert.equal(src.includes('min-w-[1680px]'), false, 'Forced min-w-[1680px] must not exist');
 assert.ok(src.includes('overflow-x-auto'), 'Horizontal scroll container overflow-x-auto must exist');
+assert.ok(src.includes('visibleColumns.length * 108'), 'Detailed reports must size the horizontal table to its visible column count instead of squeezing 35+ columns into the viewport');
+assert.ok(src.includes("tableLayout: 'auto'"), 'Detailed report columns must use natural sizing with horizontal scrolling');
+assert.ok(src.includes('maxWidth: 220'), 'Long report text must wrap inside capped columns without stretching the whole table');
+const ordersSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/modules/orders/CustomerRepOrdersView.tsx'), 'utf8');
 assert.ok(src.includes("label: 'الصنف'"), 'Product name must be a separate report column');
 assert.ok(src.includes("label: 'المجموعة'"), 'Product group must be a separate report column');
 assert.ok(src.includes("productName: t(r.productName"), 'Excel/PDF row mapping must include product name');
@@ -114,4 +118,6 @@ assert.ok(quantityCellAt >= 0 && quantityCellAt < returnedCellAt && returnedCell
 assert.ok(src.includes("c.key !== 'unitCost' && c.key !== 'totalCost'"), 'Representatives must not receive unit or total cost columns');
 assert.ok(src.includes("!isRepRole && <>"), 'Cost cells must be omitted from representative table rows');
 
-console.log('ALL UNIFIED 35-COLUMN REPORTS TESTS PASSED!');
+assert.ok(ordersSrc.includes("minWidth: 245"), 'Customer/shop column must retain readable width');
+assert.ok(ordersSrc.includes("minWidth: 160"), 'Order actions column must retain readable width');
+console.log('ALL UNIFIED REPORT COLUMN WIDTH & SCROLL TESTS PASSED!');

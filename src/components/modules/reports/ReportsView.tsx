@@ -1915,8 +1915,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           </div>
 
           {/* Scrollable Compact Single-Row Table Container (vertical scroll with sticky column headers; zero artificial 1680px horizontal blowup) */}
-          <div ref={reportScrollRef} className="flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
-            <table className="w-full border-collapse text-[10.5px] awlad-tabular awlad-single-row-table">
+          <div ref={reportScrollRef} className="min-w-0 flex-1 overflow-y-auto overflow-x-auto bg-white dark:bg-[#0E1C36]">
+            <table
+              className="w-max border-collapse text-[10.5px] awlad-tabular awlad-single-row-table"
+              style={{
+                tableLayout: 'auto',
+                width: 'max-content',
+                minWidth: `${Math.max(visibleColumns.length * 108, 1200)}px`,
+              }}
+            >
               <thead className="sticky top-0 z-20 bg-[var(--tejarty-navy-950)] text-white border-b border-[var(--tejarty-blue-800)]">
                 <tr>
                   {visibleColumns.map((col, idx) => (
@@ -2018,11 +2025,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 </span>
                               </td>
                               {/* 2. الصنف */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.productName || '-'}</td>
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-normal break-words text-slate-700 dark:text-[#CBD9EE]" style={{ minWidth: 130, maxWidth: 210 }}>{r.productName || '-'}</td>
                               {/* 3. المجموعة */}
                               <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">{r.groupName || r.categoryName || '-'}</td>
                               {/* 3. العميل / المورد */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-nowrap text-slate-700 dark:text-[#CBD9EE]">
+                              <td className="px-1.5 py-1 border-e border-slate-200 dark:border-[#21375C] whitespace-normal break-words text-slate-700 dark:text-[#CBD9EE]" style={{ minWidth: 140, maxWidth: 220 }}>
                                 {r.partyName || '-'}
                               </td>
                               {/* 3. نوع الحركة */}
@@ -2125,7 +2132,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                                 {formatReportPaymentMethod(r.paymentMethod)}
                               </td>
                               {/* ملاحظات */}
-                              <td className="px-1.5 py-1 border-e border-slate-200 whitespace-nowrap text-slate-600">
+                              <td className="px-1.5 py-1 border-e border-slate-200 whitespace-normal break-words text-slate-600" style={{ minWidth: 120, maxWidth: 220 }}>
                                 {r.notes ? t(r.notes) : ''}
                               </td>
                               {/* 18. نسبة الربح من التكلفة */}
