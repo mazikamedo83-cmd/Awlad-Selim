@@ -418,7 +418,7 @@ export const ThermalPrinterSettingsPanel: React.FC<ThermalPrinterSettingsPanelPr
                 : 'bg-white dark:bg-[#132544] text-slate-700 dark:text-[#DCE6F5] border-slate-300 dark:border-[#2A436E]'
             }`}
           >
-            {t('حراري 80 مم (XP-Q808K — افتراضي)', 'Thermal 80mm (XP-Q808K — Default)')}
+            {t('حراري 80 مم (XP-Q805K — افتراضي)', 'Thermal 80mm (XP-Q805K — Default)')}
           </button>
           <button
             type="button"
