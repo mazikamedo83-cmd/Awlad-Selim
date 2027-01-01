@@ -1,6 +1,7 @@
 import { getPool } from '../postgres.js';
 import { readJsonDatabase } from '../jsonLedger.js';
 import {
+  AppError,
   round2,
   round3,
   canViewCashboxBalances,
