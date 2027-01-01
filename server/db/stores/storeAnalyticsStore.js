@@ -1,5 +1,4 @@
 import { getPool } from '../postgres.js';
-import { readJsonDatabase } from '../jsonLedger.js';
 import { AppError, round2, round3, todayIso, buildPgInPredicate } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 
@@ -410,55 +409,7 @@ async function loadAnalyticsRawDataset({ minDate = null, maxDate = null } = {}) 
     };
   }
 
-  // JSON Ledger Mode (100% feature parity)
-  const db = readJsonDatabase();
-  const invoices = (db.invoices || [])
-    .filter((i) => i && i.type === 'sales' && i.status === 'confirmed')
-    .filter((i) => (!minDate && !maxDate) || matchesDateRange(i.date, minDate, maxDate));
-  const invoiceReturns = (db.invoiceReturns || [])
-    .filter((r) => r && r.type === 'sales_return')
-    .filter((r) => (!minDate && !maxDate) || matchesDateRange(r.date, minDate, maxDate));
-
-  const extraOrigInvMap = new Map();
-  const inPeriodInvIds = new Set(invoices.map((i) => i.id));
-  for (const r of invoiceReturns) {
-    if (r.originalInvoiceId && !inPeriodInvIds.has(r.originalInvoiceId)) {
-      const orig = (db.invoices || []).find((i) => i.id === r.originalInvoiceId);
-      if (orig) extraOrigInvMap.set(orig.id, orig);
-    }
-  }
-
-  const jsonCustNameMap = new Map((db.customers || []).map((c) => [c.id, c.name || '']));
-  return {
-    products: (db.products || []).map((p) => ({
-      ...p,
-      purchasePrice: Number(p.purchasePrice || 0),
-      sellingPrice: Number(p.sellingPrice || 0),
-      wholesaleSellingPrice: Number(p.wholesaleSellingPrice ?? p.sellingPrice ?? 0),
-      retailSellingPrice: Number(p.retailSellingPrice ?? p.sellingPrice ?? 0),
-      stockPerWarehouse: p.stockPerWarehouse || {},
-    })),
-    invoices: invoices.map((i) => ({
-      ...i,
-      customerId: i.customerId || undefined,
-      customerName: i.customerName || (i.customerId ? jsonCustNameMap.get(i.customerId) || '' : ''),
-      representativeId: i.representativeId || undefined,
-      representativeName: i.representativeName || '',
-    })),
-    invoiceReturns,
-    extraOrigInvMap,
-    collections: db.marketingCollections || [],
-    collectionProducts: db.marketingCollectionProducts || [],
-    brands: (db.marketingBrands || []).map((b) => ({
-      ...b,
-      normalizedName: b.normalizedName || normalizeBrandKey(b.name),
-    })),
-    offers: db.marketingOffers || [],
-    offerRedemptions: (db.offerRedemptions || []).map((r) => ({
-      ...r,
-      customerName: r.customerName || (r.customerId ? jsonCustNameMap.get(r.customerId) || '' : ''),
-    })),
-  };
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 function createEmptyChannelMetrics() {
