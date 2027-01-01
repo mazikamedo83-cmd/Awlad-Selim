@@ -1680,7 +1680,7 @@ const ENTITY_REGISTRY = Object.freeze({
     defaultSort: 'id',
     sortCols: {
       // Invoice line IDs use the stable suffix `-ITM-N`; numeric sorting keeps 10 after 9.
-      id: { sql: "CASE WHEN id ~ '-ITM-[0-9]+
+      id: { sql: 'id', numeric: false },
       quantity: { sql: 'quantity', numeric: true },
       unitPrice: { sql: 'unit_price', numeric: true },
       total: { sql: 'total', numeric: true },
