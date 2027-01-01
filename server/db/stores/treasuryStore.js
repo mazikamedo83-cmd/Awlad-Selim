@@ -1803,7 +1803,6 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
       });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
       if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
@@ -1831,6 +1830,7 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
         actor,
       });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
 }
