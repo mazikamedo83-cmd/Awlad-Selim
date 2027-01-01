@@ -1198,7 +1198,6 @@ export async function createTreasuryAccount(input, actor) {
     throw new AppError(400, 'لا يمكن تعيين خزنة موقوفة كخزنة رئيسية', 'PRIMARY_MUST_BE_ACTIVE');
   }
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (subtype === 'rep_cashbox' && representativeId) {
         const dupRepCb = await client.query(
@@ -1251,63 +1250,8 @@ export async function createTreasuryAccount(input, actor) {
       });
       return account;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    if (subtype === 'rep_cashbox' && representativeId) {
-      if (db.cashboxes.some((c) => c.representativeId === representativeId && c.subtype === 'rep_cashbox')) {
-        throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا المندوب ولا يمكن إنشاء خزنتين لنفس المندوب', 'DUPLICATE_REP_CASHBOX');
-      }
-    }
-    if (subtype === 'employee_cashbox' && employeeId) {
-      if (db.cashboxes.some((c) => c.employeeId === employeeId && c.subtype === 'employee_cashbox')) {
-        throw new AppError(409, 'توجد خزنة شخصية مسبقًا لهذا الموظف ولا يمكن إنشاء خزنتين لنفس الموظف', 'DUPLICATE_EMPLOYEE_CASHBOX');
-      }
-    }
-    if (requestedPrimary) {
-      for (const existing of db.cashboxes) {
-        existing.isPrimary = false;
-        existing.isDefault = false;
-      }
-    }
-    const seq = nextJsonSeq(db, 'treasuryAccountCode');
-    const prefix = SUBTYPE_CODE_PREFIX[subtype] || 'CB';
-    const accountCode = cleanStr(input.accountCode, 64) || `${prefix}-${String(seq).padStart(4, '0')}`;
-    if (db.cashboxes.some((c) => c.accountCode === accountCode)) {
-      throw new AppError(409, 'كود الحساب مستخدم بالفعل', 'DUPLICATE_ACCOUNT_CODE');
-    }
-    const id = generateServerId(subtype === 'bank' ? 'BNK' : subtype === 'ewallet' ? 'EW' : 'CB');
-    const account = {
-      id,
-      name,
-      type: legacyType,
-      accountCode,
-      subtype,
-      accountNumber,
-      branchId,
-      representativeId,
-      employeeId,
-      responsibleUserId,
-      responsibleUserName,
-      status,
-      allowedUserIds,
-      notes,
-      isSystem: false,
-      isPrimary: requestedPrimary,
-      isDefault: requestedPrimary,
-      isArchived: false,
-      archivedAt: null,
-      openingBalance,
-      currentBalance: openingBalance,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-    };
-    db.cashboxes.push(account);
-    return mapJsonCashbox(account);
-  });
 }
-
 export async function updateTreasuryAccount(accountId, input, actor) {
   if (!hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بتعديل الخزينة أو الحساب البنكي', 'FORBIDDEN');
