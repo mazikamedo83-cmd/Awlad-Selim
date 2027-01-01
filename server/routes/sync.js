@@ -2517,8 +2517,8 @@ async function computeReceivePreviewData(auth, options = {}) {
     );
     const failedOperationsCount = unresolvedOperations.filter((op) => op?.status === 'failed').length;
     const needsReviewOperationsCount = unresolvedOperations.filter((op) => op?.status === 'needs_review').length;
-    if (unresolvedOperations.length === 0 && isBatchEligibleForManualReceive(b, user, allowRetryFailedBatches)) {
-      eligibleBatchMap.set(b.id, b);
+    if (isBatchEligibleForManualReceive(b, user, allowRetryFailedBatches)) {
+      if (unresolvedOperations.length === 0) eligibleBatchMap.set(b.id, b);
       const isFromRep = Boolean(b.representativeId || (b.senderUserId && repUserIds.has(String(b.senderUserId))));
       incomingBatches.push({
         id: b.id,
