@@ -3315,7 +3315,6 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
   let usageStats = null;
   let reservedByProd = new Map();
 
-  if (await isPgMode()) {
     const pool = getPool();
     const sRes = await pool.query("SELECT extra_settings FROM system_settings WHERE id = 'default' LIMIT 1");
     const mobileCfg = sRes.rows[0]?.extra_settings?.mobileConfig || {};
@@ -3400,25 +3399,6 @@ export async function evaluateCartPricingPreview(payload = {}, authContext = nul
       (rawState.offers || []).map((o) => o.id),
       targetCustomerId
     );
-  } else {
-    const db = readJsonDatabase();
-    const mobileCfg = db.settings?.extraSettings?.mobileConfig || db.settings?.mobileConfig || {};
-    allowPriceView = !isCustomer || mobileCfg.allowCustomerPriceView !== false;
-    if (targetCustomerId && !customer) {
-      customer = (db.customers || []).find((c) => c.id === targetCustomerId) || null;
-    }
-    for (const p of db.products || []) {
-      if (allNeededProdIds.includes(p.id)) {
-        productsById.set(p.id, p);
-      }
-    }
-    warehouses = db.warehouses || [];
-    usageStats = loadOfferUsageStatsJson(
-      db,
-      (rawState.offers || []).map((o) => o.id),
-      targetCustomerId
-    );
-  }
 
   const evalResult = evaluateCartPricingAndOffers({
     items: rawItems,
