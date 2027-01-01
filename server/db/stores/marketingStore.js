@@ -1,5 +1,4 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
@@ -14,13 +13,12 @@ import {
 import {
   aggregateRequestedBaseQtyByProduct,
   computeReservedQtyByProductPgTx,
-  computeReservedQtyByProductJsonTx,
 } from '../../utils/stockAvailabilityGuard.js';
 import {
   resolveMarketingImageInput,
   deleteStoredMarketingMediaUrlIfUnused,
 } from '../../utils/marketingMedia.js';
-import { isPgMode, isoTimestamp } from './mode.js';
+import { isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { resolveActiveStorefrontPromo } from './storefrontStore.js';
 import { getPublicStorefrontRankingsSnapshot } from './storeAnalyticsStore.js';
@@ -930,28 +928,6 @@ async function replaceCollectionProductsPgTx(client, collectionId, productIds, n
       [generateServerId('MCP'), collectionId, uniqueIds[i], i + 1, now]
     );
   }
-}
-
-function replaceCollectionProductsJsonTx(db, collectionId, productIds, now) {
-  const uniqueIds = normalizeIdArray(productIds);
-  const validSet = new Set((db.products || []).map((p) => p.id));
-  for (const pid of uniqueIds) {
-    if (!validSet.has(pid)) {
-      throw new AppError(404, `الصنف (${pid}) غير موجود بقاعدة البيانات`, 'PRODUCT_NOT_FOUND');
-    }
-  }
-  db.marketingCollectionProducts = (db.marketingCollectionProducts || []).filter(
-    (link) => link.collectionId !== collectionId
-  );
-  uniqueIds.forEach((pid, idx) => {
-    db.marketingCollectionProducts.push({
-      id: generateServerId('MCP'),
-      collectionId,
-      productId: pid,
-      sortOrder: idx + 1,
-      createdAt: now,
-    });
-  });
 }
 
 export async function setMarketingCollectionProducts(collectionId, productIds = [], actor = null) {
@@ -2163,31 +2139,6 @@ export async function loadOfferUsageStatsPgTx(
   return { totalByOfferId, customerByOfferId };
 }
 
-export function loadOfferUsageStatsJson(
-  db,
-  offerIds = [],
-  customerId = null,
-  { excludeOrderId = null, excludeInvoiceId = null } = {}
-) {
-  const totalByOfferId = new Map();
-  const customerByOfferId = new Map();
-  const idSet = new Set(normalizeIdArray(offerIds));
-  if (idSet.size === 0) return { totalByOfferId, customerByOfferId };
-
-  for (const r of db.offerRedemptions || []) {
-    if (!r || !idSet.has(r.offerId)) continue;
-    if (r.status !== 'reserved' && r.status !== 'applied') continue;
-    if (excludeOrderId && r.orderId === excludeOrderId) continue;
-    if (excludeInvoiceId && r.invoiceId === excludeInvoiceId) continue;
-    totalByOfferId.set(r.offerId, (totalByOfferId.get(r.offerId) || 0) + 1);
-    if (r.customerId && (!customerId || r.customerId === customerId)) {
-      const k = `${r.offerId}::${r.customerId}`;
-      customerByOfferId.set(k, (customerByOfferId.get(k) || 0) + 1);
-    }
-  }
-  return { totalByOfferId, customerByOfferId };
-}
-
 async function refreshOfferUsageCountsPgTx(client, offerIds = []) {
   const cleanIds = normalizeIdArray(offerIds);
   if (cleanIds.length === 0) return;
@@ -2198,22 +2149,6 @@ async function refreshOfferUsageCountsPgTx(client, offerIds = []) {
     );
     const cnt = Math.max(0, Math.floor(Number(cRes.rows[0]?.cnt || 0)));
     await client.query(`UPDATE marketing_offers SET usage_count = $1 WHERE id = $2`, [cnt, oid]);
-  }
-}
-
-function refreshOfferUsageCountsJsonTx(db, offerIds = []) {
-  const cleanSet = new Set(normalizeIdArray(offerIds));
-  if (cleanSet.size === 0) return;
-  const counts = new Map();
-  for (const r of db.offerRedemptions || []) {
-    if (!r || !cleanSet.has(r.offerId)) continue;
-    if (r.status !== 'reserved' && r.status !== 'applied') continue;
-    counts.set(r.offerId, (counts.get(r.offerId) || 0) + 1);
-  }
-  for (const o of db.marketingOffers || []) {
-    if (cleanSet.has(o.id)) {
-      o.usageCount = counts.get(o.id) || 0;
-    }
   }
 }
 
@@ -2248,51 +2183,6 @@ export async function syncOrderOfferRedemptionsPgTx(
   await refreshOfferUsageCountsPgTx(client, Array.from(touchedOfferIds));
 }
 
-export function syncOrderOfferRedemptionsJsonTx(
-  db,
-  { orderId, customerId, appliedOffersSnapshot = [], invoiceId = null, status = 'reserved', now = nowIso() }
-) {
-  if (!Array.isArray(db.offerRedemptions)) db.offerRedemptions = [];
-  const touchedOfferIds = new Set();
-  db.offerRedemptions = db.offerRedemptions.filter((r) => {
-    if (r.orderId === orderId && r.status === 'reserved') {
-      touchedOfferIds.add(r.offerId);
-      return false;
-    }
-    return true;
-  });
-
-  const uniqueOffers = new Map();
-  for (const entry of Array.isArray(appliedOffersSnapshot) ? appliedOffersSnapshot : []) {
-    const oid = String(entry?.offerId || '').trim();
-    if (!oid) continue;
-    const prev = uniqueOffers.get(oid);
-    uniqueOffers.set(oid, {
-      offerId: oid,
-      discountAmount: round2((prev?.discountAmount || 0) + Number(entry.discountAmount || 0)),
-    });
-  }
-
-  const validOfferIds = new Set((db.marketingOffers || []).map((o) => o.id));
-  for (const { offerId, discountAmount } of uniqueOffers.values()) {
-    if (!validOfferIds.has(offerId)) continue;
-    touchedOfferIds.add(offerId);
-    db.offerRedemptions.push({
-      id: generateServerId('OFR'),
-      offerId,
-      customerId: customerId || undefined,
-      orderId,
-      invoiceId: invoiceId || undefined,
-      status,
-      discountAmount,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  refreshOfferUsageCountsJsonTx(db, Array.from(touchedOfferIds));
-}
-
 export async function updateOfferRedemptionsForOrderStatusPgTx(
   client,
   orderId,
@@ -2320,34 +2210,6 @@ export async function updateOfferRedemptionsForOrderStatusPgTx(
     );
   }
   await refreshOfferUsageCountsPgTx(client, offerIds);
-}
-
-export function updateOfferRedemptionsForOrderStatusJsonTx(
-  db,
-  orderId,
-  nextStatus,
-  { invoiceId = undefined, now = nowIso() } = {}
-) {
-  if (!orderId || !Array.isArray(db.offerRedemptions)) return;
-  const touched = [];
-  for (const r of db.offerRedemptions) {
-    if (r.orderId !== orderId) continue;
-    if (nextStatus === 'cancelled' && (r.status === 'reserved' || r.status === 'applied')) {
-      r.status = 'cancelled';
-      r.updatedAt = now;
-      touched.push(r.offerId);
-    } else if (nextStatus === 'applied' && r.status === 'reserved') {
-      r.status = 'applied';
-      if (invoiceId) r.invoiceId = invoiceId;
-      r.updatedAt = now;
-      touched.push(r.offerId);
-    } else if (invoiceId !== undefined && (r.status === 'reserved' || r.status === 'applied')) {
-      r.invoiceId = invoiceId || undefined;
-      r.updatedAt = now;
-      touched.push(r.offerId);
-    }
-  }
-  refreshOfferUsageCountsJsonTx(db, touched);
 }
 
 export async function updateOfferRedemptionsForInvoiceStatusPgTx(
@@ -2387,30 +2249,6 @@ export async function updateOfferRedemptionsForInvoiceStatusPgTx(
     );
   }
   await refreshOfferUsageCountsPgTx(client, offerIds);
-}
-
-export function updateOfferRedemptionsForInvoiceStatusJsonTx(
-  db,
-  invoiceId,
-  nextStatus,
-  { linkedOrderId = null, now = nowIso() } = {}
-) {
-  if ((!invoiceId && !linkedOrderId) || !Array.isArray(db.offerRedemptions)) return;
-  const touched = [];
-  for (const r of db.offerRedemptions) {
-    const match = (invoiceId && r.invoiceId === invoiceId) || (linkedOrderId && r.orderId === linkedOrderId);
-    if (!match) continue;
-    if (nextStatus === 'cancelled' && (r.status === 'reserved' || r.status === 'applied')) {
-      r.status = 'cancelled';
-      r.updatedAt = now;
-      touched.push(r.offerId);
-    } else if (nextStatus === 'applied' && r.status === 'reserved') {
-      r.status = 'applied';
-      r.updatedAt = now;
-      touched.push(r.offerId);
-    }
-  }
-  refreshOfferUsageCountsJsonTx(db, touched);
 }
 
 function computeDiscountedPrice(regularPrice, offer, quantity = 1) {
