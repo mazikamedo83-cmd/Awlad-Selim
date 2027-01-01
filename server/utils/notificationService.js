@@ -211,41 +211,24 @@ async function sendPushToDevices(notification, targetDevices = []) {
 async function persistDeliveries(deliveries, notificationId, overallStatus) {
   if (!Array.isArray(deliveries) || deliveries.length === 0) return;
   const now = nowIso();
-  if (await isPgMode()) {
-    const pool = getPool();
+  const pool = getPool();
+  await withTransaction(async (client) => {
     for (const d of deliveries) {
-      await pool.query(
+      await client.query(
         `INSERT INTO notification_deliveries (id, notification_id, recipient_user_id, device_id, channel, status, error_message, created_at)
          VALUES ($1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::varchar, $6::varchar, $7::text, $8::timestamptz)`,
         [d.id, d.notificationId, d.recipientUserId, d.deviceId || '', d.channel, d.status, d.errorMessage || '', d.createdAt || now]
       );
     }
     const sentAt = overallStatus === 'sent' ? now : null;
-    await pool.query(
+    await client.query(
       `UPDATE user_notifications
-       SET push_status = $1::varchar,
-           push_sent_at = COALESCE($2::timestamptz, push_sent_at),
-           updated_at = $3::timestamptz
+       SET push_status = $1::varchar, push_sent_at = COALESCE($2::timestamptz, push_sent_at), updated_at = $3::timestamptz
        WHERE id = $4::varchar`,
       [overallStatus, sentAt, now, notificationId]
     );
-    return;
-  }
-
-  await withJsonTransaction((db) => {
-    if (!Array.isArray(db.notificationDeliveries)) db.notificationDeliveries = [];
-    for (const d of deliveries) {
-      db.notificationDeliveries.unshift(d);
-    }
-    const notif = (db.userNotifications || []).find((n) => n.id === notificationId);
-    if (notif) {
-      notif.pushStatus = overallStatus;
-      if (overallStatus === 'sent') notif.pushSentAt = now;
-      notif.updatedAt = now;
-    }
-  });
+  }, { pool });
 }
-
 /**
  * Create a persistent notification in `admin_notifications` (when targeting admin)
  * and/or `user_notifications` (with strict dedup_key idempotency), broadcast via SSE,
@@ -444,158 +427,88 @@ export async function emitCentralNotification({
   };
 }
 
-export async function listUserNotifications(authCtx, { unreadOnly = false, limit = 100 } = {}) {
+export export async function listUserNotifications(authCtx, { unreadOnly = false, limit = 100 } = {}) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const safeLimit = Math.max(1, Math.min(200, Number(limit || 100)));
   const isAdminStaff = user.role === 'admin' || user.role === 'manager' || user.role === 'accountant' || user.role === 'sales';
   const customerId = authCtx?.customerProfile?.id || '';
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    let where = '';
-    let params = [];
-    if (user.role === 'customer') {
-      where = `WHERE (recipient_user_id = $1 ${customerId ? 'OR recipient_customer_id = $2' : ''})`;
-      params = customerId ? [user.id, customerId] : [user.id];
-    } else if (isAdminStaff) {
-      where = `WHERE (recipient_role = 'admin' OR recipient_user_id = $1)`;
-      params = [user.id];
-    } else {
-      where = `WHERE recipient_user_id = $1`;
-      params = [user.id];
-    }
-    const readClause = unreadOnly ? ` AND is_read = FALSE` : '';
-    const rowsRes = await pool.query(
-      `SELECT * FROM user_notifications ${where}${readClause} ORDER BY created_at DESC LIMIT $${params.length + 1}`,
-      [...params, safeLimit]
-    );
-    const cntRes = await pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM user_notifications ${where} AND is_read = FALSE`,
-      params
-    );
-    return {
-      notifications: rowsRes.rows.map(mapPgUserNotificationRow),
-      unreadCount: Number(cntRes.rows[0]?.cnt || 0),
-    };
+  const pool = getPool();
+  let where = '';
+  let params = [];
+  if (user.role === 'customer') {
+    where = `WHERE (recipient_user_id = $1 ${customerId ? 'OR recipient_customer_id = $2' : ''})`;
+    params = customerId ? [user.id, customerId] : [user.id];
+  } else if (isAdminStaff) {
+    where = `WHERE (recipient_role = 'admin' OR recipient_user_id = $1)`;
+    params = [user.id];
+  } else {
+    where = `WHERE recipient_user_id = $1`;
+    params = [user.id];
   }
-
-  const db = readJsonDatabase();
-  const all = Array.isArray(db.userNotifications) ? db.userNotifications : [];
-  const scoped = all.filter((n) => {
-    if (user.role === 'customer') {
-      return n.recipientUserId === user.id || (customerId && n.recipientCustomerId === customerId);
-    }
-    if (isAdminStaff) {
-      return n.recipientRole === 'admin' || n.recipientUserId === user.id;
-    }
-    return n.recipientUserId === user.id;
-  });
-  scoped.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  const filtered = unreadOnly ? scoped.filter((n) => !n.isRead) : scoped;
-  return {
-    notifications: filtered.slice(0, safeLimit),
-    unreadCount: scoped.filter((n) => !n.isRead).length,
-  };
+  const readClause = unreadOnly ? ` AND is_read = FALSE` : '';
+  const rowsRes = await pool.query(
+    `SELECT * FROM user_notifications ${where}${readClause} ORDER BY created_at DESC LIMIT $${params.length + 1}`,
+    [...params, safeLimit]
+  );
+  const cntRes = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM user_notifications ${where} AND is_read = FALSE`,
+    params
+  );
+  return { notifications: rowsRes.rows.map(mapPgUserNotificationRow), unreadCount: Number(cntRes.rows[0]?.cnt || 0) };
 }
-
-export async function markUserNotificationRead(notificationId, authCtx) {
+export export async function markUserNotificationRead(notificationId, authCtx) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const cleanId = String(notificationId || '').trim();
   const customerId = authCtx?.customerProfile?.id || '';
   const isAdminStaff = user.role === 'admin' || user.role === 'manager' || user.role === 'accountant' || user.role === 'sales';
   const now = nowIso();
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    const cur = await pool.query(`SELECT * FROM user_notifications WHERE id = $1 LIMIT 1`, [cleanId]);
-    const row = cur.rows[0];
-    if (!row) throw new AppError(404, 'الإشعار غير موجود', 'NOTIFICATION_NOT_FOUND');
-    const allowed =
-      row.recipient_user_id === user.id ||
-      (customerId && row.recipient_customer_id === customerId) ||
-      (isAdminStaff && row.recipient_role === 'admin');
-    if (!allowed) throw new AppError(403, 'لا تملك صلاحية تعديل هذا الإشعار', 'FORBIDDEN');
-    const upd = await pool.query(
-      `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz WHERE id = $2 RETURNING *`,
-      [now, cleanId]
-    );
-    return mapPgUserNotificationRow(upd.rows[0]);
-  }
-
-  return await withJsonTransaction((db) => {
-    const item = (db.userNotifications || []).find((n) => n.id === cleanId);
-    if (!item) throw new AppError(404, 'الإشعار غير موجود', 'NOTIFICATION_NOT_FOUND');
-    const allowed =
-      item.recipientUserId === user.id ||
-      (customerId && item.recipientCustomerId === customerId) ||
-      (isAdminStaff && item.recipientRole === 'admin');
-    if (!allowed) throw new AppError(403, 'لا تملك صلاحية تعديل هذا الإشعار', 'FORBIDDEN');
-    item.isRead = true;
-    item.readAt = item.readAt || now;
-    item.updatedAt = now;
-    return { ...item };
-  });
+  const pool = getPool();
+  const cur = await pool.query(`SELECT * FROM user_notifications WHERE id = $1 LIMIT 1`, [cleanId]);
+  const row = cur.rows[0];
+  if (!row) throw new AppError(404, 'الإشعار غير موجود', 'NOTIFICATION_NOT_FOUND');
+  const allowed = row.recipient_user_id === user.id || (customerId && row.recipient_customer_id === customerId) || (isAdminStaff && row.recipient_role === 'admin');
+  if (!allowed) throw new AppError(403, 'لا تملك صلاحية تعديل هذا الإشعار', 'FORBIDDEN');
+  const upd = await pool.query(
+    `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz WHERE id = $2 RETURNING *`,
+    [now, cleanId]
+  );
+  return mapPgUserNotificationRow(upd.rows[0]);
 }
-
-export async function markAllUserNotificationsRead(authCtx) {
+export export async function markAllUserNotificationsRead(authCtx) {
   const user = authCtx?.user;
   if (!user) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
   const customerId = authCtx?.customerProfile?.id || '';
   const isAdminStaff = user.role === 'admin' || user.role === 'manager' || user.role === 'accountant' || user.role === 'sales';
   const now = nowIso();
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    if (user.role === 'customer') {
-      if (customerId) {
-        await pool.query(
-          `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
-           WHERE is_read = FALSE AND (recipient_user_id = $2 OR recipient_customer_id = $3)`,
-          [now, user.id, customerId]
-        );
-      } else {
-        await pool.query(
-          `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
-           WHERE is_read = FALSE AND recipient_user_id = $2`,
-          [now, user.id]
-        );
-      }
-    } else if (isAdminStaff) {
+  const pool = getPool();
+  if (user.role === 'customer') {
+    if (customerId) {
       await pool.query(
         `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
-         WHERE is_read = FALSE AND (recipient_role = 'admin' OR recipient_user_id = $2)`,
-        [now, user.id]
+         WHERE is_read = FALSE AND (recipient_user_id = $2 OR recipient_customer_id = $3)`,
+        [now, user.id, customerId]
       );
     } else {
       await pool.query(
         `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
-         WHERE is_read = FALSE AND recipient_user_id = $2`,
-        [now, user.id]
+         WHERE is_read = FALSE AND recipient_user_id = $2`, [now, user.id]
       );
     }
-    return { ok: true };
+  } else if (isAdminStaff) {
+    await pool.query(
+      `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
+       WHERE is_read = FALSE AND (recipient_role = 'admin' OR recipient_user_id = $2)`, [now, user.id]
+    );
+  } else {
+    await pool.query(
+      `UPDATE user_notifications SET is_read = TRUE, read_at = COALESCE(read_at, $1::timestamptz), updated_at = $1::timestamptz
+       WHERE is_read = FALSE AND recipient_user_id = $2`, [now, user.id]
+    );
   }
-
-  await withJsonTransaction((db) => {
-    for (const n of db.userNotifications || []) {
-      const match =
-        user.role === 'customer'
-          ? n.recipientUserId === user.id || (customerId && n.recipientCustomerId === customerId)
-          : isAdminStaff
-          ? n.recipientRole === 'admin' || n.recipientUserId === user.id
-          : n.recipientUserId === user.id;
-      if (match && !n.isRead) {
-        n.isRead = true;
-        n.readAt = n.readAt || now;
-        n.updatedAt = now;
-      }
-    }
-  });
   return { ok: true };
 }
-
 export async function registerPushDevice(payload = {}, actor = null) {
   if (!actor?.id) throw new AppError(401, 'يجب تسجيل الدخول لتسجيل الجهاز', 'UNAUTHORIZED');
   const deviceId = String(payload.deviceId || '').trim().slice(0, 128);
