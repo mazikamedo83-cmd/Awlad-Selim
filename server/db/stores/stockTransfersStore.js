@@ -1,24 +1,16 @@
 import { getPool, withTransaction } from '../postgres.js';
-import {
-  withJsonTransaction,
-  readJsonDatabase,
-  nextJsonSequence,
-} from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round3 } from '../../utils/errors.js';
 import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
-import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
+import { isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
-import { resolveActorIdentityPgTx, resolveActorIdentityJsonTx } from '../identityManager.js';
+import { resolveActorIdentityPgTx } from '../identityManager.js';
 import {
   evaluateBackInStockTransitionsPgTx,
-  evaluateBackInStockTransitionsJsonTx,
   emitBackInStockEvents,
 } from './stockAvailabilityStore.js';
 
@@ -133,7 +125,6 @@ function mapPgTransferRequest(row, itemRows = []) {
 }
 
 export async function listStockTransferRequests() {
-  if (await isPgMode()) {
     const pool = getPool();
     const [tRes, itRes] = await Promise.all([
       pool.query('SELECT * FROM stock_transfer_requests ORDER BY created_at DESC LIMIT 500'),
@@ -146,9 +137,7 @@ export async function listStockTransferRequests() {
       itemsMap.set(it.transfer_id, list);
     }
     return tRes.rows.map((r) => mapPgTransferRequest(r, itemsMap.get(r.id) || []));
-  }
-  const db = readJsonDatabase();
-  return [...(db.stockTransferRequests || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
 }
 
 export async function createStockTransferRequest(payload, actor, idempotencyKey = '') {
@@ -186,7 +175,6 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
   const id = generateServerId('STR');
   const now = nowIso();
 
-  if (await isPgMode()) {
     const { ensureRepVanWarehousePgTx } = await import('./inventoryAdminStore.js');
     let created;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -311,128 +299,8 @@ export async function createStockTransferRequest(payload, actor, idempotencyKey 
       });
     }
     return created;
-  }
 
-  const { ensureRepVanWarehouseJsonTx } = await import('./inventoryAdminStore.js');
-  const created = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
-    }
 
-    let sourceWarehouseId = initialSourceWhId;
-    let targetWarehouseId = initialTargetWhId;
-
-    if (sourceWarehouseId.startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === sourceWarehouseId)) {
-      sourceWarehouseId = '';
-    }
-    if (targetWarehouseId.startsWith('VAN-') && !(db.warehouses || []).some((w) => w.id === targetWarehouseId)) {
-      targetWarehouseId = '';
-    }
-
-    if (!sourceWarehouseId && payload.sourceRepId) {
-      const rep = (db.representatives || []).find((x) => x.id === payload.sourceRepId);
-      if (!rep) throw new AppError(404, 'المندوب المصدر غير موجود', 'REP_NOT_FOUND');
-      if (rep.warehouseId) sourceWarehouseId = rep.warehouseId;
-      const repName = rep.name || payload.sourceRepName || '';
-      if (!sourceWarehouseId && repName) {
-        const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.sourceRepId);
-        sourceWarehouseId = wh.warehouse.id;
-      }
-    }
-
-    if (!targetWarehouseId && payload.targetRepId) {
-      const rep = (db.representatives || []).find((x) => x.id === payload.targetRepId);
-      if (!rep) throw new AppError(404, 'المندوب الوجهة غير موجود', 'REP_NOT_FOUND');
-      if (rep.warehouseId) targetWarehouseId = rep.warehouseId;
-      const repName = rep.name || payload.targetRepName || '';
-      if (!targetWarehouseId && repName) {
-        const wh = ensureRepVanWarehouseJsonTx(db, repName, actor, payload.targetRepId);
-        targetWarehouseId = wh.warehouse.id;
-      }
-    }
-
-    if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId) {
-      throw new AppError(400, 'يجب اختيار مصدر ووجهة مختلفين للتحويل', 'INVALID_WAREHOUSES');
-    }
-
-    const srcWh = db.warehouses.find((w) => w.id === sourceWarehouseId);
-    const dstWh = db.warehouses.find((w) => w.id === targetWarehouseId);
-    if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
-
-    const seq = nextJsonSequence(db, 'stockTransferNo', db.stockTransferRequests, 'transferNumber', /^STR-(\d+)$/i);
-    const transferNumber = `STR-${String(seq).padStart(5, '0')}`;
-
-    const items = rawItems.map((item) => {
-      const prodId = typeof item?.productId === 'string' ? item.productId.trim() : '';
-      if (!item || typeof item !== 'object' || !prodId || prodId.length > 64) {
-        throw new AppError(400, 'يجب تحديد الصنف لكل بند في طلب التحويل', 'PRODUCT_REQUIRED');
-      }
-      const prod = db.products.find((p) => p.id === prodId);
-      if (!prod) throw new AppError(404, `الصنف غير موجود (${prodId})`, 'PRODUCT_NOT_FOUND');
-      const rawQty = Number(item.requestedQty);
-      if (!Number.isFinite(rawQty) || rawQty <= 0) {
-        throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
-      }
-      const requestedQty = round3(rawQty);
-      if (requestedQty <= 0) throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف ${prod.name}`, 'INVALID_QTY');
-      const unitName = String(item.unit || prod.baseUnit || 'قطعة').slice(0, 32);
-      const unitObj = (prod.units || []).find((u) => u.name === unitName);
-      const rawFactor = unitObj ? Number(unitObj.conversionFactor || 1) : Number(item.unitFactor ?? 1);
-      if (!Number.isFinite(rawFactor) || rawFactor <= 0) {
-        throw new AppError(400, `معامل الوحدة غير صالح للصنف ${prod.name}`, 'INVALID_UNIT_FACTOR');
-      }
-      const srcStockMap = safeStockMap(prod.stockPerWarehouse);
-      return {
-        id: generateServerId('STI'),
-        productId: prod.id,
-        productCode: String(prod.code || '').slice(0, 64),
-        productBarcode: String(prod.barcode || '').slice(0, 64),
-        productName: prod.name,
-        unit: unitName,
-        unitFactor: round3(rawFactor),
-        requestedQty,
-        availableQtySnapshot: round3(Number(srcStockMap[srcWh.id] || 0)),
-        notes: String(item.notes || '').trim(),
-      };
-    });
-
-    const record = {
-      id,
-      transferNumber,
-      date: dateStr,
-      sourceWarehouseId: srcWh.id,
-      sourceWarehouseName: srcWh.name,
-      targetWarehouseId: dstWh.id,
-      targetWarehouseName: dstWh.name,
-      transferType,
-      status: 'draft',
-      reason,
-      notes,
-      idempotencyKey: scopedIdem || undefined,
-      createdByUserId: actor.id,
-      createdBy: actorName,
-      items,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.stockTransferRequests.unshift(record);
-    if (scopedIdem) {
-      saveJsonIdempotency(scopedIdem, { transfer: record });
-    }
-    return { transfer: record, deduplicated: false };
-  });
-
-  if (!created.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actorName,
-      action: `إنشاء مسودة طلب تحويل مخزني (${created.transfer.transferNumber})`,
-      module: 'تحويل الأصناف',
-      recordId: created.transfer.id,
-    });
-  }
-  return created;
 }
 
 export async function submitStockTransferRequest(id, actor, idempotencyKey = '') {
@@ -441,7 +309,6 @@ export async function submitStockTransferRequest(id, actor, idempotencyKey = '')
   const endpoint = `POST /api/stock-transfers/${id}/submit`;
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
-  if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -461,26 +328,8 @@ export async function submitStockTransferRequest(id, actor, idempotencyKey = '')
       await recordAuditLog({ userId: actor.id, userName: actorName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
     }
     return out;
-  }
 
-  const out = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
-    }
-    const cur = db.stockTransferRequests.find((t) => t.id === id);
-    if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-    if (cur.status !== 'draft') throw new AppError(409, 'الطلب مُرسل أو تم البت فيه مسبقاً', 'INVALID_STATE');
-    cur.status = 'submitted';
-    cur.submittedAt = now;
-    cur.updatedAt = now;
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
-    return { transfer: cur, deduplicated: false };
-  });
-  if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actorName, action: `إرسال طلب تحويل للاعتماد (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
-  }
-  return out;
+
 }
 
 export async function approveStockTransferRequest(id, { notes = '' } = {}, actor, idempotencyKey = '') {
@@ -492,7 +341,6 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
   const endpoint = `POST /api/stock-transfers/${id}/approve`;
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
-  if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -518,31 +366,8 @@ export async function approveStockTransferRequest(id, { notes = '' } = {}, actor
       await recordAuditLog({ userId: actor.id, userName: actorName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
     }
     return out;
-  }
 
-  const out = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
-    }
-    const cur = db.stockTransferRequests.find((t) => t.id === id);
-    if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-    if (cur.status !== 'draft' && cur.status !== 'submitted') {
-      throw new AppError(409, 'تم اعتماد أو تنفيذ أو رفض طلب التحويل مسبقاً', 'ALREADY_DECIDED');
-    }
-    if (notes) cur.notes = `${cur.notes ? `${cur.notes} | ` : ''}${notes}`;
-    cur.status = 'approved';
-    cur.approvedByUserId = actor.id;
-    cur.approvedBy = actorName;
-    cur.approvedAt = now;
-    cur.updatedAt = now;
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
-    return { transfer: cur, deduplicated: false };
-  });
-  if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actorName, action: `اعتماد طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id });
-  }
-  return out;
+
 }
 
 export async function rejectStockTransferRequest(id, { reason } = {}, actor, idempotencyKey = '') {
@@ -557,7 +382,6 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
   const scopedIdem = cleanIdem ? buildScopedIdemKey(endpoint, actor, cleanIdem) : '';
   const now = nowIso();
 
-  if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -582,31 +406,8 @@ export async function rejectStockTransferRequest(id, { reason } = {}, actor, ide
       await recordAuditLog({ userId: actor.id, userName: actorName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
     }
     return out;
-  }
 
-  const out = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
-    }
-    const cur = db.stockTransferRequests.find((t) => t.id === id);
-    if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-    if (cur.status === 'executed' || cur.status === 'rejected') {
-      throw new AppError(409, 'لا يمكن رفض طلب تم تنفيذه أو رفضه مسبقاً', 'ALREADY_DECIDED');
-    }
-    cur.status = 'rejected';
-    cur.rejectionReason = cleanReason;
-    cur.approvedByUserId = actor.id;
-    cur.approvedBy = actorName;
-    cur.approvedAt = now;
-    cur.updatedAt = now;
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
-    return { transfer: cur, deduplicated: false };
-  });
-  if (!out.deduplicated) {
-    await recordAuditLog({ userId: actor.id, userName: actorName, action: `رفض طلب التحويل (${out.transfer.transferNumber})`, module: 'تحويل الأصناف', recordId: id, notes: cleanReason });
-  }
-  return out;
+
 }
 
 export async function executeStockTransferRequest(id, actor, idempotencyKey = '') {
@@ -620,7 +421,6 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
   const now = nowIso();
   const dateStr = todayIso();
 
-  if (await isPgMode()) {
     const executed = await withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -773,157 +573,7 @@ export async function executeStockTransferRequest(id, actor, idempotencyKey = ''
     }
     const { backInStockTransition: _omitTrf, ...cleanTrf } = executed;
     return cleanTrf;
-  }
 
-  // JSON Ledger mode
-  const executed = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup?.transfer) return { transfer: dup.transfer, deduplicated: true };
-    }
-    const cur = db.stockTransferRequests.find((t) => t.id === id);
-    if (!cur) throw new AppError(404, 'طلب التحويل غير موجود', 'NOT_FOUND');
-    if (cur.status === 'executed') {
-      throw new AppError(409, 'تم تنفيذ هذا التحويل مسبقاً ولا يمكن تكرار التنفيذ', 'ALREADY_EXECUTED');
-    }
-    if (cur.status !== 'approved') {
-      throw new AppError(409, 'يجب اعتماد طلب التحويل أولاً قبل التنفيذ المخزني', 'NOT_APPROVED');
-    }
-    if (cur.sourceWarehouseId === cur.targetWarehouseId) {
-      throw new AppError(400, 'لا يمكن التحويل إلى نفس المستودع', 'INVALID_WAREHOUSES');
-    }
-    const srcWh = (db.warehouses || []).find((w) => w.id === cur.sourceWarehouseId);
-    const dstWh = (db.warehouses || []).find((w) => w.id === cur.targetWarehouseId);
-    if (!srcWh || !dstWh) throw new AppError(404, 'المستودع المصدر أو الوجهة غير موجود', 'WAREHOUSE_NOT_FOUND');
-    if (!Array.isArray(cur.items) || !cur.items.length) {
-      throw new AppError(400, 'لا توجد أصناف مسجلة داخل طلب التحويل', 'EMPTY_ITEMS');
-    }
 
-    const allowNeg = Boolean(db.settings?.allowNegativeStock);
-    const totalRequestedByProduct = new Map();
-    const planned = cur.items.map((it) => {
-      const prod = db.products.find((p) => p.id === it.productId);
-      if (!prod) throw new AppError(404, `الصنف غير موجود (${it.productName})`, 'PRODUCT_NOT_FOUND');
-      const reqQty = Number(it.requestedQty || 0);
-      const unitFactor = Math.max(0.001, Number(it.unitFactor || 1));
-      if (!Number.isFinite(reqQty) || reqQty <= 0) {
-        throw new AppError(400, `الكمية المطلوبة غير صالحة للصنف (${prod.name})`, 'INVALID_QTY');
-      }
-      const baseQty = round3(reqQty * unitFactor);
-      const nextSum = round3((totalRequestedByProduct.get(prod.id) || 0) + baseQty);
-      totalRequestedByProduct.set(prod.id, nextSum);
-      const liveSourceQty = round3(Number(safeStockMap(prod.stockPerWarehouse)[cur.sourceWarehouseId] || 0));
-      if (!allowNeg && liveSourceQty < nextSum) {
-        throw new AppError(
-          409,
-          `الرصيد المتاح حالياً في ${cur.sourceWarehouseName} للصنف (${prod.name}) هو ${liveSourceQty} ولا يكفي لتحويل ${nextSum}`,
-          'INSUFFICIENT_STOCK'
-        );
-      }
-      return { it, prod, baseQty, unitFactor };
-    });
-
-    const actorCtxJson = resolveActorIdentityJsonTx(db, actor);
-    for (const { it, prod, baseQty, unitFactor } of planned) {
-      const currentMap = safeStockMap(prod.stockPerWarehouse);
-      const srcBal = round3(Number(currentMap[cur.sourceWarehouseId] || 0));
-      const dstBal = round3(Number(currentMap[cur.targetWarehouseId] || 0));
-      const nextSrcBal = round3(srcBal - baseQty);
-      const nextDstBal = round3(dstBal + baseQty);
-      prod.stockPerWarehouse = {
-        ...currentMap,
-        [cur.sourceWarehouseId]: nextSrcBal,
-        [cur.targetWarehouseId]: nextDstBal,
-      };
-      it.executedQty = Number(it.requestedQty);
-      const mvOutId = generateServerId('SM');
-      const mvInId = generateServerId('SM');
-      db.stockMovements.unshift(
-        {
-          id: mvOutId,
-          movementNumber: mvOutId,
-          date: dateStr,
-          type: 'transfer_out',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: cur.sourceWarehouseId,
-          warehouseName: cur.sourceWarehouseName,
-          targetWarehouseId: cur.targetWarehouseId,
-          targetWarehouseName: cur.targetWarehouseName,
-          quantity: baseQty,
-          unit: it.unit || prod.baseUnit || 'قطعة',
-          unitFactor,
-          balanceBefore: srcBal,
-          balanceAfter: nextSrcBal,
-          unitCost: Number(prod.purchasePrice || 0),
-          relatedDocType: 'stock_transfer',
-          referenceId: cur.id,
-          referenceNumber: cur.transferNumber,
-          notes: `صرف تحويل مخزني (${cur.transferNumber}) إلى ${cur.targetWarehouseName}`,
-          createdByUserId: actor.id,
-          createdBy: actorName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        },
-        {
-          id: mvInId,
-          movementNumber: mvInId,
-          date: dateStr,
-          type: 'transfer_in',
-          productId: prod.id,
-          productName: prod.name,
-          warehouseId: cur.targetWarehouseId,
-          warehouseName: cur.targetWarehouseName,
-          targetWarehouseId: cur.sourceWarehouseId,
-          targetWarehouseName: cur.sourceWarehouseName,
-          quantity: baseQty,
-          unit: it.unit || prod.baseUnit || 'قطعة',
-          unitFactor,
-          balanceBefore: dstBal,
-          balanceAfter: nextDstBal,
-          unitCost: Number(prod.purchasePrice || 0),
-          relatedDocType: 'stock_transfer',
-          referenceId: cur.id,
-          referenceNumber: cur.transferNumber,
-          notes: `استلام تحويل مخزني (${cur.transferNumber}) من ${cur.sourceWarehouseName}`,
-          createdByUserId: actor.id,
-          createdBy: actorName,
-          actorIdentityId: actorCtxJson.actorIdentityId,
-          actorEmployeeId: actorCtxJson.actorEmployeeId,
-          actingRole: actorCtxJson.actingRole,
-          createdAt: now,
-        }
-      );
-    }
-
-    cur.status = 'executed';
-    cur.executedByUserId = actor.id;
-    cur.executedBy = actorName;
-    cur.executedAt = now;
-    cur.updatedAt = now;
-    const backInStockTransition = evaluateBackInStockTransitionsJsonTx(db, {
-      productIds: planned.map((p) => p.prod.id),
-      triggerSource: 'stock_transfer_request',
-      triggerDocId: cur.id,
-      triggerDocNumber: cur.transferNumber,
-      actor,
-    });
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, { transfer: cur });
-    return { transfer: cur, deduplicated: false, backInStockTransition };
-  });
-
-  if (!executed.deduplicated) {
-    emitBackInStockEvents(executed.backInStockTransition, actor);
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actorName,
-      action: `تنفيذ تحويل الأصناف (${executed.transfer.transferNumber}) من ${executed.transfer.sourceWarehouseName} إلى ${executed.transfer.targetWarehouseName}`,
-      module: 'تحويل الأصناف',
-      recordId: id,
-    });
-  }
-  const { backInStockTransition: _omitTrfJson, ...cleanTrfJson } = executed;
-  return cleanTrfJson;
 }
+
