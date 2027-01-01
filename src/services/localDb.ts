@@ -337,7 +337,13 @@ export async function removeKV(namespace: string, key: string): Promise<void> {
       return;
     }
   }
-  await idbRemove(STORE_KV, `${namespace}::${key}`);
+  // Legacy browser stores are touched only when no authoritative native/SQLite
+  // backend handled this delete. Calling idbRemove on native platforms is
+  // intentionally forbidden because it would turn a successful SQLite delete
+  // into a reported failure.
+  if (!sqlite && !electronDb) {
+    await idbRemove(STORE_KV, `${namespace}::${key}`);
+  }
 }
 
 export async function getMeta<T = any>(key: string): Promise<T | null> {
@@ -692,7 +698,8 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
     if (legacyIdbValue) {
       if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
       await sqlite.writeMedia(mediaKey, legacyIdbValue);
-      await idbRemove(STORE_MEDIA, mediaKey);
+      // Remove the old browser copy without invoking native fallback guards.
+      await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
       return legacyIdbValue;
     }
     return null;
