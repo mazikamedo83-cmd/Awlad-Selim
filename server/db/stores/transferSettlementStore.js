@@ -1314,21 +1314,13 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
   const scopedIdem = buildScopedIdemKey(endpoint, actor, cleanIdem);
 
   // Check idempotency BEFORE querying pending operations (so retry/double-click never throws NO_PENDING_OPERATIONS!)
-  if (await isPgMode()) {
-    const pool = getPool();
-    const existingByIdem = await pool.query(
-      `SELECT * FROM rep_settlement_batches WHERE idempotency_key IN ($1, $2) AND sender_user_id = $3 LIMIT 1`,
-      [scopedIdem, cleanIdem, actor.id]
-    );
-    if (existingByIdem.rows[0]) {
-      return { deduplicated: true, batch: mapPgSettlementBatch(existingByIdem.rows[0]) };
-    }
-  } else {
-    const db = readJsonDatabase();
-    const existing = (db.repSettlementBatches || []).find((b) => (b.idempotencyKey === scopedIdem || b.idempotencyKey === cleanIdem) && (b.senderUserId || b.sentByUserId) === actor.id);
-    if (existing) {
-      return { deduplicated: true, batch: existing };
-    }
+  const pool = getPool();
+  const existingByIdem = await pool.query(
+    `SELECT * FROM rep_settlement_batches WHERE idempotency_key IN ($1, $2) AND sender_user_id = $3 LIMIT 1`,
+    [scopedIdem, cleanIdem, actor.id]
+  );
+  if (existingByIdem.rows[0]) {
+    return { deduplicated: true, batch: mapPgSettlementBatch(existingByIdem.rows[0]) };
   }
 
   // Serialize sends per representative across server processes. Keep the session lock
@@ -1478,78 +1470,7 @@ export async function sendAllPendingRepOperations(payload = {}, actor, idempoten
     return out;
   }
 
-  const out = await withJsonTransaction((db) => {
-    const dup = findJsonIdempotency(scopedIdem);
-    if (dup) return { deduplicated: true, batch: dup.batch || dup };
-    if (!Array.isArray(db.repSettlementBatches)) db.repSettlementBatches = [];
-    const existingRace = db.repSettlementBatches.find((b) => (b.idempotencyKey === scopedIdem || b.idempotencyKey === cleanIdem) && (b.senderUserId || b.sentByUserId) === actor.id);
-    if (existingRace) return { deduplicated: true, batch: existingRace };
-
-    const seq = nextJsonSequence(db, 'repSettlementBatchNo', db.repSettlementBatches, 'batchNumber', /(\d+)$/);
-    const batchNumber = formatYearDoc('SET', seq, 5);
-    const t = summaryData.totals;
-    const batch = {
-      id: batchId,
-      batchNumber,
-      idempotencyKey: scopedIdem,
-      representativeId: summaryData.representative.id,
-      representativeName: summaryData.representative.name,
-      transferOrderId: summaryData.transferOrder?.id || undefined,
-      transferOrderNumber: summaryData.transferOrder?.requestNumber || undefined,
-      senderUserId: actor.id,
-      senderName: safeActorName(actor),
-      sentBy: safeActorName(actor),
-      sentByUserId: actor.id,
-      lifecycleStatus: 'sent',
-      totalSalesAmount: t.totalSalesAmount,
-      totalPurchasesAmount: t.totalPurchasesAmount,
-      totalCollectionsAmount: t.totalCollectionsAmount,
-      totalReturnsAmount: t.totalReturnsAmount,
-      totalExpensesAmount: t.totalExpensesAmount,
-      totalTransfersAmount: t.totalTransfersAmount,
-      goodsValueAmount: t.goodsValueAmount,
-      attachedCashAmount: t.attachedCashAmount,
-      remainingGoodsQty: t.remainingGoodsQty,
-      remainingGoodsValue: t.remainingGoodsValue,
-      cashOwedAmount: t.cashOwedAmount,
-      netSettlementAmount: t.netSettlementAmount,
-      cashSettledAmount: 0,
-      operationsCount: operationKeys.length,
-      operationsSnapshot: summaryData.operations,
-      operationKeys,
-      remainingGoodsSnapshot: summaryData.remainingGoods,
-      summary: statementSummary,
-      repCopyRetained: true,
-      notes,
-      settlementNotes: '',
-      sentAt: now,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.repSettlementBatches.unshift(batch);
-
-    if (summaryData.transferOrder?.id) {
-      const tr = (db.repItemTransfers || []).find((r) => r.id === summaryData.transferOrder.id);
-      if (tr) {
-        tr.settlementBatchId = batchId;
-        tr.settlementBatchNumber = batchNumber;
-      }
-    }
-
-    saveJsonIdempotency(scopedIdem, { batch });
-    return { deduplicated: false, batch };
-  });
-
-  if (!out.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: safeActorName(actor),
-      action: `إرسال جميع العمليات للإدارة (${out.batch.batchNumber}) — المندوب ${out.batch.representativeName} (${operationKeys.length} عملية)`,
-      module: 'أوامر التحويل والتسويات',
-      recordId: out.batch.id,
-    });
-  }
-  return out;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   } finally {
     if (pgSendLockClient) {
       try {
