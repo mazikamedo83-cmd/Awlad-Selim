@@ -582,7 +582,6 @@ export async function createSalesRoute(payload = {}, actor = null) {
   const routeId = generateServerId('RTE');
   const actorName = String(actor?.fullName || actor?.username || 'النظام');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const dup = await client.query(`SELECT id FROM sales_routes WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]);
       if (dup.rows[0]) {
@@ -643,124 +642,6 @@ export async function createSalesRoute(payload = {}, actor = null) {
       });
       return created;
     });
-  }
-
-  let created;
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const dup = db.salesRoutes.find((r) => r && String(r.name || '').trim().toLowerCase() === name.toLowerCase());
-    if (dup) throw new AppError(409, 'يوجد خط سير مسجل بهذا الاسم بالفعل', 'DUPLICATE_ROUTE_NAME');
-    let repName = '';
-    if (representativeId) {
-      const rep = (db.representatives || []).find((r) => r.id === representativeId);
-      if (!rep) throw new AppError(404, 'المندوب المحدد غير موجود', 'REPRESENTATIVE_NOT_FOUND');
-      repName = rep.name || '';
-    }
-    const geo = (payload.governorateId || payload.cityId || neighborhoodIds.length > 0)
-      ? await resolveGeoSelectionIds({
-          governorateId: payload.governorateId,
-          governorate: payload.governorateName || payload.governorate,
-          cityId: payload.cityId,
-          city: payload.cityName || payload.city,
-        })
-      : { governorateId: null, governorateName: '', cityId: null, cityName: '' };
-
-    if (neighborhoodIds.length > 0) {
-      if (!geo.governorateId || !geo.cityId) {
-        throw new AppError(400, 'يجب اختيار المحافظة والمدينة قبل ربط الأحياء بخط السير', 'GEO_SCOPE_REQUIRED');
-      }
-      const activeRouteIds = new Set(db.salesRoutes.filter((r) => r && r.status === 'active').map((r) => r.id));
-      for (const nbId of neighborhoodIds) {
-        const nbObj =
-          findStaticNeighborhood(nbId, geo.cityId) ||
-          (db.customNeighborhoods || []).find((n) => n && n.id === nbId && n.cityId === geo.cityId);
-        if (!nbObj) throw new AppError(400, `الحي المحدد غير موجود في المدينة المختارة (${nbId})`, 'NEIGHBORHOOD_NOT_FOUND');
-        if (status === 'active') {
-          const conf = db.salesRouteNeighborhoods.find(
-            (b) => b && b.isActiveBinding !== false && activeRouteIds.has(b.routeId) && b.governorateId === geo.governorateId && b.cityId === geo.cityId && b.neighborhoodId === nbId
-          );
-          if (conf) {
-            const confRoute = db.salesRoutes.find((r) => r.id === conf.routeId);
-            throw new AppError(
-              409,
-              `الحي (${nbObj.name}) مرتبط بالفعل بخط سير نشط آخر (${confRoute?.name || conf.routeId})`,
-              'ROUTE_NEIGHBORHOOD_CONFLICT'
-            );
-          }
-        }
-      }
-    }
-
-    const route = {
-      id: routeId,
-      name,
-      description,
-      status,
-      visibleOnRegistration,
-      representativeId: representativeId || undefined,
-      representativeName: repName,
-      governorateId: geo.governorateId || undefined,
-      governorateName: geo.governorateName || '',
-      cityId: geo.cityId || undefined,
-      cityName: geo.cityName || '',
-      createdByUserId: actor?.id || undefined,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.salesRoutes.push(route);
-
-    for (const nbId of neighborhoodIds) {
-      const nbObj =
-        findStaticNeighborhood(nbId, geo.cityId) ||
-        (db.customNeighborhoods || []).find((n) => n && n.id === nbId && n.cityId === geo.cityId);
-      db.salesRouteNeighborhoods.push({
-        id: generateServerId('SRN'),
-        routeId,
-        governorateId: geo.governorateId,
-        cityId: geo.cityId,
-        neighborhoodId: nbId,
-        neighborhoodName: nbObj?.name || nbId,
-        isActiveBinding: status === 'active',
-        createdAt: now,
-      });
-    }
-
-    if (syncExistingCustomers && status === 'active' && neighborhoodIds.length > 0) {
-      const nbSet = new Set(neighborhoodIds);
-      for (const c of db.customers || []) {
-        if (!c || c.salesRouteId) continue;
-        if (c.governorateId === geo.governorateId && c.cityId === geo.cityId && nbSet.has(c.neighborhoodId)) {
-          c.salesRouteId = routeId;
-          c.routeAssignmentStatus = 'auto_assigned';
-          if (representativeId && !c.assignedRepId) c.assignedRepId = representativeId;
-          c.updatedAt = now;
-          db.customerRouteHistory.push({
-            id: generateServerId('CRH'),
-            customerId: c.id,
-            fromRouteId: undefined,
-            fromRouteName: '',
-            toRouteId: routeId,
-            toRouteName: name,
-            changedByUserId: actor?.id || undefined,
-            changedByName: actorName,
-            reason: 'ربط تلقائي حسب الحي الجغرافي',
-            changedAt: now,
-          });
-        }
-      }
-    }
-    created = enrichJsonRoute(route, db);
-  });
-
-  await recordAuditLog({
-    userId: actor?.id || null,
-    userName: actorName,
-    action: `إنشاء خط سير جديد (${name})`,
-    module: 'خطوط السير',
-    recordId: routeId,
-    newValues: created,
-  });
-  return created;
 }
 
 export async function updateSalesRoute(routeId, payload = {}, actor = null) {
@@ -769,7 +650,6 @@ export async function updateSalesRoute(routeId, payload = {}, actor = null) {
   const now = nowIso();
   const actorName = String(actor?.fullName || actor?.username || 'النظام');
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const curRes = await client.query(`SELECT * FROM sales_routes WHERE id = $1 FOR UPDATE`, [cleanId]);
       const cur = curRes.rows[0];
@@ -893,127 +773,8 @@ export async function updateSalesRoute(routeId, payload = {}, actor = null) {
       });
       return newMapped;
     });
-  }
-
-  let oldSnap = null;
-  let updated = null;
-  await withJsonTransaction(async (db) => {
-    ensureJsonGeoCollections(db);
-    const cur = db.salesRoutes.find((r) => r && r.id === cleanId);
-    if (!cur) throw new AppError(404, 'خط السير غير موجود', 'ROUTE_NOT_FOUND');
-    oldSnap = { ...cur };
-
-    const nextName = payload.name !== undefined ? String(payload.name || '').trim() : cur.name;
-    if (nextName.length < 2) {
-      throw new AppError(400, 'يرجى إدخال اسم خط السير (حرفين على الأقل)', 'ROUTE_NAME_REQUIRED');
-    }
-    const dup = db.salesRoutes.find((r) => r && r.id !== cleanId && String(r.name || '').trim().toLowerCase() === nextName.toLowerCase());
-    if (dup) throw new AppError(409, 'يوجد خط سير آخر بهذا الاسم', 'DUPLICATE_ROUTE_NAME');
-
-    const nextStatus = payload.status !== undefined ? (payload.status === 'inactive' ? 'inactive' : 'active') : cur.status;
-    cur.name = nextName;
-    if (payload.description !== undefined) cur.description = String(payload.description || '').trim().slice(0, 500);
-    cur.status = nextStatus;
-    if (payload.visibleOnRegistration !== undefined) cur.visibleOnRegistration = Boolean(payload.visibleOnRegistration);
-    if (payload.representativeId !== undefined) {
-      const rid = payload.representativeId ? String(payload.representativeId).trim() : '';
-      if (rid) {
-        const rep = (db.representatives || []).find((r) => r.id === rid);
-        if (!rep) throw new AppError(404, 'المندوب المحدد غير موجود', 'REPRESENTATIVE_NOT_FOUND');
-        cur.representativeId = rid;
-        cur.representativeName = rep.name || '';
-      } else {
-        cur.representativeId = undefined;
-        cur.representativeName = '';
-      }
-    }
-
-    if (payload.governorateId !== undefined || payload.cityId !== undefined) {
-      const geo = await resolveGeoSelectionIds({
-        governorateId: payload.governorateId !== undefined ? payload.governorateId : cur.governorateId,
-        cityId: payload.cityId !== undefined ? payload.cityId : cur.cityId,
-      });
-      cur.governorateId = geo.governorateId || undefined;
-      cur.governorateName = geo.governorateName || '';
-      cur.cityId = geo.cityId || undefined;
-      cur.cityName = geo.cityName || '';
-    }
-
-    const activeOtherRouteIds = new Set(db.salesRoutes.filter((r) => r && r.id !== cleanId && r.status === 'active').map((r) => r.id));
-    if (payload.neighborhoodIds !== undefined) {
-      const nbIds = normalizeIdList(payload.neighborhoodIds);
-      if (nbIds.length > 0 && (!cur.governorateId || !cur.cityId)) {
-        throw new AppError(400, 'يجب اختيار المحافظة والمدينة قبل ربط الأحياء بخط السير', 'GEO_SCOPE_REQUIRED');
-      }
-      for (const nbId of nbIds) {
-        const nbObj =
-          findStaticNeighborhood(nbId, cur.cityId) ||
-          (db.customNeighborhoods || []).find((n) => n && n.id === nbId && n.cityId === cur.cityId);
-        if (!nbObj) throw new AppError(400, `الحي المحدد غير موجود في المدينة المختارة (${nbId})`, 'NEIGHBORHOOD_NOT_FOUND');
-        if (nextStatus === 'active') {
-          const conf = db.salesRouteNeighborhoods.find(
-            (b) => b && b.isActiveBinding !== false && activeOtherRouteIds.has(b.routeId) && b.governorateId === cur.governorateId && b.cityId === cur.cityId && b.neighborhoodId === nbId
-          );
-          if (conf) {
-            const confRoute = db.salesRoutes.find((r) => r.id === conf.routeId);
-            throw new AppError(409, `الحي (${nbObj.name}) مرتبط بالفعل بخط سير نشط آخر (${confRoute?.name || conf.routeId})`, 'ROUTE_NEIGHBORHOOD_CONFLICT');
-          }
-        }
-      }
-      db.salesRouteNeighborhoods = db.salesRouteNeighborhoods.filter((b) => b && b.routeId !== cleanId);
-      for (const nbId of nbIds) {
-        const nbObj =
-          findStaticNeighborhood(nbId, cur.cityId) ||
-          (db.customNeighborhoods || []).find((n) => n && n.id === nbId && n.cityId === cur.cityId);
-        db.salesRouteNeighborhoods.push({
-          id: generateServerId('SRN'),
-          routeId: cleanId,
-          governorateId: cur.governorateId,
-          cityId: cur.cityId,
-          neighborhoodId: nbId,
-          neighborhoodName: nbObj?.name || nbId,
-          isActiveBinding: nextStatus === 'active',
-          createdAt: now,
-        });
-      }
-    } else {
-      if (nextStatus === 'active' && oldSnap.status !== 'active') {
-        const myBindings = db.salesRouteNeighborhoods.filter((b) => b && b.routeId === cleanId);
-        for (const mb of myBindings) {
-          const conf = db.salesRouteNeighborhoods.find(
-            (b) => b && b.isActiveBinding !== false && activeOtherRouteIds.has(b.routeId) && b.governorateId === mb.governorateId && b.cityId === mb.cityId && b.neighborhoodId === mb.neighborhoodId
-          );
-          if (conf) {
-            const confRoute = db.salesRoutes.find((r) => r.id === conf.routeId);
-            throw new AppError(409, `لا يمكن إعادة تفعيل الخط لأن الحي (${mb.neighborhoodName}) مرتبط حاليًا بخط نشط آخر (${confRoute?.name || conf.routeId})`, 'ROUTE_NEIGHBORHOOD_CONFLICT');
-          }
-        }
-      }
-      for (const b of db.salesRouteNeighborhoods) {
-        if (b && b.routeId === cleanId) b.isActiveBinding = nextStatus === 'active';
-      }
-    }
-
-    cur.updatedAt = now;
-    updated = enrichJsonRoute(cur, db);
-  });
-
-  await recordAuditLog({
-    userId: actor?.id || null,
-    userName: actorName,
-    action: `تحديث خط السير (${updated.name})`,
-    module: 'خطوط السير',
-    recordId: cleanId,
-    oldValues: oldSnap,
-    newValues: updated,
-  });
-  return updated;
 }
 
-/**
- * Atomically move a neighborhood from sourceRouteId to targetRouteId and safely
- * update customers residing in that neighborhood WITHOUT altering historical orders/invoices.
- */
 export async function moveNeighborhoodBetweenRoutes(sourceRouteId, payload = {}, actor = null) {
   const fromId = String(sourceRouteId || '').trim();
   const toId = String(payload.toRouteId || payload.targetRouteId || '').trim();
