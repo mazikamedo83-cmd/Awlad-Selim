@@ -5433,11 +5433,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const failedLocalOps = syncQueue.filter(
         (q) => q.dispatchBatchId === batch.id && q.status === 'failed'
       );
-      const ops = failedLocalOps.length > 0
-        ? failedLocalOps
-        : Array.isArray(batch.operationsSnapshot) && batch.operationsSnapshot.length > 0
-          ? batch.operationsSnapshot
-          : syncQueue.filter((q) => batch.operationIds.includes(q.operationId) && q.status === 'failed');
+      const ops = failedLocalOps;
       return createAndSendDispatchBatch({
         selectedOperations: ops,
         recipientUserId: batch.recipientUserId,
