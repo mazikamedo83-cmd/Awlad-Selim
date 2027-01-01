@@ -984,23 +984,26 @@ export function registerAndroidBackButton(handler: () => boolean | void): () => 
 }
 
 export const DEVICE_ID_STORAGE_KEY = 'awlad_selim_device_id';
+let persistentDeviceIdCache = '';
 
 export function getOrCreatePersistentDeviceId(): string {
-  try {
-    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY)?.trim();
-    if (existing && existing.length >= 8) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? `DEV-${crypto.randomUUID()}`
-        : `DEV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
-    if (isNativeCapacitor()) {
-      Preferences.set({ key: DEVICE_ID_STORAGE_KEY, value: generated }).catch(() => {});
-    }
-    return generated;
-  } catch {
-    return `DEV-${Date.now().toString(36)}`;
-  }
+  if (persistentDeviceIdCache) return persistentDeviceIdCache;
+  let existing = '';
+  try { existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY)?.trim() || ''; } catch { /* legacy copy unavailable */ }
+  const deviceId = existing.length >= 8 ? existing :
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `DEV-${crypto.randomUUID()}`
+      : `DEV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  persistentDeviceIdCache = deviceId;
+  // Keep the synchronous API used by offline operation IDs, but persist only
+  // to the authoritative SQLite preferences store. Retain the legacy value
+  // until that write succeeds.
+  void setPref(DEVICE_ID_STORAGE_KEY, deviceId).then(() => {
+    try { localStorage.removeItem(DEVICE_ID_STORAGE_KEY); } catch { /* verified SQLite copy remains authoritative */ }
+  }).catch((error) => {
+    console.error('[TEJARTY] Could not persist device identity in SQLite:', error);
+  });
+  return deviceId;
 }
 
 export function getClientDeviceDescriptor(): {
