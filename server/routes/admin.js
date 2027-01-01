@@ -213,7 +213,7 @@ router.get(
           ? 'postgresql-enterprise'
           : isStrictPostgresMode()
           ? 'postgresql-strict-unavailable'
-          : 'local-json-ledger',
+          : 'postgresql-unavailable',
       postgresStatus: pgHealth.status,
       installInfo,
       protocol: forwardedProto,
@@ -750,6 +750,26 @@ router.post('/migration/run', blockRepAndCustomer, requireAdmin, asyncHandler(as
       ok: false,
       code: 'MIGRATION_SOURCE_REQUIRED',
       error: 'يجب إرسال بيانات النسخة الاحتياطية صراحةً كمصدر للترحيل. لن تتم قراءة قاعدة JSON تلقائيًا.',
+    });
+  }
+  const sourceData = req.body.database;
+  const sourceCollections = [
+    'users', 'warehouses', 'productGroups', 'categories', 'productUnits', 'products',
+    'customers', 'suppliers', 'invoices', 'invoiceReturns', 'cashboxes',
+    'financialTransactions', 'cheques', 'installments', 'representatives',
+    'repTransfers', 'repItemTransfers', 'customerItemOrders', 'employees',
+    'expenseIncomes', 'stockMovements', 'ownerAccounts', 'ownerTransactions',
+    'stockCounts', 'stockTransferRequests', 'purchaseReturnRequests',
+    'salesReturnRequests', 'repCustodyReturnRequests', 'auditLogs',
+  ];
+  const hasSourceData = sourceCollections.some((key) =>
+    Array.isArray(sourceData[key]) && sourceData[key].length > 0
+  ) || Boolean(sourceData.settings && typeof sourceData.settings === 'object' && !Array.isArray(sourceData.settings));
+  if (!hasSourceData) {
+    return res.status(400).json({
+      ok: false,
+      code: 'MIGRATION_SOURCE_EMPTY',
+      error: 'ملف الترحيل لا يحتوي على سجلات أو إعدادات معروفة. تم إيقاف العملية لحماية قاعدة البيانات من ترحيل نسخة فارغة.',
     });
   }
   const result = await runDataMigration(req.body.database, req.auth.user.fullName, { isTestRun: Boolean(req.body?.isTestRun) });
