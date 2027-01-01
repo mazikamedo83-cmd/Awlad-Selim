@@ -182,31 +182,26 @@ export async function listPaymentPlans({ customerId, status } = {}, actor) {
 }
 
 async function listPaymentPlansInternal({ customerId, status } = {}) {
-  if (await isPgMode()) {
-    const clauses = [];
-    const params = [];
-    if (customerId) {
-      params.push(customerId);
-      clauses.push(`customer_id = $${params.length}`);
-    }
-    if (status && ['active', 'completed'].includes(String(status))) {
-      params.push(String(status));
-      clauses.push(`status = $${params.length}`);
-    }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const res = await getPool().query(
-      `SELECT * FROM installments ${where} ORDER BY created_at DESC`,
-      params
-    );
-    return res.rows.map((r) => mapScheduleRow(r, true));
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ تعذر تحميل جداول السداد.', 'POSTGRESQL_REQUIRED');
   }
-
-  const db = await readJsonDatabase();
-  return (db.installments || [])
-    .filter((s) => (!customerId || s.customerId === customerId) && (!status || (s.status || 'active') === status))
-    .map((s) => mapScheduleRow(s, false));
+  const clauses = [];
+  const params = [];
+  if (customerId) {
+    params.push(customerId);
+    clauses.push(`customer_id = $${params.length}`);
+  }
+  if (status && ['active', 'completed'].includes(String(status))) {
+    params.push(String(status));
+    clauses.push(`status = $${params.length}`);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const res = await getPool().query(
+    `SELECT * FROM installments ${where} ORDER BY created_at DESC`,
+    params
+  );
+  return res.rows.map((r) => mapScheduleRow(r, true));
 }
-
 export async function getMyPaymentPlans(actor, ownCustomerId) {
   if (!actor || actor.role !== 'customer') {
     throw new AppError(403, 'هذه النقطة مخصصة لحسابات العملاء فقط.', 'CUSTOMER_ONLY');
