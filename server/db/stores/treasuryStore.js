@@ -2943,7 +2943,6 @@ export async function approveCustodyExpense(expenseId, actor) {
   }
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const eRes = await client.query(`SELECT * FROM rep_custody_expenses WHERE id = $1 FOR UPDATE`, [expenseId]);
       if (!eRes.rows[0]) throw new AppError(404, 'المصروف غير موجود', 'NOT_FOUND');
@@ -3041,110 +3040,8 @@ export async function approveCustodyExpense(expenseId, actor) {
       });
       return mapPgCustodyExpense(upd.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const exp = db.repCustodyExpenses.find((e) => e.id === expenseId);
-    if (!exp) throw new AppError(404, 'المصروف غير موجود', 'NOT_FOUND');
-    if (exp.status === 'approved') return exp;
-    if (exp.status !== 'pending') throw new AppError(400, 'لا يمكن اعتماد مصروف غير معلق', 'INVALID_STATE');
-    const repCb = db.cashboxes.find((c) => c.id === exp.custodyCashboxId);
-    if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
-    if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
-      throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن الصرف منها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
-    }
-    if (round2(repCb.currentBalance) < exp.amount) {
-      throw new AppError(400, `رصيد العهدة غير كافٍ. المتاح: ${round2(repCb.currentBalance || 0)}، المصروف: ${exp.amount}`, 'INSUFFICIENT_FUNDS');
-    }
-    repCb.currentBalance = round2(Number(repCb.currentBalance) - exp.amount);
-    const expIncId = generateServerId('EXP');
-    db.expenseIncomes.push({
-      id: expIncId,
-      recordNumber: formatYearDocNo('EXP', nextJsonSeq(db, 'expenseNo')),
-      type: 'expense',
-      date: exp.expenseDate,
-      category: exp.category,
-      amount: exp.amount,
-      cashboxId: repCb.id,
-      cashboxName: repCb.name,
-      description: `${exp.expenseNumber}: ${exp.description || exp.category}`,
-      linkedRepTransferId: exp.linkedRepTransferId || null,
-      linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
-      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
-      relatedDocId: exp.relatedDocId || exp.id,
-      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
-      createdBy: actorName,
-      createdAt: nowIso(),
-    });
-    const custodyEntry = pushJsonCustodyLedger(db, {
-      sourceKey: `custody_exp:${exp.id}`,
-      representativeId: exp.representativeId,
-      representativeName: exp.representativeName,
-      custodyCashboxId: repCb.id,
-      entryType: 'expense_out',
-      direction: 'out',
-      amount: exp.amount,
-      balanceAfter: repCb.currentBalance,
-      status: 'posted',
-      affectsPnl: true,
-      relatedExpenseId: exp.id,
-         relatedDocType: exp.relatedDocType || 'rep_custody_expense',
-         relatedDocId: exp.relatedDocId || exp.id,
-         relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
-      linkedRepTransferId: exp.linkedRepTransferId || null,
-      linkedRepTransferNumber: exp.linkedRepTransferNumber || '',
-      entryDate: exp.expenseDate,
-      notes: `${exp.expenseNumber}: ${exp.description || exp.category}`,
-      actor,
-    });
-    if (!custodyEntry) throw new AppError(409, 'قيد مصروف العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
-    const journalEntry = pushJsonSingleLedgerEntry(db, {
-      journalGroupId: generateServerId('JGRP'),
-      sourceKey: `custody_exp_jrn:${exp.id}`,
-      cashbox: repCb,
-      debit: 0,
-      credit: exp.amount,
-      entryType: 'custody_expense',
-      affectsPnl: true,
-      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
-      relatedDocId: exp.relatedDocId || exp.id,
-      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
-      representativeId: exp.representativeId,
-      description: `مصروف عهدة معتمد ${exp.expenseNumber} - ${exp.category}`,
-      actor,
-      entryDate: exp.expenseDate,
-    });
-    if (!journalEntry) throw new AppError(409, 'قيد يومية المصروف موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_JOURNAL_CONFLICT');
-    db.financialTransactions.push({
-      id: generateServerId('FTX'),
-      transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
-      date: exp.expenseDate,
-      type: 'expense',
-      category: exp.category,
-      amount: exp.amount,
-      cashboxId: repCb.id,
-      cashboxName: repCb.name,
-      paymentMethod: 'cash',
-      referenceId: exp.id,
-      referenceType: 'rep_custody_expense',
-      relatedDocType: exp.relatedDocType || 'rep_custody_expense',
-      relatedDocId: exp.relatedDocId || exp.id,
-      relatedDocNumber: exp.relatedDocNumber || exp.expenseNumber,
-      description: `مصروف عهدة معتمد ${exp.expenseNumber}`,
-      createdBy: actorName,
-      createdAt: nowIso(),
-    });
-    exp.status = 'approved';
-    exp.linkedExpenseIncomeId = expIncId;
-    exp.reviewedByUserId = actor?.id || null;
-    exp.reviewedByName = actorName;
-    exp.reviewedAt = nowIso();
-    exp.updatedAt = nowIso();
-    return exp;
-  });
 }
-
 export async function rejectCustodyExpense(expenseId, actor, reason = '') {
   if (!hasGranularPermission(actor, 'canApproveCustodyExpense')) {
     throw new AppError(403, 'غير مصرح لك برفض مصروفات العهدة', 'FORBIDDEN');
