@@ -262,6 +262,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   // platforms and the configured SQLite web adapter). The old localStorage copy is
   // imported once and removed only after the database write succeeds.
   const [cartHydratedForCustomerId, setCartHydratedForCustomerId] = useState<string | null>(null);
+  const cartPersistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cartStorageKey = (customerId: string) => 'tejarty_customer_cart_v1:' + customerId;
 
   useEffect(() => {
@@ -330,28 +331,36 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   useEffect(() => {
     if (!currentCustomerId || cartHydratedForCustomerId !== currentCustomerId) return;
+    let active = true;
     const persistCart = async () => {
-      try {
-        if (cartItems.length === 0 && !orderNotes.trim()) {
-          await setKV('customer_cart', currentCustomerId, null);
-          return;
-        }
-        await setKV('customer_cart', currentCustomerId, {
-          items: cartItems.map((item) => ({
-            productId: item.product.id,
-            unitName: item.unitName,
-            unitFactor: item.unitFactor,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice ?? null,
-          })),
-          notes: orderNotes,
-          savedAt: new Date().toISOString(),
-        });
-      } catch {
+      if (cartItems.length === 0 && !orderNotes.trim()) {
+        await setKV('customer_cart', currentCustomerId, null);
+        return;
+      }
+      await setKV('customer_cart', currentCustomerId, {
+        items: cartItems.map((item) => ({
+          productId: item.product.id,
+          unitName: item.unitName,
+          unitFactor: item.unitFactor,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice ?? null,
+        })),
+        notes: orderNotes,
+        savedAt: new Date().toISOString(),
+      });
+    };
+
+    // Serialize snapshots so a slower earlier write can never overwrite a newer cart.
+    const queuedWrite = cartPersistenceQueueRef.current
+      .catch(() => undefined)
+      .then(persistCart);
+    cartPersistenceQueueRef.current = queuedWrite;
+    void queuedWrite.catch(() => {
+      if (active) {
         setFeedback({ type: 'warning', text: t('تعذر حفظ سلة العميل في قاعدة البيانات المحلية. أرسل الطلب قبل إغلاق التطبيق.', 'Could not save the customer cart to local database. Submit the order before closing the app.') });
       }
-    };
-    void persistCart();
+    });
+    return () => { active = false; };
   }, [currentCustomerId, cartHydratedForCustomerId, cartItems, orderNotes, t]);
 
   const taxonomyMediaItems = useMemo<TaxonomyMediaItem[]>(() => {
