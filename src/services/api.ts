@@ -350,8 +350,11 @@ export function normalizeServerUrl(raw: string): string {
 }
 
 export function getDefaultConnectionProfiles(): ConnectionProfilesConfig {
+  // One shared first-run endpoint for Web, Windows (Electron), and Android (Capacitor).
+  // Existing saved connection profiles are intentionally left untouched; offline cache
+  // remains available when this central endpoint cannot be reached.
   return {
-    activeMode: 'local_network',
+    activeMode: 'cloud_vps',
     localNetwork: {
       ip: '192.168.1.100',
       port: 3000,
@@ -364,8 +367,8 @@ export function getDefaultConnectionProfiles(): ConnectionProfilesConfig {
       domainUrl: '',
     },
     cloudVps: {
-      vpsUrl: '',
-      notes: '',
+      vpsUrl: 'https://tejarty-store.dockhosting.cloud',
+      notes: 'Primary shared TEJARTY STORE server',
     },
     enforceHttpsForRemote: true,
   };
