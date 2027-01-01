@@ -9017,7 +9017,9 @@ export async function recordInvoicePrint(invoiceId, actor = null, { customerProf
   const id = String(invoiceId || '').trim();
   if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
   if (!actor) throw new AppError(401, 'يجب تسجيل الدخول أولاً', 'UNAUTHORIZED');
-  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
 
   // Verify access first (enforces customer/rep ownership scoping and existence).
   const existing = await getInvoiceById(id, actor, { customerProfile });
@@ -9040,17 +9042,19 @@ export async function recordInvoicePrint(invoiceId, actor = null, { customerProf
   };
 
   const out = await withTransaction(async (client) => {
-    const invRes = await client.query(`SELECT id, print_count FROM invoices WHERE id = $1 FOR UPDATE`, [id]);
+    const invRes = await client.query(
+      `SELECT id, print_count FROM invoices WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
     const row = invRes.rows[0];
     if (!row) throw new AppError(404, 'الفاتورة غير موجودة', 'INVOICE_NOT_FOUND');
     const currentCount = Number(row.print_count || 0);
     const { isReprint } = checkPrintAuth(currentCount);
     const nextCount = currentCount + 1;
-    await client.query(`UPDATE invoices SET print_count = $1, updated_at = $2 WHERE id = $3`, [
-      nextCount,
-      nowIso(),
-      id,
-    ]);
+    await client.query(
+      `UPDATE invoices SET print_count = $1, updated_at = $2 WHERE id = $3`,
+      [nextCount, nowIso(), id]
+    );
     return { printCount: nextCount, isReprint };
   });
 
