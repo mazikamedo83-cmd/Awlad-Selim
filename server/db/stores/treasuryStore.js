@@ -3590,13 +3590,14 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       notes: notes || `تحصيل نقدي من العميل ${customer.name}`,
       actor,
     });
+    if (!entry) throw new AppError(409, 'تعذر تسجيل قيد العهدة بسبب تعارض مفتاح الحركة', 'CUSTODY_LEDGER_CONFLICT');
     const resolvedSourceDocId = sourceDocId || entry.id;
     const resolvedSourceDocNumber = sourceDocNumber || entry.entryNumber;
     entry.relatedDocType = sourceDocType;
     entry.relatedDocId = resolvedSourceDocId;
     entry.relatedDocNumber = resolvedSourceDocNumber;
 
-    pushJsonSingleLedgerEntry(db, {
+    const journalEntry = pushJsonSingleLedgerEntry(db, {
       journalGroupId: generateServerId('JGRP'),
       sourceKey: `${sourceKey}:jrn`,
       cashbox: repCb,
@@ -3612,6 +3613,7 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
       actor,
       entryDate,
     });
+    if (!journalEntry) throw new AppError(409, 'قيد اليومية موجود مسبقاً دون اكتمال حركة التحصيل', 'CUSTODY_JOURNAL_CONFLICT');
     db.financialTransactions.push({
       id: generateServerId('FTX'),
       transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
