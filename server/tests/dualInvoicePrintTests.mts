@@ -456,9 +456,9 @@ await test('6. Mixed units in the same department are NEVER summed into one misl
   // The invoice-wide total-pieces field is different: always sum all line quantities,
   // even when unit labels differ, and show the same result on both copies.
   assert.ok(customerHtml.includes('إجمالي عدد القطع'));
-  assert.ok(customerHtml.includes('>53<'));
+  assert.ok(customerHtml.includes('53 قطعة'));
   assert.ok(repHtml.includes('إجمالي عدد القطع'));
-  assert.ok(repHtml.includes('>53<'));
+  assert.ok(repHtml.includes('53 قطعة'));
 
   // Preserve the agreed layouts: four grouped customer columns and seven detailed rep columns.
   assert.equal((customerHtml.match(/<th(?:\s|>)/g) || []).length, 4);
