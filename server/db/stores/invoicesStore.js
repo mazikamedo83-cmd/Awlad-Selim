@@ -2492,14 +2492,8 @@ export async function convertQuoteToInvoice(quoteId, overrides = {}, actor, idem
 
   let quoteLockPids = (Array.isArray(safeOverrides.items) ? safeOverrides.items : []).map((it) => it?.productId).filter(Boolean);
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const qItemRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [quoteId])).rows;
-    quoteLockPids = [...quoteLockPids, ...qItemRows.map((r) => r.product_id).filter(Boolean)];
-  } else {
-    const snap = readJsonDatabase();
-    const preQ = (snap.invoices || []).find((i) => i.id === quoteId);
-    quoteLockPids = [...quoteLockPids, ...(preQ?.items || []).map((it) => it?.productId).filter(Boolean)];
-  }
+  const qItemRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [quoteId])).rows;
+  quoteLockPids = [...quoteLockPids, ...qItemRows.map((r) => r.product_id).filter(Boolean)];
 
   const out = await withInventoryLock(quoteLockPids, async () =>
     (await isPgMode())
@@ -2763,14 +2757,8 @@ export async function confirmDraftInvoice(invoiceId, actor, payload = {}) {
 
   let confirmLockPids = [];
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
-    confirmLockPids = preRows.map((r) => r.product_id).filter(Boolean);
-  } else {
-    const snap = readJsonDatabase();
-    const preInv = (snap.invoices || []).find((i) => i.id === invoiceId);
-    confirmLockPids = (preInv?.items || []).map((it) => it?.productId).filter(Boolean);
-  }
+  const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
+  confirmLockPids = preRows.map((r) => r.product_id).filter(Boolean);
 
   let confirmedInvoice;
   if (await isPgMode()) {
