@@ -1080,6 +1080,33 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   );
 }
 
+async function getUnresolvedDispatchOperations(client, batch) {
+  const snapshot = Array.isArray(batch.operations_snapshot) ? batch.operations_snapshot : [];
+  const retryRows = await client.query(
+    `SELECT id, sender_user_id, recipient_user_id, operations_snapshot
+     FROM sync_dispatch_batches
+     WHERE sender_user_id = $1 AND recipient_user_id = $2 AND id <> $3
+       AND operations_snapshot IS NOT NULL
+     ORDER BY id`,
+    [batch.sender_user_id, batch.recipient_user_id, batch.id]
+  );
+  const resolvedByRetry = new Set();
+  const parentOperations = new Map(snapshot.map((op) => [String(op?.operationId || ''), op]));
+  for (const child of retryRows.rows || []) {
+    const childOps = Array.isArray(child.operations_snapshot) ? child.operations_snapshot : [];
+    for (const childOp of childOps) {
+      if (String(childOp?.retryOfBatchId || '') !== String(batch.id) || childOp?.status !== 'synced') continue;
+      const parentOp = parentOperations.get(String(childOp.operationId || ''));
+      if (!parentOp) continue;
+      if (String(childOp.operationType || '') !== String(parentOp.operationType || '')) continue;
+      if (String(childOp.entityType || 'unknown') !== String(parentOp.entityType || 'unknown')) continue;
+      if (parentOp.entityId && childOp.entityId && String(childOp.entityId) !== String(parentOp.entityId)) continue;
+      resolvedByRetry.add(String(childOp.operationId));
+    }
+  }
+  return snapshot.filter((op) => op?.status !== 'synced' && !resolvedByRetry.has(String(op?.operationId || '')));
+}
+
 export async function markDispatchBatchReceiving(batchId, actor) {
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح', 'FORBIDDEN');
@@ -1100,7 +1127,7 @@ export async function markDispatchBatchReceiving(batchId, actor) {
       if (batch.receiptStatus === 'تم الاستلام') {
         return { alreadyConfirmed: true, batch };
       }
-      const unresolvedOperations = (batch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
+      const unresolvedOperations = await getUnresolvedDispatchOperations(client, selRes.rows[0]);
       if (unresolvedOperations.length > 0) {
         throw new AppError(409, `لا يمكن بدء استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
       }
@@ -1167,7 +1194,7 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
         if (lockedBatch.receiptStatus === 'تم الاستلام') {
           return { deduplicated: true, batch: lockedBatch };
         }
-        const unresolvedOperations = (lockedBatch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
+        const unresolvedOperations = await getUnresolvedDispatchOperations(client, selRes.rows[0]);
         if (unresolvedOperations.length > 0) {
           throw new AppError(409, `لا يمكن تأكيد استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
         }
