@@ -145,35 +145,24 @@ function assertAdmin(actor, message = 'هذه العملية متاحة للإد
 
 export async function setCustomerScheduledCollectionEnabled({ customerId, enabled }, actor) {
   assertAdmin(actor, 'تفعيل أو إيقاف التحصيل المجدول متاح للإدارة فقط.');
+  if (!(await isPgMode())) {
+    throw new AppError(503, 'قاعدة بيانات PostgreSQL غير متاحة؛ لم يتم تنفيذ التغيير.', 'POSTGRESQL_REQUIRED');
+  }
   const cid = String(customerId || '').trim();
   if (!cid) throw new AppError(400, 'معرّف العميل مطلوب.', 'CUSTOMER_REQUIRED');
   const flag = Boolean(enabled);
   const now = nowIso();
-
-  if (await isPgMode()) {
-    const res = await getPool().query(
-      `UPDATE customers SET scheduled_collection_enabled = $1, updated_at = $2 WHERE id = $3 RETURNING id, name, scheduled_collection_enabled`,
-      [flag, now, cid]
-    );
-    if (!res.rows[0]) throw new AppError(404, 'العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    return {
-      customerId: res.rows[0].id,
-      customerName: res.rows[0].name,
-      scheduledCollectionEnabled: Boolean(res.rows[0].scheduled_collection_enabled),
-    };
-  }
-
-  let updated = null;
-  await withJsonTransaction((db) => {
-    const cust = (db.customers || []).find((c) => c.id === cid);
-    if (!cust) throw new AppError(404, 'العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
-    cust.scheduledCollectionEnabled = flag;
-    cust.updatedAt = now;
-    updated = { customerId: cust.id, customerName: cust.name, scheduledCollectionEnabled: flag };
-  });
-  return updated;
+  const res = await getPool().query(
+    `UPDATE customers SET scheduled_collection_enabled = $1, updated_at = $2 WHERE id = $3 RETURNING id, name, scheduled_collection_enabled`,
+    [flag, now, cid]
+  );
+  if (!res.rows[0]) throw new AppError(404, 'العميل غير موجود.', 'CUSTOMER_NOT_FOUND');
+  return {
+    customerId: res.rows[0].id,
+    customerName: res.rows[0].name,
+    scheduledCollectionEnabled: Boolean(res.rows[0].scheduled_collection_enabled),
+  };
 }
-
 export async function listPaymentPlans({ customerId, status } = {}, actor) {
   if (!actor) throw new AppError(401, 'يجب تسجيل الدخول أولاً.', 'UNAUTHORIZED');
   const filterCustId = customerId ? String(customerId).trim() : '';
