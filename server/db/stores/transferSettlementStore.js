@@ -1613,19 +1613,12 @@ export async function getRepSettlementBatchDetails(batchId, actor) {
     throw new AppError(403, 'ليس لديك صلاحية عرض تفاصيل التسوية', 'FORBIDDEN_SETTLEMENT_VIEW');
   }
   const cleanId = cleanStr(batchId, 64);
-  let batch = null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT * FROM rep_settlement_batches WHERE id = $1 OR batch_number = $1 LIMIT 1`,
-      [cleanId]
-    );
-    batch = res.rows[0] ? mapPgSettlementBatch(res.rows[0]) : null;
-  } else {
-    const db = readJsonDatabase();
-    const found = (db.repSettlementBatches || []).find((b) => b.id === cleanId || b.batchNumber === cleanId) || null;
-    batch = found ? normalizeJsonSettlementBatch(found) : null;
-  }
+  const pool = getPool();
+  const res = await pool.query(
+    `SELECT * FROM rep_settlement_batches WHERE id = $1 OR batch_number = $1 LIMIT 1`,
+    [cleanId]
+  );
+  const batch = res.rows[0] ? mapPgSettlementBatch(res.rows[0]) : null;
   if (!batch) throw new AppError(404, 'كشف التسوية غير موجود', 'SETTLEMENT_BATCH_NOT_FOUND');
   if (actor.role === 'representative') {
     const repProfile = await getRepresentativeByUserId(actor.id);
