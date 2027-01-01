@@ -1,5 +1,4 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2 } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
@@ -9,8 +8,6 @@ import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
 
 export const IN_TRANSIT_ACCOUNT_ID = 'cb-in-transit';
@@ -1062,53 +1059,6 @@ async function insertPgCustodyLedger(client, payload) {
   return mapPgCustodyEntry(res.rows[0]);
 }
 
-function pushJsonCustodyLedger(db, payload) {
-  if (payload.sourceKey && db.repCustodyLedger.some((e) => e.sourceKey === payload.sourceKey)) {
-    throw new AppError(409, 'قيد العهدة موجود مسبقاً', 'CUSTODY_LEDGER_CONFLICT');
-  }
-  if (payload.clientUuid && db.repCustodyLedger.some((e) => e.clientUuid === payload.clientUuid)) {
-    throw new AppError(409, 'معرف عملية العهدة مستخدم مسبقاً', 'CUSTODY_LEDGER_CONFLICT');
-  }
-  const id = generateServerId('CLD');
-  const entryNumber = formatYearDocNo('CL', nextJsonSeq(db, 'custodyEntryNo'));
-  const entry = {
-    id,
-    entryNumber,
-    sourceKey: payload.sourceKey || null,
-    clientUuid: payload.clientUuid || null,
-    representativeId: payload.representativeId,
-    representativeName: payload.representativeName || '',
-    custodyCashboxId: payload.custodyCashboxId,
-    entryType: payload.entryType,
-    direction: payload.direction,
-    amount: round2(payload.amount),
-    paymentMethod: ['cash', 'bank', 'cheque'].includes(payload.paymentMethod) ? payload.paymentMethod : 'cash',
-    balanceAfter: round2(payload.balanceAfter),
-    status: payload.status || 'posted',
-    affectsPnl: Boolean(payload.affectsPnl),
-    relatedTransferId: payload.relatedTransferId || null,
-    relatedTransferNumber: payload.relatedTransferNumber || '',
-    relatedInvoiceId: payload.relatedInvoiceId || null,
-    relatedInvoiceNumber: payload.relatedInvoiceNumber || '',
-    relatedDocType: payload.relatedDocType || '',
-    relatedDocId: payload.relatedDocId || id,
-    relatedDocNumber: payload.relatedDocNumber || entryNumber,
-    relatedCustomerId: payload.relatedCustomerId || null,
-    relatedCustomerName: payload.relatedCustomerName || '',
-    relatedExpenseId: payload.relatedExpenseId || null,
-    relatedSettlementId: payload.relatedSettlementId || null,
-    linkedRepTransferId: payload.linkedRepTransferId || null,
-    linkedRepTransferNumber: payload.linkedRepTransferNumber || '',
-    entryDate: payload.entryDate || todayIso(),
-    notes: payload.notes || '',
-    createdByUserId: payload.actor?.id || null,
-    createdByName: payload.actor?.fullName || payload.actor?.username || 'النظام',
-    createdAt: nowIso(),
-  };
-  db.repCustodyLedger.push(entry);
-  return entry;
-}
-
 async function resolveOptionalRepTransferPg(client, rawId, rawNumber = '') {
   const tid = cleanStr(rawId, 64);
   const tnum = cleanStr(rawNumber, 64);
@@ -1120,18 +1070,6 @@ async function resolveOptionalRepTransferPg(client, rawId, rawNumber = '') {
     throw new AppError(404, `أمر التحويل المحدد (${tid || tnum}) غير موجود`, 'TRANSFER_ORDER_NOT_FOUND');
   }
   return { id: r.rows[0].id, requestNumber: r.rows[0].request_number || tnum };
-}
-
-function resolveOptionalRepTransferJson(db, rawId, rawNumber = '') {
-  const tid = cleanStr(rawId, 64);
-  const tnum = cleanStr(rawNumber, 64);
-  if (!tid && !tnum) return { id: null, requestNumber: '' };
-  const list = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
-  const row = tid ? list.find((x) => x.id === tid) : list.find((x) => x.requestNumber === tnum);
-  if (!row) {
-    throw new AppError(404, `أمر التحويل المحدد (${tid || tnum}) غير موجود`, 'TRANSFER_ORDER_NOT_FOUND');
-  }
-  return { id: row.id, requestNumber: row.requestNumber || tnum };
 }
 
 // =========================================================================
@@ -1555,63 +1493,6 @@ export async function deleteTreasuryAccount(accountId, actor) {
     });
 
 }
-function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor) {
-  const isSrcRep = sourceCb.subtype === 'rep_cashbox' || Boolean(transfer.sourceRepId);
-  const isTgtRep = targetCb.subtype === 'rep_cashbox' || Boolean(transfer.targetRepId);
-
-  if (isSrcRep) {
-    const repId = transfer.sourceRepId || sourceCb.representativeId;
-    if (repId) {
-      const entry = pushJsonCustodyLedger(db, {
-        sourceKey: `custody_trf_out:${transfer.id}:${repId}`,
-        representativeId: repId,
-        representativeName: transfer.sourceRepName || sourceCb.name,
-        custodyCashboxId: sourceCb.id,
-        entryType: transfer.transferType === 'rep_to_rep' ? 'transfer_out' : 'deposit_out',
-        direction: 'out',
-        amount: transfer.amount,
-        balanceAfter: sourceCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedTransferId: transfer.id,
-        relatedTransferNumber: transfer.transferNumber,
-        linkedRepTransferId: transfer.linkedRepTransferId || null,
-        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
-        entryDate: transfer.transferDate,
-        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
-        actor,
-      });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
-    }
-  }
-
-  if (isTgtRep) {
-    const repId = transfer.targetRepId || targetCb.representativeId;
-    if (repId) {
-      const entry = pushJsonCustodyLedger(db, {
-        sourceKey: `custody_trf_in:${transfer.id}:${repId}`,
-        representativeId: repId,
-        representativeName: transfer.targetRepName || targetCb.name,
-        custodyCashboxId: targetCb.id,
-        entryType: transfer.transferType === 'rep_to_rep' ? 'transfer_in' : 'handover_in',
-        direction: 'in',
-        amount: transfer.amount,
-        balanceAfter: targetCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedTransferId: transfer.id,
-        relatedTransferNumber: transfer.transferNumber,
-        linkedRepTransferId: transfer.linkedRepTransferId || null,
-        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
-        entryDate: transfer.transferDate,
-        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
-        actor,
-      });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
-    }
-  }
-}
-
 export async function listTreasuryTransfers(actor, filters = {}) {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   assertCanViewTreasuryTransfers(actor);
