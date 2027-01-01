@@ -1968,6 +1968,31 @@ router.post(
         throw new AppError(409, 'تمت معالجة هذا التعارض مسبقاً أو لم يعد مفتوحاً', 'CONFLICT_ALREADY_RESOLVED');
       }
 
+      // Tie the review decision to the durable operation record, not just the
+      // UI conflict row. Lock both records so concurrent sync/review cannot race.
+      const operationLogResult = await client.query(
+        `SELECT status, operation_type, entity_type, entity_id, device_id
+         FROM sync_operation_logs
+         WHERE user_id = $1 AND operation_id = $2
+         FOR UPDATE`,
+        [conflict.userId, conflict.operationId]
+      );
+      const operationLog = operationLogResult.rows[0];
+      if (!operationLog) {
+        throw new AppError(409, 'لا يوجد سجل تنفيذ موثوق مرتبط بهذا التعارض؛ لم يتم حسمه', 'CONFLICT_OPERATION_LOG_MISSING');
+      }
+      if (operationLog.status !== 'needs_review') {
+        throw new AppError(409, 'حالة سجل تنفيذ العملية لا تطابق حالة التعارض؛ يلزم تدقيق السجل قبل الحسم', 'CONFLICT_OPERATION_LOG_STATE_MISMATCH');
+      }
+      if (
+        (operationLog.operation_type !== 'unknown' && operationLog.operation_type !== conflict.operationType) ||
+        (operationLog.entity_type !== 'unknown' && operationLog.entity_type !== conflict.entityType) ||
+        (operationLog.entity_id && conflict.entityId && String(operationLog.entity_id) !== String(conflict.entityId)) ||
+        (operationLog.device_id && conflict.deviceId && String(operationLog.device_id) !== String(conflict.deviceId))
+      ) {
+        throw new AppError(409, 'بيانات سجل التنفيذ لا تطابق بيانات التعارض؛ تم إيقاف الحسم للحماية', 'CONFLICT_OPERATION_LOG_MISMATCH');
+      }
+
       const nextStatus = action === 'keep_server' ? 'resolved_keep_server' : 'dismissed';
       const resolvedAt = nowIso();
       const updated = await client.query(
