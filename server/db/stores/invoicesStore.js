@@ -1527,7 +1527,7 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
 
   for (let i = 0; i < totals.items.length; i++) {
     const it = totals.items[i];
-    const pRow = (await client.query(`SELECT name, barcode, purchase_price, group_id, group_name, category_id, category FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
+    const pRow = (await client.query(`SELECT name, barcode, purchase_price, group_id, group_name, category_id, category, brand, class1, class2, color, size FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
     if (!pRow) throw new AppError(404, `الصنف غير موجود (${it.productName || it.productId})`, 'PRODUCT_NOT_FOUND');
     it.productName = it.productName || pRow.name;
     it.barcode = it.barcode || pRow.barcode || '';
@@ -1541,8 +1541,8 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
       : (it.purchasePriceAtTime || dbCost);
 
     await client.query(
-      `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+      `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id, product_snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [
         `${invoiceId}-ITM-${i + 1}`,
         invoiceId,
@@ -1565,6 +1565,7 @@ export async function createInvoiceInsidePgTx(client, type, payload, actor) {
         it.appliedOfferId || null,
         Boolean(it.isFreeGift),
         it.giftSourceOfferId || null,
+        JSON.stringify({ brand: pRow.brand || '', class1: pRow.class1 || '', class2: pRow.class2 || '', color: pRow.color || '', size: pRow.size || '', flavor: pRow.class1 || '' }),
       ]
     );
   }
@@ -3562,8 +3563,8 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         const snapCatId = it.categoryId || pMeta?.category_id || null;
         const snapCatName = it.categoryName || pMeta?.category || '';
         await client.query(
-          `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+          `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id, product_snapshot)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
           [
             `${invoiceId}-ITM-${idx + 1}`,
             invoiceId,
@@ -3586,6 +3587,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
             it.appliedOfferId || null,
             Boolean(it.isFreeGift),
             it.giftSourceOfferId || null,
+            JSON.stringify({ brand: pMeta?.brand || '', class1: pMeta?.class1 || '', class2: pMeta?.class2 || '', color: pMeta?.color || '', size: pMeta?.size || '', flavor: pMeta?.class1 || '' }),
           ]
         );
       }
@@ -4328,7 +4330,7 @@ export async function editPurchaseInvoice(invoiceId, updates, actor) {
       await client.query(`DELETE FROM invoice_items WHERE invoice_id = $1`, [invoiceId]);
       for (let idx = 0; idx < itemsWithCost.length; idx++) {
         const it = itemsWithCost[idx];
-        const pMeta = (await client.query(`SELECT group_id, group_name, category_id, category FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
+        const pMeta = (await client.query(`SELECT group_id, group_name, category_id, category, brand, class1, class2, color, size FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
         const snapGroupId = it.groupId || pMeta?.group_id || null;
         const snapGroupName = it.groupName || pMeta?.group_name || '';
         const snapCatId = it.categoryId || pMeta?.category_id || null;
