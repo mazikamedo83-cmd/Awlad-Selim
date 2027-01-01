@@ -651,9 +651,10 @@ export async function putDispatchBatch(userId: string, batch: SyncDispatchBatch)
 export async function writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
-  if (sqlite?.writeMedia) {
-    // The active SQLite media store is authoritative; never report success
-    // after silently writing only a stale legacy/browser copy.
+  if (sqlite) {
+    // An active SQLite adapter is authoritative. Missing media support is a
+    // hard capability error, never permission to split writes into legacy stores.
+    if (!sqlite.writeMedia) throw new Error('Active SQLite driver does not support media writes');
     await sqlite.writeMedia(mediaKey, dataUrl);
     return;
   }
@@ -669,7 +670,8 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
 export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
-  if (sqlite?.readMedia) {
+  if (sqlite) {
+    if (!sqlite.readMedia) throw new Error('Active SQLite driver does not support media reads');
     // SQLite is authoritative. A missing row may be copied from legacy stores;
     // legacy data remains intact until a separate verified cleanup migration.
     const value = await sqlite.readMedia(mediaKey);
