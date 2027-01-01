@@ -1,5 +1,6 @@
 import { getPool, withTransaction } from '../postgres.js';
 import { createEmptyDatabaseState } from '../jsonLedger.js';
+import { isPgMode } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2 } from '../../utils/errors.js';
 import { recordAuditLog } from './authStore.js';
@@ -311,7 +312,7 @@ export async function saveStorefrontDraft(payload, actor) {
   });
   draft.updatedAt = now;
 
-  if (await isPgMode()) {
+  
     const result = await withTransaction(async (client) => {
       const res = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
       let id = res.rows[0]?.id;
@@ -357,34 +358,14 @@ export async function saveStorefrontDraft(payload, actor) {
       module: 'إدارة المتجر الإلكتروني',
     });
     return result;
-  }
-
-  const result = await withJsonTransaction(async (db) => {
-    db.settings = db.settings || createEmptyDatabaseState().settings;
-    db.settings.extraSettings = {
-      ...(db.settings.extraSettings || {}),
-      storefrontDraft: draft,
-    };
-    const published = db.settings.extraSettings?.storefrontPublished
-      ? sanitizeStorefrontConfig(db.settings.extraSettings.storefrontPublished, { statusOverride: 'published' })
-      : createDefaultStorefrontConfig({ status: 'published' });
-    return { draft, published };
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: 'حفظ مسودة واجهة متجر العملاء والموبايل',
-    module: 'إدارة المتجر الإلكتروني',
-  });
-  return result;
+  
 }
 
 export async function publishStorefront(payload, actor) {
   const now = nowIso();
   const actorName = actor?.fullName || actor?.username || 'الإدارة';
 
-  if (await isPgMode()) {
+  
     const result = await withTransaction(async (client) => {
       const res = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
       let id = res.rows[0]?.id;
@@ -444,41 +425,7 @@ export async function publishStorefront(payload, actor) {
       module: 'إدارة المتجر الإلكتروني',
     });
     return result;
-  }
-
-  const result = await withJsonTransaction(async (db) => {
-    db.settings = db.settings || createEmptyDatabaseState().settings;
-    const curExtra = db.settings.extraSettings || {};
-    const sourceConfig = payload && typeof payload === 'object' && Object.keys(payload).length > 0
-      ? payload
-      : (curExtra.storefrontDraft || curExtra.storefrontPublished || createDefaultStorefrontConfig());
-    const prevVersion = Number(curExtra.storefrontPublished?.version || 0);
-    const nextVersion = prevVersion + 1;
-
-    const published = sanitizeStorefrontConfig(sourceConfig, {
-      statusOverride: 'published',
-      actorName,
-    });
-    published.version = nextVersion;
-    published.publishedAt = now;
-    published.publishedBy = actorName;
-
-    const draft = { ...structuredClone(published), status: 'draft' };
-    db.settings.extraSettings = {
-      ...curExtra,
-      storefrontDraft: draft,
-      storefrontPublished: published,
-    };
-    return { draft, published };
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `نشر واجهة متجر العملاء والموبايل (إصدار #${result.published.version})`,
-    module: 'إدارة المتجر الإلكتروني',
-  });
-  return result;
+  
 }
 
 export function isOfferWindowActive(item, nowMs = Date.now()) {
