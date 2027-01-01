@@ -12890,10 +12890,10 @@ export async function getSendReceiveActivityLog(filters = {}, actor) {
 }
 
 export async function getSyncSourceDocument(docType, docId, actor) {
-  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
     throw new AppError(403, 'غير مصرح للعملاء بعرض المستندات الأصلية', 'FORBIDDEN');
   }
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const cleanType = String(docType || '').trim();
   const cleanId = String(docId || '').trim();
   if (!cleanId) throw new AppError(400, 'معرف المستند مطلوب', 'MISSING_DOC_ID');
