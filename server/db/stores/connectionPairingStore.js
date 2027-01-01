@@ -1004,9 +1004,6 @@ export async function claimPairingToken(input = {}, req = null) {
       fallbackEndpoints: discovery.fallbackEndpoints,
       device: result.device,
     };
-  }
-
-
 }
 
 export async function listPairedDevices() {

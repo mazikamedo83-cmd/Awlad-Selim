@@ -1997,6 +1997,7 @@ const DELIVERY_ALLOWED_SOURCE_STATUSES = new Set([
   }
 
   throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  });
 }
 
 export async function convertOrderToInvoice(orderId, invoicePayload = {}, actor, idempotencyKey = '') {
@@ -2813,3 +2814,448 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
     throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   });
 }
+
+const CONVERTIBLE_ORDER_STATUSES = new Set(['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered']);
+
+const ORDER_STAGE_TRANSITIONS = {
+  pending: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
+  under_review: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
+  needs_review: new Set(['under_review', 'approved', 'preparing', 'rep_assigned', 'cancelled']),
+  reviewed: new Set(['approved', 'preparing', 'rep_assigned', 'cancelled']),
+  approved: new Set(['preparing', 'rep_assigned', 'cancelled']),
+  // Admin may dispatch an already-assigned, prepared order directly; reps still cannot dispatch.
+  rep_assigned: new Set(['preparing', 'out_for_delivery', 'cancelled']),
+  invoiced: new Set(['preparing', 'rep_assigned', 'collected']),
+  preparing: new Set(['rep_assigned', 'out_for_delivery', 'cancelled']),
+  // Legacy ready_for_delivery remains readable for existing records.
+  ready_for_delivery: new Set(['out_for_delivery', 'cancelled']),
+  delivery_failed: new Set(['out_for_delivery', 'cancelled']),
+  out_for_delivery: new Set(['delivered', 'cancelled']),
+  delivered: new Set(['collected', 'closed']),
+  collected: new Set(['collected', 'closed']),
+};
+
+async function withOrderLock(orderId, fn) {
+  const key = String(orderId || '__default__');
+  const prev = orderMutationQueues.get(key) || Promise.resolve();
+  let release;
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  const chained = prev.then(() => gate);
+  orderMutationQueues.set(key, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (orderMutationQueues.get(key) === chained) {
+      orderMutationQueues.delete(key);
+    }
+  }
+}
+
+async function assertRepCustomerRouteAccessPgTx(client, customerId, repProfile) {
+  // Use the transaction's client rather than pool.query so a pool size of 1 cannot deadlock.
+  const routesResult = await client.query('SELECT id, representative_id, status FROM sales_routes');
+  const routes = routesResult.rows || [];
+  const scope = routes.length === 0
+    ? { active: false, allowedRouteIds: new Set() }
+    : {
+        active: true,
+        allowedRouteIds: new Set(
+          routes
+            .filter((route) => route.status === 'active' && route.representative_id === repProfile?.id)
+            .map((route) => route.id)
+        ),
+      };
+  const result = await client.query(
+    'SELECT sales_route_id, account_status FROM customers WHERE id = $1 LIMIT 1',
+    [customerId]
+  );
+  assertRepCustomerRouteAccess(result.rows[0], scope);
+}
+
+function normalizeTargetStage(rawStage) {
+  if (typeof rawStage !== 'string') {
+    throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+  }
+  const clean = rawStage.trim().toLowerCase();
+  const mapped = TARGET_STAGE_ALIASES[clean];
+  if (!mapped) {
+    throw new AppError(400, 'المرحلة المحددة لدورة حياة الطلب غير صالحة', 'INVALID_ORDER_STAGE');
+  }
+  return mapped;
+}
+
+function normalizeStageSourceStatus(rawStatus) {
+  const s = String(rawStatus ?? '').trim().toLowerCase();
+  return ORDER_SOURCE_STATUS_ALIASES[s] || s;
+}
+
+function parseValidatedCollectedAmount(rawValue) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') {
+    return 0;
+  }
+  if (typeof rawValue === 'boolean' || typeof rawValue === 'object') {
+    throw new AppError(400, 'قيمة مبلغ التحصيل غير صالحة', 'INVALID_AMOUNT');
+  }
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num < 0 || num > 1_000_000_000) {
+    throw new AppError(400, 'مبلغ التحصيل يجب أن يكون رقماً موجباً أو صفراً ضمن النطاق المسموح', 'INVALID_AMOUNT');
+  }
+  return round2(num);
+}
+
+function parseValidatedPaymentDate(rawDate) {
+  if (rawDate === undefined || rawDate === null || rawDate === '') {
+    return todayIso();
+  }
+  if (typeof rawDate !== 'string') {
+    throw new AppError(400, 'صيغة تاريخ التحصيل غير صالحة (المطلوب YYYY-MM-DD)', 'INVALID_DATE');
+  }
+  const clean = rawDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+    throw new AppError(400, 'صيغة تاريخ التحصيل غير صالحة (المطلوب YYYY-MM-DD)', 'INVALID_DATE');
+  }
+  const parsed = new Date(`${clean}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== clean) {
+    throw new AppError(400, 'تاريخ التحصيل المحدد غير صحيح', 'INVALID_DATE');
+  }
+  return clean;
+}
+
+function parseValidatedPaymentMethod(rawMethod) {
+  if (rawMethod === undefined || rawMethod === null || rawMethod === '') {
+    return 'cash';
+  }
+  if (typeof rawMethod !== 'string') {
+    throw new AppError(400, 'طريقة الدفع غير صالحة', 'INVALID_PAYMENT_METHOD');
+  }
+  const clean = rawMethod.trim().toLowerCase();
+  if (clean === 'cash' || clean === 'نقدي') return 'cash';
+  if (clean === 'bank' || clean === 'تحويل بنكي') return 'bank';
+  if (clean === 'cheque' || clean === 'شيك') return 'cheque';
+  throw new AppError(400, 'طريقة الدفع غير مدعومة (المسموح: cash أو bank أو cheque)', 'INVALID_PAYMENT_METHOD');
+}
+
+function parseOptionalStringField(rawValue, code, errorMessage, maxLength = 2000) {
+  if (rawValue === undefined || rawValue === null) {
+    return '';
+  }
+  if (typeof rawValue !== 'string') {
+    throw new AppError(400, errorMessage, code);
+  }
+  return rawValue.trim().slice(0, maxLength);
+}
+
+export async function approveCustomerOrder(orderId, { notes = '' } = {}, actor) {
+  const now = nowIso();
+  let lockPids = [];
+  {
+    const preItems = (await getPool().query(`SELECT product_id FROM customer_item_order_items WHERE order_id = $1`, [orderId])).rows;
+    lockPids = preItems.map((r) => r.product_id).filter(Boolean);
+    const order = await withInventoryLock(lockPids, () => withTransaction(async (client) => {
+      const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
+      const row = ordRes.rows[0];
+      if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
+      if (row.status === 'approved') {
+        throw new AppError(409, 'تمت الموافقة على هذا الطلب مسبقًا (منع الاعتماد المكرر)', 'ORDER_ALREADY_APPROVED');
+      }
+      if (row.status !== 'pending' && row.status !== 'under_review') {
+        throw new AppError(409, `لا يمكن قبول طلب بحالة (${row.status})`, 'INVALID_ORDER_TRANSITION');
+      }
+
+      const preItemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      await validateSalesAvailabilityPgTx(client, {
+        requestedBaseByProd: aggregateRequestedBaseQtyByProduct(
+          preItemsRes.rows.map((it) => ({
+            productId: it.product_id,
+            productName: it.product_name,
+            quantity: Number(it.quantity),
+            unitFactor: Number(it.unit_factor || 1),
+          }))
+        ),
+        mode: 'order',
+        excludeOrderId: orderId,
+      });
+
+      const prevStatus = row.status;
+      await client.query(
+        `UPDATE customer_item_orders SET status = 'approved', reviewed_by = $1, reviewed_by_user_id = $2, reviewed_at = $3, updated_at = $3 WHERE id = $4`,
+        [actor.fullName, actor.id, now, orderId]
+      );
+      await client.query(
+        `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
+         VALUES ($1,$2,$3,'approved',$4,$5,$6,$7)`,
+        [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, notes || 'قبول الطلب من الإدارة (متاح لاستكمال إجراءات الفوترة)', now]
+      );
+
+      const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
+      const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
+      return mapPgOrderRow(updated.rows[0], itemsRes.rows, histRes.rows);
+    }));
+
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `قبول الطلب (${order.requestNumber})`,
+      module: 'طلبات العملاء والمندوبين',
+      recordId: orderId,
+    });
+    if (order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientCustomerId: order.customerId,
+        type: 'order_approved',
+        severity: 'success',
+        title: `تم اعتماد طلبك (${order.requestNumber})`,
+        body: notes || 'تم اعتماد طلبك من الإدارة، وسيتم استكمال التجهيز وتحديد المندوب للتوصيل.',
+        entityType: 'order',
+        entityId: order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-app-${order.id}`,
+        metadata: { orderId: order.id, status: 'approved' },
+      }).catch(() => {});
+    }
+    return order;
+  }
+
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+}
+
+export async function rejectCustomerOrder(orderId, { reason }, actor) {
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) {
+    throw new AppError(400, 'يجب إدخال سبب واضح لرفض الطلب', 'REJECTION_REASON_REQUIRED');
+  }
+  const now = nowIso();
+
+  {
+    const order = await withTransaction(async (client) => {
+      const ordRes = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1 FOR UPDATE`, [orderId]);
+      const row = ordRes.rows[0];
+      if (!row) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
+      if (row.status === 'invoiced') throw new AppError(409, 'لا يمكن رفض طلب تم تحويله لفاتورة مبيعات بالفعل', 'ORDER_ALREADY_INVOICED');
+      if (row.status === 'rejected') throw new AppError(409, 'الطلب مرفوض بالفعل', 'ORDER_ALREADY_REJECTED');
+
+      const prevStatus = row.status;
+      await client.query(
+        `UPDATE customer_item_orders SET status = 'rejected', rejection_reason = $1, reviewed_by = $2, reviewed_by_user_id = $3, reviewed_at = $4, updated_at = $4 WHERE id = $5`,
+        [cleanReason, actor.fullName, actor.id, now, orderId]
+      );
+      await client.query(
+        `INSERT INTO order_status_history (id, order_id, from_status, to_status, changed_by_user_id, changed_by_name, reason, changed_at)
+         VALUES ($1,$2,$3,'rejected',$4,$5,$6,$7)`,
+        [generateServerId('OSH'), orderId, prevStatus, actor.id, actor.fullName, cleanReason, now]
+      );
+      await updateOfferRedemptionsForOrderStatusPgTx(client, orderId, 'cancelled', { now });
+
+      const updated = await client.query(`SELECT * FROM customer_item_orders WHERE id = $1`, [orderId]);
+      const itemsRes = await client.query(`SELECT * FROM customer_item_order_items WHERE order_id = $1`, [orderId]);
+      const histRes = await client.query(`SELECT * FROM order_status_history WHERE order_id = $1 ORDER BY changed_at ASC`, [orderId]);
+      return mapPgOrderRow(updated.rows[0], itemsRes.rows, histRes.rows);
+    });
+
+    await recordAuditLog({
+      userId: actor.id,
+      userName: actor.fullName,
+      action: `رفض الطلب (${order.requestNumber})`,
+      module: 'طلبات العملاء والمندوبين',
+      recordId: orderId,
+      notes: cleanReason,
+    });
+    if (order.customerId) {
+      await emitCentralNotification({
+        recipientRole: 'customer',
+        recipientUserId: order.requesterType === 'customer' ? order.userId || null : null,
+        recipientCustomerId: order.customerId,
+        type: 'order_rejected',
+        severity: 'warning',
+        title: `تم رفض الطلب (${order.requestNumber})`,
+        body: `السبب: ${cleanReason}`,
+        entityType: 'order',
+        entityId: order.id,
+        actionRoute: 'orders',
+        dedupKey: `ord-rej-${order.id}`,
+        metadata: { orderId: order.id, status: 'rejected', reason: cleanReason },
+      }).catch(() => {});
+    }
+    return order;
+  }
+
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+}
+
+async function notifyCustomerOrderDeliveryStage(order, stage) {
+  if (!order?.customerId || !['out_for_delivery', 'delivered', 'delivery_failed'].includes(stage)) return;
+
+  // Resolve the customer's own account, not the representative who may have created the order.
+  let customerUserId = '';
+  let orderAlertsEnabled = true;
+  {
+    const result = await getPool().query(
+      `SELECT c.user_id, u.notification_preferences
+       FROM customers c
+       LEFT JOIN users u ON u.id = c.user_id
+       WHERE c.id = $1::varchar
+       LIMIT 1`,
+      [order.customerId]
+    );
+    customerUserId = String(result.rows[0]?.user_id || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : ''));
+    orderAlertsEnabled = result.rows[0]?.notification_preferences?.orderAlerts !== false;
+  }
+  if (!orderAlertsEnabled) return;
+  const resolvedCustomerUserId = customerUserId || (order.requesterType === 'customer' ? order.createdByUserId || order.userId || '' : '');
+
+  const messages = {
+    out_for_delivery: {
+      title: `طلبك خرج للتوصيل (${order.requestNumber || order.id})`,
+      body: 'تم خروج طلبك للتوصيل. يمكنك متابعة حالة الطلب من التطبيق.',
+      severity: 'info',
+    },
+    delivered: {
+      title: `تم تسليم طلبك (${order.requestNumber || order.id})`,
+      body: 'تم تأكيد تسليم طلبك بنجاح.',
+      severity: 'success',
+    },
+    delivery_failed: {
+      title: `تعذر تسليم طلبك (${order.requestNumber || order.id})`,
+      body: 'تعذر إتمام تسليم الطلب. يرجى مراجعة حالة الطلب أو التواصل مع الإدارة.',
+      severity: 'warning',
+    },
+  };
+  const message = messages[stage];
+  await emitCentralNotification({
+    recipientRole: 'customer',
+    recipientUserId: resolvedCustomerUserId || null,
+    recipientCustomerId: order.customerId,
+    type: stage === 'out_for_delivery' ? 'order_out_for_delivery' : stage === 'delivered' ? 'order_delivered' : 'order_delivery_failed',
+    severity: message.severity,
+    title: message.title,
+    body: message.body,
+    entityType: 'order',
+    entityId: order.id,
+    actionRoute: 'orders',
+    dedupKey: `ord-stage-${order.id}-${stage}-v${Number(order.version || 1)}`,
+    metadata: { orderId: order.id, status: stage },
+  }).catch(() => {});
+}
+
+const orderMutationQueues = new Map();
+
+function assertRepCustomerRouteAccess(customer, scope) {
+  if (!canRepAccessCustomerByRoute(
+    {
+      salesRouteId: customer?.salesRouteId || customer?.sales_route_id || null,
+      accountStatus: customer?.accountStatus || customer?.account_status || customer?.status || 'active',
+    },
+    scope
+  )) {
+    throw new AppError(403, 'لا يمكنك الوصول إلى عميل خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
+  }
+}
+
+const TARGET_STAGE_ALIASES = {
+  under_review: { targetStage: 'under_review', isUncollectedMarker: false },
+  in_review: { targetStage: 'under_review', isUncollectedMarker: false },
+  'قيد المراجعة': { targetStage: 'under_review', isUncollectedMarker: false },
+  approved: { targetStage: 'approved', isUncollectedMarker: false },
+  'معتمد': { targetStage: 'approved', isUncollectedMarker: false },
+  'مقبول': { targetStage: 'approved', isUncollectedMarker: false },
+  preparing: { targetStage: 'preparing', isUncollectedMarker: false },
+  ready_for_delivery: { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'جاهز للتوصيل': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'تم تجهيز الطلب': { targetStage: 'ready_for_delivery', isUncollectedMarker: false },
+  'جاري التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  'قيد التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  'بدء التجهيز': { targetStage: 'preparing', isUncollectedMarker: false },
+  rep_assigned: { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'مُسند لمندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'مسند لمندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  'تم تعيين المندوب': { targetStage: 'rep_assigned', isUncollectedMarker: false },
+  out_for_delivery: { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'out-for-delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'out for delivery': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خرج مع المندوب': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خرج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'خروج للتوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'جاري التوصيل': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  'في الطريق': { targetStage: 'out_for_delivery', isUncollectedMarker: false },
+  delivered: { targetStage: 'delivered', isUncollectedMarker: false },
+  'تم التسليم': { targetStage: 'delivered', isUncollectedMarker: false },
+  collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partially_collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partial_collected: { targetStage: 'collected', isUncollectedMarker: false },
+  partial: { targetStage: 'collected', isUncollectedMarker: false },
+  'تم التحصيل': { targetStage: 'collected', isUncollectedMarker: false },
+  'تحصيل جزئي': { targetStage: 'collected', isUncollectedMarker: false },
+  not_collected: { targetStage: 'delivered', isUncollectedMarker: true },
+  uncollected: { targetStage: 'delivered', isUncollectedMarker: true },
+  'لم يتم التحصيل': { targetStage: 'delivered', isUncollectedMarker: true },
+  closed: { targetStage: 'closed', isUncollectedMarker: false },
+  'مغلق': { targetStage: 'closed', isUncollectedMarker: false },
+  'إغلاق الطلب': { targetStage: 'closed', isUncollectedMarker: false },
+  cancelled: { targetStage: 'cancelled', isUncollectedMarker: false },
+  canceled: { targetStage: 'cancelled', isUncollectedMarker: false },
+  'ملغي': { targetStage: 'cancelled', isUncollectedMarker: false },
+  'إلغاء': { targetStage: 'cancelled', isUncollectedMarker: false },
+};
+
+const ORDER_SOURCE_STATUS_ALIASES = {
+  '': 'pending',
+  new: 'pending',
+  pending: 'pending',
+  'جديد': 'pending',
+  'طلب جديد': 'pending',
+  under_review: 'under_review',
+  reviewed: 'under_review',
+  in_review: 'under_review',
+  'قيد المراجعة': 'under_review',
+  needs_review: 'needs_review',
+  'يحتاج مراجعة': 'needs_review',
+  approved: 'approved',
+  confirmed: 'approved',
+  'معتمد': 'approved',
+  'مقبول': 'approved',
+  invoiced: 'invoiced',
+  'تمت الفوترة': 'invoiced',
+  'تم ربطه بفاتورة': 'invoiced',
+  preparing: 'preparing',
+  ready_for_delivery: 'ready_for_delivery',
+  'جاهز للتوصيل': 'ready_for_delivery',
+  'تم تجهيز الطلب': 'ready_for_delivery',
+  'جاري التجهيز': 'preparing',
+  'قيد التجهيز': 'preparing',
+  rep_assigned: 'rep_assigned',
+  'مُسند لمندوب': 'rep_assigned',
+  'مسند لمندوب': 'rep_assigned',
+  'تم تعيين المندوب': 'rep_assigned',
+  out_for_delivery: 'out_for_delivery',
+  'out-for-delivery': 'out_for_delivery',
+  'out for delivery': 'out_for_delivery',
+  'خرج مع المندوب': 'out_for_delivery',
+  'خرج للتوصيل': 'out_for_delivery',
+  'خروج للتوصيل': 'out_for_delivery',
+  'جاري التوصيل': 'out_for_delivery',
+  'في الطريق': 'out_for_delivery',
+  delivered: 'delivered',
+  'تم التسليم': 'delivered',
+  not_collected: 'delivered',
+  uncollected: 'delivered',
+  'لم يتم التحصيل': 'delivered',
+  collected: 'collected',
+  partially_collected: 'collected',
+  partial_collected: 'collected',
+  'تم التحصيل': 'collected',
+  'تحصيل جزئي': 'collected',
+  closed: 'closed',
+  'مغلق': 'closed',
+  rejected: 'rejected',
+  'مرفوض': 'rejected',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  'ملغي': 'cancelled',
+};

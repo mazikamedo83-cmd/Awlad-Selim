@@ -1597,6 +1597,8 @@ export interface MarketingOffer {
   bundleItems?: MarketingBundleItem[];
   allowRepeat?: boolean;
   maxRepeatsPerInvoice?: number;
+  /** Bundle only: hide each component's price from the customer and show the bundle total only. */
+  hideComponentPrices?: boolean;
   maxTotalUses?: number | null;
   maxUsesPerCustomer?: number | null;
   usageCount?: number;

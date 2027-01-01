@@ -137,7 +137,10 @@ type SortColumnKey =
   | 'remainingAmount'
   | 'paymentStatus'
   | 'invoiceStatus'
-  | 'discountPercent';
+  | 'discountPercent'
+  | 'prevPrice1'
+  | 'prevPrice2'
+  | 'prevPrice3';
 
 const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string; align?: 'right' | 'center' }> = [
   { key: 'operationLabel', label: 'المستند', labelEn: 'Document', align: 'right' },
@@ -177,6 +180,9 @@ const TABLE_COLUMNS: Array<{ key: SortColumnKey; label: string; labelEn: string;
   { key: 'paymentStatus', label: 'حالة السداد', labelEn: 'Payment Status', align: 'center' },
   { key: 'invoiceStatus', label: 'حالة المستند', labelEn: 'Document Status', align: 'center' },
   { key: 'discountPercent', label: 'نسبة الخصم', labelEn: 'Discount %', align: 'center' },
+  { key: 'prevPrice1', label: 'سعر سابق 1', labelEn: 'Previous Price 1', align: 'center' },
+  { key: 'prevPrice2', label: 'سعر سابق 2', labelEn: 'Previous Price 2', align: 'center' },
+  { key: 'prevPrice3', label: 'سعر سابق 3', labelEn: 'Previous Price 3', align: 'center' },
 ];
 
 function formatEntryDateSlash(rawCreatedAt?: string, fallbackBusinessDate?: string): string {
@@ -274,17 +280,30 @@ function addDaysYmd(ymd: string, delta: number): string {
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialProductId }) => {
-  const { settings } = useData();
+  const { settings, data: appData } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { t, dir, isRtl, language } = usePreferences();
   const isRepRole = currentUser?.role === 'representative';
+  const canViewPreviousPrices = hasPermission('canViewCustomerPriceHistory');
   const visibleColumns = useMemo(
     () =>
-      isRepRole
-        ? TABLE_COLUMNS.filter((c) => c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'profitMarginPercent' && c.key !== 'cashboxName' && c.key !== 'unitCost' && c.key !== 'totalCost')
-        : TABLE_COLUMNS,
-    [isRepRole]
+      TABLE_COLUMNS.filter((c) => {
+        if (!canViewPreviousPrices && c.key.startsWith('prevPrice')) return false;
+        if (!isRepRole) return true;
+        return c.key !== 'profit' && c.key !== 'profitPercent' && c.key !== 'profitMarginPercent' && c.key !== 'cashboxName' && c.key !== 'unitCost' && c.key !== 'totalCost';
+      }),
+    [isRepRole, canViewPreviousPrices]
   );
+  // The customer's latest 3 selling prices of the row's product, newest first, excluding the row's own invoice.
+  const customerById = useMemo(() => new Map((appData.customers || []).map((c) => [c.id, c])), [appData.customers]);
+  const previousPrice = (row: { docType: string; docId: string; productId?: string; customerId?: string }, index: number): string => {
+    if (!canViewPreviousPrices || row.docType !== 'sales_invoice' || !row.productId || !row.customerId) return '';
+    const entries = (customerById.get(row.customerId)?.priceHistory?.[row.productId] || [])
+      .filter((e) => e.invoiceId !== row.docId && Number(e.price) > 0)
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const entry = entries[index];
+    return entry ? `${fmtMoney(entry.price)}${entry.unit ? ` / ${t(entry.unit)}` : ''}` : '';
+  };
   const visibleColSpan = visibleColumns.length;
   const currency = t(settings.currency || 'ج.م');
 
@@ -883,6 +902,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           paymentStatus: formatReportPaymentStatus(r.paymentStatus, t),
           invoiceStatus: formatReportDocumentStatus(r.invoiceStatus, t),
           discountPercent: r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? (Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 100 : '',
+          prevPrice1: previousPrice(r, 0), prevPrice2: previousPrice(r, 1), prevPrice3: previousPrice(r, 2),
         };
         rows.push(visibleColumns.map((column) => baseValues[column.key] ?? ''));
       }
@@ -991,6 +1011,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
           remainingAmount: r.remainingAmount === undefined ? '' : fmtMoney(r.remainingAmount),
           paymentStatus: formatReportPaymentStatus(r.paymentStatus, t), invoiceStatus: formatReportDocumentStatus(r.invoiceStatus, t),
           discountPercent: r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '',
+          prevPrice1: previousPrice(r, 0), prevPrice2: previousPrice(r, 1), prevPrice3: previousPrice(r, 2),
         };
         rows.push(visibleColumns.map((col) => values[col.key] ?? ''));
       }
@@ -1025,7 +1046,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
         profitPercent: isRepRole ? '' : `${sec.totals.profitPercent}%`,
         profitMarginPercent: '',
         discount: fmtMoney(sec.totals.discount),
-        unitCost: '', totalCost: isRepRole ? '' : fmtMoney(sec.totals.costValue), paidAmount: '', remainingAmount: '', paymentStatus: '', invoiceStatus: '', discountPercent: '',
+        unitCost: '', totalCost: isRepRole ? '' : fmtMoney(sec.totals.costValue), paidAmount: '', remainingAmount: '', paymentStatus: '', invoiceStatus: '', discountPercent: '', prevPrice1: '', prevPrice2: '', prevPrice3: '',
       };
       rows.push(visibleColumns.map((col) => totalValues[col.key] ?? ''));
     }
@@ -2161,6 +2182,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportPaymentStatus(r.paymentStatus, t)}</td>
                               <td className="px-1.5 py-1 border-e border-slate-200 text-center whitespace-nowrap">{formatReportDocumentStatus(r.invoiceStatus, t)}</td>
                               <td className="px-1.5 py-1 text-center font-mono whitespace-nowrap">{r.productId && Number(r.priceOrTotal || 0) * Number(r.quantity || 0) > 0 ? String(Math.round((Number(r.discount || 0) / (Number(r.priceOrTotal || 0) * Number(r.quantity || 0))) * 10000) / 100) + '%' : '-'}</td>
+                              {canViewPreviousPrices && [0, 1, 2].map((i) => (
+                                <td key={`prev-${i}`} className="px-1.5 py-1 border-e border-slate-200 text-center font-mono whitespace-nowrap">{previousPrice(r, i) || '-'}</td>
+                              ))}
                             </tr>
                           );
                         })

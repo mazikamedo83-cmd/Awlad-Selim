@@ -3727,3 +3727,125 @@ export async function syncTreasuryBatchOperations(operations = [], actor) {
   }
   return { processed: results.length, succeeded: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
 }
+
+async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetCb, actor) {
+  const isSrcRep = sourceCb.subtype === 'rep_cashbox' || Boolean(transfer.sourceRepId);
+  const isTgtRep = targetCb.subtype === 'rep_cashbox' || Boolean(transfer.targetRepId);
+
+  if (isSrcRep) {
+    const repId = transfer.sourceRepId || sourceCb.representativeId;
+    if (repId) {
+      const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_out' : 'deposit_out';
+      const entry = await insertPgCustodyLedger(client, {
+        sourceKey: `custody_trf_out:${transfer.id}:${repId}`,
+        representativeId: repId,
+        representativeName: transfer.sourceRepName || sourceCb.name,
+        custodyCashboxId: sourceCb.id,
+        entryType,
+        direction: 'out',
+        amount: transfer.amount,
+        balanceAfter: sourceCb.currentBalance,
+        status: 'posted',
+        affectsPnl: false,
+        relatedTransferId: transfer.id,
+        relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
+        entryDate: transfer.transferDate,
+        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
+        actor,
+      });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
+    }
+  }
+
+  if (isTgtRep) {
+    const repId = transfer.targetRepId || targetCb.representativeId;
+    if (repId) {
+      const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_in' : 'handover_in';
+      const entry = await insertPgCustodyLedger(client, {
+        sourceKey: `custody_trf_in:${transfer.id}:${repId}`,
+        representativeId: repId,
+        representativeName: transfer.targetRepName || targetCb.name,
+        custodyCashboxId: targetCb.id,
+        entryType,
+        direction: 'in',
+        amount: transfer.amount,
+        balanceAfter: targetCb.currentBalance,
+        status: 'posted',
+        affectsPnl: false,
+        relatedTransferId: transfer.id,
+        relatedTransferNumber: transfer.transferNumber,
+        linkedRepTransferId: transfer.linkedRepTransferId || null,
+        linkedRepTransferNumber: transfer.linkedRepTransferNumber || '',
+        entryDate: transfer.transferDate,
+        notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
+        actor,
+      });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
+    }
+  }
+}
+
+function computeCustodyStatementTotals(openingBalance, entries) {
+  let handoversIn = 0;
+  let collectionsIn = 0;
+  let transfersIn = 0;
+  let settlementsIn = 0;
+  let depositsOut = 0;
+  let transfersOut = 0;
+  let expensesOut = 0;
+  let settlementsAndReturnsOut = 0;
+  let reversalsNet = 0;
+
+  let running = round2(openingBalance);
+  const lines = entries.map((e) => {
+    const amt = round2(e.amount);
+    const signed = e.direction === 'in' ? amt : -amt;
+    running = round2(running + signed);
+
+    if (e.entryType === 'handover_in') handoversIn = round2(handoversIn + amt);
+    else if (e.entryType === 'collection_in') collectionsIn = round2(collectionsIn + amt);
+    else if (e.entryType === 'transfer_in') transfersIn = round2(transfersIn + amt);
+    else if (e.entryType === 'settlement_in') settlementsIn = round2(settlementsIn + amt);
+    else if (e.entryType === 'deposit_out') depositsOut = round2(depositsOut + amt);
+    else if (e.entryType === 'transfer_out') transfersOut = round2(transfersOut + amt);
+    else if (e.entryType === 'expense_out') expensesOut = round2(expensesOut + amt);
+    else if (e.entryType === 'settlement_out' || e.entryType === 'return_out') {
+      settlementsAndReturnsOut = round2(settlementsAndReturnsOut + amt);
+    } else if (e.entryType === 'reversal') {
+      reversalsNet = round2(reversalsNet + signed);
+    }
+    return { ...e, runningBalance: running };
+  });
+
+  const closingBalance = round2(
+    openingBalance +
+      handoversIn +
+      collectionsIn +
+      transfersIn +
+      settlementsIn -
+      depositsOut -
+      transfersOut -
+      expensesOut -
+      settlementsAndReturnsOut +
+      reversalsNet
+  );
+
+  return {
+    lines,
+    summary: {
+      openingBalance: round2(openingBalance),
+      handoversIn,
+      collectionsIn,
+      transfersIn,
+      settlementsIn,
+      depositsOut,
+      transfersOut,
+      expensesOut,
+      settlementsAndReturnsOut,
+      reversalsNet,
+      closingBalance,
+    },
+  };
+}

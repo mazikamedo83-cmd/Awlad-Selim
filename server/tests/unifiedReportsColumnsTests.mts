@@ -61,6 +61,9 @@ const EXPECTED_HEADERS_AR = [
   'حالة السداد',
   'حالة المستند',
   'نسبة الخصم',
+  'سعر سابق 1',
+  'سعر سابق 2',
+  'سعر سابق 3',
 ];
 
 // Extract TABLE_COLUMNS array entries
@@ -69,7 +72,7 @@ assert.ok(tableColsMatch, 'TABLE_COLUMNS definition not found in ReportsView.tsx
 assert.equal((src.match(/export const ReportsView:/g) || []).length, 1, 'ReportsView must have exactly one exported implementation');
 
 const labels = [...tableColsMatch[1].matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]);
-assert.equal(labels.length, 37, `Expected exactly 37 columns, found ${labels.length}: ${labels.join(', ')}`);
+assert.equal(labels.length, 40, `Expected exactly 40 columns, found ${labels.length}: ${labels.join(', ')}`);
 assert.deepEqual(labels, EXPECTED_HEADERS_AR, `Column order mismatch:\nActual:   ${labels.join(' | ')}\nExpected: ${EXPECTED_HEADERS_AR.join(' | ')}`);
 
 // Single unified table with natural horizontal scroll (no forced min-w-[1680px])

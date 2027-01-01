@@ -162,6 +162,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
   const [bundleSearch, setBundleSearch] = useState('');
   const [allowRepeat, setAllowRepeat] = useState(false);
   const [maxRepeatsPerInvoice, setMaxRepeatsPerInvoice] = useState('1');
+  const [hideComponentPrices, setHideComponentPrices] = useState(false);
 
   useRegisterUnsavedChanges('mkt-offers', formOpen, t('إدارة العروض التسويقية'));
 
@@ -199,6 +200,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
     setBundleSearch('');
     setAllowRepeat(false);
     setMaxRepeatsPerInvoice('1');
+    setHideComponentPrices(false);
   };
 
   const openCreateForm = () => {
@@ -264,6 +266,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
         : []
     );
     setAllowRepeat(offer.allowRepeat === true);
+    setHideComponentPrices(offer.hideComponentPrices === true);
     setMaxRepeatsPerInvoice(String(Math.max(1, Number(offer.maxRepeatsPerInvoice || 1))));
     setFormOpen(true);
   };
@@ -601,6 +604,7 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
       unit: offerType === 'single_product' ? unit || singleSelectedProduct?.baseUnit : undefined,
       bundleItems: offerType === 'bundle' ? bundleItems : undefined,
       allowRepeat: offerType === 'bundle' ? allowRepeat : false,
+      hideComponentPrices: offerType === 'bundle' && hideComponentPrices,
       maxRepeatsPerInvoice: offerType === 'bundle' && allowRepeat ? Math.max(1, Math.floor(Number(maxRepeatsPerInvoice) || 1)) : 1,
       targetProductIds: effectiveTargetProductIds,
       targetCollectionIds,
@@ -1216,6 +1220,10 @@ export const MarketingOffersPanel: React.FC<MarketingOffersPanelProps> = ({
                   </label>
                 )}
                 {!allowRepeat && <span className="text-[11px] text-slate-500">{t('الباقة تُضاف مرة واحدة فقط افتراضيًا.', 'A bundle is limited to one complete set by default.')}</span>}
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-[#DCE6F5]">
+                  <input type="checkbox" checked={hideComponentPrices} onChange={(e) => setHideComponentPrices(e.target.checked)} />
+                  {t('إخفاء أسعار مكونات الباقة عن العميل', 'Hide component prices from customers')}
+                </label>
               </div>
               <div className="space-y-1.5">
                 <input

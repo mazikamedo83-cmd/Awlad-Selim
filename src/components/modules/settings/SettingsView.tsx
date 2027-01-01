@@ -32,6 +32,7 @@ import { PairingAndDevicesPanel } from './PairingAndDevicesPanel';
 import { DiagnosticLogsPanel } from './DiagnosticLogsPanel';
 import { ThermalPrinterSettingsPanel } from './ThermalPrinterSettingsPanel';
 import { DualInvoiceLayoutSettingsPanel } from './DualInvoiceLayoutSettingsPanel';
+import { InvoiceDesignerOverlay, DesignerElementPatch } from './InvoiceDesignerOverlay';
 import { SalesRoutesModal } from '../customers/SalesRoutesModal';
 import {
   OFFICIAL_LOGO_PATH,
@@ -256,6 +257,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
     },
     []
   );
+
+  const [previewFrame, setPreviewFrame] = useState<HTMLIFrameElement | null>(null);
+  const [designerPatch, setDesignerPatch] = useState<DesignerElementPatch | null>(null);
 
   const handleLayoutDraftChange = useCallback(
     (payload: {
@@ -1762,6 +1766,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
               activeFormat={previewFormat}
               onActiveFormatChange={setPreviewFormat}
               onDraftChange={handleLayoutDraftChange}
+              elementPatch={designerPatch}
             />
 
             {/* Live WYSIWYG Preview (Exact same HTML generator as print/PDF/HTML dispatch) */}
@@ -1815,11 +1820,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                   </button>
                 </div>
               </div>
-              <div className="overflow-auto flex justify-center bg-slate-200/70 dark:bg-slate-900 rounded p-2 max-h-[520px]">
+              <div className="relative overflow-auto flex justify-center bg-slate-200/70 dark:bg-slate-900 rounded p-2 max-h-[520px]">
                 <iframe
+                  ref={setPreviewFrame}
                   key={`settings-preview-${previewRole}-${previewFormat}`}
                   title={t('معاينة الفاتورة الحية', 'Live Invoice Preview')}
-                  sandbox=""
+                  sandbox="allow-same-origin"
                   srcDoc={livePreviewHtml}
                   className="bg-white shadow-sm border border-slate-300 rounded-xs"
                   style={{
@@ -1830,6 +1836,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
                     minHeight: '420px',
                     height: '480px',
                   }}
+                />
+                <InvoiceDesignerOverlay
+                  frame={previewFrame}
+                  html={livePreviewHtml}
+                  elements={activeSharedDesigner.customElements || []}
+                  onPatch={(id, patch) => setDesignerPatch({ seq: Date.now(), id, patch })}
                 />
               </div>
             </div>

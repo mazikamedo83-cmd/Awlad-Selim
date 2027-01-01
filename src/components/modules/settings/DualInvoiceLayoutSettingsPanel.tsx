@@ -43,6 +43,8 @@ export interface DualInvoiceLayoutSettingsPanelProps {
   onActiveRoleChange?: (role: 'rep' | 'customer') => void;
   activeFormat?: DualPrintFormat;
   onActiveFormatChange?: (format: DualPrintFormat) => void;
+  /** A move/resize coming from the mouse handles on the live preview. */
+  elementPatch?: { seq: number; id: string; patch: Partial<InvoiceDesignerElement> } | null;
   onDraftChange: (payload: {
     rep: InvoiceCopyPrintSettings | null;
     customer: InvoiceCopyPrintSettings | null;
@@ -139,6 +141,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
   activeFormat: controlledFormat,
   onActiveFormatChange,
   onDraftChange,
+  elementPatch,
 }) => {
   const { t, language } = usePreferences();
   const isEn = language === 'en';
@@ -390,6 +393,13 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
       customElements: activeDraft.customElements.map((el) => (el.id === id ? { ...el, ...patch } : el)),
     });
   };
+
+  const appliedPatchRef = useRef(elementPatch?.seq ?? 0);
+  useEffect(() => {
+    if (!elementPatch || elementPatch.seq === appliedPatchRef.current) return;
+    appliedPatchRef.current = elementPatch.seq;
+    updateDesignerElement(elementPatch.id, elementPatch.patch);
+  }, [elementPatch]);
 
   const duplicateDesignerElement = (id: string) => {
     const src = activeDraft.customElements.find((e) => e.id === id);

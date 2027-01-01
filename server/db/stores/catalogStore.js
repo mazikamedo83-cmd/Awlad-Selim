@@ -427,6 +427,7 @@ export async function createCustomer(payload, actor) {
       recordId: created.id,
     });
     return created;
+}
 
 function resolveUpdatedCustomerPhonesAndPhoto(cur, updates) {
   let nextPhones;
@@ -1503,6 +1504,7 @@ export async function createProductGroup(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة قسم رئيسي (${name})`, module: 'الأقسام الرئيسية', recordId: id });
     return created;
+}
 
 export async function updateProductGroup(groupId, updates, actor) {
   const now = nowIso();
@@ -1559,6 +1561,7 @@ export async function updateProductGroup(groupId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث قسم رئيسي (${updated.name})`, module: 'الأقسام الرئيسية', recordId: groupId });
     return updated;
+}
 
 export async function reorderProductGroups(orderedIds = [], actor) {
   const cleanIds = Array.isArray(orderedIds)
@@ -1574,6 +1577,7 @@ export async function reorderProductGroups(orderedIds = [], actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب الأقسام الرئيسية', module: 'الأقسام الرئيسية' });
     return listProductGroups();
+}
 
 export async function deleteProductGroup(groupId, actor) {
   await withTransaction(async (client) => {
@@ -1591,6 +1595,7 @@ export async function deleteProductGroup(groupId, actor) {
     deleteStoredTaxonomyImageFiles('groups', groupId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف قسم رئيسي', module: 'الأقسام الرئيسية', recordId: groupId });
     return { ok: true };
+}
 
 export async function listCategories() {
   const pool = getPool();
@@ -1671,6 +1676,7 @@ export async function createCategory(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة مجموعة (${name})`, module: 'المجموعات', recordId: id });
     return created;
+}
 
 export async function updateCategory(categoryId, updates, actor) {
   const now = nowIso();
@@ -1745,6 +1751,7 @@ export async function updateCategory(categoryId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث مجموعة (${updated.name})`, module: 'المجموعات', recordId: categoryId });
     return updated;
+}
 
 export async function reorderProductCategories(orderedIds = [], actor) {
   const cleanIds = Array.isArray(orderedIds)
@@ -1760,6 +1767,7 @@ export async function reorderProductCategories(orderedIds = [], actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب المجموعات', module: 'المجموعات' });
     return listCategories();
+}
 
 export async function deleteCategory(categoryId, actor) {
   await withTransaction(async (client) => {
@@ -1776,6 +1784,7 @@ export async function deleteCategory(categoryId, actor) {
     deleteStoredTaxonomyImageFiles('categories', categoryId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف مجموعة', module: 'المجموعات', recordId: categoryId });
     return { ok: true };
+}
 
 export async function listProductUnits() {
   const pool = getPool();
@@ -1816,6 +1825,7 @@ export async function createProductUnit(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة وحدة صنف (${name})`, module: 'الوحدات', recordId: id });
     return created;
+}
 
 export async function updateProductUnit(unitId, updates, actor) {
   const now = nowIso();
@@ -1877,6 +1887,7 @@ export async function updateProductUnit(unitId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث وحدة صنف (${updated.name})`, module: 'الوحدات', recordId: unitId });
     return updated;
+}
 
 export async function deleteProductUnit(unitId, actor) {
   await withTransaction(async (client) => {
@@ -1902,6 +1913,7 @@ export async function deleteProductUnit(unitId, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف وحدة صنف', module: 'الوحدات', recordId: unitId });
     return { ok: true };
+}
 
 export async function resolveProductUnitPgTx(client, payload = {}, cur = null) {
   const hasExplicitUnitId = payload?.unitId !== undefined && String(payload.unitId || '').trim() !== '';
@@ -2033,6 +2045,7 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
       location: w.location || '',
       status: w.status || 'active',
     }));
+}
 
 async function resolveProductGroupCategoryPgTx(client, payload, cur = null) {
   let groupId = payload.groupId !== undefined ? String(payload.groupId || '').trim() : String(cur?.groupId || '').trim();
@@ -2107,6 +2120,7 @@ export async function previewNextProductCode(preferredPrefix = 'PRD') {
   const pool = getPool();
     const res = await pool.query('SELECT code FROM products');
     return generateNextUniqueProductCodeFromList(res.rows, preferredPrefix);
+}
 
 export function normalizeWholesaleTiers(raw, productId) {
   if (!Array.isArray(raw)) return [];
@@ -2577,6 +2591,7 @@ export async function deleteProduct(productId, actor) {
     deleteStoredProductImageFiles(productId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `حذف صنف (${name})`, module: 'المخزون', recordId: productId });
     return { ok: true };
+}
 
 export async function deleteImportedProductsBatch({ batchId = null, deleteAllImported = true } = {}, actor) {
   const cleanBatchId = batchId ? String(batchId).trim() : null;
@@ -2649,6 +2664,7 @@ export async function deleteImportedProductsBatch({ batchId = null, deleteAllImp
       recordId: cleanBatchId || 'all_imported',
     });
     return result;
+}
 
 export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, customerRow, productId = null, excludeInvoiceId = null) {
   const customerId = customerRow.id;
@@ -2666,7 +2682,7 @@ export async function getCustomerProductPriceHistoryPgQuery(dbClientOrPool, cust
       AND it.gift_source_offer_id IS NULL
       AND COALESCE(it.offer_discount, 0) = 0
       ${cleanProdId ? 'AND it.product_id = $2' : ''}
-      ${cleanExcludeInvoiceId ? `AND i.id <> ${cleanProdId ? 3 : 2}` : ''}
+      ${cleanExcludeInvoiceId ? `AND i.id <> $${cleanProdId ? 3 : 2}` : ''}
     ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC`;
   const itemsParams = [customerId];
   if (cleanProdId) itemsParams.push(cleanProdId);
@@ -2717,11 +2733,13 @@ export async function getCustomerProductPriceHistory(customerId, productId = nul
   if (!customer) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
 
   return getCustomerProductPriceHistoryPgQuery(getPool(), customer, productId, excludeInvoiceId);
+}
 
 export async function getSupplierProductPriceHistory(supplierId, productId = null) {
   let supplier = null;
   const res = await getPool().query('SELECT id, name FROM suppliers WHERE id = $1 LIMIT 1', [supplierId]);
     supplier = res.rows[0] || null;
+}
 
 function sanitizeCustomerStatementCustomer(customer) {
   const safe = { ...(customer || {}) };
@@ -3239,4 +3257,232 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     },
     entries: statementEntries,
   };
+}
+}
+
+function computeCustomerProductPriceHistoryFromRows({
+  customer,
+  productId = null,
+  confirmedItemsRows = [],
+  salesReturnItemsRows = [],
+  knownInvoiceNumbers = new Set(),
+}) {
+  const historyMap = {};
+  const seenOpKeysByProd = new Map();
+  const cleanProdId = productId ? String(productId).trim() : null;
+
+  // Map returned base quantity per (originalInvoiceId, productId)
+  const returnedBaseBudget = new Map();
+  for (const r of salesReturnItemsRows || []) {
+    const origInvId = String(r.original_invoice_id || r.originalInvoiceId || '').trim();
+    const pid = String(r.product_id || r.productId || '').trim();
+    if (!origInvId || !pid) continue;
+    if (cleanProdId && pid !== cleanProdId) continue;
+    const retFactor = Math.max(0.0001, Number(r.unit_factor ?? r.unitFactor ?? 1) || 1);
+    const retBase = round3Qty(Number(r.quantity || 0) * retFactor);
+    if (retBase <= 0) continue;
+    const k = `${origInvId}::${pid}`;
+    returnedBaseBudget.set(k, round3Qty((returnedBaseBudget.get(k) || 0) + retBase));
+  }
+
+  const pushActualSaleEntry = (prodId, entry) => {
+    const priceNum = round2(Number(entry.price || 0));
+    if (priceNum <= 0) return;
+    const priceKey = priceNum.toFixed(2);
+    const opKey = entry.invoiceId
+      ? `${entry.invoiceId}::${priceKey}`
+      : `legacy::${String(entry.invoiceNumber || '').trim()}::${String(entry.date || '').trim()}::${priceKey}`;
+    let seen = seenOpKeysByProd.get(prodId);
+    if (!seen) {
+      seen = new Set();
+      seenOpKeysByProd.set(prodId, seen);
+    }
+    if (seen.has(opKey)) return;
+    const list = historyMap[prodId] || [];
+    if (list.length >= 3) return;
+    seen.add(opKey);
+    list.unshift(entry);
+    historyMap[prodId] = list;
+  };
+
+  for (const row of confirmedItemsRows || []) {
+    const prodId = String(row.product_id || row.productId || '').trim();
+    if (!prodId) continue;
+    if (cleanProdId && prodId !== cleanProdId) continue;
+    const invId = String(row.id || row.invoiceId || '').trim();
+    const factor = Math.max(0.0001, Number(row.unit_factor ?? row.unitFactor ?? 1) || 1);
+    const rawQty = Number(row.quantity || 0);
+    const soldBase = round3Qty(rawQty * factor);
+    const budgetKey = `${invId}::${prodId}`;
+    const budget = Number(returnedBaseBudget.get(budgetKey) || 0);
+    const usedRet = Math.min(soldBase, Math.max(0, budget));
+    if (usedRet > 0) {
+      returnedBaseBudget.set(budgetKey, round3Qty(budget - usedRet));
+    }
+    const netBase = round3Qty(soldBase - usedRet);
+    // Exclude 100%-returned invoice lines from active price history
+    if (netBase <= 0.0001) continue;
+    const netQty = usedRet > 0 ? round3Qty(netBase / factor) : rawQty;
+
+    const rawDate = row.date;
+    const dateStr = rawDate instanceof Date ? rawDate.toISOString().split('T')[0] : String(rawDate || '').split('T')[0];
+
+    pushActualSaleEntry(prodId, {
+      invoiceId: invId,
+      price: Number(row.unit_price ?? row.unitPrice ?? 0),
+      quantity: netQty,
+      date: dateStr,
+      invoiceNumber: row.invoice_number ?? row.invoiceNumber ?? '',
+      unit: row.unit || '',
+      unitFactor: Number(row.unit_factor ?? row.unitFactor ?? 1) || 1,
+    });
+  }
+
+  // Fallback ONLY for legacy entries stored on customer.priceHistory that do NOT map to any DB invoice
+  const rawLegacy = customer?.priceHistory || customer?.price_history || {};
+  for (const [prodId, entries] of Object.entries(rawLegacy)) {
+    if (cleanProdId && prodId !== cleanProdId) continue;
+    if (!Array.isArray(entries) || entries.length === 0) continue;
+    const existingList = historyMap[prodId] || [];
+    if (existingList.length >= 3) continue;
+    const validLegacy = entries.filter((entry) => {
+      if (typeof entry === 'object' && entry !== null && entry.invoiceNumber) {
+        return !knownInvoiceNumbers.has(String(entry.invoiceNumber).trim());
+      }
+      return existingList.length === 0;
+    });
+    if (validLegacy.length === 0) continue;
+    for (let i = validLegacy.length - 1; i >= 0; i--) {
+      const entry = validLegacy[i];
+      const normalized =
+        typeof entry === 'object' && entry !== null
+          ? {
+              price: Number(entry.price || 0),
+              quantity: entry.quantity !== undefined ? Number(entry.quantity || 0) : 0,
+              date: String(entry.date || ''),
+              invoiceNumber: String(entry.invoiceNumber || 'مسجل مسبقاً'),
+              unit: String(entry.unit || ''),
+              unitFactor: entry.unitFactor !== undefined ? Number(entry.unitFactor || 1) : 1,
+            }
+          : {
+              price: Number(entry || 0),
+              quantity: 0,
+              date: String(customer?.createdAt || customer?.created_at || '').split('T')[0],
+              invoiceNumber: 'سجل تاريخي',
+              unit: '',
+              unitFactor: 1,
+            };
+      pushActualSaleEntry(prodId, normalized);
+    }
+  }
+
+  return historyMap;
+}
+
+export function generateUniqueProductCodeJsonTx(db, { preferredPrefix = 'PRD' } = {}) {
+  return generateNextUniqueProductCodeFromList(db?.products || [], preferredPrefix);
+}
+
+export function resolveProductUnitJsonTx(db, payload = {}, cur = null) {
+  if (!Array.isArray(db.productUnits)) db.productUnits = [];
+  const hasExplicitUnitId = payload?.unitId !== undefined && String(payload.unitId || '').trim() !== '';
+  if (hasExplicitUnitId) {
+    const unitId = String(payload.unitId).trim();
+    const existing = db.productUnits.find((u) => u.id === unitId);
+    if (!existing) throw new AppError(404, 'الوحدة المحددة غير موجودة', 'UNIT_NOT_FOUND');
+    return { unitId: existing.id, baseUnit: existing.name };
+  }
+
+  if (payload?.baseUnit !== undefined) {
+    const typedName = String(payload.baseUnit || '').trim();
+    if (!typedName) {
+      return cur ? { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit } : { unitId: undefined, baseUnit: 'قطعة' };
+    }
+    const norm = normalizeArabicProductText(typedName);
+    const existing = db.productUnits.find((u) => normalizeArabicProductText(u.name) === norm);
+    if (existing) {
+      return { unitId: existing.id, baseUnit: existing.name };
+    }
+    const newId = generateServerId('UNT');
+    const now = nowIso();
+    db.productUnits.push({ id: newId, name: typedName, shortCode: '', notes: '', status: 'active', createdAt: now, updatedAt: now });
+    return { unitId: newId, baseUnit: typedName };
+  }
+
+  if (cur) {
+    return { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit || 'قطعة' };
+  }
+  return { unitId: undefined, baseUnit: 'قطعة' };
+}
+
+export function syncCustomerPriceHistoryCacheJsonTx(db, customerId) {
+  if (!customerId) return null;
+  const cust = (db.customers || []).find((c) => c.id === customerId);
+  if (!cust) return null;
+  const nextHistory = getCustomerProductPriceHistoryJsonDb(db, cust, null);
+  cust.priceHistory = nextHistory;
+  return nextHistory;
+}
+
+const round3Qty = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+
+export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null, excludeInvoiceId = null) {
+  const customerId = customerObj.id;
+  const cleanProdId = productId ? String(productId).trim() : null;
+  const cleanExcludeInvoiceId = excludeInvoiceId ? String(excludeInvoiceId).trim() : null;
+  const custInvoices = (db.invoices || [])
+    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed' && (!cleanExcludeInvoiceId || i.id !== cleanExcludeInvoiceId))
+    .sort(
+      (a, b) =>
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || ''))
+    );
+
+  const confirmedItemsRows = [];
+  for (const inv of custInvoices) {
+    for (const it of inv.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      if (it.isFreeGift || it.appliedOfferId || it.giftSourceOfferId || Number(it.offerDiscount || 0) > 0) continue;
+      confirmedItemsRows.push({
+        id: inv.id,
+        invoice_number: inv.invoiceNumber || '',
+        date: inv.date || '',
+        product_id: it.productId,
+        unit: it.unit || '',
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
+        unit_price: Number(it.unitPrice || 0),
+      });
+    }
+  }
+
+  const salesReturnItemsRows = [];
+  for (const r of db.invoiceReturns || []) {
+    if (r.type !== 'sales_return' || r.partyId !== customerId) continue;
+    for (const it of r.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      salesReturnItemsRows.push({
+        original_invoice_id: r.originalInvoiceId,
+        product_id: it.productId,
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
+      });
+    }
+  }
+
+  const knownInvoiceNumbers = new Set(
+    (db.invoices || [])
+      .filter((i) => i.customerId === customerId)
+      .map((i) => String(i.invoiceNumber || '').trim())
+      .filter(Boolean)
+  );
+
+  return computeCustomerProductPriceHistoryFromRows({
+    customer: customerObj,
+    productId: cleanProdId,
+    confirmedItemsRows,
+    salesReturnItemsRows,
+    knownInvoiceNumbers,
+  });
 }

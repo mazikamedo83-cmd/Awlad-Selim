@@ -714,16 +714,16 @@ export function renderDesignerElementsHtml(
 
       if (el.type === 'divider') {
         const h = Math.max(1, Math.min(8, Number(el.heightPx || 1)));
-        return `<div class="designer-el" style="margin:${mt}px auto ${mb}px;border-top:${h}px solid ${safeColor};width:${w}%;${transformCss}"></div>`;
+        return `<div class="designer-el" data-designer-id="${escapeHtml(el.id)}" style="margin:${mt}px auto ${mb}px;border-top:${h}px solid ${safeColor};width:${w}%;${transformCss}"></div>`;
       }
       if (el.type === 'image') {
         const safeSrc = sanitizeDesignerImageUrl(el.imageUrl);
         if (!safeSrc) return '';
         const h = Math.max(20, Math.min(200, Number(el.heightPx || 48)));
-        return `<div class="designer-el" style="margin:${mt}px 0 ${mb}px;text-align:${safeAlign};${transformCss}"><img src="${escapeHtml(safeSrc)}" alt="" style="max-width:${w}%;max-height:${h}px;object-fit:contain;" /></div>`;
+        return `<div class="designer-el" data-designer-id="${escapeHtml(el.id)}" style="margin:${mt}px 0 ${mb}px;text-align:${safeAlign};${transformCss}"><img src="${escapeHtml(safeSrc)}" alt="" style="max-width:${w}%;max-height:${h}px;object-fit:contain;" /></div>`;
       }
       if (!composedText) return '';
-      return `<div class="designer-el" style="${style}">${escapeHtml(composedText)}</div>`;
+      return `<div class="designer-el" data-designer-id="${escapeHtml(el.id)}" style="${style}">${escapeHtml(composedText)}</div>`;
     })
     .join('');
 }

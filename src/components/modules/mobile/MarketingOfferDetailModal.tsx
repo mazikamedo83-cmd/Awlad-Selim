@@ -368,7 +368,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                             {offer.offerType === 'bundle' ? (
                               <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">
                                 {t('كمية الباقة:', 'Bundle qty:')} {formatLocaleNumber(bundleSpec?.quantity || 0)}
-                                {allowPriceView && bundleSpec?.offerUnitPrice !== undefined && bundleSpec?.offerUnitPrice !== null
+                                {allowPriceView && !offer.hideComponentPrices && bundleSpec?.offerUnitPrice !== undefined && bundleSpec?.offerUnitPrice !== null
                                   ? ` · ${formatLocaleNumber(Number(bundleSpec.offerUnitPrice))} ${t(currency)}`
                                   : ''}
                               </span>
@@ -377,7 +377,7 @@ export const MarketingOfferDetailModal: React.FC<MarketingOfferDetailModalProps>
                                 {formatLocaleNumber(promo.effectivePrice)} {t(currency)}
                               </span>
                             ) : null}
-                            {allowPriceView && promo.hasPromo && (
+                            {allowPriceView && !(offer.offerType === 'bundle' && offer.hideComponentPrices) && promo.hasPromo && (
                               <>
                                 <span className="text-[10px] text-slate-400 line-through awlad-tabular">
                                   {formatLocaleNumber(promo.regularPrice)}

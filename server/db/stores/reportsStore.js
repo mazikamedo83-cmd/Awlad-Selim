@@ -2077,7 +2077,7 @@ async function tryGetSqlPaginatedReportPg(filters, actor, reportType, page, page
          JOIN invoices i ON i.id = it.invoice_id
          ${whereSql}
          ORDER BY i.date DESC, i.created_at DESC, i.id DESC, it.id DESC
-         LIMIT ${pageParams.length - 1} OFFSET ${pageParams.length}`,
+         LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}`,
         pageParams
       );
 
