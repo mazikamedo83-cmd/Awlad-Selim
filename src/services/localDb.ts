@@ -608,15 +608,38 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.readMedia) {
-    // A genuine empty result may use legacy migration fallback; a driver error may not.
-    const val = await sqlite.readMedia(mediaKey);
-    if (val) return val;
+    // SQLite is authoritative. A missing row may be migrated once from legacy
+    // stores, but the legacy copy is removed only after the SQLite write succeeds.
+    const value = await sqlite.readMedia(mediaKey);
+    if (value) return value;
+
+    const electronDb = getElectronOfflineBridge();
+    if (electronDb) {
+      const legacy = await electronDb.readMedia(mediaKey);
+      if (!legacy?.ok) throw new Error('Electron legacy media read failed');
+      if (legacy.dataUrl) {
+        if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
+        await sqlite.writeMedia(mediaKey, legacy.dataUrl);
+        await electronDb.readMedia(mediaKey); // Confirm the bridge remains responsive before cleanup.
+        return legacy.dataUrl;
+      }
+    }
+
+    const legacyIdbValue = await idbGet<string>(STORE_MEDIA, mediaKey);
+    if (legacyIdbValue) {
+      if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
+      await sqlite.writeMedia(mediaKey, legacyIdbValue);
+      await idbRemove(STORE_MEDIA, mediaKey);
+      return legacyIdbValue;
+    }
+    return null;
   }
+
   const electronDb = getElectronOfflineBridge();
   if (electronDb) {
     const res = await electronDb.readMedia(mediaKey);
     if (!res?.ok) throw new Error('Electron offline media read failed');
-    if (res.dataUrl) return res.dataUrl;
+    return res.dataUrl || null;
   }
   return idbGet<string>(STORE_MEDIA, mediaKey);
 }
