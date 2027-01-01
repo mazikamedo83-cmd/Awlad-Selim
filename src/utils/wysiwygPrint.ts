@@ -217,19 +217,36 @@ function isolateRasterDocument(doc: Document): void {
 
   // SVG data URLs may contain nested remote resources, so do not embed them
   // in the export canvas even though their outer URL uses the data: scheme.
-  // Snapshot only origin-clean canvases. A tainted preview canvas cannot be
-  // exported safely; fail explicitly rather than silently replacing invoice
-  // content (such as a QR code or logo) with a transparent pixel.
+  // Snapshot origin-clean canvases. A cross-origin canvas cannot be read by
+  // design; do not let an optional preview widget abort the entire invoice
+  // export. Preserve its layout footprint with a neutral, explicitly marked
+  // placeholder. Invoice text, totals, tables and embedded images continue
+  // rendering normally, while unsafe pixels are never copied into the export.
   doc.querySelectorAll('canvas').forEach((node) => {
     const canvas = node as HTMLCanvasElement;
-    let snapshot: string;
+    let snapshot = '';
     try {
       snapshot = canvas.toDataURL('image/png');
     } catch {
-      throw new Error('Invoice image export blocked: a preview canvas contains cross-origin content. Reload the invoice and check image access/CORS before exporting.');
+      const placeholder = doc.createElement('div');
+      placeholder.setAttribute('data-export-omitted-canvas', 'true');
+      placeholder.setAttribute('aria-label', 'Preview graphic omitted because its pixels are not exportable');
+      placeholder.style.width = Math.max(1, canvas.width || canvas.clientWidth || 1) + 'px';
+      placeholder.style.height = Math.max(1, canvas.height || canvas.clientHeight || 1) + 'px';
+      placeholder.style.background = '#ffffff';
+      placeholder.style.display = 'inline-block';
+      canvas.replaceWith(placeholder);
+      return;
     }
     if (!snapshot.startsWith('data:image/png;base64,')) {
-      throw new Error('Invoice image export blocked: a preview canvas could not be captured safely.');
+      const placeholder = doc.createElement('div');
+      placeholder.setAttribute('data-export-omitted-canvas', 'true');
+      placeholder.style.width = Math.max(1, canvas.width || 1) + 'px';
+      placeholder.style.height = Math.max(1, canvas.height || 1) + 'px';
+      placeholder.style.background = '#ffffff';
+      placeholder.style.display = 'inline-block';
+      canvas.replaceWith(placeholder);
+      return;
     }
     const img = doc.createElement('img');
     img.setAttribute('src', snapshot);
