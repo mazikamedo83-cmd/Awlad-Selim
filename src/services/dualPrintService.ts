@@ -71,6 +71,17 @@ export function isInvoiceDualPrintLocked(invoiceId: string): boolean {
 export let cachedDualPrintHistory: DualPrintLogEntry[] = [];
 let dualPrintHistoryHydration: Promise<void> | null = null;
 let dualPrintHistoryQueue: Promise<void> = Promise.resolve();
+let dualPrintHistoryMutationVersion = 0;
+
+function mergeDualPrintHistory(primary: DualPrintLogEntry[], secondary: DualPrintLogEntry[]): DualPrintLogEntry[] {
+  const byId = new Map<string, DualPrintLogEntry>();
+  for (const entry of [...primary, ...secondary]) {
+    if (entry && typeof entry.id === 'string') byId.set(entry.id, entry);
+  }
+  return [...byId.values()]
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+    .slice(0, MAX_LOG_ENTRIES);
+}
 
 async function persistDualPrintHistory(entries: DualPrintLogEntry[]): Promise<void> {
   const { setKV } = await import('./localDb');
@@ -79,11 +90,12 @@ async function persistDualPrintHistory(entries: DualPrintLogEntry[]): Promise<vo
 
 async function hydrateDualPrintHistory(): Promise<void> {
   if (dualPrintHistoryHydration) return dualPrintHistoryHydration;
+  const hydrationVersion = dualPrintHistoryMutationVersion;
   dualPrintHistoryHydration = (async () => {
     const { getKV } = await import('./localDb');
     const saved = await getKV<DualPrintLogEntry[]>('print_history', PRINT_LOG_STORAGE_KEY);
     if (Array.isArray(saved)) {
-      cachedDualPrintHistory = saved.slice(0, MAX_LOG_ENTRIES);
+      cachedDualPrintHistory = mergeDualPrintHistory(saved, cachedDualPrintHistory);
       return;
     }
     let legacy: DualPrintLogEntry[] = [];
@@ -95,8 +107,9 @@ async function hydrateDualPrintHistory(): Promise<void> {
       // Keep malformed legacy data untouched for recovery.
     }
     if (legacy.length) {
-      await persistDualPrintHistory(legacy);
-      cachedDualPrintHistory = legacy;
+      const merged = mergeDualPrintHistory(legacy, cachedDualPrintHistory);
+      await persistDualPrintHistory(merged);
+      cachedDualPrintHistory = merged;
       try { localStorage.removeItem(PRINT_LOG_STORAGE_KEY); } catch { /* best-effort cleanup */ }
     }
   })().catch((error) => {
@@ -113,6 +126,7 @@ function getDualPrintHistory(invoiceId?: string): DualPrintLogEntry[] {
 }
 
 function appendDualPrintLog(entry: DualPrintLogEntry): void {
+  dualPrintHistoryMutationVersion += 1;
   cachedDualPrintHistory = [entry, ...cachedDualPrintHistory].slice(0, MAX_LOG_ENTRIES);
   const snapshot = cachedDualPrintHistory.slice();
   dualPrintHistoryQueue = dualPrintHistoryQueue.then(async () => {
