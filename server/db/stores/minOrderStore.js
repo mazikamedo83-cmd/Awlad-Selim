@@ -196,31 +196,6 @@ export function evaluateMinOrderCheck(orderTotal, minInfo) {
   };
 }
 
-function ensureJsonMinOrderState(db) {
-  if (!db.storeOrderSettings || typeof db.storeOrderSettings !== 'object') {
-    db.storeOrderSettings = {
-      id: GLOBAL_SETTINGS_ROW_ID,
-      defaultMinOrderAmount: 0,
-      isEnabled: true,
-      scopeMode: 'selected_only',
-      updatedByUserId: null,
-      updatedByName: 'system',
-      updatedAt: nowIso(),
-    };
-  } else {
-    // Legacy global thresholds are retired. Individual customer overrides remain untouched.
-    db.storeOrderSettings.defaultMinOrderAmount = 0;
-    db.storeOrderSettings.isEnabled = true;
-    db.storeOrderSettings.scopeMode = 'selected_only';
-  }
-  if (!Array.isArray(db.customerMinOrderOverrides)) {
-    db.customerMinOrderOverrides = [];
-  }
-  if (!Array.isArray(db.minOrderAuditLogs)) {
-    db.minOrderAuditLogs = [];
-  }
-}
-
 export async function resolveEffectiveMinOrderPgTx(client, customerId, { lock = false } = {}) {
   const lockSql = lock ? ' FOR SHARE' : '';
   const globalRes = await client.query(
@@ -265,40 +240,9 @@ export async function resolveEffectiveMinOrderPgTx(client, customerId, { lock = 
   });
 }
 
-export function resolveEffectiveMinOrderJsonTx(db, customerId) {
-  ensureJsonMinOrderState(db);
-  const g = db.storeOrderSettings;
-  const ov = customerId
-    ? db.customerMinOrderOverrides.find((item) => item.customerId === String(customerId))
-    : null;
-  return resolvePolicyFromState({
-    isEnabled: g.isEnabled !== false,
-    scopeMode: g.scopeMode || 'all',
-    defaultMinAmount: Number(g.defaultMinOrderAmount ?? 0),
-    override: ov
-      ? {
-          minOrderAmount:
-            ov.minOrderAmount !== null && ov.minOrderAmount !== undefined ? round2(Number(ov.minOrderAmount)) : null,
-          isExempt: Boolean(ov.isExempt),
-          isTargeted: Boolean(ov.isTargeted),
-        }
-      : null,
-  });
-}
-
 export async function assertCustomerOrderMeetsMinimumPgTx(client, customerId, orderTotal, { requesterType = 'customer' } = {}) {
   if (requesterType !== 'customer') return null;
   const minInfo = await resolveEffectiveMinOrderPgTx(client, customerId, { lock: true });
-  const check = evaluateMinOrderCheck(orderTotal, minInfo);
-  if (!check.allowed) {
-    throw new AppError(400, check.messageAr, 'MIN_ORDER_NOT_MET', check);
-  }
-  return check;
-}
-
-export function assertCustomerOrderMeetsMinimumJsonTx(db, customerId, orderTotal, { requesterType = 'customer' } = {}) {
-  if (requesterType !== 'customer') return null;
-  const minInfo = resolveEffectiveMinOrderJsonTx(db, customerId);
   const check = evaluateMinOrderCheck(orderTotal, minInfo);
   if (!check.allowed) {
     throw new AppError(400, check.messageAr, 'MIN_ORDER_NOT_MET', check);
