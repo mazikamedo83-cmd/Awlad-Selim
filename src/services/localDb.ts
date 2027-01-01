@@ -67,10 +67,18 @@ const STORE_MEDIA = 'media';
 const LS_FALLBACK_PREFIX = 'awlad_selim_ldb_';
 
 function assertBrowserStorageFallbackAllowed(): void {
-  // Windows and Android must never silently downgrade from SQLite to
-  // IndexedDB/localStorage when their native SQLite bridge is unavailable.
+  // Native platforms must never silently downgrade from SQLite to browser stores.
   if (isElectronDesktop() || (isNativeCapacitor() && getNativePlatform() === 'android')) {
     throw new Error('Native SQLite is unavailable. Offline writes are blocked to prevent split or lost local data.');
+  }
+}
+
+function assertBrowserStorageWriteAllowed(): void {
+  assertBrowserStorageFallbackAllowed();
+  // On the web, IndexedDB/localStorage are legacy migration sources only.
+  // Never create new operational records there when persistent SQLite is unavailable.
+  if (typeof window !== 'undefined' && getNativePlatform() === 'web') {
+    throw new Error('Browser SQLite is unavailable. Legacy browser data remains readable, but new offline writes are blocked until SQLite is available.');
   }
 }
 
@@ -124,6 +132,7 @@ function lsGet<T>(fullKey: string): T | null {
 }
 
 function lsSet(fullKey: string, value: any): void {
+  assertBrowserStorageWriteAllowed();
   try {
     const serialized = JSON.stringify(value === undefined ? null : value);
     if (typeof serialized !== 'string') {
@@ -217,7 +226,7 @@ async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
 }
 
 async function idbSet(storeName: string, key: string, value: any): Promise<void> {
-  assertBrowserStorageFallbackAllowed();
+  assertBrowserStorageWriteAllowed();
   const db = await openIdb();
   if (!db) {
     lsSet(`${storeName}:${key}`, value);
