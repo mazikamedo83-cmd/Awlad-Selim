@@ -3053,29 +3053,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
       createdAt: isoTimestamp(r.created_at),
     }));
   } else {
-    const db = readJsonDatabase();
-    if (customer.assignedRepId && !isCustomerActor) {
-      const rep = (db.representatives || []).find((r) => r.id === customer.assignedRepId);
-      if (rep) {
-        assignedRep = { id: rep.id, name: rep.name, phone: rep.phone || '' };
-      }
-    }
-    invoices = (db.invoices || [])
-      .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status !== 'draft')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    returns = (db.invoiceReturns || [])
-      .filter((r) => r.partyId === customerId && r.type === 'sales_return')
-      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    paymentTxs = (db.financialTransactions || [])
-      .filter((tx) => (tx.relatedEntityId === customerId || tx.partyId === customerId) && (tx.type === 'customer_payment' || (tx.type === 'receipt' && (tx.referenceType === 'rep_custody_collection' || tx.relatedDocType === 'rep_custody_collection' || tx.category === 'تحصيل عميل بعهدة مندوب'))))
-      .sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')));
-    orders = (db.customerItemOrders || [])
-      .filter((o) => o.customerId === customerId)
-      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    advancePayments = (db.orderAdvancePayments || [])
-      .filter((a) => a.customerId === customerId)
-      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  }
+    throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const visibleInvoices = isRep ? invoices.filter(isRepOwnCustInv) : invoices;
   const visibleInvoiceIds = new Set(visibleInvoices.map((i) => i.id));
