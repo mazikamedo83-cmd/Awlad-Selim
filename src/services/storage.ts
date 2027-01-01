@@ -251,6 +251,7 @@ export async function saveOfflineOrdersQueue(queue: QueuedCustomerOrder[], userI
   );
 }
 
+const READ_CACHE_NAMESPACE = 'mobile_read_cache_v2';
 const READ_CACHE_KEY_PREFIX = 'awlad_selim_read_cache_v2_';
 const LEGACY_READ_CACHE_KEY = 'awlad_selim_read_cache_v1';
 
@@ -261,50 +262,71 @@ export interface MobileReadCacheSnapshot<T = any> {
   data: T;
 }
 
-export function saveReadCache<T = any>(userId: string, role: string, data: T): void {
+/**
+ * Durable read cache is stored in the platform SQLite database. The old
+ * localStorage entries are import-only and are retired only after SQLite
+ * confirms the migrated value.
+ */
+export async function saveReadCache<T = any>(userId: string, role: string, data: T): Promise<void> {
   if (!userId || !role) return;
+  const payload: MobileReadCacheSnapshot<T> = {
+    userId,
+    role,
+    cachedAt: new Date().toISOString(),
+    data,
+  };
+  await setKV(READ_CACHE_NAMESPACE, userId, payload);
   try {
-    const payload: MobileReadCacheSnapshot<T> = {
-      userId,
-      role,
-      cachedAt: new Date().toISOString(),
-      data,
-    };
-    localStorage.setItem(`${READ_CACHE_KEY_PREFIX}${userId}`, JSON.stringify(payload));
+    localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`);
+    localStorage.removeItem(LEGACY_READ_CACHE_KEY);
   } catch {
-    // ignore storage quota errors
+    // A committed SQLite copy remains authoritative; legacy cleanup is best effort.
   }
 }
 
-export function loadReadCache<T = any>(
+export async function loadReadCache<T = any>(
   userId: string,
   role: string
-): MobileReadCacheSnapshot<T> | null {
+): Promise<MobileReadCacheSnapshot<T> | null> {
   if (!userId || !role) return null;
+  const current = await getKV<MobileReadCacheSnapshot<T>>(READ_CACHE_NAMESPACE, userId);
+  if (current?.userId === userId && current?.role === role && current?.data) return current;
+
+  // Import legacy cache once; malformed or mismatched source data is retained.
+  let raw: string | null = null;
   try {
-    const raw =
-      localStorage.getItem(`${READ_CACHE_KEY_PREFIX}${userId}`) ||
+    raw = localStorage.getItem(`${READ_CACHE_KEY_PREFIX}${userId}`) ||
       localStorage.getItem(LEGACY_READ_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as MobileReadCacheSnapshot<T>;
-    if (parsed?.userId !== userId || parsed?.role !== role || !parsed?.data) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error('تعذر قراءة ذاكرة القراءة القديمة؛ لم يتم تجاهل البيانات.', { cause: error });
   }
+  if (!raw) return null;
+  let parsed: MobileReadCacheSnapshot<T>;
+  try {
+    parsed = JSON.parse(raw) as MobileReadCacheSnapshot<T>;
+  } catch (error) {
+    throw new Error('ذاكرة القراءة القديمة غير صالحة؛ احتفظنا بالنسخة الأصلية.', { cause: error });
+  }
+  if (parsed?.userId !== userId || parsed?.role !== role || !parsed?.data) return null;
+  await setKV(READ_CACHE_NAMESPACE, userId, parsed);
+  try {
+    localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`);
+    localStorage.removeItem(LEGACY_READ_CACHE_KEY);
+  } catch (error) {
+    throw new Error('تم ترحيل ذاكرة القراءة إلى SQLite لكن تعذر حذف النسخة القديمة.', { cause: error });
+  }
+  return parsed;
 }
 
-export function clearReadCache(userId?: string): void {
-  try {
-    if (userId) {
-      localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`);
-    } else {
-      localStorage.removeItem(LEGACY_READ_CACHE_KEY);
-    }
-  } catch {
-    // ignore
+export async function clearReadCache(userId?: string): Promise<void> {
+  if (userId) await removeKV(READ_CACHE_NAMESPACE, userId);
+  else {
+    // The namespace is intentionally not bulk-cleared without an explicit
+    // user key; only the historical global browser cache can be retired here.
+    try { localStorage.removeItem(LEGACY_READ_CACHE_KEY); } catch { /* best effort */ }
+  }
+  if (userId) {
+    try { localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`); } catch { /* best effort */ }
   }
 }
 
