@@ -59,6 +59,7 @@ let desktopState = {
   lanUrls: [],
   attachedToService: false,
   offlineMode: false,
+  offlineServerIdentity: '',
   databaseState: null,
 };
 let isShuttingDown = false;
@@ -378,14 +379,8 @@ function startOfflineUiShell(distDir, { remoteApiBaseUrl = '', offlineIdentityUr
       if (ext === '.html') {
         res.setHeader('Cache-Control', 'no-store');
       }
-      if (ext === '.html' && (remoteBase || forceOfflineMode)) {
-        const html = fs.readFileSync(fullPath, 'utf8');
-        const bootstrap = remoteBase
-          ? `<script>try{localStorage.setItem('awlad_selim_server_base_url',${JSON.stringify(remoteBase)});localStorage.setItem('awlad_selim_packaged_remote_client_url',${JSON.stringify(remoteBase)});localStorage.removeItem('awlad_selim_force_offline_mode');localStorage.removeItem('awlad_selim_offline_server_identity');}catch(e){}</script>`
-          : `<script>try{localStorage.setItem('awlad_selim_force_offline_mode','1');localStorage.setItem('awlad_selim_offline_server_identity',${JSON.stringify(offlineIdentity)});}catch(e){}</script>`;
-        res.end(html.includes('</head>') ? html.replace('</head>', `${bootstrap}</head>`) : `${bootstrap}${html}`);
-        return;
-      }
+      // Runtime configuration is exposed through the authenticated Electron preload bridge.
+      // Never inject persistent application settings into renderer LocalStorage.
       fs.createReadStream(fullPath).pipe(res);
     });
     server.on('error', reject);
@@ -1635,6 +1630,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           desktopState.uiEntry = distIndexPath;
           desktopState.remoteClient = false;
           desktopState.remoteServerUrl = '';
+          desktopState.offlineServerIdentity = startupPlan.remoteServerUrl || '';
           desktopState.attachedToService = false;
           desktopState.offlineMode = true;
           desktopState.port = shellSrv.port;
