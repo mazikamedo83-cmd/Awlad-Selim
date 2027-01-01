@@ -3547,7 +3547,7 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
       const oldCostByProduct = new Map((inv.items || []).map((o) => [o.productId, Number(o.purchasePriceAtTime || 0)]));
       for (let idx = 0; idx < totals.items.length; idx++) {
         const it = totals.items[idx];
-        const pMeta = (await client.query(`SELECT purchase_price, group_id, group_name, category_id, category FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
+        const pMeta = (await client.query(`SELECT purchase_price, group_id, group_name, category_id, category, brand, class1, class2, color, size FROM products WHERE id = $1 LIMIT 1`, [it.productId])).rows[0];
         let resolvedCost = Number(it.purchasePriceAtTime || 0);
         if (repActor || resolvedCost <= 0) {
           const priorCost = oldCostByProduct.get(it.productId) || 0;
