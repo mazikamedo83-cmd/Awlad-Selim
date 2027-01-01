@@ -539,6 +539,8 @@ await test('Static contract checks: 10-column compact grid, unit-name search, im
   const readSrc = (rel) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
   const invoiceStoreSrc = readSrc('server/db/stores/invoicesStore.js');
+  const syncSanitizerSrc = readSrc('server/utils/errors.js');
+  assert.ok(syncSanitizerSrc.includes("key.toLowerCase() === 'items' ? Math.max(maxArray, 2000) : maxArray"), 'Sync sanitization must not truncate invoice item arrays at the generic 120-entry limit');
   assert.ok(invoiceStoreSrc.includes("productSnapshot: it.productSnapshot && typeof it.productSnapshot === 'object'"), 'Server total normalization must retain the originating immutable product snapshot');
   assert.ok(invoiceStoreSrc.includes('groupId: it.groupId || undefined') && invoiceStoreSrc.includes('categoryId: it.categoryId || undefined'), 'Server total normalization must retain invoice-time grouping/category metadata');
   assert.ok(invoiceStoreSrc.includes('const existingSnapshot = it.productSnapshot') && invoiceStoreSrc.includes('it.productSnapshot = existingSnapshot ||'), 'Editing an invoice must not replace its original product snapshot with current catalog metadata');
