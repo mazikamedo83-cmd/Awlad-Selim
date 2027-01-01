@@ -4231,7 +4231,7 @@ export async function approveCustodySettlement(settlementId, actor) {
       if (stl.settlementType === 'adjustment_in') {
         repCb.currentBalance = round2(repCb.currentBalance + stl.amount);
         await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [repCb.currentBalance, repCb.id]);
-        await insertPgCustodyLedger(client, {
+        const custodyEntry = await insertPgCustodyLedger(client, {
           sourceKey: `custody_stl:${stl.id}`,
           representativeId: stl.representativeId,
           representativeName: stl.representativeName,
@@ -4252,6 +4252,7 @@ export async function approveCustodySettlement(settlementId, actor) {
           notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
           actor,
         });
+        if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
       } else {
         if (repCb.currentBalance < stl.amount) {
           throw new AppError(400, 'رصيد العهدة غير كافٍ لتنفيذ التسوية', 'INSUFFICIENT_FUNDS');
@@ -4289,7 +4290,7 @@ export async function approveCustodySettlement(settlementId, actor) {
             });
           }
         }
-        await insertPgCustodyLedger(client, {
+        const custodyEntry = await insertPgCustodyLedger(client, {
           sourceKey: `custody_stl:${stl.id}`,
           representativeId: stl.representativeId,
           representativeName: stl.representativeName,
@@ -4310,6 +4311,7 @@ export async function approveCustodySettlement(settlementId, actor) {
           notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
           actor,
         });
+        if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
       }
 
       const upd = await client.query(
@@ -4337,7 +4339,7 @@ export async function approveCustodySettlement(settlementId, actor) {
 
     if (stl.settlementType === 'adjustment_in') {
       repCb.currentBalance = round2(Number(repCb.currentBalance) + stl.amount);
-      pushJsonCustodyLedger(db, {
+      const custodyEntry = pushJsonCustodyLedger(db, {
         sourceKey: `custody_stl:${stl.id}`,
         representativeId: stl.representativeId,
         representativeName: stl.representativeName,
@@ -4358,6 +4360,7 @@ export async function approveCustodySettlement(settlementId, actor) {
         notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
         actor,
       });
+      if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
     } else {
       if (round2(repCb.currentBalance) < stl.amount) {
         throw new AppError(400, 'رصيد العهدة غير كافٍ لتنفيذ التسوية', 'INSUFFICIENT_FUNDS');
@@ -4392,7 +4395,7 @@ export async function approveCustodySettlement(settlementId, actor) {
           });
         }
       }
-      pushJsonCustodyLedger(db, {
+      const custodyEntry = pushJsonCustodyLedger(db, {
         sourceKey: `custody_stl:${stl.id}`,
         representativeId: stl.representativeId,
         representativeName: stl.representativeName,
@@ -4413,6 +4416,7 @@ export async function approveCustodySettlement(settlementId, actor) {
         notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
         actor,
       });
+      if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
     }
     stl.status = 'approved';
     stl.reviewedByUserId = actor?.id || null;
