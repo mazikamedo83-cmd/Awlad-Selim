@@ -38,8 +38,7 @@ import {
 } from '../db/stores/routesStore.js';
 import { hasGranularPermission } from '../utils/permissions.js';
 import { getPool } from '../db/postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../db/jsonLedger.js';
-import { isPgMode, mapPgCustomerRow } from '../db/stores/mode.js';
+import { mapPgCustomerRow } from '../db/stores/mode.js';
 import { generateServerId } from '../utils/crypto.js';
 import { revokeAllUserSessions } from '../db/stores/authStore.js';
 import { broadcastRealtimeEvent, disconnectRealtimeClients } from '../realtime/hub.js';
@@ -217,47 +216,22 @@ router.post(
     const requestId = generateServerId('CCR');
     let nextCount = 1;
 
-    if (await isPgMode()) {
-      const pool = getPool();
-      await pool.query(
-        `INSERT INTO customer_contact_requests (id, customer_id, user_id, customer_name, customer_phone, channel, message, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)`,
-        [requestId, cust.id, req.auth.user.id, cust.name || '', cust.phone || '', channel, message, now]
-      );
-      const updRes = await pool.query(
-        `UPDATE customers
-         SET contact_request_count = COALESCE(contact_request_count, 0) + 1,
-             last_contact_requested_at = $1,
-             updated_at = $1
-         WHERE id = $2
-         RETURNING contact_request_count`,
-        [now, cust.id]
-      );
-      nextCount = Number(updRes.rows[0]?.contact_request_count || 1);
-    } else {
-      await withJsonTransaction((db) => {
-        if (!Array.isArray(db.customerContactRequests)) db.customerContactRequests = [];
-        db.customerContactRequests.unshift({
-          id: requestId,
-          customerId: cust.id,
-          userId: req.auth.user.id,
-          customerName: cust.name || '',
-          customerPhone: cust.phone || '',
-          channel,
-          message,
-          status: 'pending',
-          createdAt: now,
-          updatedAt: now,
-        });
-        const target = (db.customers || []).find((c) => c.id === cust.id);
-        if (target) {
-          target.contactRequestCount = Number(target.contactRequestCount || 0) + 1;
-          target.lastContactRequestedAt = now;
-          target.updatedAt = now;
-          nextCount = target.contactRequestCount;
-        }
-      });
-    }
+    const pool = getPool();
+    await pool.query(
+      `INSERT INTO customer_contact_requests (id, customer_id, user_id, customer_name, customer_phone, channel, message, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)`,
+      [requestId, cust.id, req.auth.user.id, cust.name || '', cust.phone || '', channel, message, now]
+    );
+    const updRes = await pool.query(
+      `UPDATE customers
+       SET contact_request_count = COALESCE(contact_request_count, 0) + 1,
+           last_contact_requested_at = $1,
+           updated_at = $1
+       WHERE id = $2
+       RETURNING contact_request_count`,
+      [now, cust.id]
+    );
+    nextCount = Number(updRes.rows[0]?.contact_request_count || 1);
 
     await recordCustomerActivationLog({
       customerId: cust.id,
@@ -325,7 +299,6 @@ router.get(
     let logsByCustomer = new Map();
 
     let minOrderByCustomer = new Map();
-    if (await isPgMode()) {
       const pool = getPool();
       const [cRes, rRes, lRes, moRes] = await Promise.all([
         pool.query(`SELECT * FROM customers ORDER BY created_at DESC`),
@@ -360,29 +333,7 @@ router.get(
             createdAt: l.created_at ? new Date(l.created_at).toISOString() : null,
           });
         }
-      }
-    } else {
-      const db = readJsonDatabase();
-      const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
-      for (const mo of db.customerMinOrderOverrides || []) {
-        if (mo?.customerId && mo.minOrderAmount !== null && mo.minOrderAmount !== undefined) {
-          minOrderByCustomer.set(mo.customerId, Number(mo.minOrderAmount));
-        }
-      }
-      customersList = [...(db.customers || [])]
-        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-        .map((c) => ({
-          ...c,
-          ...(c?.salesRouteId ? { salesRouteName: routeNameById.get(c.salesRouteId) || c.salesRouteName || undefined } : {}),
-        }));
-      for (const l of db.customerActivationLogs || []) {
-        const cid = l.customerId;
-        if (!logsByCustomer.has(cid)) logsByCustomer.set(cid, []);
-        if (logsByCustomer.get(cid).length < 5) {
-          logsByCustomer.get(cid).push(l);
-        }
-      }
-    }
+  
 
     const normalized = customersList.map((c) => {
       const acc = String(c.accountStatus || 'active');
