@@ -3163,7 +3163,6 @@ export async function approveCustodySettlement(settlementId, actor) {
   }
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const sRes = await client.query(`SELECT * FROM rep_custody_settlements WHERE id = $1 FOR UPDATE`, [settlementId]);
       if (!sRes.rows[0]) throw new AppError(404, 'التسوية غير موجودة', 'NOT_FOUND');
@@ -3271,114 +3270,8 @@ export async function approveCustodySettlement(settlementId, actor) {
       );
       return mapPgCustodySettlement(upd.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const stl = db.repCustodySettlements.find((s) => s.id === settlementId);
-    if (!stl) throw new AppError(404, 'التسوية غير موجودة', 'NOT_FOUND');
-    if (stl.status === 'approved') return stl;
-    if (stl.status !== 'pending') throw new AppError(400, 'لا يمكن اعتماد تسوية غير معلقة', 'INVALID_STATE');
-    const repCb = db.cashboxes.find((c) => c.id === stl.custodyCashboxId);
-    if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
-    if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
-      throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن تنفيذ التسوية عليها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
-    }
-    if (stl.settlementType === 'return_to_cashbox' && !stl.counterpartyCashboxId) {
-      throw new AppError(409, 'بيانات الخزينة المستلمة غير مكتملة لتسوية العهدة', 'COUNTERPARTY_CASHBOX_REQUIRED');
-    }
-
-    if (stl.settlementType === 'adjustment_in') {
-      repCb.currentBalance = round2(Number(repCb.currentBalance) + stl.amount);
-      const custodyEntry = pushJsonCustodyLedger(db, {
-        sourceKey: `custody_stl:${stl.id}`,
-        representativeId: stl.representativeId,
-        representativeName: stl.representativeName,
-        custodyCashboxId: repCb.id,
-        entryType: 'settlement_in',
-        direction: 'in',
-        amount: stl.amount,
-        balanceAfter: repCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedSettlementId: stl.id,
-          relatedDocType: stl.relatedDocType || 'rep_custody_settlement',
-          relatedDocId: stl.relatedDocId || stl.id,
-          relatedDocNumber: stl.relatedDocNumber || stl.settlementNumber,
-        linkedRepTransferId: stl.linkedRepTransferId || null,
-        linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
-        entryDate: stl.settlementDate,
-        notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
-        actor,
-      });
-      if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
-    } else {
-      if (round2(repCb.currentBalance) < stl.amount) {
-        throw new AppError(400, 'رصيد العهدة غير كافٍ لتنفيذ التسوية', 'INSUFFICIENT_FUNDS');
-      }
-      repCb.currentBalance = round2(Number(repCb.currentBalance) - stl.amount);
-      if (stl.settlementType === 'return_to_cashbox' && stl.counterpartyCashboxId) {
-        if (!stl.counterpartyCashboxId || stl.counterpartyCashboxId === repCb.id) {
-          throw new AppError(409, 'بيانات الخزينة المستلمة غير صالحة لتسوية العهدة', 'COUNTERPARTY_CASHBOX_REQUIRED');
-        }
-        const cpCb = db.cashboxes.find((c) => c.id === stl.counterpartyCashboxId);
-        if (!cpCb) throw new AppError(404, 'الخزينة المستلمة غير موجودة', 'COUNTERPARTY_CASHBOX_NOT_FOUND');
-        if (cpCb.isArchived || (cpCb.status || 'active') !== 'active' || cpCb.subtype === 'in_transit') {
-          throw new AppError(409, 'الخزينة المستلمة موقوفة أو مؤرشفة ولا تقبل توريد العهدة', 'COUNTERPARTY_CASHBOX_NOT_AVAILABLE');
-        }
-        {
-          cpCb.currentBalance = round2(Number(cpCb.currentBalance) + stl.amount);
-          const journalPair = pushJsonLedgerPair(db, {
-            journalGroupId: generateServerId('JGRP'),
-            debitCashbox: cpCb,
-            creditCashbox: repCb,
-            amount: stl.amount,
-            entryType: 'custody_settlement_return',
-            affectsPnl: false,
-            relatedDocType: stl.relatedDocType || 'rep_custody_settlement',
-            relatedDocId: stl.relatedDocId || stl.id,
-            relatedDocNumber: stl.relatedDocNumber || stl.settlementNumber,
-            representativeId: stl.representativeId,
-            description: `رد/تسوية عهدة ${stl.settlementNumber} إلى ${cpCb.name}`,
-            actor,
-            entryDate: stl.settlementDate,
-            sourceKeyBase: `custody_stl_jrn:${stl.id}`,
-          });
-          if (!journalPair) throw new AppError(409, 'قيد يومية رد العهدة موجود مسبقاً دون اكتمال التسوية', 'CUSTODY_JOURNAL_CONFLICT');
-        }
-      }
-      const custodyEntry = pushJsonCustodyLedger(db, {
-        sourceKey: `custody_stl:${stl.id}`,
-        representativeId: stl.representativeId,
-        representativeName: stl.representativeName,
-        custodyCashboxId: repCb.id,
-        entryType: stl.settlementType === 'return_to_cashbox' ? 'return_out' : 'settlement_out',
-        direction: 'out',
-        amount: stl.amount,
-        balanceAfter: repCb.currentBalance,
-        status: 'posted',
-        affectsPnl: false,
-        relatedSettlementId: stl.id,
-          relatedDocType: stl.relatedDocType || 'rep_custody_settlement',
-          relatedDocId: stl.relatedDocId || stl.id,
-          relatedDocNumber: stl.relatedDocNumber || stl.settlementNumber,
-        linkedRepTransferId: stl.linkedRepTransferId || null,
-        linkedRepTransferNumber: stl.linkedRepTransferNumber || '',
-        entryDate: stl.settlementDate,
-        notes: `${stl.settlementNumber}: ${stl.reason || stl.notes}`,
-        actor,
-      });
-      if (!custodyEntry) throw new AppError(409, 'قيد تسوية العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
-    }
-    stl.status = 'approved';
-    stl.reviewedByUserId = actor?.id || null;
-    stl.reviewedByName = actorName;
-    stl.reviewedAt = nowIso();
-    stl.updatedAt = nowIso();
-    return stl;
-  });
 }
-
 export async function rejectCustodySettlement(settlementId, actor, reason = '') {
   if (!hasGranularPermission(actor, 'canApproveCustodySettlement')) {
     throw new AppError(403, 'غير مصرح لك برفض تسويات العهدة', 'FORBIDDEN');
