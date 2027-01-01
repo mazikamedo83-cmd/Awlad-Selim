@@ -58,6 +58,8 @@ export interface UnifiedDataTableProps<T> {
   emptyTitle?: string;
   emptySubtitle?: string;
   compact?: boolean;
+  /** Explicit readable font size for dense operational tables. */
+  cellFontSize?: number;
   maxHeightClassName?: string;
   paginated?: boolean;
   /** Optional server-side infinite scroll overrides (when records load via cursor API). */
@@ -109,6 +111,7 @@ export function UnifiedDataTable<T>({
   emptyTitle,
   emptySubtitle,
   compact = false,
+  cellFontSize = 12,
   maxHeightClassName = 'max-h-[68vh]',
   paginated = true,
   serverTotalCount,
@@ -435,7 +438,7 @@ export function UnifiedDataTable<T>({
       )}
 
       <div ref={scrollContainerRef} className={`overflow-y-auto overflow-x-auto ${maxHeightClassName}`}>
-        <table className={`w-full text-[10px] text-start border-collapse awlad-tabular awlad-single-row-table ${compact ? 'awlad-table-compact' : ''}`}>
+        <table style={{ ['--awlad-table-font-size' as any]: `${Math.max(10, Math.min(18, cellFontSize))}px` }} className={`w-full text-start border-collapse awlad-tabular awlad-single-row-table awlad-table-font-scaled ${compact ? 'awlad-table-compact' : ''}`}>
           <thead className="bg-[var(--tejarty-navy-900)] dark:bg-[#172E56] text-white dark:text-[#F3F7FC] sticky top-0 z-10">
             <tr>
               {selectable && (
