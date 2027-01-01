@@ -149,106 +149,41 @@ export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '
   const { includeRouteInfo = false } = options;
   const cleanCity = String(cityIdOrName || '').trim();
   if (!cleanCity) return [];
-
-  if (await isPgMode()) {
-    const pool = getPool();
-    let govId = '';
-    if (governorateIdOrName) {
-      const cleanGov = String(governorateIdOrName).trim();
-      const gRes = await pool.query(
-        `SELECT id FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1`,
-        [cleanGov, cleanGov.toLowerCase()]
-      );
-      const staticGov = findStaticGovernorate(cleanGov);
-      govId = gRes.rows.length === 1
-        ? gRes.rows[0].id
-        : (gRes.rows.length === 0 ? staticGov?.id || '' : '');
-      if (!govId) return [];
-    }
-    const cRes = govId
-      ? await pool.query(
-          `SELECT id, governorate_id FROM geo_cities WHERE (id = $1 OR name = $1) AND governorate_id = $2`,
-          [cleanCity, govId]
-        )
-      : await pool.query(`SELECT id, governorate_id FROM geo_cities WHERE id = $1 OR name = $1`, [cleanCity]);
-    // Names are labels, not identifiers. Never choose an arbitrary city when
-    // legacy/source catalog entries share the same display name.
-    const resolvedCity = cRes.rows.length === 1 ? cRes.rows[0] : null;
-    if (!resolvedCity) return [];
-
-    const nRes = await pool.query(
-      `SELECT id, city_id, governorate_id, name, is_custom, latitude, longitude
-       FROM geo_neighborhoods
-       WHERE city_id = $1 AND is_active = TRUE
-       ORDER BY name ASC`,
-      [resolvedCity.id]
+  const pool = getPool();
+  let govId = '';
+  if (governorateIdOrName) {
+    const cleanGov = String(governorateIdOrName).trim();
+    const gRes = await pool.query(
+      `SELECT id FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1`,
+      [cleanGov, cleanGov.toLowerCase()]
     );
-
-    const bRes = await pool.query(
-      `SELECT srn.neighborhood_id, srn.route_id, sr.name AS route_name, sr.status AS route_status
-       FROM sales_route_neighborhoods srn
-       JOIN sales_routes sr ON sr.id = srn.route_id
-       WHERE srn.city_id = $1 AND srn.is_active_binding = TRUE AND sr.status = 'active'`,
-      [resolvedCity.id]
-    );
-    const bindingMap = new Map();
-    for (const b of bRes.rows) {
-      bindingMap.set(b.neighborhood_id, { routeId: b.route_id, routeName: b.route_name });
-    }
-
-    return nRes.rows.map((r) => {
-      const b = bindingMap.get(r.id);
-      return {
-        id: r.id,
-        cityId: r.city_id,
-        governorateId: r.governorate_id,
-        name: r.name,
-        isCustom: Boolean(r.is_custom),
-        latitude: r.latitude == null ? undefined : Number(r.latitude),
-        longitude: r.longitude == null ? undefined : Number(r.longitude),
-        hasAssignedRoute: Boolean(b),
-        ...(includeRouteInfo
-          ? { boundRouteId: b?.routeId || null, boundRouteName: b?.routeName || null }
-          : {}),
-      };
-    });
+    const staticGov = findStaticGovernorate(cleanGov);
+    govId = gRes.rows.length === 1 ? gRes.rows[0].id : (gRes.rows.length === 0 ? staticGov?.id || '' : '');
+    if (!govId) return [];
   }
-
-  const db = readJsonDatabase();
-  const gov = governorateIdOrName ? findStaticGovernorate(governorateIdOrName) : null;
-  const city = findStaticCity(cleanCity, gov?.id || '');
-  if (!city) return [];
-  const base = GEO_NEIGHBORHOODS.filter((n) => n.cityId === city.id);
-  const custom = (db.customNeighborhoods || []).filter((n) => n && n.cityId === city.id && n.isActive !== false);
-  const merged = [...base, ...custom.filter((cn) => !base.some((bn) => bn.id === cn.id))];
-  const activeRouteIds = new Set((db.salesRoutes || []).filter((r) => r && r.status === 'active').map((r) => r.id));
-  const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
-  const bindingMap = new Map();
-  for (const b of db.salesRouteNeighborhoods || []) {
-    if (b && b.cityId === city.id && b.isActiveBinding !== false && activeRouteIds.has(b.routeId)) {
-      bindingMap.set(b.neighborhoodId, { routeId: b.routeId, routeName: routeNameById.get(b.routeId) || '' });
-    }
-  }
-  return merged
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'))
-    .map((n) => {
-      const b = bindingMap.get(n.id);
-      return {
-        id: n.id,
-        cityId: n.cityId,
-        governorateId: n.governorateId,
-        name: n.name,
-        isCustom: Boolean(n.isCustom),
-        latitude: n.latitude == null ? undefined : Number(n.latitude),
-        longitude: n.longitude == null ? undefined : Number(n.longitude),
-        hasAssignedRoute: Boolean(b),
-        ...(includeRouteInfo
-          ? { boundRouteId: b?.routeId || null, boundRouteName: b?.routeName || null }
-          : {}),
-      };
-    });
+  const cRes = govId
+    ? await pool.query(`SELECT id, governorate_id FROM geo_cities WHERE (id = $1 OR name = $1) AND governorate_id = $2`, [cleanCity, govId])
+    : await pool.query(`SELECT id, governorate_id FROM geo_cities WHERE id = $1 OR name = $1`, [cleanCity]);
+  const resolvedCity = cRes.rows.length === 1 ? cRes.rows[0] : null;
+  if (!resolvedCity) return [];
+  const [nRes, bRes] = await Promise.all([
+    pool.query(`SELECT id, city_id, governorate_id, name, is_custom, latitude, longitude
+      FROM geo_neighborhoods WHERE city_id = $1 AND is_active = TRUE ORDER BY name ASC`, [resolvedCity.id]),
+    pool.query(`SELECT srn.neighborhood_id, srn.route_id, sr.name AS route_name
+      FROM sales_route_neighborhoods srn JOIN sales_routes sr ON sr.id = srn.route_id
+      WHERE srn.city_id = $1 AND srn.is_active_binding = TRUE AND sr.status = 'active'`, [resolvedCity.id]),
+  ]);
+  const bindingMap = new Map(bRes.rows.map((row) => [row.neighborhood_id, { routeId: row.route_id, routeName: row.route_name }]));
+  return nRes.rows.map((row) => {
+    const binding = bindingMap.get(row.id);
+    return {
+      id: row.id, cityId: row.city_id, governorateId: row.governorate_id, name: row.name,
+      isCustom: Boolean(row.is_custom), latitude: row.latitude == null ? undefined : Number(row.latitude),
+      longitude: row.longitude == null ? undefined : Number(row.longitude), hasAssignedRoute: Boolean(binding),
+      ...(includeRouteInfo ? { boundRouteId: binding?.routeId || null, boundRouteName: binding?.routeName || null } : {}),
+    };
+  });
 }
-
 
 export async function updateCustomNeighborhoodCoordinates(neighborhoodId, payload = {}, actor = null) {
   const cleanId = String(neighborhoodId || '').trim();
