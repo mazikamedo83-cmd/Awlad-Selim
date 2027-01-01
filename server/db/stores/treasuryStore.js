@@ -3421,7 +3421,6 @@ export async function createReconciliation(input, actor) {
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
   // STRICT RULE: Recording reconciliation NEVER modifies cashboxes.current_balance!
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 LIMIT 1`, [cashboxId]);
       if (!cbRes.rows[0]) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
@@ -3451,41 +3450,8 @@ export async function createReconciliation(input, actor) {
       });
       return mapPgReconciliation(ins.rows[0]);
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const cb = db.cashboxes.find((c) => c.id === cashboxId);
-    if (!cb) throw new AppError(404, 'الخزينة غير موجودة', 'NOT_FOUND');
-    const bookBalance = round2(cb.currentBalance);
-    const varianceAmount = round2(physicalBalance - bookBalance);
-    const varianceType = varianceAmount === 0 ? 'matched' : varianceAmount > 0 ? 'surplus' : 'shortage';
-    const ts = nowIso();
-    const rec = {
-      id: generateServerId('REC'),
-      reconciliationNumber: formatYearDocNo('REC', nextJsonSeq(db, 'treasuryReconciliationNo')),
-      cashboxId: cb.id,
-      cashboxName: cb.name,
-      bookBalance,
-      physicalBalance,
-      varianceAmount,
-      varianceType,
-      reconciliationDate,
-      status: 'recorded',
-      notes,
-      countedByUserId: actor?.id || null,
-      countedByName: actorName,
-      reviewedByUserId: null,
-      reviewedByName: '',
-      reviewedAt: null,
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    db.treasuryReconciliations.push(rec);
-    return rec;
-  });
 }
-
 export async function reviewReconciliation(reconciliationId, actor, status = 'reviewed') {
   if (!hasGranularPermission(actor, 'canApproveTreasuryTransfer') && !hasGranularPermission(actor, 'canCreateCashbox')) {
     throw new AppError(403, 'غير مصرح لك بمراجعة المطابقة', 'FORBIDDEN');
