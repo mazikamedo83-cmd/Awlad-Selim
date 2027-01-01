@@ -762,7 +762,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       lang: (language === 'en' ? 'en' : 'ar') as 'ar' | 'en',
       paperWidthMm: previewFormat === 'thermal58' ? 58 : previewFormat === 'thermal80' ? 80 : 210,
       printableWidthMm: previewFormat === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : previewFormat === 'thermal80' ? XPRINTER_PRINT_WIDTH_MM_80 : 190,
-      bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
+      bottomFeedMm: 0,
       fontScale: 1,
     };
     if (previewRole === 'rep') {
