@@ -374,7 +374,6 @@ export async function bootstrapAdmin(
     const now = nowIso();
     const ensuredInstallationId = await ensureInstallationId();
 
-    if (await isPgMode()) {
       let created;
       let currentStage = 'pg_tx_start';
       try {
@@ -550,76 +549,6 @@ export async function bootstrapAdmin(
       });
 
       return sanitizeUserForRole(created);
-    }
-
-    const created = await withJsonTransaction(async (db) => {
-      const hasAdmin = (db.users || []).some((u) => u?.role === 'admin');
-      const hasExistingGeneralManager = Boolean(String(db.generalManagerUserId || '').trim());
-      if (isGeneralManagerSetup ? hasExistingGeneralManager : (Boolean(String(db.serverAdminUserId || '').trim()) || (db.users.length > 0 && !hasExistingGeneralManager))) {
-        throw new AppError(403, 'تم إنشاء حساب المدير العام أو أدمن السيرفر مسبقًا. استخدم تسجيل الدخول.', 'ALREADY_BOOTSTRAPPED');
-      }
-      if (isGeneralManagerSetup) db.generalManagerUserId = adminId;
-      else db.serverAdminUserId = adminId;
-      if (!db.installationId) {
-        db.installationId = ensuredInstallationId;
-      }
-      const adminUser = {
-        id: adminId,
-        fullName: cleanName,
-        username: cleanUser,
-        passwordHash,
-        passwordAlgo: 'bcrypt',
-        phone: cleanPhone,
-        role: 'admin',
-        jobTitle: 'المدير العام',
-        department: 'الإدارة',
-        isActive: true,
-        mustChangePassword: false,
-        permissions: FULL_ADMIN_PERMISSIONS,
-        createdAt: now,
-      };
-      db.users.push(adminUser);
-      attachRecordToIdentityJsonTx(db, {
-        entityType: 'user',
-        entityId: adminId,
-        roleKey: 'user',
-        fullName: cleanName,
-        phone: cleanPhone,
-        isPrimary: true,
-        now,
-      });
-      if (cleanCompany) db.settings.companyName = cleanCompany;
-      return adminUser;
-    });
-
-    try {
-      await recordAuditLog({
-        userId: created.id,
-        userName: created.fullName,
-        action: 'تهيئة حساب المدير العام لأول مرة',
-        module: 'المصادقة',
-        recordId: created.id,
-        ipAddress: meta.ipAddress,
-        deviceInfo: meta.deviceInfo,
-      });
-    } catch (auditErr) {
-      logBootstrapEvent('warn', 'bootstrap_admin_audit_log_warning', {
-        adminId: created.id,
-        message: sanitizePgErrorMessage(auditErr?.message || ''),
-      });
-    }
-
-    logBootstrapEvent('info', 'bootstrap_admin_succeeded', {
-      mode: 'local-json-ledger',
-      adminId: created.id,
-      source: meta.source || 'direct',
-      isLoopbackSocket,
-      isPrivateLan,
-    });
-
-    return sanitizeUserForRole(created);
-  });
-}
 
 function sanitizeCustomerProfileForSelf(profile) {
   if (!profile || typeof profile !== 'object') return profile || null;
@@ -728,29 +657,15 @@ function resolveLinkedProfilesJson(db, user) {
 async function checkDeviceAuthGuardInternal(deviceId, clientOrPool = null) {
   const cleanId = String(deviceId || '').trim();
   if (!cleanId) return;
-  let device = null;
-  if (await isPgMode()) {
-    const q = clientOrPool || getPool();
-    const res = await q.query('SELECT status FROM paired_devices WHERE device_id = $1 LIMIT 1', [cleanId]);
-    device = res.rows[0] || null;
-  } else {
-    const db = readJsonDatabase();
-    device = (db.pairedDevices || []).find((d) => d.deviceId === cleanId) || null;
-  }
+  const q = clientOrPool || getPool();
+  const res = await q.query('SELECT status FROM paired_devices WHERE device_id = $1 LIMIT 1', [cleanId]);
+  const device = res.rows[0] || null;
   if (!device) return;
   if (device.status === 'revoked') {
-    throw new AppError(
-      403,
-      'تم فصل أو إلغاء ربط هذا الجهاز من قِبل الإدارة. يرجى إعادة الربط عبر رابط جديد.',
-      'DEVICE_REVOKED'
-    );
+    throw new AppError(403, 'تم فصل أو إلغاء ربط هذا الجهاز من قِبل الإدارة. يرجى إعادة الربط عبر رابط جديد.', 'DEVICE_REVOKED');
   }
   if (device.status === 'pending_approval') {
-    throw new AppError(
-      403,
-      'هذا الجهاز بانتظار موافقة مدير النظام في لوحة إدارة الأجهزة.',
-      'DEVICE_PENDING_APPROVAL'
-    );
+    throw new AppError(403, 'هذا الجهاز بانتظار موافقة مدير النظام في لوحة إدارة الأجهزة.', 'DEVICE_PENDING_APPROVAL');
   }
 }
 
