@@ -232,116 +232,73 @@ export function isCustomerAllowedForRep(customer, repId) {
 
 export async function getRepresentativeByUserId(userId) {
   if (!userId) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM representatives WHERE user_id = $1 LIMIT 1', [userId]);
-    const r = res.rows[0];
-    if (!r) return null;
-    return {
-      id: r.id,
-      userId: r.user_id || undefined,
-      name: r.name,
-      phone: r.phone || '',
-      vehicleNumber: r.vehicle_number || '',
-      warehouseId: r.warehouse_id || undefined,
-      openingBalance: Number(r.opening_balance || 0),
-      currentBalance: Number(r.current_balance || 0),
-      commissionRate: Number(r.commission_rate || 0),
-      notes: r.notes || '',
-      status: r.status || 'active',
-    };
-  }
-  const db = readJsonDatabase();
-  return (db.representatives || []).find((r) => r.userId === userId) || null;
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM representatives WHERE user_id = $1 LIMIT 1', [userId]);
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    userId: r.user_id || undefined,
+    name: r.name,
+    phone: r.phone || '',
+    vehicleNumber: r.vehicle_number || '',
+    warehouseId: r.warehouse_id || undefined,
+    openingBalance: Number(r.opening_balance || 0),
+    currentBalance: Number(r.current_balance || 0),
+    commissionRate: Number(r.commission_rate || 0),
+    notes: r.notes || '',
+    status: r.status || 'active',
+  };
 }
 
 export async function getSystemSettingsSafe() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM system_settings LIMIT 1');
-    const s = res.rows[0];
-    const extra = s?.extra_settings || {};
-    const mobileConfig = { ...DEFAULT_MOBILE_CONFIG, ...(extra.mobileConfig || {}) };
-    return {
-      companyName: s?.company_name || 'تجارتي ستور',
-      companySubtitle: s?.company_subtitle || 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
-      phone1: s?.phone1 || '',
-      phone2: s?.phone2 || '',
-      address: s?.address || '',
-      commercialRegistration: s?.commercial_registration || '',
-      taxNumber: s?.tax_number || '',
-      branchNumber: s?.branch_number || extra.branchNumber || '',
-      currency: s?.currency || 'ج.م',
-      defaultPrintMode: s?.default_print_mode || 'thermal80',
-      invoiceNotes: s?.invoice_notes || 'شكرًا لتعاملكم معنا',
-      allowNegativeStock: Boolean(s?.allow_negative_stock),
-      extraSettings: { ...extra, mobileConfig },
-      mobileConfig,
-    };
-  }
-  const db = readJsonDatabase();
-  const s = db.settings || {};
-  const extra = s.extraSettings || {};
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM system_settings LIMIT 1');
+  const s = res.rows[0];
+  const extra = s?.extra_settings || {};
   const mobileConfig = { ...DEFAULT_MOBILE_CONFIG, ...(extra.mobileConfig || {}) };
   return {
-    ...s,
+    companyName: s?.company_name || 'تجارتي ستور',
+    companySubtitle: s?.company_subtitle || 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
+    phone1: s?.phone1 || '',
+    phone2: s?.phone2 || '',
+    address: s?.address || '',
+    commercialRegistration: s?.commercial_registration || '',
+    taxNumber: s?.tax_number || '',
+    branchNumber: s?.branch_number || extra.branchNumber || '',
+    currency: s?.currency || 'ج.م',
+    defaultPrintMode: s?.default_print_mode || 'thermal80',
+    invoiceNotes: s?.invoice_notes || 'شكرًا لتعاملكم معنا',
+    allowNegativeStock: Boolean(s?.allow_negative_stock),
     extraSettings: { ...extra, mobileConfig },
     mobileConfig,
   };
 }
 
 export async function listCustomers() {
-  let rows;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const [res, rRes] = await Promise.all([
-      pool.query('SELECT * FROM customers ORDER BY created_at DESC'),
-      pool.query('SELECT id, name FROM sales_routes'),
-    ]);
-    const routeNameById = new Map(rRes.rows.map((r) => [r.id, r.name]));
-    rows = res.rows.map((row) => {
-      const mapped = mapPgCustomerRow(row);
-      if (mapped?.salesRouteId) {
-        mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
-      }
-      return mapped;
-    });
-  } else {
-    const db = readJsonDatabase();
-    const routeNameById = new Map((db.salesRoutes || []).map((r) => [r.id, r.name]));
-    rows = [...db.customers]
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-      .map((c) => {
-        const mapped = normalizeCustomerRecordShape(c);
-        if (mapped?.salesRouteId) {
-          mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
-        }
-        return mapped;
-      });
-  }
-  return rows;
+  const pool = getPool();
+  const [res, rRes] = await Promise.all([
+    pool.query('SELECT * FROM customers ORDER BY created_at DESC'),
+    pool.query('SELECT id, name FROM sales_routes'),
+  ]);
+  const routeNameById = new Map(rRes.rows.map((r) => [r.id, r.name]));
+  return res.rows.map((row) => {
+    const mapped = mapPgCustomerRow(row);
+    if (mapped?.salesRouteId) mapped.salesRouteName = routeNameById.get(mapped.salesRouteId) || undefined;
+    return mapped;
+  });
 }
 
 export async function getCustomerById(customerId) {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM customers WHERE id = $1 LIMIT 1', [customerId]);
-    return mapPgCustomerRow(res.rows[0]);
-  }
-  const db = readJsonDatabase();
-  const found = db.customers.find((c) => c.id === customerId) || null;
-  return normalizeCustomerRecordShape(found);
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM customers WHERE id = $1 LIMIT 1', [customerId]);
+  return mapPgCustomerRow(res.rows[0]);
 }
 
 export async function getCustomerByUserId(userId) {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query('SELECT * FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
-    return mapPgCustomerRow(res.rows[0]);
-  }
-  const db = readJsonDatabase();
-  const found = db.customers.find((c) => c.userId === userId) || null;
-  return normalizeCustomerRecordShape(found);
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM customers WHERE user_id = $1 LIMIT 1', [userId]);
+  return mapPgCustomerRow(res.rows[0]);
 }
 
 export async function createCustomer(payload, actor) {
