@@ -340,9 +340,6 @@ export async function createPaymentPlan(payload, actor) {
       );
       return mapScheduleRow(insRes.rows[0], true);
     });
-    return created;
-  }
-
   return created;
 }
 
@@ -427,9 +424,7 @@ export async function updatePaymentPlanItem({ scheduleId, itemId, amount, dueDat
         ]
       );
       return mapScheduleRow(uRes.rows[0], true);
-    });
-  }
-
+  });
 }
 
 /**
@@ -607,7 +602,5 @@ export async function recordScheduledPayment(
         schedule: mapScheduleRow(finalRow.rows[0], true),
         receipt: paymentEntry,
       };
-    });
-  }
-
+  });
 }
