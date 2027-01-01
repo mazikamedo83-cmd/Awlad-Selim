@@ -390,8 +390,8 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(rptRes.status, 200);
       const rpt = rptRes.json.report;
 
-      // Rep-scoped collections include rep direct collections (150) + branch collections linked to the rep's invoices (500 + 150 + 300 = 950).
-      // Admin manual opening-balance settlement (400) & advance credit (250) belong to company/branch ledger rather than rep-scoped report.
+      // Rep-scoped collections include direct rep custody collections plus branch payments linked to this rep's invoices only.
+      // Unallocated customer-balance receipts and opening-balance settlements are company-wide and must not be attributed to this rep.
       assert.equal(rpt.summary.collectedByRepCount, 1);
       assert.equal(rpt.summary.collectedByRepTotal, 150);
       assert.equal(rpt.summary.collectedByBranchTotal, 950);

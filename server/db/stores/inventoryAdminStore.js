@@ -463,9 +463,9 @@ export async function getStaffBootstrapData(actor) {
         : pool.query('SELECT id, name, type, account_code, subtype, status, is_default, is_primary, is_archived, archived_at FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC'),
       canViewTreasuryLedger ? pool.query('SELECT * FROM financial_transactions ORDER BY created_at DESC LIMIT 1000') : Promise.resolve({ rows: [] }),
       isRep && repProfile
-        ? pool.query("SELECT * FROM rep_custody_ledger WHERE representative_id = $1 AND entry_type = 'collection_in' AND status = 'posted' ORDER BY created_at DESC LIMIT 1000", [repProfile.id])
+        ? pool.query("SELECT rcl.*, cb.name AS custody_cashbox_name FROM rep_custody_ledger rcl LEFT JOIN cashboxes cb ON cb.id = rcl.custody_cashbox_id WHERE rcl.representative_id = $1 AND rcl.entry_type = 'collection_in' AND rcl.status = 'posted' ORDER BY rcl.created_at DESC LIMIT 1000", [repProfile.id])
         : canViewTreasuryLedger
-        ? pool.query("SELECT * FROM rep_custody_ledger WHERE entry_type = 'collection_in' AND status = 'posted' ORDER BY created_at DESC LIMIT 1000")
+        ? pool.query("SELECT rcl.*, cb.name AS custody_cashbox_name FROM rep_custody_ledger rcl LEFT JOIN cashboxes cb ON cb.id = rcl.custody_cashbox_id WHERE rcl.entry_type = 'collection_in' AND rcl.status = 'posted' ORDER BY rcl.created_at DESC LIMIT 1000")
         : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM cheques ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM installments ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),

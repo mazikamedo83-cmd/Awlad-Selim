@@ -5553,10 +5553,10 @@ export async function getRepDetailedReport(filters = {}, actor) {
     for (const tx of data.financialTransactions || []) {
       if (tx.type !== 'customer_payment') continue;
       const cid = tx.relatedEntityId || tx.partyId;
-      if (selectedRepCustomerIdSet) {
-        const createdOwn = selectedRepProfile?.userId && tx.createdByUserId === selectedRepProfile.userId;
-        if (!selectedRepCustomerIdSet.has(cid) && !createdOwn) continue;
-      }
+      // A rep-scoped report counts branch receipts only when they are actually linked
+      // to one of this representative's invoices. An unallocated customer balance
+      // receipt must not be attributed to every rep who has ever served that customer.
+      if (selectedRepInvIdSet && (!tx.relatedDocId || !selectedRepInvIdSet.has(tx.relatedDocId))) continue;
       if (!inDateRange(tx.date)) continue;
       if (customerId && cid !== customerId) continue;
       if (supplierId || productId) continue;
