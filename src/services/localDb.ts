@@ -403,7 +403,27 @@ export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrows
   return result;
 }
 
+let legacyBrowserMigrationPromise: Promise<void> | null = null;
+
+async function ensureLegacyBrowserMigration(): Promise<void> {
+  if (typeof window === 'undefined' || getNativePlatform() !== 'web') return;
+  if (legacyBrowserMigrationPromise) return legacyBrowserMigrationPromise;
+  legacyBrowserMigrationPromise = migrateLegacyBrowserStorageToSqlite().then((result) => {
+    if (result.retainedMalformed.length) {
+      console.warn('[TEJARTY] Legacy browser records retained for recovery:', result.retainedMalformed);
+    }
+    if (result.errors.length) {
+      throw new Error(`Legacy browser migration incomplete: ${result.errors.join('; ')}`);
+    }
+  }).catch((error) => {
+    legacyBrowserMigrationPromise = null;
+    throw error;
+  });
+  return legacyBrowserMigrationPromise;
+}
+
 export async function getKV<T = any>(namespace: string, key: string): Promise<T | null> {
+  await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
     try {
@@ -442,6 +462,7 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
 }
 
 export async function setKV<T = any>(namespace: string, key: string, value: T): Promise<void> {
+  await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
     // SQLite is authoritative when available. Surface write failures instead of
@@ -469,6 +490,7 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
 }
 
 export async function removeKV(namespace: string, key: string): Promise<void> {
+  await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
     // Do not let a failed authoritative delete leave a stale value readable.
@@ -808,6 +830,7 @@ export async function putDispatchBatch(userId: string, batch: SyncDispatchBatch)
 }
 
 export async function writeMedia(mediaKey: string, dataUrl: string): Promise<void> {
+  await ensureLegacyBrowserMigration();
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
@@ -829,6 +852,7 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
 }
 
 export async function readMedia(mediaKey: string): Promise<string | null> {
+  await ensureLegacyBrowserMigration();
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite) {
