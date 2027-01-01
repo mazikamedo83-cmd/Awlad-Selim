@@ -643,7 +643,6 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
   let targetUser = null;
   const cleanTargetUserId = String(input.targetUserId || '').trim();
 
-  if (await isPgMode()) {
     const tokenRecord = await withTransaction(async (client) => {
       if (cleanTargetUserId) {
         const uRes = await client.query(
@@ -717,63 +716,8 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
     };
   }
 
-  const tokenRecord = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.pairingTokens)) db.pairingTokens = [];
-    if (cleanTargetUserId) {
-      const u = (db.users || []).find((usr) => usr.id === cleanTargetUserId);
-      if (!u) {
-        throw new AppError(404, 'المستخدم المحدد لرابط الربط غير موجود', 'TARGET_USER_NOT_FOUND');
-      }
-      targetUser = { id: u.id, fullName: u.fullName, role: u.role };
-    }
-    const rec = {
-      id,
-      tokenHash,
-      tokenPreview,
-      createdByUserId: actor?.id || undefined,
-      createdByName: actor?.fullName || 'النظام',
-      targetUserId: targetUser?.id || undefined,
-      targetUserName: targetUser?.fullName || undefined,
-      targetRole: targetUser?.role || undefined,
-      targetDeviceType,
-      connectionMode: effectiveMode,
-      serverBaseUrl: candidateBaseUrl,
-      expiresAt,
-      singleUse,
-      usedCount: 0,
-      requireAdminApproval,
-      notes,
-      createdAt: now,
-    };
-    db.pairingTokens.unshift(rec);
-    return mapJsonPairingTokenRecord(rec);
-  });
 
-  await recordAuditLog({
-    userId: actor?.id,
-    userName: actor?.fullName || 'النظام',
-    action: 'إنشاء رابط ربط جهاز ورمز QR',
-    module: 'إعدادات الاتصال والأجهزة',
-    recordId: id,
-  });
 
-  return {
-    ok: true,
-    tokenRecord,
-    rawToken,
-    serverBaseUrl: candidateBaseUrl,
-    port: parsedPort,
-    serverId,
-    protocolVersion: 2,
-    lanUrls,
-    signature: sig,
-    directInviteUrl,
-    deepLinkUrl,
-    legacyDeepLinkUrl,
-    tejartySignature: tejartySig,
-    qrPayload,
-    tejartyQrPayload,
-  };
 }
 
 export async function revokePairingToken(tokenId, actor = null) {
