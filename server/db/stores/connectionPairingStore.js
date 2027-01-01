@@ -714,10 +714,6 @@ export async function createPairingToken(input = {}, actor = null, req = null) {
       qrPayload,
       tejartyQrPayload,
     };
-  }
-
-
-
 }
 
 export async function revokePairingToken(tokenId, actor = null) {
