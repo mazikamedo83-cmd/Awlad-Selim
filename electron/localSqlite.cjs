@@ -4,7 +4,71 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
-const LATEST_SQLITE_SCHEMA_VERSION = 2;
+const LATEST_SQLITE_SCHEMA_VERSION = 3;
+
+function splitSqlDefinitions(source) {
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    if (quote) {
+      if (char === quote) {
+        if (source[i + 1] === quote) {
+          i += 1;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (char === ',' && depth === 0) {
+      parts.push(source.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function ensureSchemaColumns(db) {
+  for (const statement of SCHEMA_STATEMENTS) {
+    const match = statement.match(/^CREATE TABLE IF NOT EXISTS\s+([A-Za-z_][\\w]*)\s*\\(([\\s\\S]*)\\)\\s*$/i);
+    if (!match) continue;
+    const [, tableName, definitions] = match;
+    const existing = new Set(
+      db.prepare(`PRAGMA table_info("${tableName}")`).all()
+        .map((row) => String(row.name || '').toLowerCase())
+    );
+
+    for (const definition of splitSqlDefinitions(definitions)) {
+      if (/^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK)\\b/i.test(definition)) continue;
+      const column = definition.match(/^([A-Za-z_][\\w]*|"(?:[^"]|"")+")\\s+([\\s\\S]+)$/);
+      if (!column) continue;
+      const columnName = column[1].replace(/^"|"$/g, '').replace(/""/g, '"');
+      if (existing.has(columnName.toLowerCase())) continue;
+
+      // Additive-only migration: preserve existing rows and table identity.
+      // SQLite cannot add a required column without a constant default to a
+      // populated table, so legacy additions are nullable until data is backfilled.
+      const additiveDefinition = `${columnName} ${column[2]}`
+        .replace(/\\s+NOT\\s+NULL\\b/gi, '')
+        .replace(/\\s+PRIMARY\\s+KEY\\b/gi, '')
+        .replace(/\\s+UNIQUE\\b/gi, '')
+        .replace(/\\s+REFERENCES\\s+[^ ]+(?:\\s+ON\\s+DELETE\\s+\\w+)?/gi, '');
+      db.exec(`ALTER TABLE "${tableName}" ADD COLUMN ${additiveDefinition}`);
+      existing.add(columnName.toLowerCase());
+    }
+  }
+}
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS meta (
@@ -343,8 +407,15 @@ function openLocalSqlite(options = {}) {
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Create missing tables before reconciling columns on existing tables.
     for (const stmt of SCHEMA_STATEMENTS) {
-      db.exec(stmt);
+      if (/^CREATE TABLE IF NOT EXISTS\\b/i.test(stmt.trim())) db.exec(stmt);
+    }
+    ensureSchemaColumns(db);
+    // Index creation follows additive column migration so old databases with
+    // partially upgraded tables cannot fail before their missing columns exist.
+    for (const stmt of SCHEMA_STATEMENTS) {
+      if (/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\\b/i.test(stmt.trim())) db.exec(stmt);
     }
     db.exec(`PRAGMA user_version = ${LATEST_SQLITE_SCHEMA_VERSION};`);
     db.exec('COMMIT');
