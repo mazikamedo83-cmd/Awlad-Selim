@@ -459,6 +459,27 @@ test('Customer consolidated invoice stays strictly 4 columns with zero item/flav
   assert.ok(html.includes('سعر الوحدة') && html.includes('إجمالي السطر'), 'Customer invoice must retain unit price and line total details.');
 });
 
+// Invoice-time product metadata must win over later catalog edits on the representative copy.
+test('Representative invoice preserves brand and flavor snapshots after catalog product changes', () => {
+  const invoice = {
+    ...sampleInvoice,
+    items: sampleInvoice.items.map((item: any, index: number) => index === 0
+      ? { ...item, productSnapshot: { brand: 'البراند وقت البيع', class1: 'نكهة وقت البيع', flavor: 'نكهة وقت البيع', class2: 'تصنيف ثابت', color: 'لون ثابت', size: 'حجم ثابت' } }
+      : item),
+  };
+  const bundle = buildDualInvoiceDocuments(invoice as any, {
+    ...dualCtx,
+    products: [
+      { id: 'p1', name: 'فلامنكو شطة وليمون', groupId: 'g1', class1: 'نكهة بعد التعديل', brand: 'براند جديد' },
+      { id: 'p2', name: 'شبسي عائلي جبنة', groupId: 'g2', class1: 'جبنة متبلة', brand: 'شبسي' },
+    ] as any,
+  });
+  const row = bundle.repInvoice.sections.flatMap((section: any) => section.items).find((item: any) => item.productId === 'p1');
+  assert.ok(row, 'Representative invoice row should exist');
+  assert.equal(row.brand, 'البراند وقت البيع');
+  assert.equal(row.classification, 'نكهة وقت البيع / تصنيف ثابت / لون ثابت / حجم ثابت');
+});
+
 // 5. Thermal clipping guard for large side margins on 80mm roll
 test('Thermal layout clamps oversized inner side margins so content never clips on 80mm roll', () => {
   const extreme = makeSettings({ marginRightMm: 25, marginLeftMm: 25, marginTopMm: 4, marginBottomMm: 6 });
