@@ -300,7 +300,8 @@ async function executeClaimedSyncOperation({ op, user, authContext, deviceId, re
 
   // PostgreSQL claim, all nested store writes, and completion ledger share one
   // connection/transaction. JSON mode retains its existing serialized ledger path.
-  return (await isPgMode()) ? withTransaction(execute) : execute();
+  await isPgMode();
+  return withTransaction(execute);
 }
 
 async function persistSyncConflict({ op, user, conflictReason, serverSnapshot, deviceId }) {
@@ -318,7 +319,8 @@ async function persistSyncConflict({ op, user, conflictReason, serverSnapshot, d
     });
     return conflict;
   };
-  return (await isPgMode()) ? withTransaction(persist) : persist();
+  await isPgMode();
+  return withTransaction(persist);
 }
 
 async function createConflictRecord({ op, user, conflictReason, serverSnapshot }) {
