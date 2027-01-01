@@ -333,7 +333,7 @@ router.get(
             createdAt: l.created_at ? new Date(l.created_at).toISOString() : null,
           });
         }
-  
+      }
 
     const normalized = customersList.map((c) => {
       const acc = String(c.accountStatus || 'active');
