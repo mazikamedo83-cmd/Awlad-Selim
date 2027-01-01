@@ -491,227 +491,82 @@ export async function resolveGeoSelectionIds({
  * Resolves the active sales route bound to a specific (governorateId, cityId, neighborhoodId).
  * Strictly ID-based — never guesses or matches route names by text.
  */
-export async function resolveRouteByGeoIds({ governorateId, cityId, neighborhoodId } = {}, client = null, dbOverride = null) {
-  const cleanGov = String(governorateId || '').trim();
-  const cleanCity = String(cityId || '').trim();
-  const cleanNb = String(neighborhoodId || '').trim();
-  if (!cleanNb) {
-    return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
-  }
-
-  if (client || (!dbOverride && (await isPgMode()))) {
-    const q = client || getPool();
-    const params = [cleanNb];
-    const extraClauses = [];
-    if (cleanGov) {
-      params.push(cleanGov);
-      extraClauses.push(`srn.governorate_id = $${params.length}`);
-    }
-    if (cleanCity) {
-      params.push(cleanCity);
-      extraClauses.push(`srn.city_id = $${params.length}`);
-    }
-    const res = await q.query(
-      `SELECT sr.id, sr.name, sr.description, sr.status, sr.representative_id, sr.representative_name,
-              srn.governorate_id, srn.city_id, srn.neighborhood_id, srn.neighborhood_name
-       FROM sales_route_neighborhoods srn
-       JOIN sales_routes sr ON sr.id = srn.route_id
-       WHERE srn.neighborhood_id = $1
-         AND srn.is_active_binding = TRUE
-         AND sr.status = 'active'
-         ${extraClauses.length ? `AND ${extraClauses.join(' AND ')}` : ''}
-       LIMIT 1`,
-      params
-    );
-    const row = res.rows[0];
-    if (!row) {
-      return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
-    }
-    return {
-      assigned: true,
-      route: {
-        id: row.id,
-        name: row.name,
-        description: row.description || '',
-        representativeId: row.representative_id || undefined,
-        representativeName: row.representative_name || '',
-        governorateId: row.governorate_id,
-        cityId: row.city_id,
-        neighborhoodId: row.neighborhood_id,
-        neighborhoodName: row.neighborhood_name || '',
-      },
-      message: `خط السير: ${row.name}`,
-    };
-  }
-
-  const db = dbOverride || readJsonDatabase();
-  const binding = (db.salesRouteNeighborhoods || []).find(
-    (b) =>
-      b &&
-      b.isActiveBinding !== false &&
-      b.neighborhoodId === cleanNb &&
-      (!cleanGov || b.governorateId === cleanGov) &&
-      (!cleanCity || b.cityId === cleanCity)
+export async function resolveRouteByGeoIds({ governorateId, cityId, neighborhoodId } = {}, client = null) {
+  const cleanGov = String(governorateId || '').trim(), cleanCity = String(cityId || '').trim(), cleanNb = String(neighborhoodId || '').trim();
+  if (!cleanNb) return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
+  const q = client || getPool(), params = [cleanNb], extraClauses = [];
+  if (cleanGov) { params.push(cleanGov); extraClauses.push(`srn.governorate_id = $${params.length}`); }
+  if (cleanCity) { params.push(cleanCity); extraClauses.push(`srn.city_id = $${params.length}`); }
+  const res = await q.query(
+    `SELECT sr.id, sr.name, sr.description, sr.status, sr.representative_id, sr.representative_name,
+            srn.governorate_id, srn.city_id, srn.neighborhood_id, srn.neighborhood_name
+     FROM sales_route_neighborhoods srn JOIN sales_routes sr ON sr.id = srn.route_id
+     WHERE srn.neighborhood_id = $1 AND srn.is_active_binding = TRUE AND sr.status = 'active'
+       ${extraClauses.length ? `AND ${extraClauses.join(' AND ')}` : ''} LIMIT 1`, params
   );
-  if (!binding) {
-    return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
-  }
-  const route = (db.salesRoutes || []).find((r) => r && r.id === binding.routeId && r.status === 'active');
-  if (!route) {
-    return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
-  }
-  return {
-    assigned: true,
-    route: {
-      id: route.id,
-      name: route.name,
-      description: route.description || '',
-      representativeId: route.representativeId || undefined,
-      representativeName: route.representativeName || '',
-      governorateId: binding.governorateId,
-      cityId: binding.cityId,
-      neighborhoodId: binding.neighborhoodId,
-      neighborhoodName: binding.neighborhoodName || '',
-    },
-    message: `خط السير: ${route.name}`,
-  };
+  const row = res.rows[0];
+  if (!row) return { assigned: false, route: null, message: 'لم يتم تحديد خط سير لهذه المنطقة حاليًا' };
+  return { assigned: true, route: { id: row.id, name: row.name, description: row.description || '',
+    representativeId: row.representative_id || undefined, representativeName: row.representative_name || '',
+    governorateId: row.governorate_id, cityId: row.city_id, neighborhoodId: row.neighborhood_id,
+    neighborhoodName: row.neighborhood_name || '' }, message: `خط السير: ${row.name}` };
 }
-
-// =============================================================================
-// Unmapped Areas Summary (Admin Alert)
-// =============================================================================
 
 export async function listUnmappedCustomerAreas() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT c.governorate_id, c.governorate, c.city_id, c.city, c.neighborhood_id, c.neighborhood_name, c.area,
-              COUNT(*)::int AS customer_count
-       FROM customers c
-       WHERE (c.sales_route_id IS NULL OR c.sales_route_id = '')
-         AND (
-           COALESCE(c.neighborhood_id, '') <> ''
-           OR COALESCE(c.area, '') <> ''
-           OR COALESCE(c.city, '') <> ''
-           OR COALESCE(c.governorate, '') <> ''
-         )
-       GROUP BY c.governorate_id, c.governorate, c.city_id, c.city, c.neighborhood_id, c.neighborhood_name, c.area
-       ORDER BY customer_count DESC
-       LIMIT 200`
-    );
-    return res.rows.map((r) => ({
-      governorateId: r.governorate_id || null,
-      governorateName: r.governorate || '',
-      cityId: r.city_id || null,
-      cityName: r.city || '',
-      neighborhoodId: r.neighborhood_id || null,
-      neighborhoodName: r.neighborhood_name || r.area || '',
-      customerCount: Number(r.customer_count || 0),
-    }));
-  }
-
-  const db = readJsonDatabase();
-  const map = new Map();
-  for (const c of db.customers || []) {
-    if (!c || c.salesRouteId) continue;
-    if (!c.neighborhoodId && !c.area && !c.city && !c.governorate) continue;
-    const key = `${c.governorateId || c.governorate || ''}::${c.cityId || c.city || ''}::${c.neighborhoodId || c.neighborhoodName || c.area || ''}`;
-    const prev = map.get(key) || {
-      governorateId: c.governorateId || null,
-      governorateName: c.governorate || '',
-      cityId: c.cityId || null,
-      cityName: c.city || '',
-      neighborhoodId: c.neighborhoodId || null,
-      neighborhoodName: c.neighborhoodName || c.area || '',
-      customerCount: 0,
-    };
-    prev.customerCount += 1;
-    map.set(key, prev);
-  }
-  return Array.from(map.values()).sort((a, b) => b.customerCount - a.customerCount);
+  const res = await getPool().query(
+    `SELECT c.governorate_id, c.governorate, c.city_id, c.city, c.neighborhood_id, c.neighborhood_name, c.area,
+            COUNT(*)::int AS customer_count FROM customers c
+     WHERE (c.sales_route_id IS NULL OR c.sales_route_id = '')
+       AND (COALESCE(c.neighborhood_id, '') <> '' OR COALESCE(c.area, '') <> ''
+         OR COALESCE(c.city, '') <> '' OR COALESCE(c.governorate, '') <> '')
+     GROUP BY c.governorate_id, c.governorate, c.city_id, c.city, c.neighborhood_id, c.neighborhood_name, c.area
+     ORDER BY customer_count DESC LIMIT 200`
+  );
+  return res.rows.map((r) => ({ governorateId: r.governorate_id || null, governorateName: r.governorate || '',
+    cityId: r.city_id || null, cityName: r.city || '', neighborhoodId: r.neighborhood_id || null,
+    neighborhoodName: r.neighborhood_name || r.area || '', customerCount: Number(r.customer_count || 0) }));
 }
-
-// =============================================================================
-// Sales Routes CRUD + Geo Bindings
-// =============================================================================
 
 export async function listSalesRoutes(options = {}) {
   const { publicOnly = false, includeInactive = true } = options;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const clauses = [];
-    if (publicOnly) {
-      clauses.push(`status = 'active' AND visible_on_registration = TRUE`);
-    } else if (!includeInactive) {
-      clauses.push(`status = 'active'`);
-    }
-    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const res = await pool.query(`SELECT * FROM sales_routes ${whereSql} ORDER BY name ASC, created_at ASC`);
-    if (res.rows.length === 0) return [];
-
-    const routeIds = res.rows.map((r) => r.id);
-    const routeInSql = routeIds.map((_, i) => `$${i + 1}`).join(', ');
-    const nbRes = await pool.query(
-      `SELECT route_id, governorate_id, city_id, neighborhood_id, neighborhood_name, is_active_binding
-       FROM sales_route_neighborhoods
-       WHERE route_id IN (${routeInSql})`,
-      routeIds
-    );
-    const cntRes = await pool.query(
-      `SELECT sales_route_id, COUNT(*)::int AS c FROM customers WHERE sales_route_id IN (${routeInSql}) GROUP BY sales_route_id`,
-      routeIds
-    );
-    const nbByRoute = new Map();
-    for (const row of nbRes.rows) {
-      if (!nbByRoute.has(row.route_id)) nbByRoute.set(row.route_id, []);
-      nbByRoute.get(row.route_id).push({
-        id: row.neighborhood_id,
-        name: row.neighborhood_name || '',
-        cityId: row.city_id,
-        governorateId: row.governorate_id,
-        isActiveBinding: Boolean(row.is_active_binding),
-      });
-    }
-    const countByRoute = new Map(cntRes.rows.map((r) => [r.sales_route_id, Number(r.c || 0)]));
-    return res.rows.map((r) => mapPgRouteRow(r, nbByRoute.get(r.id) || [], countByRoute.get(r.id) || 0));
+  const clauses = [];
+  if (publicOnly) clauses.push(`status = 'active' AND visible_on_registration = TRUE`);
+  else if (!includeInactive) clauses.push(`status = 'active'`);
+  const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const pool = getPool();
+  const res = await pool.query(`SELECT * FROM sales_routes ${whereSql} ORDER BY name ASC, created_at ASC`);
+  if (!res.rows.length) return [];
+  const ids = res.rows.map((r) => r.id), placeholders = ids.map((_, i) => `$${i + 1}`).join(', ');
+  const [nbRes, cntRes] = await Promise.all([
+    pool.query(`SELECT route_id, governorate_id, city_id, neighborhood_id, neighborhood_name, is_active_binding
+      FROM sales_route_neighborhoods WHERE route_id IN (${placeholders})`, ids),
+    pool.query(`SELECT sales_route_id, COUNT(*)::int AS c FROM customers
+      WHERE sales_route_id IN (${placeholders}) GROUP BY sales_route_id`, ids),
+  ]);
+  const nbByRoute = new Map();
+  for (const row of nbRes.rows) {
+    if (!nbByRoute.has(row.route_id)) nbByRoute.set(row.route_id, []);
+    nbByRoute.get(row.route_id).push({ id: row.neighborhood_id, name: row.neighborhood_name || '',
+      cityId: row.city_id, governorateId: row.governorate_id, isActiveBinding: Boolean(row.is_active_binding) });
   }
-  const db = readJsonDatabase();
-  const list = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
-  return list
-    .filter((r) => {
-      if (!r) return false;
-      if (publicOnly) return r.status === 'active' && r.visibleOnRegistration !== false;
-      if (!includeInactive) return r.status === 'active';
-      return true;
-    })
-    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'))
-    .map((r) => enrichJsonRoute(r, db));
+  const counts = new Map(cntRes.rows.map((r) => [r.sales_route_id, Number(r.c || 0)]));
+  return res.rows.map((r) => mapPgRouteRow(r, nbByRoute.get(r.id) || [], counts.get(r.id) || 0));
 }
 
 export async function getSalesRouteById(routeId) {
   const cleanId = String(routeId || '').trim();
   if (!cleanId) return null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(`SELECT * FROM sales_routes WHERE id = $1 LIMIT 1`, [cleanId]);
-    if (!res.rows[0]) return null;
-    const nbRes = await pool.query(
-      `SELECT governorate_id, city_id, neighborhood_id, neighborhood_name, is_active_binding FROM sales_route_neighborhoods WHERE route_id = $1`,
-      [cleanId]
-    );
-    const cntRes = await pool.query(`SELECT COUNT(*)::int AS c FROM customers WHERE sales_route_id = $1`, [cleanId]);
-    const nbs = nbRes.rows.map((row) => ({
-      id: row.neighborhood_id,
-      name: row.neighborhood_name || '',
-      cityId: row.city_id,
-      governorateId: row.governorate_id,
-      isActiveBinding: Boolean(row.is_active_binding),
-    }));
-    return mapPgRouteRow(res.rows[0], nbs, Number(cntRes.rows[0]?.c || 0));
-  }
-  const db = readJsonDatabase();
-  const route = (db.salesRoutes || []).find((r) => r && r.id === cleanId) || null;
-  return route ? enrichJsonRoute(route, db) : null;
+  const pool = getPool();
+  const res = await pool.query(`SELECT * FROM sales_routes WHERE id = $1 LIMIT 1`, [cleanId]);
+  if (!res.rows[0]) return null;
+  const [nbRes, cntRes] = await Promise.all([
+    pool.query(`SELECT governorate_id, city_id, neighborhood_id, neighborhood_name, is_active_binding
+      FROM sales_route_neighborhoods WHERE route_id = $1`, [cleanId]),
+    pool.query(`SELECT COUNT(*)::int AS c FROM customers WHERE sales_route_id = $1`, [cleanId]),
+  ]);
+  const nbs = nbRes.rows.map((row) => ({ id: row.neighborhood_id, name: row.neighborhood_name || '',
+    cityId: row.city_id, governorateId: row.governorate_id, isActiveBinding: Boolean(row.is_active_binding) }));
+  return mapPgRouteRow(res.rows[0], nbs, Number(cntRes.rows[0]?.c || 0));
 }
 
 async function syncNeighborhoodsToRoutePgTx(client, { routeId, routeName, routeStatus, representativeId, governorateId, cityId, neighborhoodIds, syncExistingCustomers, actor, actorName, now }) {
