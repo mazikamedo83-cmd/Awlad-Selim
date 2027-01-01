@@ -59,69 +59,6 @@ export async function resolveTransferOrderLinkPg(client, rawTransferId, rawTrans
  * JSON-ledger equivalent of resolveTransferOrderLinkPg.
  * Never speculatively links or guesses.
  */
-export function resolveTransferOrderLinkJson(db, rawTransferId, rawTransferNumber = '') {
-  const tid = cleanStr(rawTransferId, 64);
-  const tnum = cleanStr(rawTransferNumber, 64);
-  if (!tid && !tnum) {
-    return { id: null, requestNumber: '' };
-  }
-  const list = Array.isArray(db.repItemTransfers) ? db.repItemTransfers : [];
-  const row = tid
-    ? list.find((r) => r.id === tid)
-    : list.find((r) => r.requestNumber === tnum);
-  if (!row) {
-    throw new AppError(
-      404,
-      `أمر التحويل المحدد (${tid || tnum}) غير موجود`,
-      'TRANSFER_ORDER_NOT_FOUND'
-    );
-  }
-  return {
-    id: row.id,
-    requestNumber: row.requestNumber || tnum || '',
-    representativeId: row.representativeId || null,
-    representativeName: row.representativeName || '',
-    senderRepresentativeId: row.senderRepresentativeId || null,
-    invoiceId: row.invoiceId || null,
-    invoiceNumber: row.invoiceNumber || '',
-    linkedCustomerOrderId: row.linkedCustomerOrderId || null,
-    linkedCustomerOrderNumber: row.linkedCustomerOrderNumber || '',
-    status: row.status || '',
-  };
-}
-
-function redactCashboxIfNeeded(obj, hideCashbox) {
-  if (!hideCashbox || !obj || typeof obj !== 'object') return obj;
-  const copy = { ...obj };
-  delete copy.cashboxId;
-  delete copy.cashboxName;
-  delete copy.sourceCashboxId;
-  delete copy.sourceCashboxName;
-  delete copy.targetCashboxId;
-  delete copy.targetCashboxName;
-  delete copy.custodyCashboxId;
-  delete copy.counterpartyCashboxId;
-  return copy;
-}
-
-function redactProductCostsIfNeeded(item, hideCosts) {
-  if (!hideCosts || !item || typeof item !== 'object') return item;
-  const copy = { ...item };
-  delete copy.purchasePrice;
-  delete copy.costPrice;
-  delete copy.unitCost;
-  delete copy.custodyValueAtCost;
-  delete copy.profit;
-  delete copy.profitAmount;
-  delete copy.profitMargin;
-  return copy;
-}
-
-/**
- * Complete Bidirectional Transfer Order Ledger (`GET /api/inventory/rep-item-transfers/:id/ledger`).
- * Aggregates every document & movement linked to the canonical `rep_item_transfers.id` without
- * creating any extra financial movement.
- */
 export async function getTransferOrderLedger(transferId, actor) {
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!actor || actor.role === 'customer') {
