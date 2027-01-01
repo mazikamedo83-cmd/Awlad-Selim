@@ -868,12 +868,22 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
   const batchNumber = await allocateDispatchBatchNumber();
   const now = nowIso();
   const operationIds = succeededOps.map((o) => o.operationId);
-  const storedSnapshot = succeededOps.map((o) => ({
-    ...o,
-    status: 'synced',
-    dispatchBatchId: batchId,
-    dispatchStage: 'تم الإرسال',
-  }));
+  const outcomeByOperationId = new Map(opResults.map((outcome) => [outcome.operationId, outcome]));
+  const storedSnapshot = rawOps
+    .filter((op) => op && typeof op === 'object' && op.operationId)
+    .map((op) => {
+      const outcome = outcomeByOperationId.get(op.operationId) || {};
+      const isSynced = outcome.status === 'synced';
+      return {
+        ...op,
+        status: outcome.status || 'needs_review',
+        dispatchBatchId: batchId,
+        dispatchStage: isSynced ? 'تم الإرسال' : outcome.status === 'failed' ? 'فشل الإرسال' : 'تعذر الاستلام',
+        ...(outcome.error ? { lastError: outcome.error } : {}),
+        ...(outcome.code ? { lastErrorCode: outcome.code } : {}),
+        ...(outcome.conflictId ? { conflictId: outcome.conflictId } : {}),
+      };
+    });
 
   const batchRecord = {
     id: batchId,
