@@ -3808,6 +3808,9 @@ export async function approveCustodyExpense(expenseId, actor) {
       const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [exp.custodyCashboxId]);
       const repCb = mapPgCashbox(cbRes.rows[0]);
       if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
+      if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
+        throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن الصرف منها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
+      }
       if (repCb.currentBalance < exp.amount) {
         throw new AppError(400, `رصيد العهدة غير كافٍ. المتاح: ${repCb.currentBalance}، المصروف: ${exp.amount}`, 'INSUFFICIENT_FUNDS');
       }
@@ -3899,8 +3902,12 @@ export async function approveCustodyExpense(expenseId, actor) {
     if (exp.status === 'approved') return exp;
     if (exp.status !== 'pending') throw new AppError(400, 'لا يمكن اعتماد مصروف غير معلق', 'INVALID_STATE');
     const repCb = db.cashboxes.find((c) => c.id === exp.custodyCashboxId);
-    if (!repCb || round2(repCb.currentBalance) < exp.amount) {
-      throw new AppError(400, `رصيد العهدة غير كافٍ. المتاح: ${round2(repCb?.currentBalance || 0)}، المصروف: ${exp.amount}`, 'INSUFFICIENT_FUNDS');
+    if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
+    if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
+      throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن الصرف منها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
+    }
+    if (round2(repCb.currentBalance) < exp.amount) {
+      throw new AppError(400, `رصيد العهدة غير كافٍ. المتاح: ${round2(repCb.currentBalance || 0)}، المصروف: ${exp.amount}`, 'INSUFFICIENT_FUNDS');
     }
     repCb.currentBalance = round2(Number(repCb.currentBalance) - exp.amount);
     const expIncId = generateServerId('EXP');
