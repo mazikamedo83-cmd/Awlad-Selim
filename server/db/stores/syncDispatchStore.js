@@ -222,10 +222,18 @@ function mapPgBatchRow(r, viewer = null) {
     totalSalesAmount: round2(r.total_sales_amount || 0),
     totalCashAmount: round2(r.total_cash_amount || 0),
     operationIds: Array.isArray(r.operation_ids) ? r.operation_ids : [],
-    operationsSnapshot: snapshot.map((op) => ({
-      ...op,
-      payload: sanitizeSyncPayload(op?.payload || {}, { redactCosts }),
-    })),
+    operationsSnapshot: snapshot.map((op) => {
+      const operationIds = Array.isArray(r.operation_ids) ? r.operation_ids : [];
+      // Older persisted snapshots may not carry an outcome status. Only IDs in the
+      // server's succeeded-operation ledger are authoritative successes.
+      const status = op?.status || (operationIds.includes(op?.operationId) ? 'synced' : 'needs_review');
+      return {
+        ...op,
+        status,
+        dispatchStage: op?.dispatchStage || (status === 'synced' ? 'تم الإرسال' : status === 'failed' ? 'فشل الإرسال' : 'يحتاج مراجعة'),
+        payload: sanitizeSyncPayload(op?.payload || {}, { redactCosts }),
+      };
+    }),
     docSummary: docSummary.map((d) => ({
       ...d,
       ...(redactCosts && d.operationType?.includes('purchase') ? { amount: 0, paidAmount: 0 } : {}),
