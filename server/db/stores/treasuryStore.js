@@ -1784,7 +1784,7 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
     const repId = transfer.sourceRepId || sourceCb.representativeId;
     if (repId) {
       const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_out' : 'deposit_out';
-      await insertPgCustodyLedger(client, {
+      const entry = await insertPgCustodyLedger(client, {
         sourceKey: `custody_trf_out:${transfer.id}:${repId}`,
         representativeId: repId,
         representativeName: transfer.sourceRepName || sourceCb.name,
@@ -1803,6 +1803,8 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
       });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
 
@@ -1810,7 +1812,7 @@ async function recordTransferCustodyEffectPg(client, transfer, sourceCb, targetC
     const repId = transfer.targetRepId || targetCb.representativeId;
     if (repId) {
       const entryType = transfer.transferType === 'rep_to_rep' ? 'transfer_in' : 'handover_in';
-      await insertPgCustodyLedger(client, {
+      const entry = await insertPgCustodyLedger(client, {
         sourceKey: `custody_trf_in:${transfer.id}:${repId}`,
         representativeId: repId,
         representativeName: transfer.targetRepName || targetCb.name,
@@ -1840,7 +1842,7 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
   if (isSrcRep) {
     const repId = transfer.sourceRepId || sourceCb.representativeId;
     if (repId) {
-      pushJsonCustodyLedger(db, {
+      const entry = pushJsonCustodyLedger(db, {
         sourceKey: `custody_trf_out:${transfer.id}:${repId}`,
         representativeId: repId,
         representativeName: transfer.sourceRepName || sourceCb.name,
@@ -1859,13 +1861,15 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
       });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
 
   if (isTgtRep) {
     const repId = transfer.targetRepId || targetCb.representativeId;
     if (repId) {
-      pushJsonCustodyLedger(db, {
+      const entry = pushJsonCustodyLedger(db, {
         sourceKey: `custody_trf_in:${transfer.id}:${repId}`,
         representativeId: repId,
         representativeName: transfer.targetRepName || targetCb.name,
