@@ -419,6 +419,7 @@ export async function getStaffBootstrapData(actor) {
       retItemRes,
       cbRes,
       ftRes,
+      rclRes,
       chRes,
       instRes,
       repRes,
@@ -461,6 +462,11 @@ export async function getStaffBootstrapData(actor) {
         ? pool.query('SELECT * FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC')
         : pool.query('SELECT id, name, type, account_code, subtype, status, is_default, is_primary, is_archived, archived_at FROM cashboxes ORDER BY COALESCE(is_archived, FALSE) ASC, COALESCE(is_primary, FALSE) DESC, COALESCE(is_default, FALSE) DESC, created_at ASC'),
       canViewTreasuryLedger ? pool.query('SELECT * FROM financial_transactions ORDER BY created_at DESC LIMIT 1000') : Promise.resolve({ rows: [] }),
+      isRep && repProfile
+        ? pool.query("SELECT * FROM rep_custody_ledger WHERE representative_id = $1 AND entry_type = 'collection_in' AND status = 'posted' ORDER BY created_at DESC LIMIT 1000", [repProfile.id])
+        : canViewTreasuryLedger
+        ? pool.query("SELECT * FROM rep_custody_ledger WHERE entry_type = 'collection_in' AND status = 'posted' ORDER BY created_at DESC LIMIT 1000")
+        : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM cheques ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),
       canViewChequesInstallments ? pool.query('SELECT * FROM installments ORDER BY created_at DESC') : Promise.resolve({ rows: [] }),
       pool.query('SELECT * FROM representatives ORDER BY created_at ASC'),
@@ -744,6 +750,35 @@ export async function getStaffBootstrapData(actor) {
             createdAt: isoTimestamp(ft.created_at),
           }))
         : [],
+      repCustodyLedger: (rclRes?.rows || []).map((entry) => ({
+        id: entry.id,
+        entryNumber: entry.entry_number,
+        representativeId: entry.representative_id,
+        representativeName: entry.representative_name || '',
+        entryType: entry.entry_type,
+        direction: entry.direction,
+        amount: Number(entry.amount || 0),
+        paymentMethod: entry.payment_method || 'cash',
+        balanceAfter: canSeeCashboxes ? Number(entry.balance_after || 0) : undefined,
+        status: entry.status,
+        affectsPnl: Boolean(entry.affects_pnl),
+        relatedInvoiceId: entry.related_invoice_id || undefined,
+        relatedInvoiceNumber: entry.related_invoice_number || undefined,
+        relatedDocType: entry.related_doc_type || '',
+        relatedDocId: entry.related_doc_id || '',
+        relatedDocNumber: entry.related_doc_number || '',
+        relatedCustomerId: entry.related_customer_id || undefined,
+        relatedCustomerName: entry.related_customer_name || '',
+        custodyCashboxId: canSeeCashboxes ? entry.custody_cashbox_id || undefined : undefined,
+        custodyCashboxName: canSeeCashboxes ? entry.custody_cashbox_name || '' : '',
+        linkedRepTransferId: entry.linked_rep_transfer_id || undefined,
+        linkedRepTransferNumber: entry.linked_rep_transfer_number || undefined,
+        entryDate: isoDateOnly(entry.entry_date),
+        notes: entry.notes || '',
+        createdByUserId: entry.created_by_user_id || undefined,
+        createdByName: entry.created_by_name || '',
+        createdAt: isoTimestamp(entry.created_at),
+      })),
       cheques: canViewChequesInstallments
         ? chRes.rows.map((ch) => ({
             id: ch.id,
@@ -1143,6 +1178,19 @@ export async function getStaffBootstrapData(actor) {
     salesReturnRequests: scopedSrReqs,
     cashboxes: (db.cashboxes || []).map((c) => sanitizeCashboxForViewer(c, actor)),
     financialTransactions: canViewTreasuryLedger ? db.financialTransactions : [],
+    repCustodyLedger: (isRep || canViewTreasuryLedger)
+      ? (db.repCustodyLedger || []).filter((entry) =>
+          entry.entryType === 'collection_in' && entry.status === 'posted' &&
+          (!isRep || (repProfile && entry.representativeId === repProfile.id))
+        ).map((entry) => {
+          if (canSeeCashboxes) return entry;
+          const copy = { ...entry };
+          delete copy.balanceAfter;
+          delete copy.custodyCashboxId;
+          delete copy.custodyCashboxName;
+          return copy;
+        })
+      : [],
     cheques: canViewChequesInstallments ? db.cheques : [],
     installments: canViewChequesInstallments ? db.installments : [],
     representatives: canViewAllRepresentatives(actor)

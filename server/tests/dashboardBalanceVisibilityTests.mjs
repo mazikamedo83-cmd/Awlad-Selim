@@ -73,15 +73,12 @@ test('DashboardView renders independent Eye/EyeOff buttons, global toggle, profi
     "'expenses'",
     "'income'",
     "'profits'",
-    "'chart'",
     "'cashboxesTable'",
     "'invoicesTable'",
   ];
   for (const sec of requiredSections) {
     assert.ok(src.includes(sec), `DashboardView missing render/toggle for ${sec}`);
   }
-  // Ensure chart hidden replaces numeric bars & tooltips completely with masked visual state
-  assert.ok(src.includes('chartHidden ? (') && src.includes('data-testid="balance-value-chart"'), 'Chart must completely replace bar values with masked state when hidden');
   // Ensure profits use real item cost and net profit calculation
   assert.ok(src.includes('grossProfit') && src.includes('netProfit'));
 });

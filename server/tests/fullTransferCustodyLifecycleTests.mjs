@@ -415,9 +415,9 @@ async function runSuite(label, isPg) {
           },
         });
         assert.equal(colRes.status, 201, `collection ${i} failed: ${JSON.stringify(colRes.json)}`);
-        assert.equal(colRes.json.entry?.relatedDocType, 'sales');
-        assert.equal(colRes.json.entry?.relatedDocId, createdSaleIds[i]);
-        assert.equal(colRes.json.entry?.relatedDocNumber, `SOURCE-SALE-${i}`);
+        assert.equal(colRes.json.entry?.relatedDocType, 'rep_custody_collection', 'Standalone rep collection must not masquerade as an invoice payment');
+        assert.equal(colRes.json.entry?.relatedDocId, colRes.json.entry?.id, 'Standalone custody receipt must reference its own ledger entry');
+        assert.equal(colRes.json.entry?.relatedDocNumber, colRes.json.entry?.entryNumber);
         collectionIds.push(colRes.json.entry?.id || colRes.json.id);
       }
       const afterIndependentCollections = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;

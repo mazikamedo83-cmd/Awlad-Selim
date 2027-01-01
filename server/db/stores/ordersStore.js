@@ -4348,6 +4348,15 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
         }
 
         if (collectedAmount > 0) {
+          const outstandingRes = row.invoice_id
+            ? await client.query('SELECT grand_total, paid_amount, remaining_amount FROM invoices WHERE id = $1 FOR UPDATE', [row.invoice_id])
+            : null;
+          const outstanding = outstandingRes?.rows?.[0]
+            ? Number(outstandingRes.rows[0].remaining_amount ?? Math.max(0, Number(outstandingRes.rows[0].grand_total || 0) - Number(outstandingRes.rows[0].paid_amount || 0)))
+            : Math.max(0, Number(row.total_amount || 0) - Number(row.advance_paid_amount || 0));
+          if (collectedAmount > outstanding + 0.009) {
+            throw new AppError(409, 'مبلغ التحصيل أكبر من المبلغ المتبقي على الطلب؛ ربما تم التحصيل من جهاز آخر.', 'COLLECTION_EXCEEDS_REMAINING');
+          }
           if (row.invoice_id) {
             const payRes = await addInvoicePaymentPgTx(
               client,
@@ -4767,6 +4776,15 @@ export async function advanceOrderStage(orderId, payload = {}, authContext = {})
       }
 
       if (collectedAmount > 0) {
+        const linkedInvoiceForCollection = ord.invoiceId
+          ? (db.invoices || []).find((invoice) => invoice.id === ord.invoiceId) || null
+          : null;
+        const outstanding = linkedInvoiceForCollection
+          ? Number(linkedInvoiceForCollection.remainingAmount ?? Math.max(0, Number(linkedInvoiceForCollection.grandTotal || 0) - Number(linkedInvoiceForCollection.paidAmount || 0)))
+          : Math.max(0, Number(ord.totalAmount || 0) - Number(ord.advancePaidAmount || 0));
+        if (collectedAmount > outstanding + 0.009) {
+          throw new AppError(409, 'مبلغ التحصيل أكبر من المبلغ المتبقي على الطلب؛ ربما تم التحصيل من جهاز آخر.', 'COLLECTION_EXCEEDS_REMAINING');
+        }
         if (ord.invoiceId) {
           const payRes = addInvoicePaymentJsonTx(
             db,
