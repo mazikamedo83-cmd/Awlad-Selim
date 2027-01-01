@@ -1,9 +1,4 @@
 import { getPool, withTransaction } from '../postgres.js';
-import {
-  readJsonDatabase,
-  withJsonTransaction,
-  nextJsonSequence,
-} from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
@@ -17,8 +12,6 @@ import {
 import {
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
   buildScopedIdemKey,
 } from '../../utils/idempotency.js';
 import {
@@ -343,8 +336,10 @@ function normalizeProductImportRow(rawRow, idx) {
 }
 
 export async function listImportBatches({ entityType, limit = 50 } = {}) {
+
   const safeLimit = Math.min(200, Math.max(1, Number(limit || 50)));
-  if (await isPgMode()) {
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const pool = getPool();
     const res = entityType && ALLOWED_ENTITIES.has(entityType)
       ? await pool.query(
@@ -353,17 +348,13 @@ export async function listImportBatches({ entityType, limit = 50 } = {}) {
         )
       : await pool.query(`SELECT * FROM import_batches ORDER BY created_at DESC LIMIT $1`, [safeLimit]);
     return (res.rows || []).map(mapPgBatchRow);
-  }
-  const db = readJsonDatabase();
-  const list = Array.isArray(db.importBatches) ? db.importBatches : [];
-  return list
-    .filter((b) => !entityType || b.entityType === entityType)
-    .slice(0, safeLimit)
-    .map(({ recordOps: _omitted, ...rest }) => rest);
+  
 }
 
 export async function listImportMappingPresets(entityType = '') {
-  if (await isPgMode()) {
+
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const pool = getPool();
     const res = entityType && ALLOWED_ENTITIES.has(entityType)
       ? await pool.query(
@@ -372,13 +363,11 @@ export async function listImportMappingPresets(entityType = '') {
         )
       : await pool.query(`SELECT * FROM import_mapping_presets ORDER BY updated_at DESC`);
     return (res.rows || []).map(mapPgPresetRow);
-  }
-  const db = readJsonDatabase();
-  const list = Array.isArray(db.importMappingPresets) ? db.importMappingPresets : [];
-  return list.filter((p) => !entityType || p.entityType === entityType);
+  
 }
 
 export async function saveImportMappingPreset(payload, actor) {
+
   const name = cleanStr(payload?.name, 120);
   const entityType = cleanStr(payload?.entityType, 24);
   if (!name) throw new AppError(400, 'اسم القالب مطلوب', 'INVALID_PRESET_NAME');
@@ -389,7 +378,8 @@ export async function saveImportMappingPreset(payload, actor) {
   const now = nowIso();
   const id = payload?.id ? cleanStr(payload.id, 64) : generateServerId('IMPSET');
 
-  if (await isPgMode()) {
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const saved = await withTransaction(async (client) => {
       const existing = payload?.id
         ? await client.query(`SELECT * FROM import_mapping_presets WHERE id = $1 LIMIT 1`, [id])
@@ -417,41 +407,15 @@ export async function saveImportMappingPreset(payload, actor) {
       recordId: saved.id,
     });
     return saved;
-  }
-
-  const saved = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.importMappingPresets)) db.importMappingPresets = [];
-    const idx = db.importMappingPresets.findIndex((p) => p.id === id);
-    const entry = {
-      id,
-      name,
-      entityType,
-      sourceProgram,
-      mapping,
-      options,
-      createdByUserId: actor.id,
-      createdByName: actor.fullName || actor.username,
-      createdAt: idx >= 0 ? db.importMappingPresets[idx].createdAt : now,
-      updatedAt: now,
-    };
-    if (idx >= 0) db.importMappingPresets[idx] = entry;
-    else db.importMappingPresets.unshift(entry);
-    return entry;
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `حفظ قالب ربط أعمدة Excel (${name} - ${entityTypeArabic(entityType)})`,
-    module: 'استيراد البيانات',
-    recordId: saved.id,
-  });
-  return saved;
+  
 }
 
 export async function deleteImportMappingPreset(id, actor) {
+
   const cleanId = cleanStr(id, 64);
   if (!cleanId) throw new AppError(400, 'معرّف القالب مطلوب', 'INVALID_PRESET_ID');
-  if (await isPgMode()) {
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const pool = getPool();
     const res = await pool.query(`DELETE FROM import_mapping_presets WHERE id = $1 RETURNING id, name`, [cleanId]);
     if (!res.rows[0]) throw new AppError(404, 'القالب غير موجود', 'PRESET_NOT_FOUND');
@@ -463,24 +427,11 @@ export async function deleteImportMappingPreset(id, actor) {
       recordId: cleanId,
     });
     return { ok: true };
-  }
-  await withJsonTransaction((db) => {
-    const list = db.importMappingPresets || [];
-    const target = list.find((p) => p.id === cleanId);
-    if (!target) throw new AppError(404, 'القالب غير موجود', 'PRESET_NOT_FOUND');
-    db.importMappingPresets = list.filter((p) => p.id !== cleanId);
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `حذف قالب ربط أعمدة Excel`,
-    module: 'استيراد البيانات',
-    recordId: cleanId,
-  });
-  return { ok: true };
+  
 }
 
 export async function executeBulkExcelImport(payload, actor, rawIdempotencyKey = '') {
+
   const entityType = cleanStr(payload?.entityType, 24);
   if (!ALLOWED_ENTITIES.has(entityType)) {
     throw new AppError(400, 'نوع الاستيراد غير صالح (customers / suppliers / products)', 'INVALID_ENTITY_TYPE');
@@ -541,7 +492,8 @@ export async function executeBulkExcelImport(payload, actor, rawIdempotencyKey =
 
   const scopedIdem = buildScopedIdemKey(`excel_import:${entityType}`, actor, rawIdempotencyKey);
 
-  if (await isPgMode()) {
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const result = await withTransaction(async (client) => {
       if (scopedIdem) {
         const cached = await findPgIdempotency(client, scopedIdem);
@@ -1553,648 +1505,17 @@ export async function executeBulkExcelImport(payload, actor, rawIdempotencyKey =
       });
     }
     return result;
-  }
-
-  // JSON Ledger mode
-  const result = await withJsonTransaction((db) => {
-    if (scopedIdem) {
-      const cached = findJsonIdempotency(scopedIdem);
-      if (cached) return { ...cached, deduplicated: true };
-    }
-    if (!Array.isArray(db.importBatches)) db.importBatches = [];
-    if (!Array.isArray(db.identities)) db.identities = [];
-    if (!Array.isArray(db.identityRoles)) db.identityRoles = [];
-
-    const recordOps = [];
-    let createdCount = 0;
-    let updatedCount = 0;
-    let skippedCount = 0;
-    const skippedDetails = [];
-
-    if (entityType === 'customers') {
-      const byCode = new Map();
-      const byPhone = new Map();
-      const byName = new Map();
-      const usedCodesLower = new Set();
-      const codeCounter = { value: (db.customers || []).length + 1000 };
-
-      for (const c of db.customers || []) {
-        if (c.code) {
-          const lc = String(c.code).trim().toLowerCase();
-          byCode.set(lc, c);
-          usedCodesLower.add(lc);
-        }
-        const nph = normalizePhoneDigits(c.phone);
-        if (nph && !byPhone.has(nph)) byPhone.set(nph, c);
-        const nn = normalizeText(c.name);
-        if (nn && !byName.has(nn)) byName.set(nn, c);
-      }
-
-      for (const item of validRows) {
-        const codeKey = item.code ? item.code.toLowerCase() : '';
-        const match =
-          (codeKey && byCode.get(codeKey)) ||
-          (item.normalizedPhone && byPhone.get(item.normalizedPhone)) ||
-          byName.get(normalizeText(item.name)) ||
-          null;
-
-        if (match) {
-          const resolvedAction =
-            item.action === 'skip' || item.action === 'update'
-              ? item.action
-              : duplicateMode === 'update'
-              ? 'update'
-              : 'skip';
-          if (resolvedAction !== 'update') {
-            skippedCount += 1;
-            skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'duplicate_skipped', existingId: match.id });
-            continue;
-          }
-          const prevSnapshot = structuredClone({
-            name: match.name,
-            shopName: match.shopName,
-            phone: match.phone,
-            secondaryPhone: match.secondaryPhone,
-            phones: match.phones,
-            address: match.address,
-            governorate: match.governorate,
-            area: match.area,
-            city: match.city,
-            customerGroup: match.customerGroup,
-            openingBalance: Number(match.openingBalance || 0),
-            currentBalance: Number(match.currentBalance || 0),
-            creditLimit: match.creditLimit,
-            allowCredit: match.allowCredit,
-            notes: match.notes,
-            version: Number(match.version || 1),
-          });
-          if (item.name) match.name = item.name;
-          if (item.shopName) match.shopName = item.shopName;
-          if (item.phone) match.phone = item.phone;
-          if (item.secondaryPhone) match.secondaryPhone = item.secondaryPhone;
-          match.phones = normalizeCustomerPhonesList(match.phones, match.phone, match.secondaryPhone || '');
-          if (item.address) match.address = item.address;
-          if (item.governorate) match.governorate = item.governorate;
-          if (item.area) match.area = item.area;
-          if (item.city) match.city = item.city;
-          if (item.customerGroup) match.customerGroup = item.customerGroup;
-          if (item.creditLimitProvided) match.creditLimit = item.creditLimit ?? undefined;
-          if (item.allowCreditProvided) match.allowCredit = item.allowCredit;
-          if (item.notes) match.notes = item.notes;
-          if (allowUpdateBalancesAndStock && item.openingBalanceProvided) {
-            const delta = round2(item.openingBalance - Number(match.openingBalance || 0));
-            match.openingBalance = item.openingBalance;
-            match.currentBalance = round2(Number(match.currentBalance || 0) + delta);
-          }
-          match.importBatchId = batchId;
-          match.sourceFileName = fileName;
-          match.version = Number(match.version || 1) + 1;
-          match.updatedAt = now;
-          recordOps.push({
-            op: 'updated',
-            id: match.id,
-            code: match.code,
-            name: match.name,
-            appliedVersion: match.version,
-            previousSnapshot: prevSnapshot,
-          });
-          updatedCount += 1;
-          continue;
-        }
-
-        if (item.action === 'skip') {
-          skippedCount += 1;
-          skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'manual_skip' });
-          continue;
-        }
-
-        const finalCode =
-          item.code && !usedCodesLower.has(item.code.toLowerCase())
-            ? (usedCodesLower.add(item.code.toLowerCase()), item.code)
-            : generateSequentialCode('CUS', codeCounter, usedCodesLower);
-        const id = generateServerId('CUS');
-        const idnId = generateServerId('IDN');
-        const created = {
-          id,
-          code: finalCode,
-          identityId: idnId,
-          name: item.name,
-          shopName: item.shopName || undefined,
-          phone: item.phone,
-          secondaryPhone: item.secondaryPhone || undefined,
-          phones: normalizeCustomerPhonesList([], item.phone, item.secondaryPhone),
-          address: item.address || '',
-          governorate: item.governorate || undefined,
-          area: item.area || undefined,
-          city: item.city || undefined,
-          customerGroup: item.customerGroup || undefined,
-          openingBalance: item.openingBalance,
-          currentBalance: item.openingBalance,
-          ...(item.creditLimit ? { creditLimit: item.creditLimit } : {}),
-          allowCredit: item.allowCredit,
-          priceHistory: {},
-          notes: item.notes || '',
-          status: item.status || 'active',
-          importBatchId: batchId,
-          importedFromFile: true,
-          sourceFileName: fileName,
-          version: 1,
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.customers.unshift(created);
-        db.identities.unshift({
-          id: idnId,
-          identityType: item.shopName ? 'organization' : 'person',
-          fullName: item.name,
-          primaryPhone: item.phone || '',
-          normalizedPhone: item.normalizedPhone || '',
-          secondaryPhone: item.secondaryPhone || '',
-          address: item.address || '',
-          status: 'active',
-          notes: item.notes || '',
-          createdAt: now,
-          updatedAt: now,
-        });
-        db.identityRoles.unshift({
-          id: generateServerId('IDR'),
-          identityId: idnId,
-          roleKey: 'customer',
-          linkedRecordType: 'customer',
-          linkedRecordId: id,
-          isPrimary: true,
-          status: 'active',
-          createdAt: now,
-          updatedAt: now,
-        });
-        byCode.set(finalCode.toLowerCase(), created);
-        if (item.normalizedPhone && !byPhone.has(item.normalizedPhone)) byPhone.set(item.normalizedPhone, created);
-        const nn = normalizeText(item.name);
-        if (nn && !byName.has(nn)) byName.set(nn, created);
-        recordOps.push({ op: 'created', id, code: finalCode, name: item.name, identityId: idnId });
-        createdCount += 1;
-      }
-    } else if (entityType === 'suppliers') {
-      const byCode = new Map();
-      const byPhone = new Map();
-      const byName = new Map();
-      const usedCodesLower = new Set();
-      const codeCounter = { value: (db.suppliers || []).length + 2000 };
-
-      for (const s of db.suppliers || []) {
-        if (s.code) {
-          const lc = String(s.code).trim().toLowerCase();
-          byCode.set(lc, s);
-          usedCodesLower.add(lc);
-        }
-        const nph = normalizePhoneDigits(s.phone);
-        if (nph && !byPhone.has(nph)) byPhone.set(nph, s);
-        const nn = normalizeText(s.name);
-        if (nn && !byName.has(nn)) byName.set(nn, s);
-      }
-
-      for (const item of validRows) {
-        const codeKey = item.code ? item.code.toLowerCase() : '';
-        const match =
-          (codeKey && byCode.get(codeKey)) ||
-          (item.normalizedPhone && byPhone.get(item.normalizedPhone)) ||
-          byName.get(normalizeText(item.name)) ||
-          null;
-
-        if (match) {
-          const resolvedAction =
-            item.action === 'skip' || item.action === 'update'
-              ? item.action
-              : duplicateMode === 'update'
-              ? 'update'
-              : 'skip';
-          if (resolvedAction !== 'update') {
-            skippedCount += 1;
-            skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'duplicate_skipped', existingId: match.id });
-            continue;
-          }
-          const prevSnapshot = structuredClone({
-            name: match.name,
-            companyName: match.companyName,
-            phone: match.phone,
-            secondaryPhone: match.secondaryPhone,
-            address: match.address,
-            governorate: match.governorate,
-            area: match.area,
-            contactInfo: match.contactInfo,
-            openingBalance: Number(match.openingBalance || 0),
-            currentBalance: Number(match.currentBalance || 0),
-            notes: match.notes,
-            version: Number(match.version || 1),
-          });
-          if (item.name) match.name = item.name;
-          if (item.companyName) match.companyName = item.companyName;
-          if (item.phone) match.phone = item.phone;
-          if (item.secondaryPhone) match.secondaryPhone = item.secondaryPhone;
-          if (item.address) match.address = item.address;
-          if (item.governorate) match.governorate = item.governorate;
-          if (item.area) match.area = item.area;
-          if (item.contactInfo) match.contactInfo = item.contactInfo;
-          if (item.notes) match.notes = item.notes;
-          if (allowUpdateBalancesAndStock && item.openingBalanceProvided) {
-            const delta = round2(item.openingBalance - Number(match.openingBalance || 0));
-            match.openingBalance = item.openingBalance;
-            match.currentBalance = round2(Number(match.currentBalance || 0) + delta);
-          }
-          match.importBatchId = batchId;
-          match.sourceFileName = fileName;
-          match.version = Number(match.version || 1) + 1;
-          match.updatedAt = now;
-          recordOps.push({
-            op: 'updated',
-            id: match.id,
-            code: match.code,
-            name: match.name,
-            appliedVersion: match.version,
-            previousSnapshot: prevSnapshot,
-          });
-          updatedCount += 1;
-          continue;
-        }
-
-        if (item.action === 'skip') {
-          skippedCount += 1;
-          skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'manual_skip' });
-          continue;
-        }
-
-        const finalCode =
-          item.code && !usedCodesLower.has(item.code.toLowerCase())
-            ? (usedCodesLower.add(item.code.toLowerCase()), item.code)
-            : generateSequentialCode('SUPP', codeCounter, usedCodesLower);
-        const id = generateServerId('SUPP');
-        const idnId = generateServerId('IDN');
-        const created = {
-          id,
-          code: finalCode,
-          identityId: idnId,
-          name: item.name,
-          companyName: item.companyName || undefined,
-          phone: item.phone,
-          secondaryPhone: item.secondaryPhone || undefined,
-          address: item.address || '',
-          governorate: item.governorate || undefined,
-          area: item.area || undefined,
-          contactInfo: item.contactInfo || undefined,
-          openingBalance: item.openingBalance,
-          currentBalance: item.openingBalance,
-          notes: item.notes || '',
-          status: item.status || 'active',
-          importBatchId: batchId,
-          importedFromFile: true,
-          sourceFileName: fileName,
-          version: 1,
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.suppliers.unshift(created);
-        db.identities.unshift({
-          id: idnId,
-          identityType: item.companyName ? 'organization' : 'person',
-          fullName: item.name,
-          primaryPhone: item.phone || '',
-          normalizedPhone: item.normalizedPhone || '',
-          secondaryPhone: item.secondaryPhone || '',
-          address: item.address || '',
-          status: 'active',
-          notes: item.notes || '',
-          createdAt: now,
-          updatedAt: now,
-        });
-        db.identityRoles.unshift({
-          id: generateServerId('IDR'),
-          identityId: idnId,
-          roleKey: 'supplier',
-          linkedRecordType: 'supplier',
-          linkedRecordId: id,
-          isPrimary: true,
-          status: 'active',
-          createdAt: now,
-          updatedAt: now,
-        });
-        byCode.set(finalCode.toLowerCase(), created);
-        if (item.normalizedPhone && !byPhone.has(item.normalizedPhone)) byPhone.set(item.normalizedPhone, created);
-        const nn = normalizeText(item.name);
-        if (nn && !byName.has(nn)) byName.set(nn, created);
-        recordOps.push({ op: 'created', id, code: finalCode, name: item.name, identityId: idnId });
-        createdCount += 1;
-      }
-    } else {
-      // Products JSON mode
-      const targetWh =
-        (defaultWarehouseId && (db.warehouses || []).find((w) => w.id === defaultWarehouseId)) ||
-        (db.warehouses || []).find((w) => w.isDefault) ||
-        (db.warehouses || [])[0] ||
-        null;
-
-      const byCode = new Map();
-      const byBarcode = new Map();
-      const byName = new Map();
-      const usedCodesLower = new Set();
-      const codeCounter = { value: (db.products || []).length + 1000 };
-
-      for (const p of db.products || []) {
-        if (p.code) {
-          const lc = String(p.code).trim().toLowerCase();
-          byCode.set(lc, p);
-          usedCodesLower.add(lc);
-        }
-        if (p.barcode) {
-          const lbc = String(p.barcode).trim().toLowerCase();
-          if (!byBarcode.has(lbc)) byBarcode.set(lbc, p);
-        }
-        const nn = normalizeArabicProductText(p.name);
-        if (nn && !byName.has(nn)) byName.set(nn, p);
-      }
-
-      const ensureGroupJson = (groupName) => {
-        const clean = cleanStr(groupName, 120);
-        if (!clean) return { id: undefined, name: '' };
-        const norm = normalizeArabicProductText(clean);
-        const found = (db.productGroups || []).find((g) => normalizeArabicProductText(g.name) === norm);
-        if (found) return { id: found.id, name: found.name };
-        const id = generateServerId('GRP');
-        const rec = { id, name: clean, description: '', status: 'active', createdAt: now, updatedAt: now };
-        db.productGroups.push(rec);
-        return { id, name: clean };
-      };
-
-      const ensureCategoryJson = (catName, groupId, groupName) => {
-        const clean = cleanStr(catName, 120) || 'عام';
-        const norm = normalizeArabicProductText(clean);
-        const found = (db.categories || []).find(
-          (c) => String(c.groupId || '') === String(groupId || '') && normalizeArabicProductText(c.name) === norm
-        );
-        if (found) return { id: found.id, name: found.name };
-        const id = generateServerId('CAT');
-        const rec = { id, name: clean, groupId: groupId || '', groupName: groupName || '', description: '', status: 'active', createdAt: now };
-        db.categories.push(rec);
-        return { id, name: clean };
-      };
-
-      const ensureUnitJson = (unitName) => {
-        const clean = cleanStr(unitName, 32) || 'قطعة';
-        const norm = normalizeArabicProductText(clean);
-        const found = (db.productUnits || []).find((u) => normalizeArabicProductText(u.name) === norm);
-        if (found) return { id: found.id, name: found.name };
-        const id = generateServerId('UNT');
-        const rec = { id, name: clean, shortCode: '', notes: '', status: 'active', createdAt: now, updatedAt: now };
-        db.productUnits.push(rec);
-        return { id, name: clean };
-      };
-
-      for (const item of validRows) {
-        const codeKey = item.code ? item.code.toLowerCase() : '';
-        const bcKey = item.barcode ? item.barcode.toLowerCase() : '';
-        const match =
-          (codeKey && byCode.get(codeKey)) ||
-          (bcKey && byBarcode.get(bcKey)) ||
-          byName.get(normalizeArabicProductText(item.name)) ||
-          null;
-
-        const grp = ensureGroupJson(item.groupName);
-        const cat = ensureCategoryJson(item.category, grp.id, grp.name);
-        const unt = ensureUnitJson(item.baseUnit);
-
-        if (match) {
-          const resolvedAction =
-            item.action === 'skip' || item.action === 'update'
-              ? item.action
-              : duplicateMode === 'update'
-              ? 'update'
-              : 'skip';
-          if (resolvedAction !== 'update') {
-            skippedCount += 1;
-            skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'duplicate_skipped', existingId: match.id });
-            continue;
-          }
-          const prevSnapshot = structuredClone({
-            name: match.name,
-            barcode: match.barcode || '',
-            category: match.category,
-            categoryId: match.categoryId,
-            groupId: match.groupId,
-            groupName: match.groupName,
-            baseUnit: match.baseUnit,
-            unitId: match.unitId,
-            purchasePrice: Number(match.purchasePrice || 0),
-            sellingPrice: Number(match.sellingPrice || 0),
-            minStockLevel: Number(match.minStockLevel || 0),
-            wholesaleTiers: match.wholesaleTiers || [],
-            stockPerWarehouse: match.stockPerWarehouse || {},
-            image: match.image,
-            notes: match.notes || '',
-            version: Number(match.version || 1),
-          });
-          if (item.name) match.name = item.name;
-          if (item.barcode) match.barcode = item.barcode;
-          match.category = cat.name;
-          match.categoryId = cat.id;
-          if (grp.id) {
-            match.groupId = grp.id;
-            match.groupName = grp.name;
-          }
-          match.baseUnit = unt.name;
-          match.unitId = unt.id;
-          if (item.brand) match.brand = item.brand;
-          if (item.purchasePriceProvided) match.purchasePrice = item.purchasePrice;
-          if (item.sellingPriceProvided) match.sellingPrice = item.sellingPrice;
-          if (item.wholesaleTiers.length > 0) match.wholesaleTiers = normalizeWholesaleTiers(item.wholesaleTiers, match.id);
-          if (item.minStockProvided) match.minStockLevel = item.minStockLevel;
-          if (item.image) match.image = item.image;
-          if (item.notes) match.notes = item.notes;
-          if (allowUpdateBalancesAndStock && item.openingQuantityProvided && targetWh) {
-            match.stockPerWarehouse = { ...(match.stockPerWarehouse || {}) };
-            const prevQty = round3(Number(match.stockPerWarehouse[targetWh.id] || 0));
-            const nextQty = round3(item.openingQuantity);
-            const delta = round3(nextQty - prevQty);
-            match.stockPerWarehouse[targetWh.id] = nextQty;
-            if (Math.abs(delta) > 0.0001) {
-              const mvSeq = nextJsonSequence(db, 'stockMovementNo');
-              db.stockMovements.unshift({
-                id: generateServerId('STK'),
-                movementNumber: `STK-${String(mvSeq).padStart(5, '0')}`,
-                date: today,
-                type: 'adjustment',
-                productId: match.id,
-                productName: match.name,
-                warehouseId: targetWh.id,
-                warehouseName: targetWh.name,
-                quantity: Math.abs(delta),
-                unit: unt.name,
-                unitFactor: 1,
-                unitCost: match.purchasePrice || 0,
-                balanceBefore: prevQty,
-                balanceAfter: nextQty,
-                relatedDocType: 'adjustment',
-                notes: `تعديل مخزون عبر استيراد Excel (${fileName})`,
-                createdByUserId: actor.id,
-                createdBy: actor.fullName || actor.username,
-                createdAt: now,
-              });
-            }
-          }
-          match.importBatchId = batchId;
-          match.sourceFileName = fileName;
-          match.version = Number(match.version || 1) + 1;
-          match.updatedAt = now;
-          recordOps.push({
-            op: 'updated',
-            id: match.id,
-            code: match.code,
-            name: match.name,
-            appliedVersion: match.version,
-            previousSnapshot: prevSnapshot,
-          });
-          updatedCount += 1;
-          continue;
-        }
-
-        if (item.action === 'skip') {
-          skippedCount += 1;
-          skippedDetails.push({ rowNumber: item.rowNumber, name: item.name, reason: 'manual_skip' });
-          continue;
-        }
-
-        const finalCode =
-          item.code && !usedCodesLower.has(item.code.toLowerCase())
-            ? (usedCodesLower.add(item.code.toLowerCase()), item.code)
-            : generateSequentialCode('PRD', codeCounter, usedCodesLower) || generateNextUniqueProductCodeFromList(db.products);
-        const id = generateServerId('PRD');
-        const stockMap = {};
-        if (targetWh && item.openingQuantity > 0) {
-          stockMap[targetWh.id] = round3(item.openingQuantity);
-          const mvSeq = nextJsonSequence(db, 'stockMovementNo');
-          db.stockMovements.unshift({
-            id: generateServerId('STK'),
-            movementNumber: `STK-${String(mvSeq).padStart(5, '0')}`,
-            date: today,
-            type: 'opening',
-            productId: id,
-            productName: item.name,
-            warehouseId: targetWh.id,
-            warehouseName: targetWh.name,
-            quantity: round3(item.openingQuantity),
-            unit: unt.name,
-            unitFactor: 1,
-            unitCost: item.purchasePrice,
-            balanceBefore: 0,
-            balanceAfter: round3(item.openingQuantity),
-            relatedDocType: 'opening',
-            notes: `رصيد افتتاحي من استيراد Excel (${fileName})`,
-            createdByUserId: actor.id,
-            createdBy: actor.fullName || actor.username,
-            createdAt: now,
-          });
-        }
-
-        const created = {
-          id,
-          code: finalCode,
-          barcode: item.barcode || '',
-          name: item.name,
-          category: cat.name,
-          categoryId: cat.id,
-          groupId: grp.id,
-          groupName: grp.name,
-          baseUnit: unt.name,
-          unitId: unt.id,
-          units: [],
-          brand: item.brand || undefined,
-          wholesaleTiers: normalizeWholesaleTiers(item.wholesaleTiers, id),
-          purchasePrice: item.purchasePrice,
-          sellingPrice: item.sellingPrice,
-          minStockLevel: item.minStockLevel,
-          reorderLevel: item.minStockLevel,
-          ...(item.image ? { image: item.image } : {}),
-          stockPerWarehouse: stockMap,
-          notes: item.notes || '',
-          status: item.status || 'active',
-          importBatchId: batchId,
-          importedFromFile: true,
-          sourceFileName: fileName,
-          version: 1,
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.products.unshift(created);
-        byCode.set(finalCode.toLowerCase(), created);
-        if (item.barcode) byBarcode.set(item.barcode.toLowerCase(), created);
-        const nn = normalizeArabicProductText(item.name);
-        if (nn && !byName.has(nn)) byName.set(nn, created);
-        recordOps.push({ op: 'created', id, code: finalCode, name: item.name });
-        createdCount += 1;
-      }
-    }
-
-    const batchRecord = {
-      id: batchId,
-      entityType,
-      sourceProgram,
-      fileName,
-      sheetName,
-      duplicateMode,
-      allowUpdateBalancesAndStock,
-      defaultWarehouseId: defaultWarehouseId || undefined,
-      totalRows: rawRows.length,
-      createdCount,
-      updatedCount,
-      skippedCount,
-      errorCount: rejectedRows.length,
-      status: 'committed',
-      mapping,
-      recordOps,
-      summary: {
-        rejectedCount: rejectedRows.length,
-        rejectedRows: rejectedRows.slice(0, 100),
-        skippedDetails: skippedDetails.slice(0, 100),
-      },
-      idempotencyKey: scopedIdem || undefined,
-      createdByUserId: actor.id,
-      createdByName: actor.fullName || actor.username,
-      createdAt: now,
-    };
-    db.importBatches.unshift(batchRecord);
-
-    const { recordOps: _omitOps, ...publicBatch } = batchRecord;
-    const responseObj = {
-      batch: publicBatch,
-      createdCount,
-      updatedCount,
-      skippedCount,
-      errorCount: rejectedRows.length,
-      rejectedRows: rejectedRows.slice(0, 100),
-      skippedDetails: skippedDetails.slice(0, 100),
-    };
-    if (scopedIdem) {
-      saveJsonIdempotency(scopedIdem, responseObj);
-    }
-    return responseObj;
-  });
-
-  if (!result.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actor.fullName,
-      action: `استيراد ${entityTypeArabic(entityType)} من Excel (${fileName}): إضافة ${result.createdCount}، تحديث ${result.updatedCount}، تخطي ${result.skippedCount}`,
-      module: 'استيراد البيانات',
-      recordId: result.batch.id,
-    });
-  }
-  return result;
+  
 }
 
 export async function rollbackImportBatch(batchId, actor) {
+
   const cleanId = cleanStr(batchId, 64);
   if (!cleanId) throw new AppError(400, 'معرّف دفعة الاستيراد مطلوب', 'INVALID_BATCH_ID');
   const now = nowIso();
 
-  if (await isPgMode()) {
+    if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+
     const res = await withTransaction(async (client) => {
       const bRes = await client.query(`SELECT * FROM import_batches WHERE id = $1 FOR UPDATE`, [cleanId]);
       const batch = bRes.rows[0];
@@ -2422,104 +1743,5 @@ export async function rollbackImportBatch(batchId, actor) {
       recordId: cleanId,
     });
     return res;
-  }
-
-  // JSON Ledger rollback
-  const res = await withJsonTransaction((db) => {
-    const batch = (db.importBatches || []).find((b) => b.id === cleanId);
-    if (!batch) throw new AppError(404, 'دفعة الاستيراد غير موجودة', 'IMPORT_BATCH_NOT_FOUND');
-    if (batch.status === 'rolled_back' || batch.status === 'partially_rolled_back') {
-      throw new AppError(409, 'تم التراجع عن هذه الدفعة مسبقًا', 'ALREADY_ROLLED_BACK');
-    }
-
-    const entityType = batch.entityType;
-    const ops = Array.isArray(batch.recordOps) ? batch.recordOps : [];
-    const createdOps = ops.filter((o) => o.op === 'created');
-    const updatedOps = ops.filter((o) => o.op === 'updated');
-
-    const referencedIds = new Set();
-    if (entityType === 'customers') {
-      for (const i of db.invoices || []) if (i.customerId) referencedIds.add(i.customerId);
-      for (const r of db.invoiceReturns || []) if (r.type === 'sales_return' && r.partyId) referencedIds.add(r.partyId);
-      for (const o of db.customerItemOrders || []) if (o.customerId) referencedIds.add(o.customerId);
-      for (const ft of db.financialTransactions || []) if (ft.partyId) referencedIds.add(ft.partyId);
-      for (const inst of db.installments || []) if (inst.customerId) referencedIds.add(inst.customerId);
-      for (const adv of db.orderAdvancePayments || []) if (adv.customerId) referencedIds.add(adv.customerId);
-    } else if (entityType === 'suppliers') {
-      for (const i of db.invoices || []) if (i.supplierId) referencedIds.add(i.supplierId);
-      for (const r of db.invoiceReturns || []) if (r.type === 'purchase_return' && r.partyId) referencedIds.add(r.partyId);
-      for (const ft of db.financialTransactions || []) if (ft.partyId) referencedIds.add(ft.partyId);
-    } else {
-      for (const i of db.invoices || []) for (const it of i.items || []) referencedIds.add(it.productId);
-      for (const r of db.invoiceReturns || []) for (const it of r.items || []) referencedIds.add(it.productId);
-      for (const o of db.customerItemOrders || []) for (const it of o.items || []) referencedIds.add(it.productId);
-      for (const sc of db.stockCounts || []) for (const it of sc.items || []) referencedIds.add(it.productId);
-      for (const tr of db.stockTransferRequests || []) for (const it of tr.items || []) referencedIds.add(it.productId);
-      for (const rit of db.repItemTransfers || []) for (const it of rit.items || []) referencedIds.add(it.productId);
-      for (const sm of db.stockMovements || []) if ((sm.type || sm.movementType) !== 'opening') referencedIds.add(sm.productId);
-    }
-
-    const deletableSet = new Set();
-    const skippedItems = [];
-    for (const op of createdOps) {
-      if (referencedIds.has(op.id)) {
-        skippedItems.push({ id: op.id, code: op.code, name: op.name, reason: 'referenced_in_transactions' });
-      } else {
-        deletableSet.add(op.id);
-      }
-    }
-
-    if (deletableSet.size > 0) {
-      if (entityType === 'customers') {
-        db.customers = (db.customers || []).filter((c) => !deletableSet.has(c.id));
-        db.identityRoles = (db.identityRoles || []).filter((ir) => !(ir.linkedRecordType === 'customer' && deletableSet.has(ir.linkedRecordId)));
-      } else if (entityType === 'suppliers') {
-        db.suppliers = (db.suppliers || []).filter((s) => !deletableSet.has(s.id));
-        db.identityRoles = (db.identityRoles || []).filter((ir) => !(ir.linkedRecordType === 'supplier' && deletableSet.has(ir.linkedRecordId)));
-      } else {
-        db.products = (db.products || []).filter((p) => !deletableSet.has(p.id));
-        db.stockMovements = (db.stockMovements || []).filter((m) => !deletableSet.has(m.productId));
-      }
-    }
-
-    let restoredCount = 0;
-    const targetList = entityType === 'customers' ? db.customers : entityType === 'suppliers' ? db.suppliers : db.products;
-    for (const op of updatedOps) {
-      const snap = op.previousSnapshot;
-      if (!snap) continue;
-      const cur = (targetList || []).find((x) => x.id === op.id);
-      if (cur && Number(cur.version || 1) === Number(op.appliedVersion || 1)) {
-        Object.assign(cur, snap, { version: Number(snap.version || 1) + 1, updatedAt: now });
-        restoredCount += 1;
-      } else {
-        skippedItems.push({ id: op.id, code: op.code, name: op.name, reason: 'modified_after_import' });
-      }
-    }
-
-    const nextStatus = skippedItems.length > 0 ? 'partially_rolled_back' : 'rolled_back';
-    batch.status = nextStatus;
-    batch.rolledBackByUserId = actor.id;
-    batch.rolledBackByName = actor.fullName || actor.username;
-    batch.rolledBackAt = now;
-    const { recordOps: _omitOps, ...publicBatch } = batch;
-
-    return {
-      batch: publicBatch,
-      batchId: cleanId,
-      entityType,
-      revertedCreatedCount: deletableSet.size,
-      restoredUpdatedCount: restoredCount,
-      retainedReferencedCount: skippedItems.length,
-      retainedItems: skippedItems.slice(0, 100),
-    };
-  });
-
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `التراجع عن دفعة استيراد Excel (${cleanId}): حذف ${res.revertedCreatedCount}، استعادة ${res.restoredUpdatedCount}، تخطي ${res.retainedReferencedCount}`,
-    module: 'استيراد البيانات',
-    recordId: cleanId,
-  });
-  return res;
+  
 }
