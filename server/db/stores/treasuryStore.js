@@ -3458,7 +3458,6 @@ export async function reviewReconciliation(reconciliationId, actor, status = 're
   }
   const nextStatus = status === 'resolved' ? 'resolved' : 'reviewed';
   const actorName = actor?.fullName || actor?.username || 'النظام';
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const upd = await client.query(
         `UPDATE treasury_reconciliations SET status = $1, reviewed_by_user_id = $2, reviewed_by_name = $3, reviewed_at = NOW(), updated_at = NOW() WHERE id = $4 RETURNING *`,
@@ -3467,20 +3466,7 @@ export async function reviewReconciliation(reconciliationId, actor, status = 're
       if (!upd.rows[0]) throw new AppError(404, 'سجل المطابقة غير موجود', 'NOT_FOUND');
       return mapPgReconciliation(upd.rows[0]);
     });
-  }
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const rec = db.treasuryReconciliations.find((r) => r.id === reconciliationId);
-    if (!rec) throw new AppError(404, 'سجل المطابقة غير موجود', 'NOT_FOUND');
-    rec.status = nextStatus;
-    rec.reviewedByUserId = actor?.id || null;
-    rec.reviewedByName = actorName;
-    rec.reviewedAt = nowIso();
-    rec.updatedAt = nowIso();
-    return rec;
-  });
 }
-
 export async function getLegacyInTransitReview(actor) {
   if (!actor || (actor.role !== 'admin' && !hasGranularPermission(actor, 'canViewTreasuryReports'))) {
     throw new AppError(403, 'غير مصرح لك بمراجعة السجل التاريخي لحساب أموال بالطريق', 'FORBIDDEN');
