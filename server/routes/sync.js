@@ -208,8 +208,12 @@ async function claimSyncOperation(op, user, deviceId = null) {
     `UPDATE sync_operation_logs SET status = 'processing', response_json = '{}'::jsonb, created_at = NOW(),
      device_id = COALESCE($3, device_id)
      WHERE user_id = $1 AND operation_id = $2 AND status = 'failed'
+       AND (operation_type = 'unknown' OR operation_type = $4)
+       AND (entity_type = 'unknown' OR entity_type = $5)
+       AND (entity_id IS NULL OR $6::text IS NULL OR entity_id = $6)
+       AND (device_id IS NULL OR $3::text IS NULL OR device_id = $3)
      RETURNING *`,
-    [user.id, op.operationId, deviceId || null]
+    [user.id, op.operationId, deviceId || null, op.operationType, op.entityType || 'unknown', op.entityId || null]
   );
   if (retry.rows[0]) return { state: 'claimed', record: retry.rows[0] };
   return { state: 'in_progress', record: existing };
