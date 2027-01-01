@@ -1,10 +1,9 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { getPool, readPositivePortEnv, withTransaction } from '../postgres.js';
-import { readJsonDatabase, readJsonSessions, writeJsonSessions, withJsonTransaction } from '../jsonLedger.js';
 import { getJwtSecret, generateServerId, sha256Hex } from '../../utils/crypto.js';
 import { AppError, nowIso } from '../../utils/errors.js';
-import { isPgMode, ensureStrictPgReady, isoTimestamp } from './mode.js';
+import { ensureStrictPgReady, isoTimestamp } from './mode.js';
 import { getAuthStatus, recordAuditLog } from './authStore.js';
 import { getSystemSettingsSafe } from './catalogStore.js';
 import { disconnectRealtimeClients } from '../../realtime/hub.js';
@@ -1090,26 +1089,18 @@ export async function updateTunnelRuntimeStatus(input = {}, actor = null) {
   const allowedStatus = new Set(['offline', 'starting', 'online', 'error']);
   const nextStatus = allowedStatus.has(input.status) ? input.status : tunnelRuntimeState.status;
   const cleanTunnelUrl = input.tunnelUrl ? normalizeServerUrl(input.tunnelUrl) : '';
-
   if (cleanTunnelUrl && !/^https:\/\//i.test(cleanTunnelUrl)) {
     throw new AppError(400, 'رابط النفق الخارجي يجب أن يستخدم HTTPS', 'INVALID_TUNNEL_URL');
   }
-
   tunnelRuntimeState = {
     status: nextStatus,
     provider: String(input.provider || tunnelRuntimeState.provider || 'cloudflare').slice(0, 60),
     tunnelUrl: cleanTunnelUrl || (nextStatus === 'offline' ? '' : tunnelRuntimeState.tunnelUrl),
     localPort: Number(input.localPort || tunnelRuntimeState.localPort || 3000) || 3000,
-    startedAt:
-      nextStatus === 'online'
-        ? tunnelRuntimeState.startedAt || now
-        : nextStatus === 'offline'
-        ? null
-        : tunnelRuntimeState.startedAt,
+    startedAt: nextStatus === 'online' ? tunnelRuntimeState.startedAt || now : nextStatus === 'offline' ? null : tunnelRuntimeState.startedAt,
     updatedAt: now,
     lastError: input.lastError !== undefined ? (input.lastError ? String(input.lastError).slice(0, 300) : null) : null,
   };
-
   let updatedConnectionConfig = null;
   if (nextStatus === 'online' && cleanTunnelUrl) {
     const sys = await getSystemSettingsSafe();
@@ -1118,51 +1109,42 @@ export async function updateTunnelRuntimeStatus(input = {}, actor = null) {
       const nextCfg = {
         ...curProfiles,
         configVersion: Number(curProfiles.configVersion || 1) + 1,
-        freeRemote: {
-          ...curProfiles.freeRemote,
-          tunnelUrl: cleanTunnelUrl,
-          autoDetect: true,
-        },
+        freeRemote: {...curProfiles.freeRemote, tunnelUrl: cleanTunnelUrl, autoDetect: true},
         updatedAt: now,
       };
-      if (await isPgMode()) {
-        await withTransaction(async (client) => {
-          const existing = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
-          if (existing.rows[0]) {
-            const cur = existing.rows[0];
-            const merged = { ...(cur.extra_settings || {}), connectionConfig: nextCfg };
-            await client.query('UPDATE system_settings SET extra_settings = $1, updated_at = $2 WHERE id = $3', [
-              JSON.stringify(merged),
-              now,
-              cur.id,
-            ]);
-          }
-        });
-      } else {
-        await withJsonTransaction((db) => {
-          db.settings = db.settings || {};
-          db.settings.extraSettings = db.settings.extraSettings || {};
-          db.settings.extraSettings.connectionConfig = nextCfg;
-        });
-      }
+      await withTransaction(async (client) => {
+        const existing = await client.query('SELECT id, extra_settings FROM system_settings LIMIT 1');
+        if (existing.rows[0]) {
+          const cur = existing.rows[0];
+          const merged = {...(cur.extra_settings || {}), connectionConfig: nextCfg};
+          await client.query('UPDATE system_settings SET extra_settings = $1, updated_at = $2 WHERE id = $3', [JSON.stringify(merged), now, cur.id]);
+        } else {
+          await client.query(`INSERT INTO system_settings (id, extra_settings, updated_at) VALUES ('default', $1, $2)`, [JSON.stringify({connectionConfig: nextCfg}), now]);
+        }
+      });
       updatedConnectionConfig = nextCfg;
-      if (actor) {
-        await recordAuditLog({
-          userId: actor.id,
-          userName: actor.fullName,
-          action: 'تحديث رابط النفق السريع التلقائي',
-          module: 'إعدادات الاتصال والأجهزة',
-        });
-      }
+      if (actor) await recordAuditLog({userId: actor.id,userName: actor.fullName,action: 'تحديث رابط النفق السريع التلقائي',module: 'إعدادات الاتصال والأجهزة'});
     }
   }
-
-  return {
-    tunnelStatus: getTunnelRuntimeStatus(),
-    ...(updatedConnectionConfig ? { connectionConfig: updatedConnectionConfig } : {}),
-  };
+  return {tunnelStatus: getTunnelRuntimeStatus(), ...(updatedConnectionConfig ? {connectionConfig: updatedConnectionConfig} : {})};
 }
 
+export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
+  await ensureStrictPgReady();
+  const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
+  const now = nowIso();
+  const ipAddress = String(req?.ip || req?.socket?.remoteAddress || '').slice(0, 64);
+  if (cleanId) {
+    const pool = getPool();
+    await pool.query(
+      `UPDATE paired_devices SET last_seen_at = $1,
+       server_url_used = COALESCE(NULLIF($2, ''), server_url_used),
+       ip_address = COALESCE(NULLIF($3, ''), ip_address) WHERE device_id = $4`,
+      [now, String(input.serverUrlUsed || '').slice(0, 300), ipAddress, cleanId]
+    );
+  }
+  return getConnectionDiscoveryPayload(req);
+}
 export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
   await ensureStrictPgReady();
   const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
