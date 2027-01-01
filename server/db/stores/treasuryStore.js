@@ -800,7 +800,7 @@ export async function insertPgLedgerPair(client, {
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
   const idD = generateServerId('TLE');
-  await client.query(
+  const res = await client.query(
     `INSERT INTO treasury_ledger_entries (
       id, entry_number, journal_group_id, source_key, cashbox_id, cashbox_name,
       debit, credit, balance_after, entry_type, affects_pnl,
@@ -3829,7 +3829,7 @@ export async function approveCustodyExpense(expenseId, actor) {
         [expIncId, expIncNo, exp.category, exp.amount, exp.expenseDate, repCb.id, repCb.name, `${exp.expenseNumber}: ${exp.description || exp.category}`, actorName, actor?.id || null, exp.linkedRepTransferId || null, exp.linkedRepTransferNumber || '', exp.relatedDocType || 'rep_custody_expense', exp.relatedDocId || exp.id, exp.relatedDocNumber || exp.expenseNumber]
       );
 
-      await insertPgCustodyLedger(client, {
+      const custodyEntry = await insertPgCustodyLedger(client, {
         sourceKey: `custody_exp:${exp.id}`,
         representativeId: exp.representativeId,
         representativeName: exp.representativeName,
@@ -3850,8 +3850,9 @@ export async function approveCustodyExpense(expenseId, actor) {
         notes: `${exp.expenseNumber}: ${exp.description || exp.category}`,
         actor,
       });
+      if (!custodyEntry) throw new AppError(409, 'قيد مصروف العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
 
-      await insertPgSingleLedgerEntry(client, {
+      const journalEntryId = await insertPgSingleLedgerEntry(client, {
         journalGroupId: generateServerId('JGRP'),
         sourceKey: `custody_exp_jrn:${exp.id}`,
         cashbox: repCb,
@@ -3867,6 +3868,7 @@ export async function approveCustodyExpense(expenseId, actor) {
         actor,
         entryDate: exp.expenseDate,
       });
+      if (!journalEntryId) throw new AppError(409, 'قيد يومية المصروف موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_JOURNAL_CONFLICT');
 
       const ftxId = generateServerId('FTX');
       const ftxNo = formatYearDocNo('FTX', await nextPgSeq(client, 'seq_fin_tx_no'));
@@ -3931,7 +3933,7 @@ export async function approveCustodyExpense(expenseId, actor) {
       createdBy: actorName,
       createdAt: nowIso(),
     });
-    pushJsonCustodyLedger(db, {
+    const custodyEntry = pushJsonCustodyLedger(db, {
       sourceKey: `custody_exp:${exp.id}`,
       representativeId: exp.representativeId,
       representativeName: exp.representativeName,
@@ -3952,7 +3954,8 @@ export async function approveCustodyExpense(expenseId, actor) {
       notes: `${exp.expenseNumber}: ${exp.description || exp.category}`,
       actor,
     });
-    pushJsonSingleLedgerEntry(db, {
+    if (!custodyEntry) throw new AppError(409, 'قيد مصروف العهدة موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_LEDGER_CONFLICT');
+    const journalEntry = pushJsonSingleLedgerEntry(db, {
       journalGroupId: generateServerId('JGRP'),
       sourceKey: `custody_exp_jrn:${exp.id}`,
       cashbox: repCb,
@@ -3968,6 +3971,7 @@ export async function approveCustodyExpense(expenseId, actor) {
       actor,
       entryDate: exp.expenseDate,
     });
+    if (!journalEntry) throw new AppError(409, 'قيد يومية المصروف موجود مسبقاً دون اكتمال الاعتماد', 'CUSTODY_JOURNAL_CONFLICT');
     db.financialTransactions.push({
       id: generateServerId('FTX'),
       transactionNumber: formatYearDocNo('FTX', nextJsonSeq(db, 'finTxNo')),
