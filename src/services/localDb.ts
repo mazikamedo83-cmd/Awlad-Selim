@@ -14,6 +14,7 @@ import type {
 } from '../types';
 import type { DatabaseState } from './storage';
 import { getActiveSqliteDriver } from './sqliteDriver';
+import { getNativePlatform, isNativeCapacitor, isElectronDesktop } from './native';
 import {
   appendSendReceiveHistorySqlite,
   commitOfflineOperationAndEntities,
@@ -64,6 +65,14 @@ const STORE_KV = 'kv';
 const STORE_MEDIA = 'media';
 
 const LS_FALLBACK_PREFIX = 'awlad_selim_ldb_';
+
+function assertBrowserStorageFallbackAllowed(): void {
+  // Windows and Android must never silently downgrade from SQLite to
+  // IndexedDB/localStorage when their native SQLite bridge is unavailable.
+  if (isElectronDesktop() || (isNativeCapacitor() && getNativePlatform() === 'android')) {
+    throw new Error('Native SQLite is unavailable. Offline writes are blocked to prevent split or lost local data.');
+  }
+}
 
 function getElectronOfflineBridge(): {
   get: (namespace: string, key: string) => Promise<{ ok: boolean; value: any }>;
@@ -137,6 +146,7 @@ function lsRemove(fullKey: string): void {
 }
 
 async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
+  assertBrowserStorageFallbackAllowed();
   const db = await openIdb();
   if (!db) return lsGet<T>(`${storeName}:${key}`);
   return new Promise((resolve, reject) => {
@@ -154,6 +164,7 @@ async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
 }
 
 async function idbSet(storeName: string, key: string, value: any): Promise<void> {
+  assertBrowserStorageFallbackAllowed();
   const db = await openIdb();
   if (!db) {
     lsSet(`${storeName}:${key}`, value);
@@ -174,6 +185,7 @@ async function idbSet(storeName: string, key: string, value: any): Promise<void>
 }
 
 async function idbRemove(storeName: string, key: string): Promise<void> {
+  assertBrowserStorageFallbackAllowed();
   const db = await openIdb();
   if (db) {
     await new Promise<void>((resolve, reject) => {
