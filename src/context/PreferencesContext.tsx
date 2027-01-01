@@ -172,31 +172,12 @@ function getSystemDarkMatch(): boolean {
 }
 
 export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [themePreference, setThemePrefState] = useState<ThemePreference>(() => {
-    try {
-      const saved = localStorage.getItem(THEME_PREF_KEY);
-      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-    } catch {
-      // ignore
-    }
-    return 'light';
-  });
-
-  const [seasonalThemePreference, setSeasonalThemeState] = useState<SeasonalThemePreference>(() => {
-    try { const saved = localStorage.getItem(SEASONAL_THEME_PREF_KEY); return saved === 'classic' || saved === 'ramadan' || saved === 'eid' || saved === 'summer' || saved === 'winter' || saved === 'national' ? saved : 'auto'; } catch { return 'auto'; }
-  });
+  // Persistent preferences are hydrated asynchronously from SQLite below.
+  // Do not read browser storage during render: it is legacy-import-only.
+  const [themePreference, setThemePrefState] = useState<ThemePreference>('light');
+  const [seasonalThemePreference, setSeasonalThemeState] = useState<SeasonalThemePreference>('auto');
   const [seasonalNow, setSeasonalNow] = useState(() => new Date());
-
   const [language, setLanguageState] = useState<LanguagePreference>(() => {
-    try {
-      const saved = localStorage.getItem(LANGUAGE_PREF_KEY);
-      if (saved === 'ar' || saved === 'en') {
-        setActiveLanguageRuntime(saved);
-        return saved;
-      }
-    } catch {
-      // ignore
-    }
     setActiveLanguageRuntime('ar');
     return 'ar';
   });
