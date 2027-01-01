@@ -3585,7 +3585,17 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
         const snapGroupName = it.groupName || pMeta?.group_name || '';
         const snapCatId = it.categoryId || pMeta?.category_id || null;
         const snapCatName = it.categoryName || pMeta?.category || '';
-        it.productSnapshot = { brand: pMeta?.brand || '', class1: pMeta?.class1 || '', class2: pMeta?.class2 || '', color: pMeta?.color || '', size: pMeta?.size || '', flavor: pMeta?.class1 || '' };
+        const existingSnapshot = it.productSnapshot && typeof it.productSnapshot === 'object' && !Array.isArray(it.productSnapshot)
+          ? it.productSnapshot
+          : null;
+        it.productSnapshot = existingSnapshot || {
+          brand: pMeta?.brand || '',
+          class1: pMeta?.class1 || '',
+          class2: pMeta?.class2 || '',
+          color: pMeta?.color || '',
+          size: pMeta?.size || '',
+          flavor: pMeta?.class1 || '',
+        };
         await client.query(
           `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, barcode, group_id, group_name, category_id, category_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total, regular_unit_price, offer_discount, applied_offer_id, is_free_gift, gift_source_offer_id, product_snapshot)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
