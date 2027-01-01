@@ -3180,14 +3180,8 @@ export async function editSalesInvoice(invoiceId, updates, actor) {
 
   let editLockPids = (Array.isArray(updates?.items) ? updates.items : []).map((it) => it?.productId).filter(Boolean);
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
-    editLockPids = [...editLockPids, ...preRows.map((r) => r.product_id).filter(Boolean)];
-  } else {
-    const snap = readJsonDatabase();
-    const preInv = (snap.invoices || []).find((i) => i.id === invoiceId);
-    editLockPids = [...editLockPids, ...(preInv?.items || []).map((it) => it?.productId).filter(Boolean)];
-  }
+  const preRows = (await getPool().query(`SELECT product_id FROM invoice_items WHERE invoice_id = $1`, [invoiceId])).rows;
+  editLockPids = [...editLockPids, ...preRows.map((r) => r.product_id).filter(Boolean)];
 
   if (await isPgMode()) {
     const out = await withInventoryLock(editLockPids, () => withTransaction(async (client) => {
