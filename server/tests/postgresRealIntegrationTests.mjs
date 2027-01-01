@@ -489,7 +489,7 @@ try {
     });
     assert.equal(editSaleRes.status, 200, JSON.stringify(editSaleRes.json));
     const editedSaleLines = await getPool().query(
-      'SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\d+)$\'))[1]::integer ASC',
+      'SELECT id, product_id, product_name, unit, unit_factor, quantity, unit_price, discount, total, category_name FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\d+)$\'))[1]::integer ASC',
       [saleId]
     );
     assert.equal(editedSaleLines.rows.length, 12, 'Editing must retain all 12 submitted invoice lines');
@@ -498,6 +498,16 @@ try {
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5],
       'Editing must retain every line quantity in numeric order'
     );
+    for (const row of editedSaleLines.rows) {
+      assert.equal(row.product_id, productId, 'Edited line must retain product identity');
+      assert.equal(row.product_name, 'مكرونة قلم مصري 400 جم', 'Edited line must retain product name snapshot');
+      assert.equal(row.unit, 'كيس', 'Edited line must retain selected unit');
+      assert.equal(Number(row.unit_factor), 1, 'Edited line must retain unit conversion factor');
+      assert.equal(Number(row.unit_price), 15, 'Edited line must retain agreed unit price');
+      assert.equal(Number(row.discount), 0, 'Edited line must retain line discount');
+      assert.equal(Number(row.total), Number(row.quantity) * 15, 'Edited line total must match quantity and price');
+      assert.equal(row.category_name, 'مكرونات مصرية', 'Edited line must retain category snapshot');
+    }
     const fetchedEditedSale = await req(baseUrl, 'GET', `/api/invoices/${saleId}`, { token: adminToken });
     assert.equal(fetchedEditedSale.status, 200, JSON.stringify(fetchedEditedSale.json));
     assert.equal(fetchedEditedSale.json.invoice.items.length, 12, 'Edited invoice API must return all 12 lines');
