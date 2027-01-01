@@ -1940,6 +1940,19 @@ router.post(
     if (!['keep_server', 'apply_local', 'dismiss'].includes(action)) {
       throw new AppError(400, 'إجراء معالجة التعارض غير صالح', 'INVALID_CONFLICT_ACTION');
     }
+    if (resolutionNotes.length < 8) {
+      throw new AppError(400, 'اكتب ملاحظات مراجعة واضحة (8 أحرف على الأقل) قبل حسم التعارض', 'CONFLICT_RESOLUTION_NOTES_REQUIRED');
+    }
+    // Replaying an ambiguous operation with ignoreVersionCheck can duplicate a
+    // committed invoice, stock movement, or payment. Until an operation-specific
+    // authoritative reconciler exists, never re-apply a needs_review payload.
+    if (action === 'apply_local') {
+      throw new AppError(
+        409,
+        'إعادة تطبيق العملية متوقفة للحماية: يلزم أولاً التحقق من أثرها الفعلي على بيانات السيرفر، ولا يجوز إعادة تنفيذ عملية نتيجتها غير مؤكدة.',
+        'CONFLICT_REPLAY_BLOCKED'
+      );
+    }
 
     await isPgMode();
     const cRes = await getPool().query(`SELECT * FROM sync_conflicts WHERE id = $1 LIMIT 1`, [conflictId]);
