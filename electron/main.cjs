@@ -348,9 +348,8 @@ const MIME_TYPES_BY_EXT = {
   '.ico': 'image/x-icon',
 };
 
-function startOfflineUiShell(distDir, { remoteApiBaseUrl = '', offlineIdentityUrl = '', forceOfflineMode = false } = {}) {
+function startOfflineUiShell(distDir, { remoteApiBaseUrl = '' } = {}) {
   const remoteBase = String(remoteApiBaseUrl || '').trim().replace(/\/+$/, '');
-  const offlineIdentity = String(offlineIdentityUrl || '').trim().replace(/\/+$/, '');
   if (remoteBase) {
     let parsed;
     try { parsed = new URL(remoteBase); } catch { throw new Error('Invalid remote API URL'); }
