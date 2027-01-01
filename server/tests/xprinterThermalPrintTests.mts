@@ -94,12 +94,12 @@ function makeSalesInvoice(overrides: Partial<Invoice> = {}): Invoice {
   } as Invoice;
 }
 
-console.log('=== Xprinter XP-Q808K / XP-Q805K Thermal Printing Verification Suite ===');
+console.log('=== Xprinter XP-Q805K / XP-Q808K Thermal Printing Verification Suite ===');
 
-// 1. Default XP-Q808K specs & single item invoice
-await test('1. Single-item sales invoice on XP-Q808K 80mm / 72mm (576 dots @ 203 DPI)', () => {
-  assert.equal(XPRINTER_TARGET_MODEL, 'Xprinter XP-Q808K');
-  assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72, 'XP-Q808K print head is 72mm, not 74mm');
+// 1. Default XP-Q805K specs & single item invoice
+await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203 DPI)', () => {
+  assert.equal(XPRINTER_TARGET_MODEL, 'Xprinter XP-Q805K');
+  assert.equal(XPRINTER_PRINT_WIDTH_MM_80, 72, 'XP-Q805K print head is 72mm, not 74mm');
   assert.equal(XPRINTER_PRINT_WIDTH_MM_58, 48);
   assert.equal(XPRINTER_DPI, 203);
   assert.equal(XPRINTER_DOTS_80, 576);
@@ -353,7 +353,7 @@ await test('14. Test receipt verifies 80mm/72mm ruler, Arabic shaping, decimals,
 });
 
 // 15. Printer discovery & disconnect safety (NEVER silently picks unrelated/virtual printer)
-await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printer and prefers XP-Q808K USB and keeps XP-Q805K compatibility', () => {
+await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printer and prefers XP-Q805K USB and keeps XP-Q808K compatibility', () => {
   const onlyVirtual = [
     classifyPrinterInfo({ name: 'Microsoft Print to PDF', portName: 'PORTPROMPT:', isDefault: true }, 'windows-desktop'),
     classifyPrinterInfo({ name: 'HP LaserJet Pro', portName: 'IP_192.168.1.50' }, 'windows-desktop'),
@@ -375,7 +375,7 @@ await test('15. Disconnect safety blocks silent fallback to PDF/unrelated printe
   assert.equal(matched.reason, 'auto_xp_q805k');
 
   const withQ808 = classifyPrinterInfo({ name: 'XP-Q808K', portName: 'USB002' }, 'windows-desktop');
-  assert.equal(withQ808.isXpQ805k, true, 'XP-Q808K must be selected as the configured target profile');
+  assert.equal(withQ808.isXpQ805k, true, 'XP-Q808K remains recognized as a compatible 80mm printer');
   assert.equal(selectTargetThermalPrinter([withQ808]).printer?.name, 'XP-Q808K');
 
   // Settings clamping safety (flexible printableWidthMm up to paperWidthMm, copies 1..20, fontScale 0.6..2.0)
@@ -417,8 +417,8 @@ await test('16. Windows Electron bridge supports Get-Printer metadata, winspool 
   const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(dispatcher.includes("Capacitor.getPlatform() === 'android'"), 'Android thermal80 must enter the direct USB ESC/POS path');
   assert.ok(dispatcher.includes('NativePrint.printRawEscPos'), 'Android thermal80 must dispatch ESC/POS bytes directly');
-  assert.ok(dispatcher.includes('widthDots: 576'), 'Android XP-Q808K/80mm raster must use 576 dots');
-  assert.ok(dispatcher.includes('desktopPrintBridge.printHtmlDocument'), 'Windows XP-Q808K must fall back to native 80mm HTML printing if rasterization fails before RAW transmission');
+  assert.ok(dispatcher.includes('widthDots: 576'), 'Android XP-Q805K/80mm raster must use 576 dots');
+  assert.ok(dispatcher.includes('desktopPrintBridge.printHtmlDocument'), 'Windows XP-Q805K must fall back to native 80mm HTML printing if rasterization fails before RAW transmission');
   assert.ok(dispatcher.includes("format: 'thermal80'"), 'Windows native fallback must preserve the 80mm roll format');
   assert.ok(dispatcher.includes('usedFallback: true'), 'Fallback print success must be identified separately from RAW ESC/POS transmission');
   assert.ok(dispatcher.includes('NativePrint.requestUsbPermission'), 'Android must request USB permission before direct printing');
@@ -449,8 +449,8 @@ await test('18. SettingsView properly imports and mounts ThermalPrinterSettingsP
   assert.ok(settingsSrc.includes('<ThermalPrinterSettingsPanel'));
 });
 
-// 19. Android XP-Q808K must be discoverable without ever selecting an unrelated first USB device
-await test('19. Android XP-Q808K discovery and safe explicit Xprinter selection', () => {
+// 19. Android XP-Q805K must be discoverable without ever selecting an unrelated first USB device
+await test('19. Android XP-Q805K discovery and safe explicit Xprinter selection', () => {
   const java = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/tejartystore/app/NativePrintPlugin.java'), 'utf8');
   const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(java.includes('name.contains("q808")'), 'Android USB discovery must recognize XP-Q808K product descriptors');
@@ -467,8 +467,8 @@ await test('20. Invoice raster sanitizer applies the resource allow-list to the 
     'Raster output must retain the final pre-serialization resource isolation pass');
 });
 
-// 21. XP-Q808K model names classify as physical Xprinter devices even without brand text
-await test('21. XP-Q808K model descriptor is recognized by the shared printer classifier', () => {
+// 21. XP-Q805K model names classify as physical Xprinter devices even without brand text
+await test('21. XP-Q805K model descriptor is recognized by the shared printer classifier', () => {
   const detected = classifyPrinterInfo({
     name: 'USB Printing Support',
     displayName: 'XP-Q808K',
