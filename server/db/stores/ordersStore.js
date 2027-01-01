@@ -1,22 +1,17 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { nextJsonSequence } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, todayIso, round2, round3, getUnitSellingPrice, getUnitFactor, canViewCashboxBalances, sanitizeInvoiceForRepresentative, buildPgInPredicate } from '../../utils/errors.js';
 import {
   buildScopedIdemKey,
   findPgIdempotency,
   savePgIdempotency,
-  findJsonIdempotency,
-  saveJsonIdempotency,
 } from '../../utils/idempotency.js';
 import { isPgMode, mapPgOrderRow, mapPgCustomerRow, isoDateOnly, isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import { emitCentralNotification } from '../../utils/notificationService.js';
 import {
   createInvoiceInsidePgTx,
-  createInvoiceInsideJsonTx,
   addInvoicePaymentPgTx,
-  addInvoicePaymentJsonTx,
 } from './invoicesStore.js';
 import {
   getRepresentativeByUserId,
@@ -32,25 +27,19 @@ import {
   buildMarketingLookup,
   evaluateCartPricingAndOffers,
   loadOfferUsageStatsPgTx,
-  loadOfferUsageStatsJson,
   syncOrderOfferRedemptionsPgTx,
-  syncOrderOfferRedemptionsJsonTx,
   updateOfferRedemptionsForOrderStatusPgTx,
-  updateOfferRedemptionsForOrderStatusJsonTx,
 } from './marketingStore.js';
 import {
   resolveActorIdentityPgTx,
-  resolveActorIdentityJsonTx,
 } from '../identityManager.js';
 import {
   withInventoryLock,
   aggregateRequestedBaseQtyByProduct,
   validateSalesAvailabilityPgTx,
-  validateSalesAvailabilityJsonTx,
 } from '../../utils/stockAvailabilityGuard.js';
 import {
   assertCustomerOrderMeetsMinimumPgTx,
-  assertCustomerOrderMeetsMinimumJsonTx,
 } from './minOrderStore.js';
 
 function collectOrderLockProductIds(baseProductIds = [], marketingLookup = null) {
@@ -914,10 +903,6 @@ export async function createCustomerOrder(payload, authContext) {
   throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
-function assertRepCustomerRouteAccessJsonTx(db, customer, repProfile) {
-  assertRepCustomerRouteAccess(customer, buildRepRouteScopeFromJson(db, repProfile));
-}
-
 function assertPendingOrderOwnership(ord, authContext) {
   const actor = authContext.user;
   if (actor.role === 'customer') {
@@ -1748,241 +1733,6 @@ export async function recordOrderAdvancePaymentPgTx(client, orderId, payload, ac
     customerBalance: nextCustBalance,
     cashboxBalance: nextCbBalance,
   };
-}
-
-export function recordOrderAdvancePaymentJsonTx(db, orderId, payload, actor, idempotencyKey = '') {
-  const rawAmount = Number(payload?.amount);
-  const amount = Number.isFinite(rawAmount) ? round2(rawAmount) : NaN;
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new AppError(400, 'مبلغ الدفعة المقدمة يجب أن يكون رقماً صالحاً أكبر من الصفر', 'INVALID_AMOUNT');
-  }
-  const actorName = String(actor?.fullName || actor?.username || 'مستخدم النظام').trim();
-  const actorCreatedBy = actorName.slice(0, 64);
-  const rawCleanIdem = idempotencyKey ? String(idempotencyKey).trim() : '';
-  const cleanIdem = rawCleanIdem
-    ? `${actor?.id ? String(actor.id).slice(0, 24) : 'anon'}:${rawCleanIdem}`.slice(0, 128)
-    : null;
-  db.orderAdvancePayments = db.orderAdvancePayments || [];
-  if (cleanIdem) {
-    const dupAdv = db.orderAdvancePayments.find((a) => a.idempotencyKey === cleanIdem || a.idempotencyKey === rawCleanIdem);
-    if (dupAdv) {
-      if (dupAdv.createdByUserId !== actor?.id || dupAdv.orderId !== orderId) {
-        throw new AppError(409, 'مفتاح منع التكرار مستخدم بالفعل لدفعة أخرى', 'IDEMPOTENCY_KEY_CONFLICT');
-      }
-      const existingOrd = db.customerItemOrders.find((o) => o.id === dupAdv.orderId);
-      if (!existingOrd) throw new AppError(404, 'الطلب المرتبط بالدفعة غير موجود', 'ORDER_NOT_FOUND');
-      if (actor?.role === 'representative') {
-        const repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
-        if (!repProfile) throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
-        const ownsOrder = existingOrd.deliveryRepId === repProfile.id ||
-          existingOrd.representativeId === repProfile.id || existingOrd.userId === actor.id;
-        if (!ownsOrder) throw new AppError(403, 'غير مصرح لك بالوصول إلى هذه الدفعة', 'FORBIDDEN_ORDER_ACCESS');
-        assertRepCustomerRouteAccessJsonTx(
-          db,
-          (db.customers || []).find((customer) => customer.id === existingOrd.customerId),
-          repProfile
-        );
-      }
-      return { deduplicated: true, advancePayment: dupAdv, order: existingOrd };
-    }
-  }
-
-  const ord = db.customerItemOrders.find((o) => o.id === orderId);
-  if (!ord) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-  let repProfile = null;
-  if (actor?.role === 'representative') {
-    repProfile = (db.representatives || []).find((r) => r.userId === actor.id);
-    if (!repProfile) {
-      throw new AppError(403, 'حساب المندوب غير مربوط بملف مندوب مسجل', 'REP_PROFILE_REQUIRED');
-    }
-    const isOwner =
-      ord.deliveryRepId === repProfile.id ||
-      ord.representativeId === repProfile.id ||
-      ord.userId === actor.id;
-    if (!isOwner) {
-      throw new AppError(403, 'غير مصرح لك بتسجيل دفعة مقدمة على طلب لا يخصك', 'FORBIDDEN_ORDER_ACCESS');
-    }
-  }
-  const cust = db.customers.find((c) => c.id === ord.customerId);
-  if (!cust) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-  if (repProfile) assertRepCustomerRouteAccessJsonTx(db, cust, repProfile);
-  if (['rejected', 'cancelled', 'invoiced'].includes(ord.status)) {
-    throw new AppError(409, `لا يمكن تسجيل دفعة مقدمة على طلب بحالة (${ord.status})`, 'INVALID_ORDER_STATUS_FOR_ADVANCE');
-  }
-  const hasTreasuryPriv =
-    actor?.role === 'admin' ||
-    Boolean(actor?.permissions?.canManageCashboxes || actor?.permissions?.canManageAccounts);
-  const activeCbs = (db.cashboxes || []).filter(
-    (c) =>
-      !c.isArchived &&
-      (c.status || 'active') === 'active' &&
-      c.id !== 'cb-in-transit' &&
-      !['in_transit', 'rep_cashbox', 'employee_cashbox'].includes(String(c.subtype || '').toLowerCase())
-  );
-  const defaultCb = activeCbs.find((c) => c.isPrimary) || activeCbs.find((c) => c.isDefault) || activeCbs[0] || null;
-  const reqCashboxId = payload.cashboxId ? String(payload.cashboxId).trim() : '';
-  if (
-    reqCashboxId &&
-    actor?.role !== 'representative' &&
-    !hasTreasuryPriv &&
-    defaultCb &&
-    reqCashboxId !== defaultCb.id
-  ) {
-    throw new AppError(
-      403,
-      'اختيار خزينة مخصصة للدفعة المقدمة مخصص للإدارة ومسؤولي الخزائن والحسابات فقط',
-      'FORBIDDEN_TREASURY_PERMISSION'
-    );
-  }
-  const cb =
-    actor?.role !== 'representative' && reqCashboxId
-      ? (db.cashboxes || []).find((c) => c.id === reqCashboxId)
-      : defaultCb;
-  if (!cb) throw new AppError(reqCashboxId ? 404 : 400, reqCashboxId ? 'الخزينة المحددة غير موجودة' : 'لا توجد خزينة متاحة', reqCashboxId ? 'CASHBOX_NOT_FOUND' : 'CASHBOX_REQUIRED');
-
-  const ordTotal = round2(ord.totalAmount || 0);
-  const prevAdvance = round2(ord.advancePaidAmount || 0);
-  const remOrder = ordTotal > 0 ? round2(Math.max(0, ordTotal - prevAdvance)) : 0;
-  if (ordTotal > 0 && remOrder <= 0.01) {
-    throw new AppError(409, 'تم سداد قيمة هذا الطلب بالكامل مسبقاً', 'ORDER_ALREADY_PAID');
-  }
-  const orderApplied = ordTotal > 0 ? round2(Math.min(amount, remOrder)) : amount;
-  const overpaymentSurplus = ordTotal > 0 && amount > remOrder + 0.01 ? round2(amount - orderApplied) : 0;
-  const nextAdvance = round2(prevAdvance + orderApplied);
-
-  const now = nowIso();
-  const payDate = payload.date || todayIso();
-  const cleanMethod = ['cash', 'bank', 'cheque'].includes(payload.paymentMethod) ? payload.paymentMethod : 'cash';
-  const seqNum = nextJsonSequence(db, 'orderAdvanceNo', db.orderAdvancePayments, 'paymentNumber', /(\d+)$/);
-  const paymentNumber = `ADV-${String(seqNum).padStart(5, '0')}`;
-  const advId = generateServerId('OAD');
-
-  const prevCbBalance = round2(Number(cb.currentBalance || 0));
-  const afterAppliedCbBalance = round2(prevCbBalance + orderApplied);
-  cb.currentBalance = round2(prevCbBalance + amount);
-  cust.currentBalance = round2(Number(cust.currentBalance || 0) - amount);
-  cust.updatedAt = now;
-  ord.advancePaidAmount = nextAdvance;
-  ord.remainingAmount = Math.max(0, round2(ordTotal - nextAdvance));
-  ord.version = Number(ord.version || 1) + 1;
-  ord.updatedAt = now;
-
-  const advLinkJson = {
-    id: ord.linkedRepTransferId || null,
-    number: ord.linkedRepTransferNumber || null,
-  };
-  const actorCtx = resolveActorIdentityJsonTx(db, actor);
-  const advObj = {
-    id: advId,
-    paymentNumber,
-    orderId: ord.id,
-    customerId: cust.id,
-    cashboxId: cb.id,
-    cashboxName: cb.name,
-    paymentMethod: cleanMethod,
-    amount: orderApplied,
-    date: payDate,
-    notes: payload.notes || `دفعة مقدمة على الطلب رقم ${ord.requestNumber}`,
-    status: 'active',
-    ...(advLinkJson.id ? { linkedRepTransferId: advLinkJson.id, linkedRepTransferNumber: advLinkJson.number || undefined } : {}),
-    idempotencyKey: cleanIdem || undefined,
-    originDeviceId: payload.originDeviceId || undefined,
-    createdByUserId: actor?.id,
-    createdBy: actorCreatedBy,
-    actorIdentityId: actorCtx.actorIdentityId || undefined,
-    actorEmployeeId: actorCtx.actorEmployeeId || undefined,
-    actingRole: actorCtx.actingRole || actor?.role || undefined,
-    createdAt: now,
-  };
-  db.orderAdvancePayments.unshift(advObj);
-
-  const finSeq1 = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
-  db.financialTransactions.unshift({
-    id: generateServerId('FT'),
-    transactionNumber: `TRX-${String(finSeq1).padStart(6, '0')}`,
-    date: payDate,
-    type: 'customer_payment',
-    cashboxId: cb.id,
-    cashboxName: cb.name,
-    balanceAfter: afterAppliedCbBalance,
-    amount: orderApplied,
-    category: 'دفعة مقدمة على طلب',
-    relatedDocType: 'order_advance',
-    relatedDocId: ord.id,
-    relatedDocNumber: ord.requestNumber,
-    ...(advLinkJson.id ? { linkedRepTransferId: advLinkJson.id, linkedRepTransferNumber: advLinkJson.number || undefined } : {}),
-    relatedEntityId: cust.id,
-    partyId: cust.id,
-    partyName: cust.name,
-    description: `دفعة مقدمة على الطلب رقم ${ord.requestNumber} (رصيد دائن قبل الفوترة)`,
-    notes: payload.notes || '',
-    createdByUserId: actor?.id,
-    createdBy: actorCreatedBy,
-    actorIdentityId: actorCtx.actorIdentityId || undefined,
-    actorEmployeeId: actorCtx.actorEmployeeId || undefined,
-    actingRole: actorCtx.actingRole || actor?.role || undefined,
-    createdAt: now,
-  });
-
-  if (overpaymentSurplus > 0.009) {
-    const finSeq2 = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
-    db.financialTransactions.unshift({
-      id: generateServerId('FT'),
-      transactionNumber: `TRX-${String(finSeq2).padStart(6, '0')}`,
-      date: payDate,
-      type: 'customer_payment',
-      cashboxId: cb.id,
-      cashboxName: cb.name,
-      balanceAfter: cb.currentBalance,
-      amount: overpaymentSurplus,
-      category: 'رصيد دائن للعميل (زيادة تحصيل)',
-      relatedDocType: 'customer_credit',
-      relatedDocId: ord.id,
-      relatedDocNumber: ord.requestNumber,
-      relatedEntityId: cust.id,
-      partyId: cust.id,
-      partyName: cust.name,
-      description: `إضافة زيادة التحصيل عن الطلب رقم ${ord.requestNumber} إلى رصيد العميل الدائن (${cb.name})`,
-      notes: payload.notes || '',
-      createdByUserId: actor?.id,
-      createdBy: actorCreatedBy,
-      actorIdentityId: actorCtx.actorIdentityId || undefined,
-      actorEmployeeId: actorCtx.actorEmployeeId || undefined,
-      actingRole: actorCtx.actingRole || actor?.role || undefined,
-      createdAt: now,
-    });
-  }
-
-  return {
-    deduplicated: false,
-    overpaymentSurplus,
-    customerCreditAdded: overpaymentSurplus,
-    advancePayment: advObj,
-    order: ord,
-    customerBalance: cust.currentBalance,
-    cashboxBalance: cb.currentBalance,
-  };
-}
-
-const orderMutationQueues = new Map();
-async function withOrderLock(orderId, fn) {
-  const key = String(orderId || '__default__');
-  const prev = orderMutationQueues.get(key) || Promise.resolve();
-  let release;
-  const gate = new Promise((r) => {
-    release = r;
-  });
-  const chained = prev.then(() => gate);
-  orderMutationQueues.set(key, chained);
-  await prev;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (orderMutationQueues.get(key) === chained) {
-      orderMutationQueues.delete(key);
-    }
-  }
 }
 
 export async function recordOrderAdvancePayment(orderId, payload, actor, idempotencyKey = '') {
