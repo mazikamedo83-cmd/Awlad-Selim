@@ -1,5 +1,4 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { nextJsonSequence } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import {
   AppError,
