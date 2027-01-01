@@ -1861,7 +1861,6 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} إلى ${targetCb.name}`,
         actor,
       });
-      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
       if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الصادر', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
@@ -1888,6 +1887,7 @@ function recordTransferCustodyEffectJson(db, transfer, sourceCb, targetCb, actor
         notes: transfer.notes || `${TRANSFER_TYPE_LABELS[transfer.transferType] || 'تحويل'} من ${sourceCb.name}`,
         actor,
       });
+      if (!entry) throw new AppError(409, 'تعارض في قيد عهدة التحويل الوارد', 'CUSTODY_LEDGER_CONFLICT');
     }
   }
 }
@@ -4282,7 +4282,7 @@ export async function approveCustodySettlement(settlementId, actor) {
           {
             cpCb.currentBalance = round2(cpCb.currentBalance + stl.amount);
             await client.query(`UPDATE cashboxes SET current_balance = $1, updated_at = NOW() WHERE id = $2`, [cpCb.currentBalance, cpCb.id]);
-            await insertPgLedgerPair(client, {
+            const journalPair = await insertPgLedgerPair(client, {
               journalGroupId: generateServerId('JGRP'),
               debitCashbox: cpCb,
               creditCashbox: repCb,
@@ -4298,6 +4298,7 @@ export async function approveCustodySettlement(settlementId, actor) {
               entryDate: stl.settlementDate,
               sourceKeyBase: `custody_stl_jrn:${stl.id}`,
             });
+            if (!journalPair) throw new AppError(409, 'قيد يومية رد العهدة موجود مسبقاً دون اكتمال التسوية', 'CUSTODY_JOURNAL_CONFLICT');
           }
         }
         const custodyEntry = await insertPgCustodyLedger(client, {
@@ -4387,7 +4388,7 @@ export async function approveCustodySettlement(settlementId, actor) {
         }
         {
           cpCb.currentBalance = round2(Number(cpCb.currentBalance) + stl.amount);
-          pushJsonLedgerPair(db, {
+          const journalPair = pushJsonLedgerPair(db, {
             journalGroupId: generateServerId('JGRP'),
             debitCashbox: cpCb,
             creditCashbox: repCb,
@@ -4403,6 +4404,7 @@ export async function approveCustodySettlement(settlementId, actor) {
             entryDate: stl.settlementDate,
             sourceKeyBase: `custody_stl_jrn:${stl.id}`,
           });
+          if (!journalPair) throw new AppError(409, 'قيد يومية رد العهدة موجود مسبقاً دون اكتمال التسوية', 'CUSTODY_JOURNAL_CONFLICT');
         }
       }
       const custodyEntry = pushJsonCustodyLedger(db, {
