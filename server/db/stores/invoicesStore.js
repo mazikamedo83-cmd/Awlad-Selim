@@ -7744,8 +7744,7 @@ export async function rejectPurchaseReturnRequest(requestId, payload = {}, actor
   const now = nowIso();
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const updated = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
         const reqRow = (await client.query(`SELECT * FROM purchase_return_requests WHERE id = $1 FOR UPDATE`, [requestId])).rows[0];
         if (!reqRow) throw new AppError(404, 'طلب مرتجع المشتريات غير موجود', 'RETURN_REQUEST_NOT_FOUND');
         if (reqRow.status !== 'pending') {
@@ -7765,20 +7764,6 @@ export async function rejectPurchaseReturnRequest(requestId, payload = {}, actor
         const updatedRow = (await client.query(`SELECT * FROM purchase_return_requests WHERE id = $1`, [requestId])).rows[0];
         const itemsRows = (await client.query(`SELECT * FROM purchase_return_request_items WHERE request_id = $1`, [requestId])).rows;
         return mapPgPurchaseReturnRequestRow(updatedRow, itemsRows);
-      })
-    : await withJsonTransaction((db) => {
-        const reqObj = (db.purchaseReturnRequests || []).find((r) => r.id === requestId);
-        if (!reqObj) throw new AppError(404, 'طلب مرتجع المشتريات غير موجود', 'RETURN_REQUEST_NOT_FOUND');
-        if (reqObj.status !== 'pending') {
-          throw new AppError(409, `تمت معالجة هذا الطلب مسبقًا (${reqObj.status})`, 'REQUEST_ALREADY_PROCESSED');
-        }
-        reqObj.status = 'rejected';
-        reqObj.rejectionReason = cleanReason;
-        reqObj.reviewedByUserId = actor.id;
-        reqObj.reviewedByName = actor.fullName;
-        reqObj.reviewedAt = now;
-        reqObj.updatedAt = now;
-        return reqObj;
       });
 
   await recordAuditLog({
@@ -8842,8 +8827,7 @@ export async function rejectSalesReturnRequest(requestId, payload = {}, actor) {
   const now = nowIso();
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const updated = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
         const reqRow = (await client.query(`SELECT * FROM sales_return_requests WHERE id = $1 FOR UPDATE`, [requestId])).rows[0];
         if (!reqRow) throw new AppError(404, 'طلب مرتجع المبيعات غير موجود', 'RETURN_REQUEST_NOT_FOUND');
         if (reqRow.status !== 'pending') {
@@ -8863,20 +8847,6 @@ export async function rejectSalesReturnRequest(requestId, payload = {}, actor) {
         const updatedRow = (await client.query(`SELECT * FROM sales_return_requests WHERE id = $1`, [requestId])).rows[0];
         const itemsRows = (await client.query(`SELECT * FROM sales_return_request_items WHERE request_id = $1`, [requestId])).rows;
         return mapPgSalesReturnRequestRow(updatedRow, itemsRows);
-      })
-    : await withJsonTransaction((db) => {
-        const reqObj = (db.salesReturnRequests || []).find((r) => r.id === requestId);
-        if (!reqObj) throw new AppError(404, 'طلب مرتجع المبيعات غير موجود', 'RETURN_REQUEST_NOT_FOUND');
-        if (reqObj.status !== 'pending') {
-          throw new AppError(409, `تمت معالجة هذا الطلب مسبقًا (${reqObj.status})`, 'REQUEST_ALREADY_PROCESSED');
-        }
-        reqObj.status = 'rejected';
-        reqObj.rejectionReason = cleanReason;
-        reqObj.reviewedByUserId = actor.id;
-        reqObj.reviewedByName = actor.fullName;
-        reqObj.reviewedAt = now;
-        reqObj.updatedAt = now;
-        return reqObj;
       });
 
   await recordAuditLog({
