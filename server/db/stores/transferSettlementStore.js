@@ -1588,17 +1588,9 @@ export async function listRepSettlementBatches(filters = {}, actor) {
   const dateTo = cleanStr(filters.dateTo, 16);
   const search = cleanStr(filters.search, 128).toLowerCase();
 
-  let batches = [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(`SELECT * FROM rep_settlement_batches ORDER BY created_at DESC LIMIT 400`);
-    batches = res.rows.map(mapPgSettlementBatch);
-  } else {
-    const db = readJsonDatabase();
-    batches = [...(db.repSettlementBatches || [])]
-      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-      .map(normalizeJsonSettlementBatch);
-  }
+  const pool = getPool();
+  const res = await pool.query(`SELECT * FROM rep_settlement_batches ORDER BY created_at DESC LIMIT 400`);
+  const batches = res.rows.map(mapPgSettlementBatch);
 
   return batches.filter((b) => {
     if (isRep && b.representativeId !== repProfile.id) return false;
