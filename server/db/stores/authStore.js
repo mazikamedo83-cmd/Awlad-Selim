@@ -9,15 +9,6 @@ import {
   readPriorityStringEnv,
 } from '../postgres.js';
 import {
-  withJsonTransaction,
-  readJsonDatabase,
-  readJsonSessions,
-  writeJsonSessions,
-  readJsonAuditLogs,
-  appendJsonAuditLog,
-  withJsonMutex,
-} from '../jsonLedger.js';
-import {
   hashPasswordBcrypt,
   verifyPasswordAndCheckUpgrade,
   signJwt,
@@ -38,7 +29,6 @@ import {
   recordCustomerActivationLog,
 } from '../../utils/notificationService.js';
 import {
-  isPgMode,
   isStrictPostgresMode,
   markPgUnavailable,
   createDatabaseUnavailableError,
@@ -70,14 +60,7 @@ import {
   findJsonIdempotency,
   saveJsonIdempotency,
 } from '../../utils/idempotency.js';
-import {
-  attachRecordToIdentityPgTx,
-  attachRecordToIdentityJsonTx,
-  assertCrossRolePhoneUniquePgTx,
-  assertCrossRolePhoneUniqueJsonTx,
-  resolveIdentityContextForUserPg,
-  resolveIdentityContextForUserJson,
-} from '../identityManager.js';
+import { attachRecordToIdentityPgTx, assertCrossRolePhoneUniquePgTx, resolveIdentityContextForUserPg } from '../identityManager.js';
 
 const CUSTOMER_PHONE_CONFLICT_MARKER = '[LINK_CONFLICT:CUSTOMER_PHONE]';
 const CUSTOMER_PHONE_CONFLICT_WARNING =
@@ -609,50 +592,6 @@ async function resolveLinkedProfilesPg(clientOrPool, user) {
   };
 }
 
-function resolveLinkedProfilesJson(db, user) {
-  let customerProfile = null;
-  let representativeProfile = null;
-  let linkWarning = null;
-
-  if (user.role === 'customer') {
-    const cust = db.customers.find((c) => c.userId === user.id);
-    if (cust) {
-      customerProfile = sanitizeCustomerProfileForSelf(structuredClone(cust));
-    } else if (String(user.notes || '').includes(CUSTOMER_PHONE_CONFLICT_MARKER)) {
-      linkWarning = CUSTOMER_PHONE_CONFLICT_WARNING;
-    } else {
-      linkWarning = 'حساب العميل غير مربوط بملف عميل في الدليل. يرجى التواصل مع الإدارة لإتمام الربط.';
-    }
-  } else if (user.role === 'representative') {
-    const rep = db.representatives.find((r) => r.userId === user.id);
-    if (rep) {
-      representativeProfile = {
-        id: rep.id,
-        name: rep.name,
-        phone: rep.phone || '',
-        vehicleNumber: rep.vehicleNumber || '',
-        warehouseId: rep.warehouseId || undefined,
-        currentBalance: Number(rep.currentBalance || 0),
-        status: rep.status || 'active',
-        identityId: rep.identityId || undefined,
-      };
-    } else if (String(user.notes || '').includes(REP_PHONE_CONFLICT_MARKER)) {
-      linkWarning = REP_PHONE_CONFLICT_WARNING;
-    } else {
-      linkWarning = 'حساب المندوب غير مربوط بملف مندوب مسجل. يرجى التواصل مع الإدارة لإتمام الربط.';
-    }
-  }
-
-  const identityCtx = resolveIdentityContextForUserJson(db, user);
-  return {
-    customerProfile,
-    representativeProfile,
-    linkWarning,
-    identityId: identityCtx.identityId,
-    employeeId: identityCtx.employeeId,
-    linkedRoles: identityCtx.linkedRoles,
-  };
-}
 
 async function checkDeviceAuthGuardInternal(deviceId, clientOrPool = null) {
   const cleanId = String(deviceId || '').trim();
