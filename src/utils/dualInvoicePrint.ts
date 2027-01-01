@@ -753,7 +753,7 @@ function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
     if (hydrationVersion !== copyPrintSettingsMutationVersion[role]) return;
     try {
       const raw = typeof localStorage !== 'undefined'
-        ? localStorage.getItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role})
+        ? localStorage.getItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`)
         : null;
       if (!raw) return;
       const legacy = normalizeCopyPrintSettings(JSON.parse(raw), role);
@@ -762,7 +762,7 @@ function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
       if (hydrationVersion === copyPrintSettingsMutationVersion[role]) {
         copyPrintSettingsCache[role] = legacy;
       }
-      try { localStorage.removeItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role}); } catch { /* legacy cleanup only */ }
+      try { localStorage.removeItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`); } catch { /* legacy cleanup only */ }
     } catch (error) {
       console.error('[TEJARTY] SQLite print settings migration failed:', error);
     }
@@ -774,7 +774,7 @@ export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrin
   if (copyPrintSettingsCache[role]) return normalizeCopyPrintSettings(copyPrintSettingsCache[role], role);
   try {
     const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role})
+      ? localStorage.getItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`)
       : null;
     if (raw) {
       const legacy = normalizeCopyPrintSettings(JSON.parse(raw), role);
@@ -793,7 +793,7 @@ export function saveCopyPrintSettings(role: 'customer' | 'rep', value: InvoiceCo
   copyPrintSettingsCache[role] = normalized;
   void import('../services/localDb').then(({ setKV }) =>
     setKV('dual_invoice_print_settings', role, normalized).then(() => {
-      try { localStorage.removeItem(\${PRINT_SETTINGS_STORAGE_KEY_PREFIX}\${role}); } catch { /* legacy cleanup only */ }
+      try { localStorage.removeItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`); } catch { /* legacy cleanup only */ }
     })
   ).catch((error) => console.error('[TEJARTY] SQLite print settings persistence failed:', error));
 }
