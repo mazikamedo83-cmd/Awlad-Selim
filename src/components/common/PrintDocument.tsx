@@ -560,7 +560,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                     printFormat === 'thermal80' ? 'bg-[#002888] text-white shadow-xs' : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {t('حراري 80 مم (XP-Q805K)', 'Thermal 80mm (XP-Q805K)')}
+                  {t('حراري 80 مم (XP-Q808K)', 'Thermal 80mm (XP-Q808K)')}
                 </button>
                 <button
                   type="button"
