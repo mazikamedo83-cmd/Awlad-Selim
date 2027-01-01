@@ -141,7 +141,9 @@ export async function updatePersonalAccount(id, updates, actor) {
       newValues: updates,
     });
     return account;
-}export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
+}
+
+export async function createPersonalTransaction(accountId, payload, actor, idempotencyKey = '') {
   const type = String(payload.type || '').trim();
   const rawAmt = Number(payload.amount || 0);
   if (!Number.isFinite(rawAmt) || rawAmt === 0) {
@@ -267,7 +269,9 @@ export async function updatePersonalAccount(id, updates, actor) {
       });
     }
     return result;
-}export async function editPersonalTransaction(txId, updates, actor) {
+}
+
+export async function editPersonalTransaction(txId, updates, actor) {
   const reason = String(updates.reason || '').trim();
   if (!reason) {
     throw new AppError(400, 'يجب كتابة سبب تعديل الحركة الشخصية لتوثيقه في سجل المراجعة', 'REASON_REQUIRED');
