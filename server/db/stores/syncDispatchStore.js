@@ -725,8 +725,8 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
       if (claim.state !== 'claimed') {
         opResults.push({
           operationId: op.operationId,
-          status: 'failed',
-          code: 'SYNC_OPERATION_IN_PROGRESS',
+          status: 'needs_review',
+          code: claim.state === 'in_progress' ? 'SYNC_OPERATION_IN_PROGRESS' : 'SYNC_OPERATION_REVIEW_REQUIRED',
           error: 'العملية قيد المعالجة أو تحتاج مراجعة إدارية قبل إعادة المحاولة لمنع تكرار أثرها',
         });
         continue;
