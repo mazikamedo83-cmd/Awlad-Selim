@@ -1092,6 +1092,10 @@ export async function markDispatchBatchReceiving(batchId, actor) {
   if (batch.receiptStatus === 'تم الاستلام') {
     return { batch, alreadyConfirmed: true };
   }
+  const unresolvedOperations = (batch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
+  if (unresolvedOperations.length > 0) {
+    throw new AppError(409, `لا يمكن بدء استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
+  }
   const now = nowIso();
   await isPgMode();
   const pool = getPool();
@@ -1144,6 +1148,10 @@ export async function confirmDispatchBatchReceipt(batchId, body, actorOrAuth) {
         }
         if (lockedBatch.receiptStatus === 'تم الاستلام') {
           return { deduplicated: true, batch: lockedBatch };
+        }
+        const unresolvedOperations = (lockedBatch.operationsSnapshot || []).filter((op) => op?.status !== 'synced');
+        if (unresolvedOperations.length > 0) {
+          throw new AppError(409, `لا يمكن تأكيد استلام الدفعة قبل حسم ${unresolvedOperations.length} عملية فاشلة أو غير مؤكدة`, 'DISPATCH_BATCH_HAS_UNRESOLVED_OPERATIONS');
         }
         const updRes = await client.query(
           `UPDATE sync_dispatch_batches
