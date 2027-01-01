@@ -2130,8 +2130,7 @@ export async function createProductGroup(payload, actor) {
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
-    const created = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
       const dup = await client.query(
         'SELECT id FROM product_groups WHERE normalized_name = $1 OR LOWER(name) = LOWER($2) LIMIT 1',
         [norm, name]
@@ -2161,35 +2160,6 @@ export async function createProductGroup(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة قسم رئيسي (${name})`, module: 'الأقسام الرئيسية', recordId: id });
     return created;
-  }
-
-  const created = await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productGroups)) db.productGroups = [];
-    if (db.productGroups.some((g) => normalizeArabicProductText(g.name) === norm)) {
-      throw new AppError(409, 'اسم القسم الرئيسي مسجل مسبقًا', 'DUPLICATE_GROUP');
-    }
-    const maxSort = db.productGroups.reduce((m, g) => Math.max(m, Number.isFinite(Number(g.sortOrder)) ? Number(g.sortOrder) : -1), -1);
-    const nextSort =
-      payload?.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-        ? Math.max(0, Math.floor(Number(payload.sortOrder)))
-        : maxSort + 1;
-    const resolvedImage = hasImagePayload ? resolveTaxonomyImageInput('groups', id, payload, null) : null;
-    const group = {
-      id,
-      name,
-      description,
-      ...(resolvedImage ? { image: resolvedImage } : {}),
-      sortOrder: nextSort,
-      status,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.productGroups.push(group);
-    return group;
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة قسم رئيسي (${name})`, module: 'الأقسام الرئيسية', recordId: id });
-  return created;
-}
 
 export async function updateProductGroup(groupId, updates, actor) {
   const now = nowIso();
@@ -2198,8 +2168,7 @@ export async function updateProductGroup(groupId, updates, actor) {
     throw new AppError(403, 'ليس لديك صلاحية تغيير أو حذف صورة القسم الرئيسي', 'FORBIDDEN_TAXONOMY_IMAGE');
   }
 
-  if (await isPgMode()) {
-    const updated = await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_groups WHERE id = $1 FOR UPDATE', [groupId]);
       const cur = curRes.rows[0];
       if (!cur) throw new AppError(404, 'القسم الرئيسي غير موجود', 'GROUP_NOT_FOUND');
@@ -2247,51 +2216,6 @@ export async function updateProductGroup(groupId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث قسم رئيسي (${updated.name})`, module: 'الأقسام الرئيسية', recordId: groupId });
     return updated;
-  }
-
-  const updated = await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productGroups)) db.productGroups = [];
-    const idx = db.productGroups.findIndex((g) => g.id === groupId);
-    if (idx === -1) throw new AppError(404, 'القسم الرئيسي غير موجود', 'GROUP_NOT_FOUND');
-    const cur = db.productGroups[idx];
-    const nextName = String(updates?.name ?? cur.name).trim();
-    if (!nextName) throw new AppError(400, 'اسم القسم الرئيسي مطلوب', 'INVALID_GROUP');
-    const nextNorm = normalizeArabicProductText(nextName);
-    if (db.productGroups.some((g) => g.id !== groupId && normalizeArabicProductText(g.name) === nextNorm)) {
-      throw new AppError(409, 'اسم القسم الرئيسي مسجل مسبقًا', 'DUPLICATE_GROUP');
-    }
-    const nextDescription = updates?.description !== undefined ? String(updates.description || '').trim() : (cur.description || '');
-    const nextStatus = updates?.status === 'suspended' || updates?.status === 'active' ? updates.status : (cur.status || 'active');
-    const nextSort =
-      updates?.sortOrder !== undefined && Number.isFinite(Number(updates.sortOrder))
-        ? Math.max(0, Math.floor(Number(updates.sortOrder)))
-        : Number.isFinite(Number(cur.sortOrder))
-        ? Number(cur.sortOrder)
-        : 0;
-    const nextImage = touchesImage
-      ? resolveTaxonomyImageInput('groups', groupId, updates, cur.image || null)
-      : (cur.image || null);
-    const oldName = cur.name;
-    const nextObj = {
-      ...cur,
-      name: nextName,
-      description: nextDescription,
-      sortOrder: nextSort,
-      status: nextStatus,
-      updatedAt: now,
-    };
-    if (nextImage) nextObj.image = nextImage;
-    else delete nextObj.image;
-    db.productGroups[idx] = nextObj;
-    if (nextName !== oldName) {
-      db.categories = (db.categories || []).map((c) => (c.groupId === groupId ? { ...c, groupName: nextName } : c));
-      db.products = (db.products || []).map((p) => (p.groupId === groupId ? { ...p, groupName: nextName } : p));
-    }
-    return db.productGroups[idx];
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث قسم رئيسي (${updated.name})`, module: 'الأقسام الرئيسية', recordId: groupId });
-  return updated;
-}
 
 export async function reorderProductGroups(orderedIds = [], actor) {
   const cleanIds = Array.isArray(orderedIds)
@@ -2300,29 +2224,16 @@ export async function reorderProductGroups(orderedIds = [], actor) {
   if (cleanIds.length === 0) throw new AppError(400, 'قائمة ترتيب الأقسام فارغة', 'INVALID_ORDER');
   const now = nowIso();
 
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
+  await withTransaction(async (client) => {
       for (let i = 0; i < cleanIds.length; i++) {
         await client.query('UPDATE product_groups SET sort_order = $1, updated_at = $2 WHERE id = $3', [i, now, cleanIds[i]]);
       }
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب الأقسام الرئيسية', module: 'الأقسام الرئيسية' });
     return listProductGroups();
-  }
-
-  await withJsonTransaction(async (db) => {
-    const orderMap = new Map(cleanIds.map((id, idx) => [id, idx]));
-    db.productGroups = (db.productGroups || []).map((g) =>
-      orderMap.has(g.id) ? { ...g, sortOrder: orderMap.get(g.id), updatedAt: now } : g
-    );
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب الأقسام الرئيسية', module: 'الأقسام الرئيسية' });
-  return listProductGroups();
-}
 
 export async function deleteProductGroup(groupId, actor) {
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
+  await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_groups WHERE id = $1 FOR UPDATE', [groupId]);
       if (!curRes.rows[0]) throw new AppError(404, 'القسم الرئيسي غير موجود', 'GROUP_NOT_FOUND');
       const [usedCats, usedProds] = await Promise.all([
@@ -2337,23 +2248,6 @@ export async function deleteProductGroup(groupId, actor) {
     deleteStoredTaxonomyImageFiles('groups', groupId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف قسم رئيسي', module: 'الأقسام الرئيسية', recordId: groupId });
     return { ok: true };
-  }
-
-  await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productGroups)) db.productGroups = [];
-    const cur = db.productGroups.find((g) => g.id === groupId);
-    if (!cur) throw new AppError(404, 'القسم الرئيسي غير موجود', 'GROUP_NOT_FOUND');
-    const usedInCats = (db.categories || []).some((c) => c.groupId === groupId);
-    const usedInProds = (db.products || []).some((p) => p.groupId === groupId);
-    if (usedInCats || usedInProds) {
-      throw new AppError(409, 'لا يمكن حذف قسم رئيسي مرتبط بمجموعات أو أصناف حالية. يمكنك تعطيله بدلاً من الحذف.', 'GROUP_IN_USE');
-    }
-    db.productGroups = db.productGroups.filter((g) => g.id !== groupId);
-  });
-  deleteStoredTaxonomyImageFiles('groups', groupId);
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف قسم رئيسي', module: 'الأقسام الرئيسية', recordId: groupId });
-  return { ok: true };
-}
 
 export async function listCategories() {
   const pool = getPool();
@@ -2387,8 +2281,7 @@ export async function createCategory(payload, actor) {
   }
   const now = nowIso();
 
-  if (await isPgMode()) {
-    const created = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
       let resolvedGroupName = '';
       if (rawGroupId) {
         const gRes = await client.query('SELECT id, name FROM product_groups WHERE id = $1 LIMIT 1', [rawGroupId]);
@@ -2435,52 +2328,6 @@ export async function createCategory(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة مجموعة (${name})`, module: 'المجموعات', recordId: id });
     return created;
-  }
-
-  const created = await withJsonTransaction(async (db) => {
-    let resolvedGroupName = '';
-    if (rawGroupId) {
-      const grp = (db.productGroups || []).find((g) => g.id === rawGroupId);
-      if (!grp) throw new AppError(404, 'القسم الرئيسي المحدد غير موجود', 'GROUP_NOT_FOUND');
-      resolvedGroupName = grp.name;
-    }
-    if (
-      db.categories.some(
-        (c) => String(c.groupId || '') === rawGroupId && normalizeArabicProductText(c.name) === norm
-      )
-    ) {
-      throw new AppError(
-        409,
-        rawGroupId ? 'اسم المجموعة مسجل مسبقًا داخل هذا القسم الرئيسي' : 'اسم المجموعة مسجل مسبقًا',
-        'DUPLICATE_CATEGORY'
-      );
-    }
-    const maxSort = db.categories
-      .filter((c) => String(c.groupId || '') === rawGroupId)
-      .reduce((m, c) => Math.max(m, Number.isFinite(Number(c.sortOrder)) ? Number(c.sortOrder) : -1), -1);
-    const nextSort =
-      payload?.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-        ? Math.max(0, Math.floor(Number(payload.sortOrder)))
-        : maxSort + 1;
-    const resolvedImage = hasImagePayload ? resolveTaxonomyImageInput('categories', id, payload, null) : null;
-    const cat = {
-      id,
-      name,
-      ...(rawGroupId ? { groupId: rawGroupId } : {}),
-      groupName: resolvedGroupName,
-      description,
-      ...(resolvedImage ? { image: resolvedImage } : {}),
-      sortOrder: nextSort,
-      status,
-      createdAt: now,
-      updatedAt: now,
-    };
-    db.categories.push(cat);
-    return cat;
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة مجموعة (${name})`, module: 'المجموعات', recordId: id });
-  return created;
-}
 
 export async function updateCategory(categoryId, updates, actor) {
   const now = nowIso();
@@ -2489,8 +2336,7 @@ export async function updateCategory(categoryId, updates, actor) {
     throw new AppError(403, 'ليس لديك صلاحية تغيير أو حذف صورة المجموعة', 'FORBIDDEN_TAXONOMY_IMAGE');
   }
 
-  if (await isPgMode()) {
-    const updated = await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_categories WHERE id = $1 FOR UPDATE', [categoryId]);
       if (!curRes.rows[0]) throw new AppError(404, 'المجموعة غير موجودة', 'CATEGORY_NOT_FOUND');
       const cur = curRes.rows[0];
@@ -2556,80 +2402,6 @@ export async function updateCategory(categoryId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث مجموعة (${updated.name})`, module: 'المجموعات', recordId: categoryId });
     return updated;
-  }
-
-  const updated = await withJsonTransaction(async (db) => {
-    const idx = db.categories.findIndex((c) => c.id === categoryId);
-    if (idx === -1) throw new AppError(404, 'المجموعة غير موجودة', 'CATEGORY_NOT_FOUND');
-    const cur = db.categories[idx];
-    const nextName = String(updates?.name ?? cur.name).trim();
-    if (!nextName) throw new AppError(400, 'اسم المجموعة مطلوب', 'INVALID_CATEGORY');
-    const nextNorm = normalizeArabicProductText(nextName);
-    const nextGroupId =
-      updates?.groupId !== undefined ? String(updates.groupId || '').trim() : String(cur.groupId || '').trim();
-    let nextGroupName = '';
-    if (nextGroupId) {
-      const grp = (db.productGroups || []).find((g) => g.id === nextGroupId);
-      if (!grp) throw new AppError(404, 'القسم الرئيسي المحدد غير موجود', 'GROUP_NOT_FOUND');
-      nextGroupName = grp.name;
-    }
-
-    if (
-      db.categories.some(
-        (c) => c.id !== categoryId && String(c.groupId || '') === nextGroupId && normalizeArabicProductText(c.name) === nextNorm
-      )
-    ) {
-      throw new AppError(
-        409,
-        nextGroupId ? 'اسم المجموعة مسجل مسبقًا داخل هذا القسم الرئيسي' : 'اسم المجموعة مسجل مسبقًا',
-        'DUPLICATE_CATEGORY'
-      );
-    }
-
-    const nextSort =
-      updates?.sortOrder !== undefined && Number.isFinite(Number(updates.sortOrder))
-        ? Math.max(0, Math.floor(Number(updates.sortOrder)))
-        : Number.isFinite(Number(cur.sortOrder))
-        ? Number(cur.sortOrder)
-        : 0;
-    const nextImage = touchesImage
-      ? resolveTaxonomyImageInput('categories', categoryId, updates, cur.image || null)
-      : (cur.image || null);
-
-    const oldName = cur.name;
-    const oldGroupId = String(cur.groupId || '');
-    const nextObj = {
-      ...cur,
-      ...updates,
-      name: nextName,
-      groupName: nextGroupName,
-      sortOrder: nextSort,
-      updatedAt: now,
-    };
-    if (nextGroupId) nextObj.groupId = nextGroupId;
-    else delete nextObj.groupId;
-    if (nextImage) nextObj.image = nextImage;
-    else delete nextObj.image;
-    delete nextObj.clearImage;
-    db.categories[idx] = nextObj;
-
-    if (nextName !== oldName || nextGroupId !== oldGroupId) {
-      db.products = db.products.map((p) => {
-        const linked = p.categoryId === categoryId || (p.category === oldName && String(p.groupId || '') === oldGroupId);
-        if (!linked) return p;
-        return {
-          ...p,
-          category: nextName,
-          groupId: nextGroupId || undefined,
-          groupName: nextGroupName,
-        };
-      });
-    }
-    return db.categories[idx];
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث مجموعة (${updated.name})`, module: 'المجموعات', recordId: categoryId });
-  return updated;
-}
 
 export async function reorderProductCategories(orderedIds = [], actor) {
   const cleanIds = Array.isArray(orderedIds)
@@ -2638,29 +2410,16 @@ export async function reorderProductCategories(orderedIds = [], actor) {
   if (cleanIds.length === 0) throw new AppError(400, 'قائمة ترتيب المجموعات فارغة', 'INVALID_ORDER');
   const now = nowIso();
 
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
+  await withTransaction(async (client) => {
       for (let i = 0; i < cleanIds.length; i++) {
         await client.query('UPDATE product_categories SET sort_order = $1, updated_at = $2 WHERE id = $3', [i, now, cleanIds[i]]);
       }
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب المجموعات', module: 'المجموعات' });
     return listCategories();
-  }
-
-  await withJsonTransaction(async (db) => {
-    const orderMap = new Map(cleanIds.map((id, idx) => [id, idx]));
-    db.categories = (db.categories || []).map((c) =>
-      orderMap.has(c.id) ? { ...c, sortOrder: orderMap.get(c.id), updatedAt: now } : c
-    );
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'إعادة ترتيب المجموعات', module: 'المجموعات' });
-  return listCategories();
-}
 
 export async function deleteCategory(categoryId, actor) {
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
+  await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_categories WHERE id = $1 FOR UPDATE', [categoryId]);
       if (!curRes.rows[0]) throw new AppError(404, 'المجموعة غير موجودة', 'CATEGORY_NOT_FOUND');
       const cur = curRes.rows[0];
@@ -2674,23 +2433,6 @@ export async function deleteCategory(categoryId, actor) {
     deleteStoredTaxonomyImageFiles('categories', categoryId);
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف مجموعة', module: 'المجموعات', recordId: categoryId });
     return { ok: true };
-  }
-
-  await withJsonTransaction(async (db) => {
-    const cat = db.categories.find((c) => c.id === categoryId);
-    if (!cat) throw new AppError(404, 'المجموعة غير موجودة', 'CATEGORY_NOT_FOUND');
-    const inUse = db.products.some(
-      (p) => p.categoryId === categoryId || (p.category === cat.name && String(p.groupId || '') === String(cat.groupId || ''))
-    );
-    if (inUse) {
-      throw new AppError(409, 'لا يمكن حذف مجموعة مرتبطة بأصناف حالية. يمكنك تعطيلها بدلاً من الحذف.', 'CATEGORY_IN_USE');
-    }
-    db.categories = db.categories.filter((c) => c.id !== categoryId);
-  });
-  deleteStoredTaxonomyImageFiles('categories', categoryId);
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف مجموعة', module: 'المجموعات', recordId: categoryId });
-  return { ok: true };
-}
 
 export async function listProductUnits() {
   const pool = getPool();
@@ -2716,8 +2458,7 @@ export async function createProductUnit(payload, actor) {
   const status = payload?.status === 'suspended' ? 'suspended' : 'active';
   const now = nowIso();
 
-  if (await isPgMode()) {
-    const created = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
       const dup = await client.query(
         'SELECT id FROM product_units_catalog WHERE normalized_name = $1 OR LOWER(name) = LOWER($2) LIMIT 1',
         [norm, name]
@@ -2732,25 +2473,10 @@ export async function createProductUnit(payload, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة وحدة صنف (${name})`, module: 'الوحدات', recordId: id });
     return created;
-  }
-
-  const created = await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productUnits)) db.productUnits = [];
-    if (db.productUnits.some((u) => normalizeArabicProductText(u.name) === norm)) {
-      throw new AppError(409, 'اسم الوحدة مسجل مسبقًا', 'DUPLICATE_UNIT');
-    }
-    const unit = { id, name, shortCode, notes, status, createdAt: now, updatedAt: now };
-    db.productUnits.push(unit);
-    return unit;
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `إضافة وحدة صنف (${name})`, module: 'الوحدات', recordId: id });
-  return created;
-}
 
 export async function updateProductUnit(unitId, updates, actor) {
   const now = nowIso();
-  if (await isPgMode()) {
-    const updated = await withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_units_catalog WHERE id = $1 FOR UPDATE', [unitId]);
       const cur = curRes.rows[0];
       if (!cur) throw new AppError(404, 'الوحدة غير موجودة', 'UNIT_NOT_FOUND');
@@ -2808,51 +2534,9 @@ export async function updateProductUnit(unitId, updates, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث وحدة صنف (${updated.name})`, module: 'الوحدات', recordId: unitId });
     return updated;
-  }
-
-  const updated = await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productUnits)) db.productUnits = [];
-    const idx = db.productUnits.findIndex((u) => u.id === unitId);
-    if (idx === -1) throw new AppError(404, 'الوحدة غير موجودة', 'UNIT_NOT_FOUND');
-    const cur = db.productUnits[idx];
-    const nextName = String(updates?.name ?? cur.name).trim();
-    if (!nextName) throw new AppError(400, 'اسم الوحدة مطلوب', 'INVALID_UNIT');
-    const nextNorm = normalizeArabicProductText(nextName);
-    if (db.productUnits.some((u) => u.id !== unitId && normalizeArabicProductText(u.name) === nextNorm)) {
-      throw new AppError(409, 'اسم الوحدة مسجل مسبقًا', 'DUPLICATE_UNIT');
-    }
-    const oldNorm = normalizeArabicProductText(cur.name);
-    const nextShortCode = updates?.shortCode !== undefined ? String(updates.shortCode || '').trim() : (cur.shortCode || '');
-    const nextNotes = updates?.notes !== undefined
-      ? String(updates.notes || '').trim()
-      : updates?.description !== undefined
-      ? String(updates.description || '').trim()
-      : (cur.notes || '');
-    const nextStatus = updates?.status === 'suspended' || updates?.status === 'active' ? updates.status : (cur.status || 'active');
-    const oldName = cur.name;
-    db.productUnits[idx] = {
-      ...cur,
-      name: nextName,
-      shortCode: nextShortCode,
-      notes: nextNotes,
-      status: nextStatus,
-      updatedAt: now,
-    };
-    if (nextName !== oldName) {
-      db.products = (db.products || []).map((p) => {
-        const linked = p.unitId === unitId || (!p.unitId && normalizeArabicProductText(p.baseUnit) === oldNorm);
-        return linked ? { ...p, baseUnit: nextName, unitId } : p;
-      });
-    }
-    return db.productUnits[idx];
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: `تحديث وحدة صنف (${updated.name})`, module: 'الوحدات', recordId: unitId });
-  return updated;
-}
 
 export async function deleteProductUnit(unitId, actor) {
-  if (await isPgMode()) {
-    await withTransaction(async (client) => {
+  await withTransaction(async (client) => {
       const curRes = await client.query('SELECT * FROM product_units_catalog WHERE id = $1 FOR UPDATE', [unitId]);
       const cur = curRes.rows[0];
       if (!cur) throw new AppError(404, 'الوحدة غير موجودة', 'UNIT_NOT_FOUND');
@@ -2875,24 +2559,6 @@ export async function deleteProductUnit(unitId, actor) {
     });
     await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف وحدة صنف', module: 'الوحدات', recordId: unitId });
     return { ok: true };
-  }
-
-  await withJsonTransaction(async (db) => {
-    if (!Array.isArray(db.productUnits)) db.productUnits = [];
-    const cur = db.productUnits.find((u) => u.id === unitId);
-    if (!cur) throw new AppError(404, 'الوحدة غير موجودة', 'UNIT_NOT_FOUND');
-    const norm = normalizeArabicProductText(cur.name);
-    const usedInProds = (db.products || []).some(
-      (p) => p.unitId === unitId || (!p.unitId && normalizeArabicProductText(p.baseUnit) === norm)
-    );
-    if (usedInProds) {
-      throw new AppError(409, 'لا يمكن حذف وحدة مرتبطة بأصناف حالية. يمكنك إيقافها مؤقتًا بدلاً من الحذف.', 'UNIT_IN_USE');
-    }
-    db.productUnits = db.productUnits.filter((u) => u.id !== unitId);
-  });
-  await recordAuditLog({ userId: actor.id, userName: actor.fullName, action: 'حذف وحدة صنف', module: 'الوحدات', recordId: unitId });
-  return { ok: true };
-}
 
 export async function resolveProductUnitPgTx(client, payload = {}, cur = null) {
   const hasExplicitUnitId = payload?.unitId !== undefined && String(payload.unitId || '').trim() !== '';
