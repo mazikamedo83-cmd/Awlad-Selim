@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { getPool, withTransaction, isPgConnectionError, sanitizePgErrorMessage, isUsingInjectedPool } from '../postgres.js';
-import { readJsonDatabase, readJsonAuditLogs, withJsonTransaction, nextJsonSequence } from '../jsonLedger.js';
 import { isPgMode, isStrictPostgresMode, markPgUnavailable, createDatabaseUnavailableError, isoTimestamp, mapPgUserRow } from './mode.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2, sanitizeSyncPayload } from '../../utils/errors.js';
@@ -910,8 +909,8 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
     updatedAt: now,
   };
 
-  if (await isPgMode()) {
-    let inserted = false;
+  await isPgMode();
+  let inserted = false;
     let attempt = 0;
     while (!inserted && attempt < 3) {
       attempt += 1;
@@ -1030,12 +1029,6 @@ export async function createAndSendDispatchBatch(body, authContext, deps) {
         );
       }
     }
-  } else {
-    await withJsonTransaction((db) => {
-      if (!Array.isArray(db.syncDispatchBatches)) db.syncDispatchBatches = [];
-      db.syncDispatchBatches.unshift(batchRecord);
-    });
-  }
 
   await recordAuditLog({
     userId: user.id,
@@ -1069,21 +1062,12 @@ export async function markDispatchBatchReceiving(batchId, actor) {
     return { batch, alreadyConfirmed: true };
   }
   const now = nowIso();
-  if (await isPgMode()) {
-    const pool = getPool();
+  await isPgMode();
+  const pool = getPool();
     await pool.query(
       `UPDATE sync_dispatch_batches SET receipt_status = 'جاري الاستلام', updated_at = $1 WHERE id = $2 AND receipt_status <> 'تم الاستلام'`,
       [now, batchId]
     );
-  } else {
-    await withJsonTransaction((db) => {
-      const target = (db.syncDispatchBatches || []).find((b) => b.id === batchId);
-      if (target && target.receiptStatus !== 'تم الاستلام') {
-        target.receiptStatus = 'جاري الاستلام';
-        target.updatedAt = now;
-      }
-    });
-  }
   return { batch: await getRawDispatchBatchById(batchId, actor), alreadyConfirmed: false };
 }
 
