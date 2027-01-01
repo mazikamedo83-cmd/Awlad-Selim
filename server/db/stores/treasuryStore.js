@@ -3278,7 +3278,6 @@ export async function rejectCustodySettlement(settlementId, actor, reason = '') 
   }
   const cleanReason = cleanStr(reason || 'مرفوض', 500);
   const actorName = actor?.fullName || actor?.username || 'النظام';
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const sRes = await client.query(`SELECT * FROM rep_custody_settlements WHERE id = $1 FOR UPDATE`, [settlementId]);
       if (!sRes.rows[0]) throw new AppError(404, 'التسوية غير موجودة', 'NOT_FOUND');
@@ -3290,89 +3289,7 @@ export async function rejectCustodySettlement(settlementId, actor, reason = '') 
       );
       return mapPgCustodySettlement(upd.rows[0]);
     });
-  }
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const stl = db.repCustodySettlements.find((s) => s.id === settlementId);
-    if (!stl) throw new AppError(404, 'التسوية غير موجودة', 'NOT_FOUND');
-    if (stl.status !== 'pending') throw new AppError(400, 'يمكن رفض التسويات المعلقة فقط', 'INVALID_STATE');
-    stl.status = 'rejected';
-    stl.rejectionReason = cleanReason;
-    stl.reviewedByUserId = actor?.id || null;
-    stl.reviewedByName = actorName;
-    stl.reviewedAt = nowIso();
-    stl.updatedAt = nowIso();
-    return stl;
-  });
 }
-
-// =========================================================================
-// 4. Rep Financial Custody Statement (Exact Formula, Zero Double-Counting)
-// =========================================================================
-
-function computeCustodyStatementTotals(openingBalance, entries) {
-  let handoversIn = 0;
-  let collectionsIn = 0;
-  let transfersIn = 0;
-  let settlementsIn = 0;
-  let depositsOut = 0;
-  let transfersOut = 0;
-  let expensesOut = 0;
-  let settlementsAndReturnsOut = 0;
-  let reversalsNet = 0;
-
-  let running = round2(openingBalance);
-  const lines = entries.map((e) => {
-    const amt = round2(e.amount);
-    const signed = e.direction === 'in' ? amt : -amt;
-    running = round2(running + signed);
-
-    if (e.entryType === 'handover_in') handoversIn = round2(handoversIn + amt);
-    else if (e.entryType === 'collection_in') collectionsIn = round2(collectionsIn + amt);
-    else if (e.entryType === 'transfer_in') transfersIn = round2(transfersIn + amt);
-    else if (e.entryType === 'settlement_in') settlementsIn = round2(settlementsIn + amt);
-    else if (e.entryType === 'deposit_out') depositsOut = round2(depositsOut + amt);
-    else if (e.entryType === 'transfer_out') transfersOut = round2(transfersOut + amt);
-    else if (e.entryType === 'expense_out') expensesOut = round2(expensesOut + amt);
-    else if (e.entryType === 'settlement_out' || e.entryType === 'return_out') {
-      settlementsAndReturnsOut = round2(settlementsAndReturnsOut + amt);
-    } else if (e.entryType === 'reversal') {
-      reversalsNet = round2(reversalsNet + signed);
-    }
-    return { ...e, runningBalance: running };
-  });
-
-  const closingBalance = round2(
-    openingBalance +
-      handoversIn +
-      collectionsIn +
-      transfersIn +
-      settlementsIn -
-      depositsOut -
-      transfersOut -
-      expensesOut -
-      settlementsAndReturnsOut +
-      reversalsNet
-  );
-
-  return {
-    lines,
-    summary: {
-      openingBalance: round2(openingBalance),
-      handoversIn,
-      collectionsIn,
-      transfersIn,
-      settlementsIn,
-      depositsOut,
-      transfersOut,
-      expensesOut,
-      settlementsAndReturnsOut,
-      reversalsNet,
-      closingBalance,
-    },
-  };
-}
-
 export async function getRepFinancialCustodyStatement(actor, filters = {}) {
   assertCanViewRepCustodyRecords(actor);
   const { dateFrom, dateTo, entryType, status, invoiceNumber, transferNumber } = filters;
