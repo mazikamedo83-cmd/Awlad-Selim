@@ -27,17 +27,30 @@ let lastVaultErrorMessage: string | null = null;
 // Synchronous consumers read a cache hydrated from the authoritative SQLite
 // preferences store during startup; browser storage is import-only legacy data.
 const sqlitePreferenceCache = new Map<string, string>();
+const sqlitePreferencesHydratedKeys = new Set<string>();
+const sqlitePreferencesPendingKeys = new Set<string>();
 let sqlitePreferencesHydration: Promise<void> | null = null;
 
 async function hydrateSqlitePreferenceCache(keys: string[]): Promise<void> {
+  for (const key of keys) {
+    if (!sqlitePreferencesHydratedKeys.has(key)) sqlitePreferencesPendingKeys.add(key);
+  }
   if (!sqlitePreferencesHydration) {
     sqlitePreferencesHydration = (async () => {
-      for (const key of keys) {
-        try {
-          const value = await getPref(key);
-          if (value !== null) sqlitePreferenceCache.set(key, value);
-        } catch (error) {
-          console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
+      // Drain the shared queue until no caller has added more keys. This avoids
+      // a concurrent startup caller being silently skipped by the first caller's
+      // singleton hydration promise.
+      while (sqlitePreferencesPendingKeys.size > 0) {
+        const batch = Array.from(sqlitePreferencesPendingKeys);
+        for (const key of batch) sqlitePreferencesPendingKeys.delete(key);
+        for (const key of batch) {
+          try {
+            const value = await getPref(key);
+            if (value !== null) sqlitePreferenceCache.set(key, value);
+            sqlitePreferencesHydratedKeys.add(key);
+          } catch (error) {
+            console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
+          }
         }
       }
     })().finally(() => { sqlitePreferencesHydration = null; });
