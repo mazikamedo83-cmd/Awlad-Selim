@@ -103,7 +103,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   };
 
   const [search, setSearch] = useState('');
-  const [ordersTableFontSize, setOrdersTableFontSize] = useState(12);
+  const [ordersTableFontSize, setOrdersTableFontSize] = useState(13);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [requesterFilter, setRequesterFilter] = useState<'all' | 'customer' | 'representative'>('all');
   const [routeFilter, setRouteFilter] = useState<string>('all');
@@ -529,9 +529,9 @@ export const CustomerRepOrdersView: React.FC = () => {
         }
         headerActions={
           <div className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-1 py-0.5" aria-label={t('حجم خط الجدول', 'Table text size')}>
-            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.max(10, size - 1))} disabled={ordersTableFontSize <= 10} className="h-6 w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40" title={t('تصغير النص', 'Decrease text size')} aria-label={t('تصغير النص', 'Decrease text size')}><Minus className="w-3.5 h-3.5" /></button>
-            <span className="min-w-[34px] text-center text-[10px] font-bold tabular-nums">{ordersTableFontSize}px</span>
-            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.min(16, size + 1))} disabled={ordersTableFontSize >= 16} className="h-6 w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40" title={t('تكبير النص', 'Increase text size')} aria-label={t('تكبير النص', 'Increase text size')}><Plus className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.max(11, size - 1))} disabled={ordersTableFontSize <= 11} className="h-9 w-9 md:h-7 md:w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40 touch-manipulation" title={t('تصغير النص', 'Decrease text size')} aria-label={t('تصغير النص', 'Decrease text size')}><Minus className="w-3.5 h-3.5" /></button>
+            <span className="min-w-[38px] text-center text-xs font-bold tabular-nums">{ordersTableFontSize}px</span>
+            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.min(18, size + 1))} disabled={ordersTableFontSize >= 18} className="h-6 w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40" title={t('تكبير النص', 'Increase text size')} aria-label={t('تكبير النص', 'Increase text size')}><Plus className="w-3.5 h-3.5" /></button>
           </div>
         }
         cellFontSize={ordersTableFontSize}
