@@ -1263,43 +1263,19 @@ export async function dispatchStandaloneHtmlPrint(params: {
       }
       if (selectedPrinter?.isXprinter && selectedPrinter?.isUsb) {
         let payload: string;
-        try {
-          // Preferred path: Chromium renders Arabic/RTL to a 576-dot bitmap,
-          // then the Xprinter receives a native ESC/POS raster job over USB.
-          const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, { printableWidthMm: 72, quality: 0.98 });
-          const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
-            widthDots: 576,
-            autoCut: params.autoCut !== false,
-          });
-          payload = bytesToBase64(rasterBytes);
-        } catch (rasterError: any) {
-          // Safe fallback: if SVG/canvas export is tainted by a browser resource,
-          // send the same invoice HTML to Chromium's native 80mm print pipeline.
-          // This runs before any RAW bytes are sent, so no duplicate job is possible.
-          if (typeof desktopPrintBridge.printHtmlDocument === 'function') {
-            const fallback = await desktopPrintBridge.printHtmlDocument({
-              html: params.html,
-              jobName: params.jobName,
-              format: 'thermal80',
-              deviceName: String(selectedPrinter.name),
-              silent: Boolean(params.silent),
-              copies,
-              contentHeightMm: params.contentHeightMm,
-              autoCut: params.autoCut !== false,
-              bottomFeedMm: params.bottomFeedMm,
-            });
-            if (fallback?.ok) {
-              return { ok: true, confirmationLevel: 'spooler_accepted', usedFallback: true };
-            }
-            return {
-              ok: false,
-              confirmationLevel: 'failed',
-              error: (fallback?.error || 'Native 80mm HTML print fallback failed') +
-                ' | Raster error: ' + (rasterError?.message || String(rasterError)),
-            };
-          }
-          throw rasterError;
-        }
+        // WYSIWYG is the single source of truth. Never fall back to a
+        // separately laid-out HTML/driver path: it can silently crop columns
+        // or change wrapping compared with the preview. A rasterization error
+        // stops the job before any bytes reach the printer.
+        const jpegBase64 = await renderStandaloneHtmlToJpeg(params.html, {
+          printableWidthMm: 72,
+          quality: 0.98,
+        });
+        const rasterBytes = await buildEscPosRasterFromJpeg(jpegBase64, {
+          widthDots: 576,
+          autoCut: params.autoCut !== false,
+        });
+        payload = bytesToBase64(rasterBytes);
         for (let copy = 0; copy < copies; copy++) {
           const rawResult = await desktopPrintBridge.printRawEscPos({
             deviceName: String(selectedPrinter.name),

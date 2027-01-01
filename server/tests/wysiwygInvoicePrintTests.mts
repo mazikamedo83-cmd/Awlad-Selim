@@ -318,11 +318,11 @@ await test('5. Multi-page invoice (90 items) includes complete data and unclippe
 
 
  // Scenario 5b: Windows 80mm USB Xprinter uses direct ESC/POS raster output
-await test('5b. Windows thermal80 Xprinter uses ESC/POS raster first with native HTML fallback when rasterization fails', () => {
+await test('5b. Windows thermal80 Xprinter uses only the exact WYSIWYG ESC/POS raster path', () => {
   const printSrc = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(printSrc.includes('buildEscPosRasterFromJpeg'), 'Thermal USB path must encode the invoice as ESC/POS raster');
-  assert.ok(printSrc.includes('desktopPrintBridge.printHtmlDocument'), 'Windows Xprinter must fall back to native Chromium HTML printing if rasterization fails');
-  assert.ok(printSrc.includes('usedFallback: true'), 'Native fallback success must be identified separately from direct ESC/POS dispatch');
+  assert.ok(printSrc.includes('WYSIWYG is the single source of truth'), 'Windows Xprinter must stop instead of using a divergent HTML fallback when rasterization fails');
+  assert.ok(!printSrc.includes('Native 80mm HTML print fallback failed'), 'Thermal raster failure must never silently switch to a different layout path');
   const dualSrc = fs.readFileSync(path.join(root, 'src/utils/dualInvoicePrint.ts'), 'utf8');
   assert.ok(dualSrc.includes('width: 100%; max-width: 100%; min-width: 100%;') && dualSrc.includes('direction: rtl;'), 'Thermal print must preserve the full RTL invoice table width');
   const electronSrc = fs.readFileSync(path.join(root, 'electron/main.cjs'), 'utf8');
