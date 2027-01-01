@@ -1558,31 +1558,16 @@ function assertNotTechnicalChannelClaim(req, routeLabel) {
 async function loadBoundDispatchOperationIds() {
   const bound = new Set();
   try {
-    if (await isPgMode()) {
-      const pool = getPool();
-      // Read every server-bound operation ID. A row limit can leave older manual batches
-      // outside the guard and allow their operations to be replayed through technical sync.
-      const res = await pool.query(
-        'SELECT operation_ids FROM sync_dispatch_batches WHERE operation_ids IS NOT NULL'
-      );
-      for (const row of res.rows || []) {
-        if (!Array.isArray(row.operation_ids)) {
-          throw new Error('Invalid dispatch operation_ids data');
-        }
-        for (const id of row.operation_ids) {
-          if (id) bound.add(String(id));
-        }
-      }
-    } else {
-      const db = readJsonDatabase();
-      for (const batch of db.syncDispatchBatches || []) {
-        if (!Array.isArray(batch?.operationIds)) {
-          throw new Error('Invalid dispatch operationIds data');
-        }
-        for (const id of batch.operationIds) {
-          if (id) bound.add(String(id));
-        }
-      }
+    await isPgMode();
+    const pool = getPool();
+    // Read every server-bound operation ID. A row limit can leave older manual batches
+    // outside the guard and allow their operations to be replayed through technical sync.
+    const res = await pool.query(
+      'SELECT operation_ids FROM sync_dispatch_batches WHERE operation_ids IS NOT NULL'
+    );
+    for (const row of res.rows || []) {
+      if (!Array.isArray(row.operation_ids)) throw new Error('Invalid dispatch operation_ids data');
+      for (const id of row.operation_ids) if (id) bound.add(String(id));
     }
   } catch {
     // Never fail open: without the authoritative batch index, technical sync must stop.
@@ -2038,23 +2023,9 @@ router.post(
       throw new AppError(400, 'إجراء معالجة التعارض غير صالح', 'INVALID_CONFLICT_ACTION');
     }
 
-    let conflict = null;
-    if (await isPgMode()) {
-      const pool = getPool();
-      const cRes = await pool.query(`SELECT * FROM sync_conflicts WHERE id = $1 LIMIT 1`, [conflictId]);
-      if (cRes.rows[0]) conflict = mapPgConflictRow(cRes.rows[0], user);
-    } else {
-      const db = readJsonDatabase();
-      const rawConf = (db.syncConflicts || []).find((c) => c.id === conflictId) || null;
-      if (rawConf) {
-        const redactCosts = user?.role === 'representative';
-        conflict = {
-          ...rawConf,
-          localPayload: sanitizeSyncPayload(rawConf.localPayload || {}, { redactCosts }),
-          serverSnapshot: sanitizeSyncPayload(rawConf.serverSnapshot || {}, { redactCosts }),
-        };
-      }
-    }
+    await isPgMode();
+    const cRes = await getPool().query(`SELECT * FROM sync_conflicts WHERE id = $1 LIMIT 1`, [conflictId]);
+    const conflict = cRes.rows[0] ? mapPgConflictRow(cRes.rows[0], user) : null;
 
     if (!conflict) {
       throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
@@ -2088,26 +2059,11 @@ router.post(
         : 'dismissed';
     const resolvedAt = nowIso();
 
-    if (await isPgMode()) {
-      const pool = getPool();
-      await pool.query(
-        `UPDATE sync_conflicts SET status = $1, resolution_notes = $2, resolved_by = $3, resolved_at = $4 WHERE id = $5`,
-        [nextStatus, resolutionNotes, user.fullName || user.username, resolvedAt, conflictId]
-      );
-    } else {
-      await withJsonTransaction((db) => {
-        const idx = (db.syncConflicts || []).findIndex((c) => c.id === conflictId);
-        if (idx >= 0) {
-          db.syncConflicts[idx] = {
-            ...db.syncConflicts[idx],
-            status: nextStatus,
-            resolutionNotes,
-            resolvedBy: user.fullName || user.username,
-            resolvedAt,
-          };
-        }
-      });
-    }
+    await isPgMode();
+    await getPool().query(
+      `UPDATE sync_conflicts SET status = $1, resolution_notes = $2, resolved_by = $3, resolved_at = $4 WHERE id = $5`,
+      [nextStatus, resolutionNotes, user.fullName || user.username, resolvedAt, conflictId]
+    );
 
     await recordAuditLog({
       userId: user.id,
@@ -2163,36 +2119,31 @@ async function ensurePgUserSyncTable(pool) {
 
 export async function getUserSyncState(userId) {
   if (!userId) return { ...DEFAULT_USER_SYNC_STATE };
-  if (await isPgMode()) {
-    const pool = getPool();
-    await ensurePgUserSyncTable(pool);
-    const res = await pool.query('SELECT * FROM user_sync_states WHERE user_id = $1 LIMIT 1', [userId]);
-    const row = res.rows[0];
-    if (!row) return { ...DEFAULT_USER_SYNC_STATE };
-    return {
-      lastSendAt: row.last_send_at ? isoTimestamp(row.last_send_at) : null,
-      lastSendStatus: row.last_send_status || 'never',
-      lastSendCount: Number(row.last_send_count || 0),
-      lastSendSummary: row.last_send_summary || {},
-      lastReceiveAt: row.last_receive_at ? isoTimestamp(row.last_receive_at) : null,
-      lastReceiveStatus: row.last_receive_status || 'never',
-      lastReceiveCount: Number(row.last_receive_count || 0),
-      lastReceiveSummary: row.last_receive_summary || {},
-    };
-  }
-  const db = readJsonDatabase();
-  const s = (db.userSyncStates || {})[userId];
-  if (!s) return { ...DEFAULT_USER_SYNC_STATE };
-  return { ...DEFAULT_USER_SYNC_STATE, ...s };
+  await isPgMode();
+  const pool = getPool();
+  await ensurePgUserSyncTable(pool);
+  const res = await pool.query('SELECT * FROM user_sync_states WHERE user_id = $1 LIMIT 1', [userId]);
+  const row = res.rows[0];
+  if (!row) return { ...DEFAULT_USER_SYNC_STATE };
+  return {
+    lastSendAt: row.last_send_at ? isoTimestamp(row.last_send_at) : null,
+    lastSendStatus: row.last_send_status || 'never',
+    lastSendCount: Number(row.last_send_count || 0),
+    lastSendSummary: row.last_send_summary || {},
+    lastReceiveAt: row.last_receive_at ? isoTimestamp(row.last_receive_at) : null,
+    lastReceiveStatus: row.last_receive_status || 'never',
+    lastReceiveCount: Number(row.last_receive_count || 0),
+    lastReceiveSummary: row.last_receive_summary || {},
+  };
 }
 
 async function updateUserSyncState(userId, patch) {
   if (!userId) return { ...DEFAULT_USER_SYNC_STATE };
   const now = nowIso();
-  if (await isPgMode()) {
-    const pool = getPool();
-    await ensurePgUserSyncTable(pool);
-    return withTransaction(async (client) => {
+  await isPgMode();
+  const pool = getPool();
+  await ensurePgUserSyncTable(pool);
+  return withTransaction(async (client) => {
       await client.query(
         `INSERT INTO user_sync_states (user_id, updated_at)
          VALUES ($1, $2)
@@ -2238,15 +2189,7 @@ async function updateUserSyncState(userId, patch) {
         ]
       );
       return next;
-    }, pool);
-  }
-  return withJsonTransaction((db) => {
-    db.userSyncStates = db.userSyncStates || {};
-    const prev = { ...DEFAULT_USER_SYNC_STATE, ...(db.userSyncStates[userId] || {}) };
-    const next = { ...prev, ...patch, updatedAt: now };
-    db.userSyncStates[userId] = next;
-    return next;
-  });
+  }, pool);
 }
 
 function summarizeSendOperations(operations, results) {
@@ -3286,29 +3229,17 @@ router.get(
     if (req.auth.user?.role !== 'admin') {
       throw new AppError(403, 'عرض العمليات المعلقة مخصص لمدير النظام', 'FORBIDDEN');
     }
-    if (await isPgMode()) {
-      const result = await getPool().query(
-        `SELECT user_id, operation_id, device_id, operation_type, entity_type, entity_id, created_at
-         FROM sync_operation_logs WHERE status = 'processing'
-         ORDER BY created_at ASC LIMIT 500`
-      );
-      return res.json({ ok: true, operations: result.rows.map((row) => ({
-        userId: row.user_id, operationId: row.operation_id, deviceId: row.device_id || null,
-        operationType: row.operation_type, entityType: row.entity_type, entityId: row.entity_id || null,
-        claimedAt: isoTimestamp(row.created_at),
-      })) });
-    }
-    const db = readJsonDatabase();
-    const operations = (db.syncOperationLogs || [])
-      .filter((row) => row.status === 'processing')
-      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
-      .slice(0, 500)
-      .map((row) => ({
-        userId: row.userId, operationId: row.operationId, deviceId: row.deviceId || null,
-        operationType: row.operationType, entityType: row.entityType, entityId: row.entityId || null,
-        claimedAt: row.createdAt,
-      }));
-    res.json({ ok: true, operations });
+    await isPgMode();
+    const result = await getPool().query(
+      `SELECT user_id, operation_id, device_id, operation_type, entity_type, entity_id, created_at
+       FROM sync_operation_logs WHERE status = 'processing'
+       ORDER BY created_at ASC LIMIT 500`
+    );
+    return res.json({ ok: true, operations: result.rows.map((row) => ({
+      userId: row.user_id, operationId: row.operation_id, deviceId: row.device_id || null,
+      operationType: row.operation_type, entityType: row.entity_type, entityId: row.entity_id || null,
+      claimedAt: isoTimestamp(row.created_at),
+    })) });
   })
 );
 
