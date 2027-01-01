@@ -2902,7 +2902,6 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
   const attachmentDataRef = cleanStr(input.attachmentDataRef, 2000);
   const actorName = actor?.fullName || actor?.username || 'النظام';
 
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       if (scopedIdem) {
         const dup = await findPgIdempotency(client, scopedIdem);
@@ -2936,58 +2935,8 @@ export async function createCustodyExpense(input, actor, { idempotencyKey = null
       if (scopedIdem) await savePgIdempotency(client, scopedIdem, actor, 'POST:/api/treasury/custody/expenses', result);
       return result;
     });
-  }
 
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    if (scopedIdem) {
-      const dup = findJsonIdempotency(scopedIdem);
-      if (dup) return dup;
-    }
-    const repProfileId = resolveRepIdForActor(actor, db.representatives);
-    const representativeId = actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')
-      ? repProfileId
-      : cleanStr(input.representativeId, 64) || repProfileId;
-    if (!representativeId) throw new AppError(400, 'يجب تحديد المندوب', 'VALIDATION_ERROR');
-    const repCb = ensureRepCustodyCashboxJson(db, representativeId);
-    const repName = db.representatives.find((r) => r.id === representativeId)?.name || '';
-    const repTrLink = resolveOptionalRepTransferJson(db, input.linkedRepTransferId, input.linkedRepTransferNumber);
-    const ts = nowIso();
-    const record = {
-      id: generateServerId('CEXP'),
-      expenseNumber: formatYearDocNo('CEX', nextJsonSeq(db, 'custodyExpenseNo')),
-      clientUuid,
-      representativeId,
-      representativeName: repName,
-      custodyCashboxId: repCb.id,
-      category,
-      amount,
-      expenseDate,
-      description,
-      attachmentName,
-      attachmentDataRef,
-      status: 'pending',
-      linkedExpenseIncomeId: null,
-      relatedDocType: cleanStr(input.relatedDocType, 48),
-      relatedDocId: cleanStr(input.relatedDocId, 64),
-      relatedDocNumber: cleanStr(input.relatedDocNumber, 64),
-      linkedRepTransferId: repTrLink.id,
-      linkedRepTransferNumber: repTrLink.requestNumber,
-      requestedByUserId: actor?.id || null,
-      requestedByName: actorName,
-      reviewedByUserId: null,
-      reviewedByName: '',
-      reviewedAt: null,
-      rejectionReason: '',
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    db.repCustodyExpenses.push(record);
-    if (scopedIdem) saveJsonIdempotency(scopedIdem, record);
-    return record;
-  });
 }
-
 export async function approveCustodyExpense(expenseId, actor) {
   if (!hasGranularPermission(actor, 'canApproveCustodyExpense')) {
     throw new AppError(403, 'غير مصرح لك باعتماد مصروفات العهدة', 'FORBIDDEN');
