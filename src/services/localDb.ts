@@ -145,6 +145,22 @@ function lsRemove(fullKey: string): void {
   }
 }
 
+async function readLegacyIdbValue<T>(storeName: string, key: string): Promise<T | null> {
+  const db = await openIdb();
+  if (!db) return lsGet<T>(`${storeName}:${key}`);
+  return new Promise((resolve, reject) => {
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const request = tx.objectStore(storeName).get(key);
+      request.onsuccess = () => resolve((request.result as T) ?? null);
+      request.onerror = () => reject(request.error || new Error('Legacy IndexedDB read failed'));
+      tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB read aborted'));
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
 async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
   assertBrowserStorageFallbackAllowed();
   const db = await openIdb();
@@ -608,8 +624,8 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
   if (!mediaKey) return null;
   const sqlite = getActiveSqliteDriver();
   if (sqlite?.readMedia) {
-    // SQLite is authoritative. A missing row may be migrated once from legacy
-    // stores, but the legacy copy is removed only after the SQLite write succeeds.
+    // SQLite is authoritative. A missing row may be copied from legacy stores;
+    // legacy data remains intact until a separate verified cleanup migration.
     const value = await sqlite.readMedia(mediaKey);
     if (value) return value;
 
@@ -620,12 +636,11 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
       if (legacy.dataUrl) {
         if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
         await sqlite.writeMedia(mediaKey, legacy.dataUrl);
-        await electronDb.readMedia(mediaKey); // Confirm the bridge remains responsive before cleanup.
         return legacy.dataUrl;
       }
     }
 
-    const legacyIdbValue = await idbGet<string>(STORE_MEDIA, mediaKey);
+    const legacyIdbValue = await readLegacyIdbValue<string>(STORE_MEDIA, mediaKey);
     if (legacyIdbValue) {
       if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
       await sqlite.writeMedia(mediaKey, legacyIdbValue);
