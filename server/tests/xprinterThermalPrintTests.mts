@@ -417,10 +417,10 @@ await test('16. Windows Electron bridge supports Get-Printer metadata, winspool 
   const dispatcher = fs.readFileSync(path.join(root, 'src/utils/wysiwygPrint.ts'), 'utf8');
   assert.ok(dispatcher.includes("Capacitor.getPlatform() === 'android'"), 'Android thermal80 must enter the direct USB ESC/POS path');
   assert.ok(dispatcher.includes('NativePrint.printRawEscPos'), 'Android thermal80 must dispatch ESC/POS bytes directly');
-  assert.ok(dispatcher.includes('widthDots: 576'), 'Android XP-Q805K/80mm raster must use 576 dots');
-  assert.ok(dispatcher.includes('desktopPrintBridge.printHtmlDocument'), 'Windows XP-Q805K must fall back to native 80mm HTML printing if rasterization fails before RAW transmission');
-  assert.ok(dispatcher.includes("format: 'thermal80'"), 'Windows native fallback must preserve the 80mm roll format');
-  assert.ok(dispatcher.includes('usedFallback: true'), 'Fallback print success must be identified separately from RAW ESC/POS transmission');
+  assert.ok(dispatcher.includes('effectiveWidthDots'), 'USB raster width must be calculated from the configured printable width');
+  assert.ok(dispatcher.includes('Math.min(72'), 'USB raster width must never exceed the XP-Q805K 72mm physical head');
+  assert.ok(dispatcher.includes('printableWidthMm: effectivePrintableWidthMm'), 'The rasterizer must use the same configured width as the WYSIWYG preview');
+  assert.ok(!dispatcher.includes('desktopPrintBridge.printHtmlDocument'), 'Windows must not use a divergent HTML fallback that can change the WYSIWYG layout');
   assert.ok(dispatcher.includes('NativePrint.requestUsbPermission'), 'Android must request USB permission before direct printing');
 });
 
