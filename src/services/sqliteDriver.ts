@@ -7,7 +7,7 @@ export interface SqliteTransactionStep {
 }
 
 export interface SqliteDiagnostics {
-  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:idb';
+  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:indexeddb-legacy';
   dbPath?: string;
   backupsDir?: string;
   schemaVersion?: number;
