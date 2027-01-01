@@ -1487,18 +1487,11 @@ export async function assignCustomerToRoute(customerId, routeId, actor = null, r
 export async function listCustomerRouteHistory(customerId) {
   const cleanId = String(customerId || '').trim();
   if (!cleanId) return [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT * FROM customer_route_history WHERE customer_id = $1 ORDER BY changed_at DESC`,
-      [cleanId]
-    );
-    return res.rows.map(mapPgRouteHistoryRow);
-  }
-  const db = readJsonDatabase();
-  return (db.customerRouteHistory || [])
-    .filter((h) => h && h.customerId === cleanId)
-    .sort((a, b) => String(b.changedAt || '').localeCompare(String(a.changedAt || '')));
+  const res = await getPool().query(
+    `SELECT * FROM customer_route_history WHERE customer_id = $1 ORDER BY changed_at DESC`,
+    [cleanId]
+  );
+  return res.rows.map(mapPgRouteHistoryRow);
 }
 
 /**
