@@ -120,18 +120,14 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
   const effectiveSilentPrint = Boolean(effectivePrinterName && thermalCfg.silentPrint && isElectron);
 
   const isThermal = format === 'thermal80' || format === 'thermal58';
-  const effectivePaperMm =
-    format === 'thermal58'
-      ? (thermalCfg.paperWidthMm === 58 ? 58 : 58)
-      : format === 'thermal80'
-      ? (thermalCfg.paperWidthMm >= 59 ? thermalCfg.paperWidthMm : 80)
-      : 210;
-  const effectiveInnerMm =
-    format === 'thermal58'
-      ? Math.max(20, Math.min(58, thermalCfg.paperWidthMm === 58 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58))
-      : format === 'thermal80'
-      ? Math.max(20, Math.min(effectivePaperMm, thermalCfg.paperWidthMm >= 59 ? thermalCfg.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_80))
-      : 210;
+  // Physical media profile is fixed by the selected format. The WYSIWYG
+  // designer alone controls invoice margins, typography and table geometry.
+  const effectivePaperMm = format === 'thermal58' ? 58 : format === 'thermal80' ? 80 : 210;
+  const effectiveInnerMm = format === 'thermal58'
+    ? XPRINTER_PRINT_WIDTH_MM_58
+    : format === 'thermal80'
+      ? XPRINTER_PRINT_WIDTH_MM_80
+      : 190;
   const bottomFeedMm = Math.max(0, thermalCfg.bottomFeedMm ?? 8);
   const fontScale = thermalCfg.fontScale || 1;
 
@@ -258,7 +254,7 @@ export const DualInvoicePrintModal: React.FC<DualInvoicePrintModalProps> = ({
       paperWidthMm: isThermal ? effectivePaperMm : undefined,
       printableWidthMm: isThermal ? effectiveInnerMm : undefined,
       bottomFeedMm: isThermal ? bottomFeedMm : undefined,
-      fontScale: isThermal ? fontScale : undefined,
+      fontScale: 1,
       printSettings: repPrintSettings,
     });
   }, [bundle, settings, format, lang, isThermal, effectivePaperMm, effectiveInnerMm, bottomFeedMm, fontScale, repPrintSettings]);
