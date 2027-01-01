@@ -251,6 +251,21 @@ export async function hydrateServerUrlFromNative(): Promise<void> {
   ];
   await hydrateNativePreferences(preferenceKeys);
   await hydrateSqlitePreferenceCache(preferenceKeys);
+  if (isElectronDesktop() && typeof window !== 'undefined') {
+    try {
+      const desktopInfo = await window.awladDesktop?.getDesktopInfo?.();
+      if (desktopInfo?.offlineMode) {
+        sqlitePreferenceCache.set('awlad_selim_force_offline_mode', '1');
+        if (desktopInfo.remoteServerUrl) {
+          sqlitePreferenceCache.set('awlad_selim_offline_server_identity', String(desktopInfo.remoteServerUrl));
+        }
+      } else if (desktopInfo?.remoteClient && desktopInfo?.remoteServerUrl) {
+        sqlitePreferenceCache.set('awlad_selim_packaged_remote_client_url', String(desktopInfo.remoteServerUrl));
+      }
+    } catch (error) {
+      console.error('[TEJARTY] Desktop launch configuration unavailable:', error);
+    }
+  }
   await initSecureTokenCache();
   getOrCreatePersistentDeviceId();
 }
@@ -891,6 +906,10 @@ export function setConfiguredApiBaseUrl(url: string): void {
 
 export function getStoredInstallationId(): string {
   return (sqlitePreferenceCache.get(INSTALLATION_ID_KEY) || '').trim();
+}
+
+export function getOfflineServerIdentity(): string {
+  return (sqlitePreferenceCache.get('awlad_selim_offline_server_identity') || '').trim();
 }
 
 export async function setStoredInstallationIdAsync(installationId: string): Promise<void> {
