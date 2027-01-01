@@ -42,8 +42,9 @@ import {
   RepTransferTarget,
   RepCustodyReturnRequest,
 } from '../types';
+import { getKV, setKV } from './localDb';
 
-const OFFLINE_ORDERS_QUEUE_KEY = 'awlad_selim_offline_orders_queue_v3';
+const OFFLINE_ORDERS_QUEUE_NAMESPACE = 'offline_customer_orders_queue_v1';
 
 export interface DatabaseState {
   users: User[];
@@ -201,44 +202,53 @@ export interface QueuedCustomerOrder {
 
 function offlineQueueStorageKey(userId?: string): string {
   const uid = String(userId || '').trim();
-  return uid ? `${OFFLINE_ORDERS_QUEUE_KEY}_${uid}` : OFFLINE_ORDERS_QUEUE_KEY;
+  return uid || 'default';
 }
 
-export function loadOfflineOrdersQueue(userId?: string): QueuedCustomerOrder[] {
-  let raw: string | null;
+/**
+ * Reads the durable queue from the platform's primary local database:
+ * SQLite on Windows/Android and IndexedDB on web. A legacy localStorage
+ * queue is copied once and removed only after the primary write succeeds.
+ */
+export async function loadOfflineOrdersQueue(userId?: string): Promise<QueuedCustomerOrder[]> {
+  const key = offlineQueueStorageKey(userId);
+  const current = await getKV<QueuedCustomerOrder[]>(OFFLINE_ORDERS_QUEUE_NAMESPACE, key);
+  if (Array.isArray(current)) return current;
+
+  const legacyKey = `awlad_selim_offline_orders_queue_v3${key === 'default' ? '' : `_${key}`}`;
+  let legacyRaw: string | null = null;
   try {
-    raw = localStorage.getItem(offlineQueueStorageKey(userId));
+    legacyRaw = localStorage.getItem(legacyKey);
   } catch (error) {
-    throw new Error('تعذر قراءة طابور الطلبات المحفوظ محليًا؛ لم يتم تجاهل البيانات لتجنب فقدها.', { cause: error });
+    throw new Error('تعذر قراءة طابور الطلبات القديم؛ لم يتم تجاهل البيانات.', { cause: error });
   }
-  if (!raw) return [];
+  if (!legacyRaw) return [];
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(legacyRaw);
   } catch (error) {
-    throw new Error('بيانات طابور الطلبات المحلي غير صالحة. احتفظنا بالبيانات الأصلية ولم نحذفها.', { cause: error });
+    throw new Error('بيانات طابور الطلبات القديم غير صالحة؛ احتفظنا بالنسخة الأصلية.', { cause: error });
   }
   if (!Array.isArray(parsed)) {
-    throw new Error('تنسيق طابور الطلبات المحلي غير صالح. لم يتم استبداله بقائمة فارغة.');
+    throw new Error('تنسيق طابور الطلبات القديم غير صالح؛ لم يتم حذف البيانات الأصلية.');
+  }
+
+  await setKV(OFFLINE_ORDERS_QUEUE_NAMESPACE, key, parsed);
+  try {
+    localStorage.removeItem(legacyKey);
+  } catch (error) {
+    throw new Error('تم حفظ نسخة الطابور في قاعدة البيانات المحلية، لكن تعذر حذف النسخة القديمة.', { cause: error });
   }
   return parsed as QueuedCustomerOrder[];
 }
 
-export function saveOfflineOrdersQueue(queue: QueuedCustomerOrder[], userId?: string): void {
-  const key = offlineQueueStorageKey(userId);
-  try {
-    if (!queue.length) {
-      localStorage.removeItem(key);
-      return;
-    }
-    const serialized = JSON.stringify(queue);
-    if (typeof serialized !== 'string') {
-      throw new Error('تعذر تحويل طابور الطلبات إلى صيغة تخزين صالحة.');
-    }
-    localStorage.setItem(key, serialized);
-  } catch (error) {
-    throw new Error('فشل حفظ طابور الطلبات محليًا. لم يتم تأكيد الحفظ، والبيانات الموجودة لم تُحذف.', { cause: error });
-  }
+export async function saveOfflineOrdersQueue(queue: QueuedCustomerOrder[], userId?: string): Promise<void> {
+  await setKV(
+    OFFLINE_ORDERS_QUEUE_NAMESPACE,
+    offlineQueueStorageKey(userId),
+    Array.isArray(queue) ? queue : []
+  );
 }
 
 const READ_CACHE_KEY_PREFIX = 'awlad_selim_read_cache_v2_';
