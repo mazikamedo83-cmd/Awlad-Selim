@@ -161,6 +161,43 @@ async function readLegacyIdbValue<T>(storeName: string, key: string): Promise<T 
   });
 }
 
+async function readLegacyStorageValue<T>(storeName: string, key: string): Promise<T | null> {
+  const db = await openIdb();
+  if (db) {
+    const value = await new Promise<T | null>((resolve, reject) => {
+      try {
+        const tx = db.transaction(storeName, 'readonly');
+        const request = tx.objectStore(storeName).get(key);
+        request.onsuccess = () => resolve((request.result as T) ?? null);
+        request.onerror = () => reject(request.error || new Error('Legacy IndexedDB read failed'));
+        tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB read aborted'));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    if (value !== null && value !== undefined) return value;
+  }
+  return lsGet<T>(`${storeName}:${key}`);
+}
+
+async function removeLegacyStorageValue(storeName: string, key: string): Promise<void> {
+  const db = await openIdb();
+  if (db) {
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('Legacy IndexedDB cleanup failed'));
+        tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB cleanup aborted'));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+  lsRemove(`${storeName}:${key}`);
+}
+
 async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
   assertBrowserStorageFallbackAllowed();
   const db = await openIdb();
@@ -229,9 +266,18 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
       if (val !== undefined && val !== null) {
         return val;
       }
+      // SQLite has no row: import a legacy browser copy exactly once. A
+      // successful SQLite write is required before the old copy is removed.
+      const legacy = await readLegacyStorageValue<T>(STORE_KV, `${namespace}::${key}`);
+      if (legacy !== null && legacy !== undefined) {
+        await sqlite.kvSet(namespace, key, legacy);
+        await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
+        return legacy;
+      }
+      return null;
     } catch (error) {
-      // An available SQLite driver is authoritative; do not hide read failures
-      // by falling through to a potentially stale legacy copy.
+      // An available SQLite driver is authoritative; do not hide read/write
+      // failures by falling through to a potentially stale legacy copy.
       throw error;
     }
   }
