@@ -6874,8 +6874,7 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.request) return { deduplicated: true, request: dup.request };
 
@@ -7044,134 +7043,7 @@ export async function createPurchaseReturnRequest(payload, actor, idempotencyKey
         };
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { request: created });
         return { deduplicated: false, request: created };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup?.request) return { deduplicated: true, request: dup.request };
-
-        const orig = db.invoices.find((i) => i.id === originalInvoiceId);
-        if (!orig) throw new AppError(404, 'فاتورة الشراء الأصلية غير موجودة', 'INVOICE_NOT_FOUND');
-        if (orig.type !== 'purchase') {
-          throw new AppError(400, 'المستند المحدد ليس فاتورة مشتريات', 'INVALID_ORIGINAL_INVOICE_TYPE');
-        }
-        if (orig.status !== 'confirmed') {
-          throw new AppError(409, 'لا يمكن تقديم طلب مرتجع إلا لفاتورة شراء معتمدة', 'INVALID_INVOICE_STATUS');
-        }
-        if (!orig.warehouseId || !Array.isArray(orig.items) || orig.items.length === 0) {
-          throw new AppError(400, 'بيانات فاتورة الشراء الأصلية غير مكتملة', 'INVALID_ORIGINAL_INVOICE_DATA');
-        }
-        if (!String(orig.supplierId || '').trim() && !String(orig.supplierName || '').trim()) {
-          throw new AppError(400, 'بيانات المورد في فاتورة الشراء الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
-        }
-        if (refundType === 'balance' && (!orig.supplierId || orig.supplierId === 'general')) {
-          throw new AppError(400, 'فاتورة الشراء الأصلية غير مربوطة بمورد مسجل لعمل مرتجع على الرصيد', 'ORIGINAL_PARTY_REQUIRED');
-        }
-        if (isRep && !isRepOwnerOfInvoice(orig, actor, repActor)) {
-          throw new AppError(403, 'غير مصرح للمندوب بتقديم طلب مرتجع لفاتورة شراء لا تخصه', 'FORBIDDEN_INVOICE_ACCESS');
-        }
-
-        if (!Array.isArray(db.purchaseReturnRequests)) db.purchaseReturnRequests = [];
-        const pendingByProd = new Map();
-        for (const r of db.purchaseReturnRequests) {
-          if (r.originalInvoiceId === orig.id && r.status === 'pending') {
-            for (const it of r.items || []) {
-              pendingByProd.set(it.productId, round3((pendingByProd.get(it.productId) || 0) + Number(it.quantity || 0)));
-            }
-          }
-        }
-
-        const returnedMap = orig.returnedQuantityByItem || {};
-        const requestedByProd = new Map();
-        const normalizedItems = [];
-        let grandTotal = 0;
-
-        for (const item of payload.items) {
-          const origItem = orig.items.find((it) => it.productId === item.productId);
-          if (!origItem) {
-            throw new AppError(400, `الصنف ${item.productName || item.productId} غير موجود بفاتورة الشراء الأصلية`, 'ITEM_NOT_IN_INVOICE');
-          }
-          const qty = round3(item.quantity);
-          if (qty <= 0) throw new AppError(400, 'كمية المرتجع المطلوبة يجب أن تكون أكبر من صفر', 'INVALID_QUANTITY');
-
-          const alreadyCommitted = round3(Number(returnedMap[item.productId] || 0));
-          const pendingQty = round3(Number(pendingByProd.get(item.productId) || 0));
-          const batchQty = round3((requestedByProd.get(item.productId) || 0) + qty);
-          if (alreadyCommitted + pendingQty + batchQty > origItem.quantity + 0.0001) {
-            const avail = round3(Math.max(0, origItem.quantity - alreadyCommitted - pendingQty));
-            throw new AppError(
-              400,
-              `الكمية المطلوبة للصنف (${origItem.productName}) تتجاوز المتاح للإرجاع (${avail}) بعد احتساب المرتجعات والطلبات المعلقة`,
-              'EXCEEDS_RETURNABLE'
-            );
-          }
-          requestedByProd.set(item.productId, batchQty);
-          let unitPrice = round2(origItem.unitPrice);
-          if (item.unitPrice !== undefined && item.unitPrice !== null && item.unitPrice !== '') {
-            const reqPrice = round2(item.unitPrice);
-            if (!Number.isFinite(reqPrice) || reqPrice <= 0) {
-              throw new AppError(400, 'سعر المرتجع يجب أن يكون أكبر من صفر', 'INVALID_RETURN_PRICE');
-            }
-            if (reqPrice > round2(origItem.unitPrice) + 0.01) {
-              throw new AppError(400, `سعر المرتجع للصنف (${origItem.productName}) يتجاوز السعر الأصلي (${origItem.unitPrice})`, 'RETURN_PRICE_EXCEEDS_ORIGINAL');
-            }
-            unitPrice = reqPrice;
-          }
-          const lineTotal = round2(qty * unitPrice);
-          grandTotal = round2(grandTotal + lineTotal);
-          normalizedItems.push({
-            productId: item.productId,
-            productName: origItem.productName || item.productName,
-            unit: origItem.unit || item.unit,
-            unitFactor: Number(origItem.unitFactor || item.unitFactor || 1),
-            quantity: qty,
-            unitPrice,
-            total: lineTotal,
-          });
-        }
-
-        const prevReturnedVal = (db.invoiceReturns || [])
-          .filter((r) => r.originalInvoiceId === orig.id)
-          .reduce((s, r) => round2(s + Number(r.grandTotal || 0)), 0);
-        if (round2(prevReturnedVal + grandTotal) > round2(orig.grandTotal) + 0.01) {
-          throw new AppError(400, 'إجمالي قيمة المرتجع يتجاوز إجمالي فاتورة الشراء الأصلية', 'RETURN_VALUE_EXCEEDS_INVOICE');
-        }
-
-        const prrLinkJson =
-          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
-            ? resolveOptionalRepTransferJson(db, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
-            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
-
-        const seqNum = nextJsonSequence(db, 'purchaseReturnReqNo', db.purchaseReturnRequests, 'requestNumber', /(\d+)$/);
-        const requestNumber = `PRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
-        const created = {
-          id: reqId,
-          requestNumber,
-          date: reqDate,
-          originalInvoiceId: orig.id,
-          originalInvoiceNumber: orig.invoiceNumber,
-          supplierId: orig.supplierId || 'general',
-          supplierName: orig.supplierName || 'مورد نقدي',
-          warehouseId: orig.warehouseId,
-          warehouseName: orig.warehouseName,
-          representativeId: orig.representativeId || repActor?.id || undefined,
-          representativeName: orig.representativeName || repActor?.name || undefined,
-          ...(prrLinkJson.id ? { linkedRepTransferId: prrLinkJson.id, linkedRepTransferNumber: prrLinkJson.number || undefined } : {}),
-          requestedByUserId: actor.id,
-          requestedByName: actor.fullName,
-          items: normalizedItems,
-          grandTotal,
-          refundType,
-          cashboxId: hasTreasuryAuthority(actor) && refundType === 'cash' ? (reqCashboxRaw || undefined) : undefined,
-          reason: cleanReason,
-          notes: cleanNotes,
-          status: 'pending',
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.purchaseReturnRequests.unshift(created);
-        saveJsonIdempotency(scopedIdem, { request: created });
-        return { deduplicated: false, request: created };
-      });
+      });;
 
   if (!out.deduplicated) {
     await recordAuditLog({
@@ -7879,8 +7751,7 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  const out = (await isPgMode())
-    ? await withTransaction(async (client) => {
+  const out = await withTransaction(async (client) => {
         const dup = await findPgIdempotency(client, scopedIdem);
         if (dup?.request) return { deduplicated: true, request: dup.request };
 
@@ -8052,138 +7923,7 @@ export async function createSalesReturnRequest(payload, actor, idempotencyKey = 
         };
         await savePgIdempotency(client, scopedIdem, actor, endpoint, { request: created });
         return { deduplicated: false, request: created };
-      })
-    : await withJsonTransaction((db) => {
-        const dup = findJsonIdempotency(scopedIdem);
-        if (dup?.request) return { deduplicated: true, request: dup.request };
-
-        const orig = db.invoices.find((i) => i.id === originalInvoiceId);
-        if (!orig) throw new AppError(404, 'فاتورة المبيعات الأصلية غير موجودة', 'INVOICE_NOT_FOUND');
-        if (orig.type !== 'sales') {
-          throw new AppError(400, 'المستند المحدد ليس فاتورة مبيعات', 'INVALID_ORIGINAL_INVOICE_TYPE');
-        }
-        if (orig.status !== 'confirmed') {
-          throw new AppError(409, 'لا يمكن تقديم طلب مرتجع إلا لفاتورة مبيعات معتمدة', 'INVALID_INVOICE_STATUS');
-        }
-        if (!orig.warehouseId || !Array.isArray(orig.items) || orig.items.length === 0) {
-          throw new AppError(400, 'بيانات فاتورة المبيعات الأصلية غير مكتملة', 'INVALID_ORIGINAL_INVOICE_DATA');
-        }
-        if (!String(orig.customerId || '').trim() && !String(orig.customerName || '').trim()) {
-          throw new AppError(400, 'بيانات العميل في فاتورة المبيعات الأصلية غير مكتملة', 'ORIGINAL_PARTY_REQUIRED');
-        }
-        if (isRep && !isRepOwnerOfInvoice(orig, actor, repActor)) {
-          throw new AppError(403, 'غير مصرح للمندوب بتقديم طلب مرتجع لفاتورة مبيعات لا تخصه', 'FORBIDDEN_INVOICE_ACCESS');
-        }
-        if (refundType === 'balance' && (!orig.customerId || orig.customerId === 'general')) {
-          throw new AppError(400, 'الفاتورة الأصلية غير مربوطة بعميل مسجل لعمل مرتجع على الرصيد', 'ORIGINAL_PARTY_REQUIRED');
-        }
-
-        if (!Array.isArray(db.salesReturnRequests)) db.salesReturnRequests = [];
-        const pendingByProd = new Map();
-        for (const r of db.salesReturnRequests) {
-          if (r.originalInvoiceId === orig.id && r.status === 'pending') {
-            for (const it of r.items || []) {
-              pendingByProd.set(it.productId, round3((pendingByProd.get(it.productId) || 0) + Number(it.quantity || 0)));
-            }
-          }
-        }
-
-        const returnedMap = orig.returnedQuantityByItem || {};
-        const requestedByProd = new Map();
-        const normalizedItems = [];
-        let grandTotal = 0;
-
-        for (const item of payload.items) {
-          const origItem = orig.items.find((it) => it.productId === item.productId);
-          if (!origItem) {
-            throw new AppError(400, `الصنف ${item.productName || item.productId} غير موجود بفاتورة المبيعات الأصلية`, 'ITEM_NOT_IN_INVOICE');
-          }
-          const qty = round3(item.quantity);
-          if (!Number.isFinite(qty) || qty <= 0) {
-            throw new AppError(400, 'كمية المرتجع المطلوبة يجب أن تكون أكبر من صفر', 'INVALID_QUANTITY');
-          }
-
-          const alreadyCommitted = round3(Number(returnedMap[item.productId] || 0));
-          const pendingQty = round3(Number(pendingByProd.get(item.productId) || 0));
-          const batchQty = round3((requestedByProd.get(item.productId) || 0) + qty);
-          if (alreadyCommitted + pendingQty + batchQty > origItem.quantity + 0.0001) {
-            const avail = round3(Math.max(0, origItem.quantity - alreadyCommitted - pendingQty));
-            throw new AppError(
-              400,
-              `الكمية المطلوبة للصنف (${origItem.productName}) تتجاوز المتاح للإرجاع (${avail}) بعد احتساب المرتجعات والطلبات المعلقة`,
-              'EXCEEDS_RETURNABLE'
-            );
-          }
-          requestedByProd.set(item.productId, batchQty);
-
-          let unitPrice = round2(origItem.unitPrice);
-          if (item.unitPrice !== undefined && item.unitPrice !== null && item.unitPrice !== '') {
-            const reqPrice = round2(item.unitPrice);
-            if (!Number.isFinite(reqPrice) || reqPrice <= 0) {
-              throw new AppError(400, 'سعر المرتجع يجب أن يكون أكبر من صفر', 'INVALID_RETURN_PRICE');
-            }
-            if (reqPrice > round2(origItem.unitPrice) + 0.01) {
-              throw new AppError(400, `سعر المرتجع للصنف (${origItem.productName}) يتجاوز سعر البيع الأصلي (${origItem.unitPrice})`, 'RETURN_PRICE_EXCEEDS_ORIGINAL');
-            }
-            unitPrice = reqPrice;
-          }
-          const lineTotal = round2(qty * unitPrice);
-          grandTotal = round2(grandTotal + lineTotal);
-          normalizedItems.push({
-            productId: item.productId,
-            productName: origItem.productName || item.productName,
-            unit: origItem.unit || item.unit,
-            unitFactor: Number(origItem.unitFactor || item.unitFactor || 1),
-            quantity: qty,
-            unitPrice,
-            total: lineTotal,
-          });
-        }
-
-        const prevReturnedVal = (db.invoiceReturns || [])
-          .filter((r) => r.originalInvoiceId === orig.id)
-          .reduce((s, r) => round2(s + Number(r.grandTotal || 0)), 0);
-        if (round2(prevReturnedVal + grandTotal) > round2(orig.grandTotal) + 0.01) {
-          throw new AppError(400, 'إجمالي قيمة طلب المرتجع يتجاوز إجمالي الفاتورة الأصلية', 'RETURN_VALUE_EXCEEDS_INVOICE');
-        }
-
-        const srrLinkJson =
-          payload?.linkedRepTransferId || payload?.linkedRepTransferNumber
-            ? resolveOptionalRepTransferJson(db, payload.linkedRepTransferId, payload.linkedRepTransferNumber)
-            : { id: orig.linkedRepTransferId || null, number: orig.linkedRepTransferNumber || null };
-
-        const seqNum = nextJsonSequence(db, 'salesReturnReqNo', db.salesReturnRequests, 'requestNumber', /(\d+)$/);
-        const requestNumber = `SRR-${new Date().getFullYear()}-${String(seqNum).padStart(4, '0')}`;
-        const storedCashboxId = hasTreasuryAuthority(actor) && refundType === 'cash' ? (reqCashboxRaw || undefined) : undefined;
-        const created = {
-          id: reqId,
-          requestNumber,
-          date: reqDate,
-          originalInvoiceId: orig.id,
-          originalInvoiceNumber: orig.invoiceNumber,
-          customerId: orig.customerId || 'general',
-          customerName: orig.customerName || 'عميل نقدي',
-          warehouseId: orig.warehouseId,
-          warehouseName: orig.warehouseName,
-          representativeId: orig.representativeId || repActor?.id || undefined,
-          representativeName: orig.representativeName || repActor?.name || undefined,
-          ...(srrLinkJson.id ? { linkedRepTransferId: srrLinkJson.id, linkedRepTransferNumber: srrLinkJson.number || undefined } : {}),
-          requestedByUserId: actor.id,
-          requestedByName: actor.fullName,
-          items: normalizedItems,
-          grandTotal,
-          refundType,
-          ...(storedCashboxId ? { cashboxId: storedCashboxId } : {}),
-          reason: cleanReason,
-          notes: cleanNotes,
-          status: 'pending',
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.salesReturnRequests.unshift(created);
-        saveJsonIdempotency(scopedIdem, { request: created });
-        return { deduplicated: false, request: created };
-      });
+      });;
 
   if (!out.deduplicated) {
     await recordAuditLog({
