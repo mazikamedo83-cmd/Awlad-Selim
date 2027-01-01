@@ -1,8 +1,7 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2, buildPgInPredicate } from '../../utils/errors.js';
-import { isPgMode, isoTimestamp } from './mode.js';
+import { isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 
 const GLOBAL_SETTINGS_ROW_ID = 'default';
@@ -308,18 +307,14 @@ export function assertCustomerOrderMeetsMinimumJsonTx(db, customerId, orderTotal
 }
 
 export async function getEffectiveMinOrderForCustomer(customerId) {
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const info = await resolveEffectiveMinOrderPgTx(pool, customerId, { lock: false });
     return { ...info, currency: 'ج.م' };
-  }
-  const db = await readJsonDatabase();
-  const info = resolveEffectiveMinOrderJsonTx(db, customerId);
-  return { ...info, currency: 'ج.م' };
+  
 }
-
 export async function getMinOrderAdminSettings() {
-  if (await isPgMode()) {
+  
     const pool = getPool();
     const [globalRes, ovRes, custRes, auditRes] = await Promise.all([
       pool.query(`SELECT * FROM store_order_settings WHERE id = $1 LIMIT 1`, [GLOBAL_SETTINGS_ROW_ID]),
@@ -428,92 +423,8 @@ export async function getMinOrderAdminSettings() {
       customers,
       auditLogs,
     };
-  }
-
-  const db = await readJsonDatabase();
-  ensureJsonMinOrderState(db);
-  const defaultMinOrderAmount = round2(Number(db.storeOrderSettings.defaultMinOrderAmount));
-  const isEnabled = db.storeOrderSettings.isEnabled !== false;
-  const scopeMode = VALID_SCOPE_MODES.has(db.storeOrderSettings.scopeMode) ? db.storeOrderSettings.scopeMode : 'all';
-
-  const overrideByCustomerId = new Map(
-    db.customerMinOrderOverrides.map((o) => [o.customerId, o])
-  );
-  const custById = new Map((db.customers || []).map((c) => [c.id, c]));
-  const overrides = db.customerMinOrderOverrides
-    .map((o) => {
-      const c = custById.get(o.customerId);
-      return {
-        ...o,
-        minOrderAmount:
-          o.minOrderAmount !== null && o.minOrderAmount !== undefined ? round2(Number(o.minOrderAmount)) : null,
-        isExempt: Boolean(o.isExempt),
-        isTargeted: Boolean(o.isTargeted),
-        customerName: c?.name || '',
-        customerCode: c?.code || '',
-        customerPhone: c?.phone || '',
-        customerGroup: c?.customerGroup || '',
-      };
-    })
-    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-  const customers = (db.customers || [])
-    .map((c) => {
-      const ov = overrideByCustomerId.get(c.id) || null;
-      const resolved = resolvePolicyFromState({
-        isEnabled,
-        scopeMode,
-        defaultMinAmount: defaultMinOrderAmount,
-        override: ov
-          ? {
-              minOrderAmount:
-                ov.minOrderAmount !== null && ov.minOrderAmount !== undefined ? round2(Number(ov.minOrderAmount)) : null,
-              isExempt: Boolean(ov.isExempt),
-              isTargeted: Boolean(ov.isTargeted),
-            }
-          : null,
-      });
-      return {
-        id: c.id,
-        code: c.code || '',
-        name: c.name || '',
-        phone: c.phone || '',
-        shopName: c.shopName || '',
-        customerGroup: c.customerGroup || '',
-        status: c.status || 'active',
-        customMinOrderAmount: resolved.customMinAmount,
-        isExempt: resolved.isExempt,
-        isTargeted: resolved.isTargeted,
-        applies: resolved.applies,
-        reason: resolved.reason,
-        overrideNotes: ov ? ov.notes || '' : '',
-        effectiveMinOrderAmount: resolved.effectiveMinAmount,
-        source: resolved.source,
-        updatedAt: ov ? ov.updatedAt : null,
-      };
-    })
-    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-  const auditLogs = [...db.minOrderAuditLogs]
-    .sort((a, b) => String(b.changedAt || '').localeCompare(String(a.changedAt || '')))
-    .slice(0, 100);
-
-  return {
-    defaultMinOrderAmount,
-    isEnabled,
-    scopeMode,
-    updatedByName: db.storeOrderSettings.updatedByName || '',
-    updatedAt: db.storeOrderSettings.updatedAt || null,
-    currency: 'ج.م',
-    overrides,
-    customers,
-    auditLogs,
-  };
+  
 }
-
-/**
- * Updates global minimum order settings.
- * Supports both legacy signature `updateGlobalMinOrderAmount(amountNumber, actor)`
- * and object form `updateGlobalMinOrderAmount({ defaultMinOrderAmount, isEnabled, scopeMode }, actor)`.
- */
 export async function updateGlobalMinOrderAmount(input, actor) {
   assertMinOrderManager(actor);
   const isObject = input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -536,7 +447,7 @@ export async function updateGlobalMinOrderAmount(input, actor) {
 
   let auditSummary = [];
 
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const prevRes = await client.query(
         `SELECT default_min_order_amount, is_enabled, scope_mode FROM store_order_settings WHERE id = $1 FOR UPDATE`,
@@ -632,84 +543,7 @@ export async function updateGlobalMinOrderAmount(input, actor) {
         auditSummary.push(`النطاق: ${modeLabel}`);
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const oldAmount = round2(Number(db.storeOrderSettings.defaultMinOrderAmount));
-      const oldEnabled = db.storeOrderSettings.isEnabled !== false;
-      const oldScopeMode = VALID_SCOPE_MODES.has(db.storeOrderSettings.scopeMode)
-        ? db.storeOrderSettings.scopeMode
-        : 'all';
-
-      const finalAmount = 0;
-      const finalEnabled = true;
-      const finalScopeMode = 'selected_only';
-
-      db.storeOrderSettings = {
-        id: GLOBAL_SETTINGS_ROW_ID,
-        defaultMinOrderAmount: finalAmount,
-        isEnabled: finalEnabled,
-        scopeMode: finalScopeMode,
-        updatedByUserId: actor.id || null,
-        updatedByName: actor.fullName || actor.username || '',
-        updatedAt: now,
-      };
-
-      if (amount !== undefined) {
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'global',
-          customerId: null,
-          customerName: '',
-          action: 'set_global',
-          oldAmount,
-          newAmount: finalAmount,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-        auditSummary.push(`الحد العام: ${finalAmount} ج.م`);
-      }
-
-      if (nextEnabledInput !== undefined && nextEnabledInput !== oldEnabled) {
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'global',
-          customerId: null,
-          customerName: finalEnabled ? 'تفعيل النظام' : 'تعطيل النظام',
-          action: 'set_enabled',
-          oldAmount: oldEnabled ? 1 : 0,
-          newAmount: finalEnabled ? 1 : 0,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-        auditSummary.push(finalEnabled ? 'تفعيل النظام' : 'تعطيل النظام');
-      }
-
-      if (nextScopeModeInput !== undefined && nextScopeModeInput !== oldScopeMode) {
-        const modeLabel =
-          finalScopeMode === 'selected_only'
-            ? 'عملاء محددون'
-            : finalScopeMode === 'all_except_excluded'
-            ? 'جميع العملاء مع استثناء عملاء'
-            : 'جميع العملاء';
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'global',
-          customerId: null,
-          customerName: modeLabel,
-          action: 'set_scope_mode',
-          oldAmount: null,
-          newAmount: null,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-        auditSummary.push(`النطاق: ${modeLabel}`);
-      }
-    });
-  }
+  
 
   await recordAuditLog({
     userId: actor.id,
@@ -733,7 +567,7 @@ export async function setCustomerMinOrderOverride(customerId, rawAmount, notes =
   const now = nowIso();
 
   let customerName = '';
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const custRes = await client.query(`SELECT id, name FROM customers WHERE id = $1 LIMIT 1`, [cleanId]);
       if (!custRes.rows[0]) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
@@ -801,62 +635,7 @@ export async function setCustomerMinOrderOverride(customerId, rawAmount, notes =
         ]
       );
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const cust = (db.customers || []).find((c) => c.id === cleanId);
-      if (!cust) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-      customerName = cust.name || '';
-      const scopeMode = db.storeOrderSettings.scopeMode || 'all';
-      const existing = db.customerMinOrderOverrides.find((o) => o.customerId === cleanId);
-      const oldAmount =
-        existing && existing.minOrderAmount !== null && existing.minOrderAmount !== undefined
-          ? round2(Number(existing.minOrderAmount))
-          : null;
-      const nextExempt = extraFlags.isExempt !== undefined ? Boolean(extraFlags.isExempt) : Boolean(existing?.isExempt);
-      const nextTargeted =
-        extraFlags.isTargeted !== undefined
-          ? Boolean(extraFlags.isTargeted)
-          : scopeMode === 'selected_only' && !nextExempt
-          ? true
-          : Boolean(existing?.isTargeted);
-
-      if (existing) {
-        existing.minOrderAmount = amount;
-        existing.isExempt = nextExempt;
-        existing.isTargeted = nextTargeted;
-        existing.notes = cleanNotes;
-        existing.updatedByUserId = actor.id || null;
-        existing.updatedByName = actor.fullName || actor.username || '';
-        existing.updatedAt = now;
-      } else {
-        db.customerMinOrderOverrides.push({
-          id: generateServerId('CMO'),
-          customerId: cleanId,
-          minOrderAmount: amount,
-          isExempt: nextExempt,
-          isTargeted: nextTargeted,
-          notes: cleanNotes,
-          updatedByUserId: actor.id || null,
-          updatedByName: actor.fullName || actor.username || '',
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-      db.minOrderAuditLogs.push({
-        id: generateServerId('MOA'),
-        scope: 'customer_override',
-        customerId: cleanId,
-        customerName,
-        action: 'set_override',
-        oldAmount,
-        newAmount: amount,
-        changedByUserId: actor.id || null,
-        changedByName: actor.fullName || actor.username || '',
-        changedAt: now,
-      });
-    });
-  }
+  
 
   await recordAuditLog({
     userId: actor.id,
@@ -881,7 +660,7 @@ export async function setCustomerMinOrderFlags(customerId, { isExempt, isTargete
   const now = nowIso();
   let customerName = '';
 
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const custRes = await client.query(`SELECT id, name FROM customers WHERE id = $1 LIMIT 1`, [cleanId]);
       if (!custRes.rows[0]) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
@@ -962,71 +741,7 @@ export async function setCustomerMinOrderFlags(customerId, { isExempt, isTargete
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const cust = (db.customers || []).find((c) => c.id === cleanId);
-      if (!cust) throw new AppError(404, 'ملف العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-      customerName = cust.name || '';
-      let existing = db.customerMinOrderOverrides.find((o) => o.customerId === cleanId);
-      const oldExempt = Boolean(existing?.isExempt);
-      const oldTargeted = Boolean(existing?.isTargeted);
-      const nextExempt = isExempt !== undefined ? Boolean(isExempt) : oldExempt;
-      const nextTargeted = isTargeted !== undefined ? Boolean(isTargeted) : oldTargeted;
-
-      if (existing) {
-        existing.isExempt = nextExempt;
-        existing.isTargeted = nextTargeted;
-        if (hasNotes) existing.notes = cleanNotes;
-        existing.updatedByUserId = actor.id || null;
-        existing.updatedByName = actor.fullName || actor.username || '';
-        existing.updatedAt = now;
-      } else {
-        existing = {
-          id: generateServerId('CMO'),
-          customerId: cleanId,
-          minOrderAmount: null,
-          isExempt: nextExempt,
-          isTargeted: nextTargeted,
-          notes: hasNotes ? cleanNotes : '',
-          updatedByUserId: actor.id || null,
-          updatedByName: actor.fullName || actor.username || '',
-          createdAt: now,
-          updatedAt: now,
-        };
-        db.customerMinOrderOverrides.push(existing);
-      }
-
-      if (isExempt !== undefined) {
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'customer_override',
-          customerId: cleanId,
-          customerName,
-          action: 'set_exempt',
-          oldAmount: oldExempt ? 1 : 0,
-          newAmount: nextExempt ? 1 : 0,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-      }
-      if (isTargeted !== undefined) {
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'customer_override',
-          customerId: cleanId,
-          customerName,
-          action: 'set_targeted',
-          oldAmount: oldTargeted ? 1 : 0,
-          newAmount: nextTargeted ? 1 : 0,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-      }
-    });
-  }
+  
 
   await recordAuditLog({
     userId: actor.id,
@@ -1054,7 +769,7 @@ export async function bulkSetCustomerMinOrderOverrides(customerIds, rawAmount, n
   const cleanNotes = String(notes || '').trim().slice(0, 300);
   const now = nowIso();
 
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const cParams = [];
       const cPred = buildPgInPredicate('id', uniqueIds, cParams);
@@ -1126,61 +841,7 @@ export async function bulkSetCustomerMinOrderOverrides(customerIds, rawAmount, n
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const custById = new Map((db.customers || []).map((c) => [c.id, c]));
-      const missingIds = uniqueIds.filter((id) => !custById.has(id));
-      if (missingIds.length > 0) {
-        throw new AppError(404, `بعض العملاء المحددين غير موجودين (${missingIds.slice(0, 3).join(', ')})`, 'CUSTOMER_NOT_FOUND');
-      }
-      const scopeMode = db.storeOrderSettings.scopeMode || 'all';
-      for (const cid of uniqueIds) {
-        const cust = custById.get(cid);
-        const existing = db.customerMinOrderOverrides.find((o) => o.customerId === cid);
-        const oldAmount =
-          existing && existing.minOrderAmount !== null && existing.minOrderAmount !== undefined
-            ? round2(Number(existing.minOrderAmount))
-            : null;
-        const nextExempt = Boolean(existing?.isExempt);
-        const nextTargeted = scopeMode === 'selected_only' && !nextExempt ? true : Boolean(existing?.isTargeted);
-        if (existing) {
-          existing.minOrderAmount = amount;
-          existing.isExempt = nextExempt;
-          existing.isTargeted = nextTargeted;
-          existing.notes = cleanNotes;
-          existing.updatedByUserId = actor.id || null;
-          existing.updatedByName = actor.fullName || actor.username || '';
-          existing.updatedAt = now;
-        } else {
-          db.customerMinOrderOverrides.push({
-            id: generateServerId('CMO'),
-            customerId: cid,
-            minOrderAmount: amount,
-            isExempt: nextExempt,
-            isTargeted: nextTargeted,
-            notes: cleanNotes,
-            updatedByUserId: actor.id || null,
-            updatedByName: actor.fullName || actor.username || '',
-            createdAt: now,
-            updatedAt: now,
-          });
-        }
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'bulk_override',
-          customerId: cid,
-          customerName: cust?.name || '',
-          action: 'set_override',
-          oldAmount,
-          newAmount: amount,
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-      }
-    });
-  }
+  
 
   await recordAuditLog({
     userId: actor.id,
@@ -1215,7 +876,7 @@ export async function bulkSetCustomerMinOrderFlags(
   const cleanNotes = hasNotes ? String(notes || '').trim().slice(0, 300) : null;
   const now = nowIso();
 
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const cParams = [];
       const cPred = buildPgInPredicate('id', uniqueIds, cParams);
@@ -1294,77 +955,7 @@ export async function bulkSetCustomerMinOrderFlags(
         );
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const custById = new Map((db.customers || []).map((c) => [c.id, c]));
-      const missingIds = uniqueIds.filter((id) => !custById.has(id));
-      if (missingIds.length > 0) {
-        throw new AppError(404, `بعض العملاء المحددين غير موجودين (${missingIds.slice(0, 3).join(', ')})`, 'CUSTOMER_NOT_FOUND');
-      }
-
-      if (clearOverride) {
-        const idSet = new Set(uniqueIds);
-        db.customerMinOrderOverrides = db.customerMinOrderOverrides.filter((o) => !idSet.has(o.customerId));
-        for (const cid of uniqueIds) {
-          db.minOrderAuditLogs.push({
-            id: generateServerId('MOA'),
-            scope: 'bulk_override',
-            customerId: cid,
-            customerName: custById.get(cid)?.name || '',
-            action: 'bulk_clear',
-            oldAmount: null,
-            newAmount: null,
-            changedByUserId: actor.id || null,
-            changedByName: actor.fullName || actor.username || '',
-            changedAt: now,
-          });
-        }
-        return;
-      }
-
-      for (const cid of uniqueIds) {
-        const cust = custById.get(cid);
-        const existing = db.customerMinOrderOverrides.find((o) => o.customerId === cid);
-        const nextExempt = isExempt !== undefined ? Boolean(isExempt) : Boolean(existing?.isExempt);
-        const nextTargeted = isTargeted !== undefined ? Boolean(isTargeted) : Boolean(existing?.isTargeted);
-
-        if (existing) {
-          existing.isExempt = nextExempt;
-          existing.isTargeted = nextTargeted;
-          if (hasNotes) existing.notes = cleanNotes;
-          existing.updatedByUserId = actor.id || null;
-          existing.updatedByName = actor.fullName || actor.username || '';
-          existing.updatedAt = now;
-        } else {
-          db.customerMinOrderOverrides.push({
-            id: generateServerId('CMO'),
-            customerId: cid,
-            minOrderAmount: null,
-            isExempt: nextExempt,
-            isTargeted: nextTargeted,
-            notes: hasNotes ? cleanNotes : '',
-            updatedByUserId: actor.id || null,
-            updatedByName: actor.fullName || actor.username || '',
-            createdAt: now,
-            updatedAt: now,
-          });
-        }
-        db.minOrderAuditLogs.push({
-          id: generateServerId('MOA'),
-          scope: 'bulk_override',
-          customerId: cid,
-          customerName: cust?.name || '',
-          action: isExempt !== undefined ? 'bulk_exempt' : 'bulk_targeted',
-          oldAmount: null,
-          newAmount: isExempt !== undefined ? (nextExempt ? 1 : 0) : (nextTargeted ? 1 : 0),
-          changedByUserId: actor.id || null,
-          changedByName: actor.fullName || actor.username || '',
-          changedAt: now,
-        });
-      }
-    });
-  }
+  
 
   await recordAuditLog({
     userId: actor.id,
@@ -1387,7 +978,7 @@ export async function clearCustomerMinOrderOverride(customerId, actor) {
   let customerName = '';
   let removedRecord = false;
 
-  if (await isPgMode()) {
+  
     await withTransaction(async (client) => {
       const custRes = await client.query(`SELECT id, name FROM customers WHERE id = $1 LIMIT 1`, [cleanId]);
       customerName = custRes.rows[0]?.name || '';
@@ -1420,31 +1011,7 @@ export async function clearCustomerMinOrderOverride(customerId, actor) {
         ]
       );
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      ensureJsonMinOrderState(db);
-      const cust = (db.customers || []).find((c) => c.id === cleanId);
-      customerName = cust?.name || '';
-      const idx = db.customerMinOrderOverrides.findIndex((o) => o.customerId === cleanId);
-      if (idx < 0) return;
-      removedRecord = true;
-      const rawOld = db.customerMinOrderOverrides[idx].minOrderAmount;
-      const removedAmount = rawOld !== null && rawOld !== undefined ? round2(Number(rawOld)) : null;
-      db.customerMinOrderOverrides.splice(idx, 1);
-      db.minOrderAuditLogs.push({
-        id: generateServerId('MOA'),
-        scope: 'customer_override',
-        customerId: cleanId,
-        customerName,
-        action: 'clear_override',
-        oldAmount: removedAmount,
-        newAmount: null,
-        changedByUserId: actor.id || null,
-        changedByName: actor.fullName || actor.username || '',
-        changedAt: now,
-      });
-    });
-  }
+  
 
   if (removedRecord) {
     await recordAuditLog({
