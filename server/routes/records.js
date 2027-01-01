@@ -2049,9 +2049,8 @@ router.get(
           items,
           'invoice_items',
           'invoice_id',
-          // Invoice item IDs end in -ITM-N; lexical ordering puts item 10 before item 2.
-          // Sort by the numeric suffix so every invoice keeps the exact saved line order.
-          "CASE WHEN id ~ '-ITM-[0-9]+
+          "CASE WHEN id ~ '-ITM-[0-9]+$' THEN substring(id from '-ITM-([0-9]+)$')::bigint ELSE NULL END, id"
+        );
       } else if (entity === 'stock_counts') {
         items = await hydrateChildItemsBatch(pool, items, 'stock_count_items', 'count_id');
       } else if (entity === 'stock_transfers') {
