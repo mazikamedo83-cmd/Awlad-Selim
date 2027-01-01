@@ -8913,29 +8913,24 @@ export async function rejectSalesReturnRequest(requestId, payload = {}, actor) {
 }
 
 export async function listInvoices(actor = null, filters = {}) {
-  let allInvoices = [];
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
-  if (await isPgMode()) {
-    const pool = getPool();
-    const invRes = await pool.query(`SELECT * FROM invoices ORDER BY created_at DESC`);
-    const itemRes = await pool.query(`SELECT * FROM invoice_items`);
-    const payRes = await pool.query(`SELECT * FROM invoice_payments ORDER BY created_at ASC`);
-    const itemsMap = new Map();
-    for (const it of itemRes.rows) {
-      const list = itemsMap.get(it.invoice_id) || [];
-      list.push(it);
-      itemsMap.set(it.invoice_id, list);
-    }
-    const paysMap = new Map();
-    for (const p of payRes.rows) {
-      const list = paysMap.get(p.invoice_id) || [];
-      list.push(p);
-      paysMap.set(p.invoice_id, list);
-    }
-    allInvoices = invRes.rows.map((r) => mapPgInvoiceRow(r, itemsMap.get(r.id) || [], paysMap.get(r.id) || []));
-  } else {
-    allInvoices = readJsonDatabase().invoices;
+  const pool = getPool();
+  const invRes = await pool.query(`SELECT * FROM invoices ORDER BY created_at DESC`);
+  const itemRes = await pool.query(`SELECT * FROM invoice_items`);
+  const payRes = await pool.query(`SELECT * FROM invoice_payments ORDER BY created_at ASC`);
+  const itemsMap = new Map();
+  for (const it of itemRes.rows) {
+    const list = itemsMap.get(it.invoice_id) || [];
+    list.push(it);
+    itemsMap.set(it.invoice_id, list);
   }
+  const paysMap = new Map();
+  for (const p of payRes.rows) {
+    const list = paysMap.get(p.invoice_id) || [];
+    list.push(p);
+    paysMap.set(p.invoice_id, list);
+  }
+  const allInvoices = invRes.rows.map((r) => mapPgInvoiceRow(r, itemsMap.get(r.id) || [], paysMap.get(r.id) || []));
 
   if (actor?.role === 'customer') {
     if (!filters.customerId) return [];
@@ -8968,21 +8963,16 @@ export async function getInvoiceById(invoiceId, actor = null, { customerProfile 
   if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
   if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
+  const pool = getPool();
+  const invRes = await pool.query(`SELECT * FROM invoices WHERE id = $1 LIMIT 1`, [id]);
+  const row = invRes.rows[0];
   let invoice = null;
-  if (await isPgMode()) {
-    const pool = getPool();
-    const invRes = await pool.query(`SELECT * FROM invoices WHERE id = $1 LIMIT 1`, [id]);
-    const row = invRes.rows[0];
-    if (row) {
-      const [itemRes, payRes] = await Promise.all([
-        pool.query(`SELECT * FROM invoice_items WHERE invoice_id = $1`, [id]),
-        pool.query(`SELECT * FROM invoice_payments WHERE invoice_id = $1 ORDER BY created_at ASC`, [id]),
-      ]);
-      invoice = mapPgInvoiceRow(row, itemRes.rows, payRes.rows);
-    }
-  } else {
-    const db = readJsonDatabase();
-    invoice = (db.invoices || []).find((inv) => inv.id === id) || null;
+  if (row) {
+    const [itemRes, payRes] = await Promise.all([
+      pool.query(`SELECT * FROM invoice_items WHERE invoice_id = $1`, [id]),
+      pool.query(`SELECT * FROM invoice_payments WHERE invoice_id = $1 ORDER BY created_at ASC`, [id]),
+    ]);
+    invoice = mapPgInvoiceRow(row, itemRes.rows, payRes.rows);
   }
 
   if (!invoice) {
