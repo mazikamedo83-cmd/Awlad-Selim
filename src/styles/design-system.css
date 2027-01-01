@@ -169,6 +169,14 @@ html[dir='ltr'] .tejarty-brand-gradient {
   white-space: nowrap;
 }
 
+/* Legacy record logs use the same readable 16px baseline as UnifiedDataTable. */
+.awlad-single-row-table th,
+.awlad-single-row-table td,
+.awlad-single-row-table td > *,
+.awlad-single-row-table td > * * {
+  font-size: 16px;
+}
+
 /* Mobile & cross-platform viewport safety for modals, action footers, and thermal previews */
 .awlad-app-shell {
   overflow-x: clip;
