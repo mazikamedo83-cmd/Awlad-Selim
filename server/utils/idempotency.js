@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { readJsonIdempotency, writeJsonIdempotency } from '../db/jsonLedger.js';
 import { isUsingInjectedPool } from '../db/postgres.js';
 
 export function buildScopedIdemKey(endpoint, actor, rawKey) {
@@ -38,23 +37,4 @@ export async function savePgIdempotency(client, scopedKey, actor, endpoint, resp
      ON CONFLICT (key_id) DO NOTHING`,
     [scopedKey, actor?.id || null, safeEndpoint, safeJson]
   );
-}
-
-export function findJsonIdempotency(scopedKey) {
-  if (!scopedKey) return null;
-  const map = readJsonIdempotency();
-  return map[scopedKey] || null;
-}
-
-export function saveJsonIdempotency(scopedKey, responseJson) {
-  if (!scopedKey) return;
-  const map = readJsonIdempotency();
-  map[scopedKey] = responseJson;
-  const keys = Object.keys(map);
-  if (keys.length > 2000) {
-    for (const oldKey of keys.slice(0, keys.length - 2000)) {
-      delete map[oldKey];
-    }
-  }
-  writeJsonIdempotency(map);
 }
