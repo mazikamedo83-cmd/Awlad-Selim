@@ -375,7 +375,7 @@ export async function resolveGeoSelectionIds({
   neighborhoodId = '',
   neighborhood = '',
   area = '',
-} = {}, client = null, dbOverride = null) {
+} = {}, client = null) {
   const rawGovId = String(governorateId || '').trim();
   const rawGov = String(governorate || '').trim();
   const rawCityId = String(cityId || '').trim();
@@ -383,7 +383,6 @@ export async function resolveGeoSelectionIds({
   const rawNbId = String(neighborhoodId || '').trim();
   const rawNb = String(neighborhood || area || '').trim();
 
-  if (client || (!dbOverride && (await isPgMode()))) {
     const q = client || getPool();
     let govRow = null;
     if (rawGovId) {
@@ -451,40 +450,6 @@ export async function resolveGeoSelectionIds({
       neighborhoodId: nbRow?.id || null,
       neighborhoodName: nbRow?.name || rawNb || '',
     };
-  }
-
-  const db = dbOverride || readJsonDatabase();
-  const gov = findStaticGovernorate(rawGovId || rawGov);
-  let resolvedCity = findStaticCity(rawCityId || rawCity, gov?.id || '');
-  const resolvedGov = gov || (resolvedCity ? findStaticGovernorate(resolvedCity.governorateId) : null);
-  let resolvedNb = null;
-  if (rawNbId) {
-    resolvedNb =
-      findStaticNeighborhood(rawNbId, resolvedCity?.id || '') ||
-      (db.customNeighborhoods || []).find((n) => n && n.id === rawNbId && (!resolvedCity || n.cityId === resolvedCity.id)) ||
-      null;
-  } else if (rawNb && resolvedCity) {
-    resolvedNb =
-      findStaticNeighborhood(rawNb, resolvedCity.id) ||
-      (db.customNeighborhoods || []).find((n) => n && n.cityId === resolvedCity.id && n.name === rawNb) ||
-      null;
-  }
-  // Keep the JSON fallback's hierarchy checks equivalent to PostgreSQL.
-  if (resolvedCity && resolvedGov && resolvedCity.governorateId !== resolvedGov.id) {
-    resolvedCity = null;
-    resolvedNb = null;
-  }
-  if (resolvedNb && resolvedCity && resolvedNb.cityId !== resolvedCity.id) resolvedNb = null;
-  if (resolvedNb && resolvedGov && resolvedNb.governorateId !== resolvedGov.id) resolvedNb = null;
-
-  return {
-    governorateId: resolvedGov?.id || null,
-    governorateName: resolvedGov?.name || rawGov || '',
-    cityId: resolvedCity?.id || null,
-    cityName: resolvedCity?.name || rawCity || '',
-    neighborhoodId: resolvedNb?.id || null,
-    neighborhoodName: resolvedNb?.name || rawNb || '',
-  };
 }
 
 /**
