@@ -1939,17 +1939,10 @@ export function buildCustomerConsolidatedHtml(
   const custVisibleWeightSum = safeCustColIndices.reduce((s, i) => s + (custCols[i] || 25), 0) || 100;
   const custScaledWidth = (i: number) => Math.round(((custCols[i] || 25) / custVisibleWeightSum) * 1000) / 10;
   const showTotalPiecesSetting = custPs ? custPs.showTotalPieces !== false : true;
-  const distinctUnits = new Set<string>();
-  let anyRowMixedUnits = false;
-  for (const row of doc.rows) {
-    if (row.hasMixedUnits) anyRowMixedUnits = true;
-    for (const uq of row.unitQuantities || []) {
-      const u = String(uq.unit || '').trim();
-      if (u) distinctUnits.add(u);
-    }
-  }
-  const hasInvoiceWideMixedUnits = anyRowMixedUnits || distinctUnits.size > 1;
-  const showCustomerTotalPieces = showTotalPiecesSetting && !hasInvoiceWideMixedUnits;
+  // Total pieces is the sum of all invoice line quantities, regardless of unit labels.
+  // Unit incompatibility only affects each group's quantity/unit display; it must
+  // never suppress the invoice-wide piece count on the customer copy.
+  const showCustomerTotalPieces = showTotalPiecesSetting;
   const pieceWord = lang === 'en' ? 'pcs' : 'قطعة';
   const resolvedTotalPieces = Number.isFinite(Number(doc.totalPieces))
     ? Number(doc.totalPieces)
