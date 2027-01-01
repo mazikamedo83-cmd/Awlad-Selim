@@ -6491,6 +6491,7 @@ export async function recordSupplierPayment({ supplierId, amount, cashboxId, not
   const endpoint = 'POST /api/admin/suppliers/payment';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const result = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -6625,6 +6626,7 @@ export async function settleSupplierAdvance({ supplierId, invoiceId, amount, not
   const endpoint = `POST /api/admin/suppliers/${supplierId}/settle-advance`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const out = await withTransaction(async (client) => {
       const dup = await findPgIdempotency(client, scopedIdem);
@@ -7203,6 +7205,7 @@ export async function createCashbox(payload, actor) {
   let accountCode = '';
   const now = nowIso();
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       if (subtype === 'rep_cashbox' && representativeId) {
@@ -7299,6 +7302,7 @@ export async function updateCashbox(id, updates, actor) {
   const now = nowIso();
 
   let updatedCashbox = null;
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     updatedCashbox = await withTransaction(async (client) => {
       const existingRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [cleanId]);
@@ -7403,6 +7407,7 @@ export async function transferCashbox({ fromId, toId, amount, notes = '' }, acto
   const dateStr = todayIso();
   let summary = null;
 
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     summary = await withTransaction(async (client) => {
       const fRes = await client.query('SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE', [fromId]);
@@ -7573,6 +7578,7 @@ export async function addExpenseOrIncome(payload, actor) {
   }
 
   let resolvedTransferLink = { id: undefined, number: undefined };
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     await withTransaction(async (client) => {
       const expLink = await resolveOptionalRepTransferPg(
