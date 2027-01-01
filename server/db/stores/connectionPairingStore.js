@@ -897,7 +897,6 @@ export async function claimPairingToken(input = {}, req = null) {
     }
   };
 
-  if (await isPgMode()) {
     const result = await withTransaction(async (client) => {
       const tokRes = await client.query('SELECT * FROM pairing_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash]);
       const tokRow = tokRes.rows[0];
@@ -1016,89 +1015,7 @@ export async function claimPairingToken(input = {}, req = null) {
     };
   }
 
-  const result = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.pairingTokens)) db.pairingTokens = [];
-    if (!Array.isArray(db.pairedDevices)) db.pairedDevices = [];
-    const tok = db.pairingTokens.find((t) => t.tokenHash === tokenHash);
-    validateTokenState(tok);
 
-    tok.usedCount = Number(tok.usedCount || 0) + 1;
-    tok.lastUsedAt = now;
-
-    const endpointUrl = resolveClaimEndpointUrl(tok.serverBaseUrl);
-    const connectionMode =
-      tok.connectionMode && tok.connectionMode !== 'auto' ? tok.connectionMode : profiles.activeMode;
-    const deviceStatus = tok.requireAdminApproval ? 'pending_approval' : 'active';
-
-    let existingDev = db.pairedDevices.find((d) => d.deviceId === cleanDeviceId);
-    if (existingDev) {
-      existingDev.deviceName = deviceName;
-      existingDev.deviceType = deviceType;
-      existingDev.osVersion = osVersion;
-      existingDev.appVersion = appVersion;
-      if (tok.targetUserId) existingDev.linkedUserId = tok.targetUserId;
-      if (tok.targetUserName) existingDev.linkedUserName = tok.targetUserName;
-      existingDev.connectionMode = connectionMode;
-      existingDev.serverUrlUsed = endpointUrl;
-      if (ipAddress) existingDev.ipAddress = ipAddress;
-      existingDev.status = deviceStatus;
-      existingDev.pairingTokenId = tok.id;
-      existingDev.configVersion = profiles.configVersion || 1;
-      existingDev.lastSeenAt = now;
-      delete existingDev.revokedAt;
-    } else {
-      existingDev = {
-        deviceId: cleanDeviceId,
-        deviceName,
-        deviceType,
-        osVersion,
-        appVersion,
-        linkedUserId: tok.targetUserId || undefined,
-        linkedUserName: tok.targetUserName || undefined,
-        connectionMode,
-        serverUrlUsed: endpointUrl,
-        ipAddress,
-        status: deviceStatus,
-        pairingTokenId: tok.id,
-        configVersion: profiles.configVersion || 1,
-        pairedAt: now,
-        lastSeenAt: now,
-        notes: tok.notes || '',
-      };
-      db.pairedDevices.unshift(existingDev);
-    }
-
-    return {
-      requiresAdminApproval: Boolean(tok.requireAdminApproval),
-      connectionMode,
-      endpointUrl,
-      device: mapPairedDeviceRecord(existingDev),
-    };
-  });
-
-  await recordAuditLog({
-    userName: deviceName,
-    action: 'ربط جهاز عبر رابط دعوة / QR',
-    module: 'إعدادات الاتصال والأجهزة',
-    recordId: cleanDeviceId,
-    ipAddress,
-  });
-
-  return {
-    ok: true,
-    companyName: discovery.companyName,
-    installationId: discovery.installationId,
-    serverId: discovery.installationId,
-    endpointUrl: result.endpointUrl,
-    serverBaseUrl: result.endpointUrl,
-    connectionMode: result.connectionMode,
-    requiresAdminApproval: result.requiresAdminApproval,
-    configVersion: discovery.configVersion,
-    lanUrls: discovery.lanUrls,
-    profiles: discovery.profiles,
-    fallbackEndpoints: discovery.fallbackEndpoints,
-    device: result.device,
-  };
 }
 
 export async function listPairedDevices() {
