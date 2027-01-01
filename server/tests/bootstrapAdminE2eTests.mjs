@@ -500,6 +500,7 @@ try {
         fullName: 'مدير ناجح بعد الاسترداد',
         username: 'recovered_admin',
         password: 'StrongPassword#2026',
+        accountType: 'general_manager',
       });
       assert.equal(okAdmin.role, 'admin');
       assert.equal((await basePool.query('SELECT COUNT(*)::int AS c FROM users')).rows[0].c, 1);

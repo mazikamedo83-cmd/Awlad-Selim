@@ -156,6 +156,7 @@ await test('Customer order approval automatically creates a retryable credit inv
   assert.ok(routeSource.includes('delivery-confirm-${orderId}'), 'Legacy delivery collection retries must have a stable fallback key');
   assert.ok(deliveryUiSource.includes('idempotencyKey: collectIdempotencyKey') && deliveryUiSource.includes('setCollectIdempotencyKey(`delivery-${selectedOrder.id}-'), 'Each delivery collection modal must retain its own retry key while allowing a later payment attempt');
   assert.ok(stageSource.includes("paymentMethod !== 'cash'") && stageSource.includes('DELIVERY_CASH_ONLY'), 'Delivery collection must be cash-only');
+  assert.ok(ordersStoreSource.includes('COLLECTION_EXCEEDS_REMAINING'), 'Concurrent delivery collections must reject any amount above the locked outstanding balance');
   assert.ok(stageSource.includes('overpaymentSurplus') && stageSource.includes('customerCreditAdded'), 'Any genuine cash overpayment must be posted as customer credit, never silently discarded');
   assert.ok(invoiceSource.includes('ensureRepCustodyCashboxPg') && invoiceSource.includes('ensureRepCustodyCashboxJson'), 'Representative collections must post to their own custody cashbox in PostgreSQL and JSON test mode');
   assert.ok(invoiceSource.includes('collectionLocation = actor?.role === \'representative\' ? \'rep\' : \'branch\''), 'Representative collection location must remain explicitly tagged');
