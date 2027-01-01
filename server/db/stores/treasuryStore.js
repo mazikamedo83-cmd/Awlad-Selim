@@ -2252,7 +2252,6 @@ export async function approveTreasuryTransfer(transferId, actor, note = '') {
     throw new AppError(403, 'غير مصرح لك باعتماد التحويل المالي', 'FORBIDDEN');
   }
   const actorName = actor?.fullName || actor?.username || 'النظام';
-  if (await isPgMode()) {
     return withTransaction(async (client) => {
       const tRes = await client.query(`SELECT * FROM treasury_transfers WHERE id = $1 FOR UPDATE`, [transferId]);
       if (!tRes.rows[0]) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
@@ -2267,24 +2266,7 @@ export async function approveTreasuryTransfer(transferId, actor, note = '') {
       );
       return mapPgTransfer(upd.rows[0]);
     });
-  }
-  return withJsonTransaction((db) => {
-    ensureJsonTreasuryState(db);
-    const trf = db.treasuryTransfers.find((t) => t.id === transferId);
-    if (!trf) throw new AppError(404, 'التحويل غير موجود', 'NOT_FOUND');
-    if (['completed', 'rejected', 'cancelled'].includes(trf.status)) {
-      throw new AppError(400, 'لا يمكن اعتماد تحويل منتهي', 'INVALID_STATE');
-    }
-    trf.approvedByUserId = actor?.id || null;
-    trf.approvedByName = actorName;
-    trf.approvedAt = nowIso();
-    trf.auditTrail = appendTrail(trf.auditTrail, actor, 'approved', note || 'اعتماد التحويل المالي');
-    trf.version = Number(trf.version || 1) + 1;
-    trf.updatedAt = nowIso();
-    return trf;
-  });
 }
-
 export async function confirmTreasuryTransferReceipt(transferId, actor, note = '') {
   const canConfirm =
     hasGranularPermission(actor, 'canConfirmTreasuryReceipt') ||
