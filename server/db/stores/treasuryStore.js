@@ -4218,6 +4218,9 @@ export async function approveCustodySettlement(settlementId, actor) {
       const cbRes = await client.query(`SELECT * FROM cashboxes WHERE id = $1 FOR UPDATE`, [stl.custodyCashboxId]);
       const repCb = mapPgCashbox(cbRes.rows[0]);
       if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
+      if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
+        throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن تنفيذ التسوية عليها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
+      }
 
       if (stl.settlementType === 'adjustment_in') {
         repCb.currentBalance = round2(repCb.currentBalance + stl.amount);
@@ -4319,6 +4322,12 @@ export async function approveCustodySettlement(settlementId, actor) {
     if (stl.status !== 'pending') throw new AppError(400, 'لا يمكن اعتماد تسوية غير معلقة', 'INVALID_STATE');
     const repCb = db.cashboxes.find((c) => c.id === stl.custodyCashboxId);
     if (!repCb) throw new AppError(404, 'خزينة العهدة غير موجودة', 'NOT_FOUND');
+    if (repCb.isArchived || (repCb.status || 'active') !== 'active' || repCb.subtype === 'in_transit') {
+      throw new AppError(409, 'خزينة العهدة موقوفة أو مؤرشفة ولا يمكن تنفيذ التسوية عليها', 'CUSTODY_CASHBOX_NOT_AVAILABLE');
+    }
+    if (stl.settlementType === 'return_to_cashbox' && !stl.counterpartyCashboxId) {
+      throw new AppError(409, 'بيانات الخزينة المستلمة غير مكتملة لتسوية العهدة', 'COUNTERPARTY_CASHBOX_REQUIRED');
+    }
 
     if (stl.settlementType === 'adjustment_in') {
       repCb.currentBalance = round2(Number(repCb.currentBalance) + stl.amount);
