@@ -1169,10 +1169,15 @@ function resolveItemTaxonomy(
   const departmentName = resolvedDeptName || fallbackDeptLabel;
   const departmentId = grp?.id || item.groupId || prod?.groupId || (resolvedDeptName ? `dept:${resolvedDeptName.toLowerCase()}` : 'dept:uncategorized');
   const groupName = (cat?.name || item.categoryName || prod?.category || '').trim();
-  const classification = [prod?.class1?.trim(), prod?.class2?.trim(), prod?.color?.trim(), prod?.size?.trim()]
+  // Prefer immutable invoice-time product details; live catalog is only a legacy fallback.
+  const snapshot = item.productSnapshot || {};
+  const classification = [snapshot.class1 || snapshot.flavor, snapshot.class2, snapshot.color, snapshot.size]
+    .map((value) => String(value || '').trim())
     .filter(Boolean)
-    .join(' / ');
-  const brand = (prod?.brand || '').trim();
+    .join(' / ') || [prod?.class1?.trim(), prod?.class2?.trim(), prod?.color?.trim(), prod?.size?.trim()]
+      .filter(Boolean)
+      .join(' / ');
+  const brand = String(snapshot.brand || prod?.brand || '').trim();
   const code = (item.productCode || prod?.code || '').trim();
   const barcode = (item.barcode || prod?.barcode || '').trim();
   const image = (prod?.image || prod?.imageUrl || '').trim() || undefined;
