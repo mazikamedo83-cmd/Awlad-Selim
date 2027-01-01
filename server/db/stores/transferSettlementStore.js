@@ -1687,36 +1687,7 @@ export async function markSettlementBatchReviewed(batchId, payload = {}, actor) 
     return out;
   }
 
-  const out = await withJsonTransaction((db) => {
-    if (!Array.isArray(db.repSettlementBatches)) db.repSettlementBatches = [];
-    const batch = db.repSettlementBatches.find((b) => b.id === cleanId || b.batchNumber === cleanId);
-    if (!batch) throw new AppError(404, 'كشف التسوية غير موجود', 'SETTLEMENT_BATCH_NOT_FOUND');
-    if (batch.lifecycleStatus === 'settled' || batch.lifecycleStatus === 'received') {
-      return { deduplicated: true, batch: normalizeJsonSettlementBatch(batch) };
-    }
-    if (batch.lifecycleStatus === 'rejected') {
-      throw new AppError(409, 'لا يمكن مراجعة كشف مرفوض', 'SETTLEMENT_BATCH_REJECTED');
-    }
-    batch.lifecycleStatus = 'received';
-    batch.receivedByUserId = actor.id;
-    batch.receivedByName = actorName;
-    batch.receivedBy = actorName;
-    batch.receivedAt = now;
-    if (notes) batch.settlementNotes = notes;
-    batch.updatedAt = now;
-    return { deduplicated: false, batch: normalizeJsonSettlementBatch(batch) };
-  });
-  if (!out.deduplicated) {
-    await recordAuditLog({
-      userId: actor.id,
-      userName: actorName,
-      action: `بدء مراجعة واستلام مبدئي لكشف تسوية المندوب (${out.batch.batchNumber})`,
-      module: 'أوامر التحويل والتسويات',
-      recordId: out.batch.id,
-      notes,
-    });
-  }
-  return out;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 /**
