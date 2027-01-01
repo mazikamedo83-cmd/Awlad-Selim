@@ -4,6 +4,8 @@ import {
   ClipboardList,
   Clock,
   DollarSign,
+  Minus,
+  Plus,
   Eye,
   FileText,
   MapPin,
@@ -46,6 +48,7 @@ const STATUS_META: Record<string, { labelAr: string; labelEn: string; cls: strin
 export const CustomerRepOrdersView: React.FC = () => {
   const {
     customerItemOrders = [],
+    customers = [],
     repItemTransfers = [],
     representatives,
     warehouses,
@@ -100,6 +103,7 @@ export const CustomerRepOrdersView: React.FC = () => {
   };
 
   const [search, setSearch] = useState('');
+  const [ordersTableFontSize, setOrdersTableFontSize] = useState(12);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [requesterFilter, setRequesterFilter] = useState<'all' | 'customer' | 'representative'>('all');
   const [routeFilter, setRouteFilter] = useState<string>('all');
@@ -523,71 +527,84 @@ export const CustomerRepOrdersView: React.FC = () => {
             </select>
           </div>
         }
+        headerActions={
+          <div className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-1 py-0.5" aria-label={t('حجم خط الجدول', 'Table text size')}>
+            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.max(10, size - 1))} disabled={ordersTableFontSize <= 10} className="h-6 w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40" title={t('تصغير النص', 'Decrease text size')} aria-label={t('تصغير النص', 'Decrease text size')}><Minus className="w-3.5 h-3.5" /></button>
+            <span className="min-w-[34px] text-center text-[10px] font-bold tabular-nums">{ordersTableFontSize}px</span>
+            <button type="button" onClick={() => setOrdersTableFontSize((size) => Math.min(16, size + 1))} disabled={ordersTableFontSize >= 16} className="h-6 w-7 inline-flex items-center justify-center rounded hover:bg-slate-100 disabled:opacity-40" title={t('تكبير النص', 'Increase text size')} aria-label={t('تكبير النص', 'Increase text size')}><Plus className="w-3.5 h-3.5" /></button>
+          </div>
+        }
+        cellFontSize={ordersTableFontSize}
         columns={[
           {
             key: 'requestNumber',
-            minWidth: '92px',
+            minWidth: '112px',
             header: t('رقم الطلب', 'Order #'),
-            sortValue: (o) => o.createdAt,
+            sortValue: (o) => o.requestNumber,
             exportValue: (o) => o.requestNumber,
-            render: (ord) => (
-              <span className="font-mono font-bold text-slate-900 inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span>{ord.requestNumber}</span>
-                <span className="text-[10px] font-normal text-slate-400 tabular-nums">
-                  {formatLocaleDate(ord.createdAt)}
-                </span>
-              </span>
-            ),
+            render: (ord) => <span className="font-mono font-bold text-slate-900">{ord.requestNumber}</span>,
+          },
+          {
+            key: 'date',
+            minWidth: '104px',
+            header: t('التاريخ', 'Date'),
+            sortValue: (o) => o.createdAt,
+            exportValue: (o) => formatLocaleDate(o.createdAt),
+            render: (ord) => <span className="font-mono tabular-nums">{formatLocaleDate(ord.createdAt)}</span>,
+          },
+          {
+            key: 'time',
+            minWidth: '76px',
+            header: t('الوقت', 'Time'),
+            sortValue: (o) => o.createdAt,
+            exportValue: (o) => {
+              const d = new Date(o.createdAt);
+              return Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d);
+            },
+            render: (ord) => {
+              const d = new Date(ord.createdAt);
+              return <span className="font-mono tabular-nums">{Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }).format(d)}</span>;
+            },
           },
           {
             key: 'customerName',
-            minWidth: '125px',
-            header: t('العميل / المحل', 'Customer / Shop'),
+            minWidth: '145px',
+            header: t('العميل', 'Customer'),
             sortValue: (o) => o.customerName,
             exportValue: (o) => o.customerName,
-            render: (ord) => (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="font-bold text-slate-900">{ord.customerName}</span>
-                {(ord.shopName || ord.customerPhone) && (
-                  <span className="text-[10.5px] text-slate-500">
-                    · {[ord.shopName, ord.customerPhone].filter(Boolean).join(' · ')}
-                  </span>
-                )}
-                {ord.salesRouteName && (
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#001868] border border-blue-200 shrink-0">
-                    {ord.salesRouteName}
-                  </span>
-                )}
-              </span>
-            ),
+            render: (ord) => <span className="font-bold text-slate-900">{ord.customerName || '—'}</span>,
+          },
+          {
+            key: 'shopName',
+            minWidth: '135px',
+            header: t('المحل', 'Shop'),
+            sortValue: (o) => o.shopName || '',
+            exportValue: (o) => o.shopName || '',
+            render: (ord) => <span>{ord.shopName || '—'}</span>,
+          },
+          {
+            key: 'customerPhone',
+            minWidth: '120px',
+            header: t('رقم التليفون', 'Phone'),
+            sortValue: (o) => o.customerPhone || '',
+            exportValue: (o) => o.customerPhone || '',
+            render: (ord) => <span className="font-mono tabular-nums">{ord.customerPhone || customers.find((c) => c.id === ord.customerId)?.phone || '—'}</span>,
           },
           {
             key: 'source',
-            minWidth: '92px',
+            minWidth: '120px',
             header: t('المصدر', 'Source'),
-            sortValue: (o) =>
-              o.requesterType === 'representative' || Boolean(o.representativeId)
-                ? o.representativeName || o.submittedByName || ''
-                : t('تطبيق العميل', 'Customer App'),
-            exportValue: (o) =>
-              o.requesterType === 'representative' || Boolean(o.representativeId)
-                ? `${t('مندوب:', 'Rep:')} ${o.representativeName || o.submittedByName || ''}`
-                : t('تطبيق العميل', 'Customer App'),
+            sortValue: (o) => o.requesterType === 'representative' || Boolean(o.representativeId) ? o.representativeName || o.submittedByName || '' : t('تطبيق العميل', 'Customer App'),
+            exportValue: (o) => o.requesterType === 'representative' || Boolean(o.representativeId) ? `${t('مندوب:', 'Rep:')} ${o.representativeName || o.submittedByName || ''}` : t('تطبيق العميل', 'Customer App'),
             render: (ord) => {
               const isRepReq = ord.requesterType === 'representative' || Boolean(ord.representativeId);
-              return (
-                <span className="text-[11px] font-bold text-slate-700">
-                  {isRepReq
-                    ? `${t('مندوب:', 'Rep:')} ${ord.representativeName || ord.submittedByName || ''}`
-                    : t('تطبيق العميل', 'Customer App')}
-                </span>
-              );
+              return <span className="font-bold text-slate-700">{isRepReq ? `${t('مندوب:', 'Rep:')} ${ord.representativeName || ord.submittedByName || ''}` : t('تطبيق العميل', 'Customer App')}</span>;
             },
           },
           {
             key: 'itemsCount',
-            minWidth: '58px',
-            header: t('الأصناف', 'Items'),
+            minWidth: '82px',
+            header: t('عدد الأصناف', 'Items Count'),
             align: 'center',
             sortValue: (o) => o.items?.length || 0,
             exportValue: (o) => o.items?.length || 0,
@@ -595,203 +612,105 @@ export const CustomerRepOrdersView: React.FC = () => {
           },
           {
             key: 'total',
-            minWidth: '88px',
-            header: t('الإجمالي', 'Total'),
+            minWidth: '112px',
+            header: t('إجمالي الفاتورة', 'Invoice Total'),
             align: 'center',
             sortValue: (o) => o.invoiceTotal ?? getOrderTotal(o),
             exportValue: (o) => o.invoiceTotal ?? getOrderTotal(o),
+            render: (ord) => <span className="font-mono font-black text-blue-950 tabular-nums">{formatLocaleNumber(ord.invoiceTotal ?? getOrderTotal(ord))} {t(settings.currency)}</span>,
+          },
+          {
+            key: 'previousBalance',
+            minWidth: '112px',
+            header: t('الرصيد السابق', 'Previous Balance'),
+            align: 'center',
+            sortValue: (o) => {
+              const balance = Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0);
+              const invoiceDue = Number(o.invoiceRemainingAmount ?? o.remainingAmount ?? 0);
+              return o.invoiceId ? balance - invoiceDue : balance;
+            },
+            exportValue: (o) => {
+              const balance = Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0);
+              const invoiceDue = Number(o.invoiceRemainingAmount ?? o.remainingAmount ?? 0);
+              return o.invoiceId ? balance - invoiceDue : balance;
+            },
             render: (ord) => {
-              const total = getOrderTotal(ord);
-              return (
-                <span className="font-mono font-black text-blue-950 tabular-nums inline-flex items-center gap-1 whitespace-nowrap">
-                  <span>{formatLocaleNumber(ord.invoiceTotal ?? total)} {t(settings.currency)}</span>
-                  {ord.invoiceNumber && (
-                    <span className="text-[10px] font-normal text-blue-700">
-                      ({ord.invoiceNumber})
-                    </span>
-                  )}
-                </span>
-              );
+              const balance = Number(customers.find((c) => c.id === ord.customerId)?.currentBalance || 0);
+              const invoiceDue = Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0);
+              const previous = ord.invoiceId ? balance - invoiceDue : balance;
+              return <span className="font-mono tabular-nums">{formatLocaleNumber(previous)} {t(settings.currency)}</span>;
             },
           },
           {
-            key: 'advance',
-            minWidth: '82px',
-            header: t('المدفوع مقدماً', 'Advance Paid'),
+            key: 'currentBalance',
+            minWidth: '112px',
+            header: t('الرصيد الحالي', 'Current Balance'),
+            align: 'center',
+            sortValue: (o) => Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0),
+            exportValue: (o) => Number(customers.find((c) => c.id === o.customerId)?.currentBalance || 0),
+            render: (ord) => <span className="font-mono font-bold tabular-nums">{formatLocaleNumber(Number(customers.find((c) => c.id === ord.customerId)?.currentBalance || 0))} {t(settings.currency)}</span>,
+          },
+          {
+            key: 'paid',
+            minWidth: '100px',
+            header: t('المدفوع', 'Paid'),
             align: 'center',
             sortValue: (o) => Number(o.invoicePaidAmount ?? o.advancePaidAmount ?? 0),
             exportValue: (o) => Number(o.invoicePaidAmount ?? o.advancePaidAmount ?? 0),
-            render: (ord) => {
-              const advance = Number(ord.advancePaidAmount || 0);
-              return (
-                <div className="font-mono font-bold text-emerald-700 tabular-nums">
-                  <div>
-                    {(ord.invoicePaidAmount ?? advance) > 0
-                      ? `${formatLocaleNumber(ord.invoicePaidAmount ?? advance)} ${t(settings.currency)}`
-                      : '—'}
-                  </div>
-                  {typeof ord.invoiceRemainingAmount === 'number' && ord.invoiceRemainingAmount > 0 && (
-                    <div className="text-[10px] text-red-600">
-                      {t('متبقي:', 'Remaining:')} {formatLocaleNumber(ord.invoiceRemainingAmount)}
-                    </div>
-                  )}
-                </div>
-              );
-            },
+            render: (ord) => <span className="font-mono font-bold text-emerald-700 tabular-nums">{formatLocaleNumber(Number(ord.invoicePaidAmount ?? ord.advancePaidAmount ?? 0))} {t(settings.currency)}</span>,
           },
           {
             key: 'status',
-            minWidth: '82px',
-            header: t('الحالة', 'Status'),
+            minWidth: '118px',
+            header: t('حالة الفاتورة', 'Invoice Status'),
             align: 'center',
             sortValue: (o) => getStatusLabel(o.status),
             exportValue: (o) => getStatusLabel(o.status),
-            render: (ord) => (
-              <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${getStatusCls(ord.status)}`}>
-                {getStatusLabel(ord.status)}
-              </span>
-            ),
+            render: (ord) => <span className={`inline-block px-2 py-0.5 rounded border font-bold ${getStatusCls(ord.status)}`}>{getStatusLabel(ord.status)}</span>,
           },
           {
             key: 'actions',
-            minWidth: '104px',
+            minWidth: '116px',
             header: t('الإجراءات', 'Actions'),
             align: 'center',
             sortable: false,
             render: (ord) => (
               <div className="flex items-center justify-center gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
                 {canPrintDoc && (
-                  <button
-                    type="button"
-                    onClick={() => handlePrintOrder(ord)}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-900 cursor-pointer"
-                    title={t('طباعة الطلب', 'Print Order')}
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
+                  <button type="button" onClick={() => handlePrintOrder(ord)} className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-900 cursor-pointer" title={t('طباعة الطلب', 'Print Order')}><Printer className="w-4 h-4" /></button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedOrderId(ord.id)}
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                  title={t('عرض التفاصيل وسجل التحصيلات', 'View details & collection history')}
-                >
-                  <Eye className="w-4 h-4" />
-                </button>
-
+                <button type="button" onClick={() => setSelectedOrderId(ord.id)} className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer" title={t('عرض التفاصيل وسجل التحصيلات', 'View details & collection history')}><Eye className="w-4 h-4" /></button>
                 {canManageSales && ord.status === 'pending' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => runAction(() => reviewCustomerItemOrder(ord.id), t('تمت مراجعة الطلب بنجاح', 'Order reviewed'))}
-                    className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold cursor-pointer"
-                  >
-                    {t('مراجعة الطلب', 'Review')}
-                  </button>
+                  <button type="button" disabled={busy} onClick={() => runAction(() => reviewCustomerItemOrder(ord.id), t('تمت مراجعة الطلب بنجاح', 'Order reviewed'))} className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold cursor-pointer">{t('مراجعة الطلب', 'Review')}</button>
                 )}
-
                 {canManageSales && ['pending', 'under_review', 'approved'].includes(ord.status) && !ord.invoiceId && (
                   <>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        const ok = await runAction(
-                          () => approveCustomerItemOrder(ord.id),
-                          t('تم اعتماد الطلب وإنشاء فاتورة البيع تلقائيًا بنظام الآجل/الدفع عند التسليم', 'Order approved and sales invoice created automatically as credit / cash on delivery')
-                        );
-                        if (ok) await refreshData();
-                      }}
-                      className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer"
-                    >
-                      {t(ord.status === 'approved' ? 'إعادة محاولة إصدار الفاتورة' : 'اعتماد وإصدار الفاتورة تلقائيًا', ord.status === 'approved' ? 'Retry Invoice Creation' : 'Approve & Create Invoice')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setRejectModalOrder(ord);
-                        setRejectReason('');
-                      }}
-                      className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer"
-                    >
-                      {t('رفض', 'Reject')}
-                    </button>
+                    <button type="button" disabled={busy} onClick={async () => { const ok = await runAction(() => approveCustomerItemOrder(ord.id), t('تم اعتماد الطلب وإنشاء فاتورة البيع تلقائيًا بنظام الآجل/الدفع عند التسليم', 'Order approved and sales invoice created automatically as credit / cash on delivery')); if (ok) await refreshData(); }} className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer">{t(ord.status === 'approved' ? 'إعادة محاولة إصدار الفاتورة' : 'اعتماد وإصدار الفاتورة تلقائيًا', ord.status === 'approved' ? 'Retry Invoice Creation' : 'Approve & Create Invoice')}</button>
+                    <button type="button" disabled={busy} onClick={() => { setRejectModalOrder(ord); setRejectReason(''); }} className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer">{t('رفض', 'Reject')}</button>
                   </>
                 )}
-
-                {canManageSales &&
-                  ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'delivery_failed'].includes(
-                    ord.status
-                  ) && (
-                    <>
-                      {['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivery_failed'].includes(ord.status) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAssignModalOrder(ord);
-                            setAssignRepId(ord.deliveryRepId || representatives[0]?.id || '');
-                            setAssignTransferId(ord.linkedRepTransferId || '');
-                            setAssignNotes('');
-                          }}
-                          className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] cursor-pointer"
-                          title={t('تعيين مندوب توصيل', 'Assign Delivery Rep')}
-                        >
-                          <UserCheck className="w-4 h-4" />
-                        </button>
-                      )}
-                      {!ord.invoiceId && (
-                        <>
-                          {canRecordAdvance && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSavedAdvanceSnap(null);
-                                setAdvanceModalOrder(ord);
-                                setAdvanceAmount(0);
-                                setAdvanceCashboxId(defaultCashboxId);
-                                setAdvanceNotes('');
-                              }}
-                              className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] cursor-pointer"
-                              title={t('تسجيل دفعة مقدمة', 'Record Advance Payment')}
-                            >
-                              <DollarSign className="w-4 h-4" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSavedConvertSnap(null);
-                              setConvertModalOrder(ord);
-                              setConvertWarehouseId(defaultWarehouseId);
-                              setConvertCashboxId(defaultCashboxId);
-                              setConvertPaid(0);
-                              setConvertDiscount(0);
-                              setConvertPaymentType(hasTreasuryAccess ? 'cash' : 'credit');
-                              setConvertNotes(ord.notes || '');
-                            }}
-                            className="px-2 py-1 rounded-md bg-[#011E58] hover:bg-[#003589] text-white font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{t('إنشاء الفاتورة', 'Create Invoice')}</span>
-                          </button>
-                        </>
-                      )}
-                      {!ord.invoiceId && ['approved', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivery_failed'].includes(ord.status) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setCancelModalOrder(ord);
-                            setCancelReason('');
-                          }}
-                          className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer"
-                        >
-                          {t('إلغاء الطلب', 'Cancel Order')}
-                        </button>
-                      )}
-                    </>
-                  )}
+                {canManageSales && ['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivered', 'collected', 'delivery_failed'].includes(ord.status) && (
+                  <>
+                    {['approved', 'invoiced', 'preparing', 'ready_for_delivery', 'rep_assigned', 'out_for_delivery', 'delivery_failed'].includes(ord.status) && (
+                      <button type="button" onClick={() => { setAssignModalOrder(ord); setAssignRepId(ord.deliveryRepId || representatives[0]?.id || ''); setAssignTransferId(ord.linkedRepTransferId || ''); setAssignNotes(''); }} className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#011E58] cursor-pointer" title={t('تعيين مندوب توصيل', 'Assign Delivery Rep')}><UserCheck className="w-4 h-4" /></button>
+                    )}
+                    {!ord.invoiceId && canRecordAdvance && (
+                      <button type="button" onClick={() => { setSavedAdvanceSnap(null); setAdvanceModalOrder(ord); setAdvanceAmount(0); setAdvanceCashboxId(defaultCashboxId); setAdvanceNotes(''); }} className="p-1.5 rounded-md bg-[#EEF3FA] hover:bg-[#DCE6F5] text-[#003589] cursor-pointer" title={t('تسجيل دفعة مقدمة', 'Record Advance Payment')}><DollarSign className="w-4 h-4" /></button>
+                    )}
+                    {ord.invoiceId && canAdvanceStage && !['collected', 'closed', 'cancelled', 'rejected'].includes(ord.status) && (
+                      <button type="button" onClick={() => { setCollectStageOrder(ord); setCollectMode('cash'); setCollectAmount(Number(ord.invoiceRemainingAmount ?? ord.remainingAmount ?? 0)); setCollectIdempotencyKey(`collect-order-${ord.id}-${Date.now()}`); setCollectCashboxId(defaultCashboxId); setCollectNotes(''); }} className="p-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer" title={t('تسجيل التسليم والتحصيل', 'Record Delivery & Collection')}><CheckCircle2 className="w-4 h-4" /></button>
+                    )}
+                    {canManageSales && !['delivered', 'collected', 'closed', 'cancelled', 'rejected'].includes(ord.status) && (
+                      <button type="button" onClick={() => { setCancelModalOrder(ord); setCancelReason(''); }} className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer" title={t('إلغاء الطلب', 'Cancel Order')}><XCircle className="w-4 h-4" /></button>
+                    )}
+                  </>
+                )}
+                {canManageSales && ['delivered', 'collected'].includes(ord.status) && !ord.invoiceId && (
+                  <button type="button" onClick={() => { setCollectStageOrder(ord); setCollectMode('cash'); setCollectAmount(Number(ord.remainingAmount || 0)); setCollectIdempotencyKey(`collect-order-${ord.id}-${Date.now()}`); setCollectCashboxId(defaultCashboxId); setCollectNotes(''); }} className="p-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer" title={t('تسجيل التحصيل', 'Record Collection')}><CheckCircle2 className="w-4 h-4" /></button>
+                )}
+                {canManageSales && ord.status === 'approved' && !ord.invoiceId && (
+                  <button type="button" onClick={() => { setConvertModalOrder(ord); setConvertWarehouseId(defaultWarehouseId); setConvertCashboxId(defaultCashboxId); setConvertPaid(0); setConvertDiscount(0); setConvertPaymentType(hasTreasuryAccess ? 'cash' : 'credit'); setConvertNotes(''); }} className="px-2 py-1 rounded-md bg-[#003589] hover:bg-[#0049B0] text-white font-bold cursor-pointer">{t('تحويل لفاتورة', 'Convert to Invoice')}</button>
+                )}
               </div>
             ),
           },
