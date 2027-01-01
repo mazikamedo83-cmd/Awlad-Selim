@@ -1990,24 +1990,9 @@ export function buildCustomerConsolidatedHtml(
           ? `${escapeHtml(row.displayUnit)}`
           : units.map((uq) => `<div>${escapeHtml(uq.unit)}</div>`).join('');
 
-      // Keep the customer invoice grouped by department while retaining every purchased
-      // item underneath its group. Customer copies must show the actual products,
-      // quantities, units and customer-facing prices; internal brand/code metadata
-      // remains exclusive to the representative preparation copy.
-      const itemDetailsHtml = (row.itemDetails || []).map((item) => {
-        const itemName = escapeHtml(item.productName);
-        const itemQty = escapeHtml(item.quantity);
-        const itemUnit = escapeHtml(item.unit);
-        const unitPrice = Number(item.unitPrice || 0).toFixed(2);
-        const lineDiscount = Number(item.discount || 0);
-        const lineTotal = Number(item.lineTotal || 0);
-        return `<div class="customer-item-detail" style="margin-top:2px;padding-top:2px;border-top:1px dotted #bbb;font-size:0.88em;line-height:1.35;overflow-wrap:anywhere;">
-          <div><strong>${itemName}</strong></div>
-          <div>${lang === 'en' ? 'Qty' : 'الكمية'}: ${itemQty} ${itemUnit} · ${lang === 'en' ? 'Unit price' : 'سعر الوحدة'}: <span dir="ltr">${unitPrice} ${cur}</span></div>
-          ${lineDiscount > 0 ? `<div>${lang === 'en' ? 'Discount' : 'الخصم'}: <span dir="ltr">${lineDiscount.toFixed(2)} ${cur}</span></div>` : ''}
-          <div>${lang === 'en' ? 'Line total' : 'إجمالي الصنف'}: <strong dir="ltr">${lineTotal.toFixed(2)} ${cur}</strong></div>
-        </div>`;
-      }).join('');
+      // Customer copy intentionally keeps individual item identities and prices private;
+      // the representative preparation copy contains the complete item-level breakdown.
+      const itemDetailsHtml = '';
       const cells = [
         `<td class="group-name-cell"><strong>${escapeHtml(displayLabel)}</strong>${itemDetailsHtml}</td>`,
         `<td class="num">${qtyCell}</td>`,
