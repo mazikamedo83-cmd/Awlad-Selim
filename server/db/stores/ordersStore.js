@@ -509,39 +509,7 @@ export async function listOrders(authContext, filters = {}) {
     return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
   }
 
-  const db = readJsonDatabase();
-  const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
-  const advPaymentsMap = new Map();
-  for (const a of db.orderAdvancePayments || []) {
-    const l = advPaymentsMap.get(a.orderId) || [];
-    l.push(a);
-    advPaymentsMap.set(a.orderId, l);
-  }
-
-  const scoped = (db.customerItemOrders || [])
-    .filter((o) => {
-      if (targetCustomerId && o.customerId !== targetCustomerId) return false;
-      if (isRep) {
-        const ownedByRepUser =
-          o.userId === actor.id ||
-          (rep && (o.representativeId === rep.id || o.deliveryRepId === rep.id));
-        if (!ownedByRepUser) return false;
-        const cust = (db.customers || []).find((c) => c.id === o.customerId);
-        if (!canRepAccessCustomerByRoute(
-          { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.accountStatus || cust?.account_status || cust?.status },
-          repRouteScope
-        )) {
-          return false;
-        }
-      }
-      return true;
-    })
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-
-  const filtered = enrichOrderCollection(scoped, invoiceMap, advPaymentsMap, actor).filter((o) =>
-    matchesOrderFilters(o, filters)
-  );
-  return isCustomer ? filtered.map(sanitizeCustomerVisibleOrder) : filtered;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function getOrderById(orderId, authContext) {
@@ -633,35 +601,7 @@ export async function getOrderById(orderId, authContext) {
     return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
   }
 
-  const db = readJsonDatabase();
-  const order = db.customerItemOrders.find((o) => o.id === orderId);
-  if (!order) throw new AppError(404, 'الطلب غير موجود', 'ORDER_NOT_FOUND');
-  if (isCustomer && order.customerId !== authContext.customerProfile?.id) {
-    throw new AppError(403, 'غير مصرح لك بعرض طلبات عميل آخر', 'FORBIDDEN_ORDER_ACCESS');
-  }
-  if (isRep) {
-    const rep = authContext.representativeProfile || (await getRepresentativeByUserId(actor.id));
-    const ownedByRep =
-      order.userId === actor.id ||
-      (rep && (order.representativeId === rep.id || order.deliveryRepId === rep.id));
-    if (!ownedByRep) {
-      throw new AppError(403, 'غير مصرح لك بعرض طلبات غير مخصصة لك', 'FORBIDDEN_ORDER_ACCESS');
-    }
-    const scope = await getRepRouteScope(rep);
-    const cust = (db.customers || []).find((c) => c.id === order.customerId);
-    if (!canRepAccessCustomerByRoute(
-      { salesRouteId: cust?.salesRouteId || cust?.sales_route_id || null, accountStatus: cust?.status || cust?.accountStatus },
-      scope
-    )) {
-      throw new AppError(403, 'هذا الطلب خارج خط السير المخصص لك', 'FORBIDDEN_CUSTOMER_ROUTE');
-    }
-  }
-  const invoiceMap = new Map((db.invoices || []).map((inv) => [inv.id, inv]));
-  const advPaymentsMap = new Map([
-    [orderId, (db.orderAdvancePayments || []).filter((a) => a.orderId === orderId)],
-  ]);
-  const detailedOrder = enrichOrderCollection([order], invoiceMap, advPaymentsMap, actor)[0];
-  return isCustomer ? sanitizeCustomerVisibleOrder(detailedOrder) : detailedOrder;
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function createCustomerOrder(payload, authContext) {
