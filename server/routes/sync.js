@@ -1936,76 +1936,60 @@ router.post(
     if (user?.role === 'customer') {
       throw new AppError(403, 'غير مصرح للعملاء بمعالجة تعارضات المزامنة', 'FORBIDDEN_STAFF_ONLY');
     }
-
     if (!['keep_server', 'apply_local', 'dismiss'].includes(action)) {
       throw new AppError(400, 'إجراء معالجة التعارض غير صالح', 'INVALID_CONFLICT_ACTION');
     }
     if (resolutionNotes.length < 8) {
       throw new AppError(400, 'اكتب ملاحظات مراجعة واضحة (8 أحرف على الأقل) قبل حسم التعارض', 'CONFLICT_RESOLUTION_NOTES_REQUIRED');
     }
-    // Replaying an ambiguous operation with ignoreVersionCheck can duplicate a
-    // committed invoice, stock movement, or payment. Until an operation-specific
-    // authoritative reconciler exists, never re-apply a needs_review payload.
+    // Ambiguous operations must not be replayed until an operation-specific
+    // reconciliation proves that the original business transaction did not commit.
     if (action === 'apply_local') {
       throw new AppError(
         409,
-        'إعادة تطبيق العملية متوقفة للحماية: يلزم أولاً التحقق من أثرها الفعلي على بيانات السيرفر، ولا يجوز إعادة تنفيذ عملية نتيجتها غير مؤكدة.',
+        'إعادة تطبيق العملية متوقفة للحماية: يلزم التحقق أولاً من أثرها الفعلي على بيانات السيرفر.',
         'CONFLICT_REPLAY_BLOCKED'
       );
     }
 
     await isPgMode();
-    const cRes = await getPool().query(`SELECT * FROM sync_conflicts WHERE id = $1 LIMIT 1`, [conflictId]);
-    const conflict = cRes.rows[0] ? mapPgConflictRow(cRes.rows[0], user) : null;
-
-    if (!conflict) {
-      throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
-    }
-
-    if (!canManageSyncConflictsGlobally(user) && conflict.userId !== user.id) {
-      throw new AppError(403, 'غير مصرح لك بمعالجة تعارض مستخدم آخر', 'FORBIDDEN_CONFLICT_ACCESS');
-    }
-
-    if (action === 'apply_local') {
-      const safeLocalPayload = sanitizeSyncPayload(conflict.localPayload || {}, { redactCosts: false });
-      await applySingleOperation(
-        {
-          operationId: conflict.operationId,
-          operationType: conflict.operationType,
-          entityType: conflict.entityType,
-          entityId: conflict.entityId,
-          deviceId: conflict.deviceId,
-          payload: safeLocalPayload,
-        },
-        req.auth,
-        { ignoreVersionCheck: true }
+    const result = await withTransaction(async (client) => {
+      const cRes = await client.query(
+        'SELECT * FROM sync_conflicts WHERE id = $1 FOR UPDATE',
+        [conflictId]
       );
-    }
+      const row = cRes.rows[0];
+      if (!row) throw new AppError(404, 'سجل التعارض غير موجود', 'CONFLICT_NOT_FOUND');
+      const conflict = mapPgConflictRow(row, user);
+      if (!canManageSyncConflictsGlobally(user) && conflict.userId !== user.id) {
+        throw new AppError(403, 'غير مصرح لك بمعالجة تعارض مستخدم آخر', 'FORBIDDEN_CONFLICT_ACCESS');
+      }
+      if (conflict.status !== 'needs_review') {
+        throw new AppError(409, 'تمت معالجة هذا التعارض مسبقاً أو لم يعد مفتوحاً', 'CONFLICT_ALREADY_RESOLVED');
+      }
 
-    const nextStatus =
-      action === 'apply_local'
-        ? 'resolved_apply_local'
-        : action === 'keep_server'
-        ? 'resolved_keep_server'
-        : 'dismissed';
-    const resolvedAt = nowIso();
-
-    await isPgMode();
-    await getPool().query(
-      `UPDATE sync_conflicts SET status = $1, resolution_notes = $2, resolved_by = $3, resolved_at = $4 WHERE id = $5`,
-      [nextStatus, resolutionNotes, user.fullName || user.username, resolvedAt, conflictId]
-    );
-
-    await recordAuditLog({
-      userId: user.id,
-      userName: user.fullName,
-      action: `معالجة تعارض مزامنة (${action}) للعملية ${conflict.operationId}`,
-      module: 'المزامنة',
-      recordId: conflictId,
-      notes: resolutionNotes,
+      const nextStatus = action === 'keep_server' ? 'resolved_keep_server' : 'dismissed';
+      const resolvedAt = nowIso();
+      const updated = await client.query(
+        `UPDATE sync_conflicts
+         SET status = $1, resolution_notes = $2, resolved_by = $3, resolved_at = $4
+         WHERE id = $5 AND status = 'needs_review'`,
+        [nextStatus, resolutionNotes, user.fullName || user.username, resolvedAt, conflictId]
+      );
+      if (updated.rowCount !== 1) {
+        throw new AppError(409, 'تغيرت حالة التعارض أثناء المعالجة؛ حدّث القائمة وحاول مرة أخرى', 'CONFLICT_STATE_CHANGED');
+      }
+      await recordAuditLog({
+        userId: user.id,
+        userName: user.fullName,
+        action: `معالجة تعارض مزامنة (${action}) للعملية ${conflict.operationId}`,
+        module: 'المزامنة',
+        recordId: conflictId,
+        notes: resolutionNotes,
+      });
+      return { status: nextStatus };
     });
-
-    res.json({ ok: true, status: nextStatus });
+    res.json({ ok: true, status: result.status });
   })
 );
 
