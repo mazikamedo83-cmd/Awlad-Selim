@@ -2169,7 +2169,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         });
 
         if (feeAmount > 0) {
-          await insertPgSingleLedgerEntry(client, {
+          const feeJournalId = await insertPgSingleLedgerEntry(client, {
             journalGroupId: generateServerId('JGRP'),
             sourceKey: `trf_fee:${id}`,
             cashbox: sourceCb,
@@ -2185,6 +2185,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
             actor,
             entryDate: transferDate,
           });
+          if (!feeJournalId) throw new AppError(409, 'قيد رسوم التحويل موجود مسبقاً دون اكتمال التحويل', 'TREASURY_JOURNAL_CONFLICT');
           const expId = generateServerId('EXP');
           const expNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
           await client.query(
@@ -2399,7 +2400,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
         sourceKeyBase: `trf_direct:${id}`,
       });
       if (feeAmount > 0) {
-        pushJsonSingleLedgerEntry(db, {
+        const feeJournal = pushJsonSingleLedgerEntry(db, {
           journalGroupId: generateServerId('JGRP'),
           sourceKey: `trf_fee:${id}`,
           cashbox: sourceCb,
@@ -2415,6 +2416,7 @@ export async function createTreasuryTransfer(input, actor, { idempotencyKey = nu
           actor,
           entryDate: transferDate,
         });
+        if (!feeJournal) throw new AppError(409, 'قيد رسوم التحويل موجود مسبقاً دون اكتمال التحويل', 'TREASURY_JOURNAL_CONFLICT');
         db.expenseIncomes.push({
           id: generateServerId('EXP'),
           recordNumber: formatYearDocNo('EXP', nextJsonSeq(db, 'expenseNo')),
@@ -2713,7 +2715,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
         });
 
         if (trf.feeAmount > 0) {
-          await insertPgSingleLedgerEntry(client, {
+          const feeJournalId = await insertPgSingleLedgerEntry(client, {
             journalGroupId: generateServerId('JGRP'),
             sourceKey: `trf_fee:${trf.id}`,
             cashbox: sourceCb,
@@ -2729,6 +2731,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
             actor,
             entryDate: todayIso(),
           });
+          if (!feeJournalId) throw new AppError(409, 'قيد رسوم التحويل موجود مسبقاً دون اكتمال التحويل', 'TREASURY_JOURNAL_CONFLICT');
           const expId = generateServerId('EXP');
           const expNo = formatYearDocNo('EXP', await nextPgSeq(client, 'seq_cash_op_no'));
           await client.query(
@@ -2846,7 +2849,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
         sourceKeyBase: `trf_recv:${trf.id}`,
       });
       if (Number(trf.feeAmount || 0) > 0) {
-        pushJsonSingleLedgerEntry(db, {
+        const feeJournal = pushJsonSingleLedgerEntry(db, {
           journalGroupId: generateServerId('JGRP'),
           sourceKey: `trf_fee:${trf.id}`,
           cashbox: sourceCb,
@@ -2862,6 +2865,7 @@ export async function confirmTreasuryTransferReceipt(transferId, actor, note = '
           actor,
           entryDate: todayIso(),
         });
+        if (!feeJournal) throw new AppError(409, 'قيد رسوم التحويل موجود مسبقاً دون اكتمال التحويل', 'TREASURY_JOURNAL_CONFLICT');
         db.expenseIncomes.push({
           id: generateServerId('EXP'),
           recordNumber: formatYearDocNo('EXP', nextJsonSeq(db, 'expenseNo')),
