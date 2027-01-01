@@ -9510,6 +9510,7 @@ export async function updateSalesIndicatorsSettings(payload = {}, actor) {
   }
   const now = nowIso();
   const updatedBy = String(actor.fullName || actor.username || actor.id || 'admin');
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   if (await isPgMode()) {
     const result = await withTransaction(async (client) => {
