@@ -1,8 +1,7 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { readJsonDatabase, withJsonTransaction } from '../jsonLedger.js';
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso } from '../../utils/errors.js';
-import { isPgMode, isoTimestamp } from './mode.js';
+import { isoTimestamp } from './mode.js';
 import { recordAuditLog } from './authStore.js';
 import {
   GEO_GOVERNORATES,
@@ -68,81 +67,36 @@ function mapPgRouteHistoryRow(r) {
   };
 }
 
-function ensureJsonGeoCollections(db) {
-  if (!Array.isArray(db.salesRoutes)) db.salesRoutes = [];
-  if (!Array.isArray(db.salesRouteNeighborhoods)) db.salesRouteNeighborhoods = [];
-  if (!Array.isArray(db.customNeighborhoods)) db.customNeighborhoods = [];
-  if (!Array.isArray(db.customerRouteHistory)) db.customerRouteHistory = [];
-}
-
-function enrichJsonRoute(route, db) {
-  const bindings = (db.salesRouteNeighborhoods || []).filter((b) => b && b.routeId === route.id);
-  const custCount = (db.customers || []).filter((c) => c && c.salesRouteId === route.id).length;
-  const nbs = bindings.map((b) => ({
-    id: b.neighborhoodId,
-    name: b.neighborhoodName || findStaticNeighborhood(b.neighborhoodId, b.cityId)?.name || b.neighborhoodId,
-    cityId: b.cityId,
-    governorateId: b.governorateId,
-    isActiveBinding: b.isActiveBinding !== false,
-  }));
-  return {
-    ...route,
-    governorateId: route.governorateId || undefined,
-    governorateName: route.governorateName || '',
-    cityId: route.cityId || undefined,
-    cityName: route.cityName || '',
-    neighborhoods: nbs,
-    neighborhoodIds: nbs.map((n) => n.id),
-    neighborhoodCount: nbs.length,
-    customerCount: custCount,
-  };
-}
-
 // =============================================================================
 // Geographic Hierarchy (Governorate -> City -> Neighborhood)
 // =============================================================================
 
 export async function listGeoGovernorates() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const res = await pool.query(
-      `SELECT id, code, name, sort_order FROM geo_governorates WHERE is_active = TRUE ORDER BY sort_order ASC, name ASC`
-    );
-    if (res.rows.length > 0) {
-      return res.rows.map((r) => ({ id: r.id, code: r.code || r.id, name: r.name, sortOrder: Number(r.sort_order || 0) }));
-    }
-  }
-  return GEO_GOVERNORATES.map((g) => ({ id: g.id, code: g.code, name: g.name, sortOrder: g.sortOrder }));
+  const res = await getPool().query(
+    `SELECT id, code, name, sort_order FROM geo_governorates WHERE is_active = TRUE ORDER BY sort_order ASC, name ASC`
+  );
+  return res.rows.map((r) => ({ id: r.id, code: r.code || r.id, name: r.name, sortOrder: Number(r.sort_order || 0) }));
 }
 
 export async function listGeoCities(governorateIdOrName) {
   const cleanGov = String(governorateIdOrName || '').trim();
   if (!cleanGov) return [];
-  if (await isPgMode()) {
-    const pool = getPool();
-    const gRes = await pool.query(
-      `SELECT id, name FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1 LIMIT 1`,
-      [cleanGov, cleanGov.toLowerCase()]
-    );
-    const govId = gRes.rows[0]?.id || findStaticGovernorate(cleanGov)?.id;
-    if (!govId) return [];
-    const res = await pool.query(
-      `SELECT id, governorate_id, name FROM geo_cities WHERE governorate_id = $1 AND is_active = TRUE ORDER BY name ASC`,
-      [govId]
-    );
-    return res.rows.map((r) => {
-      const catalogCity = findStaticCity(r.id);
-      return {
-        id: r.id,
-        governorateId: r.governorate_id,
-        name: r.name,
-        ...(catalogCity?.displayName ? { displayName: catalogCity.displayName } : {}),
-      };
-    });
-  }
-  const gov = findStaticGovernorate(cleanGov);
-  if (!gov) return [];
-  return GEO_CITIES.filter((c) => c.governorateId === gov.id);
+  const pool = getPool();
+  const gRes = await pool.query(
+    `SELECT id, name FROM geo_governorates WHERE id = $1 OR code = $2 OR name = $1 LIMIT 1`,
+    [cleanGov, cleanGov.toLowerCase()]
+  );
+  const govId = gRes.rows[0]?.id;
+  if (!govId) return [];
+  const res = await pool.query(
+    `SELECT id, governorate_id, name FROM geo_cities WHERE governorate_id = $1 AND is_active = TRUE ORDER BY name ASC`,
+    [govId]
+  );
+  return res.rows.map((r) => {
+    const catalogCity = findStaticCity(r.id);
+    return { id: r.id, governorateId: r.governorate_id, name: r.name,
+      ...(catalogCity?.displayName ? { displayName: catalogCity.displayName } : {}) };
+  });
 }
 
 export async function listGeoNeighborhoods(cityIdOrName, governorateIdOrName = '', options = {}) {
