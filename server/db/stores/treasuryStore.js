@@ -2860,7 +2860,6 @@ export async function recordCustodyCustomerCollection(input, actor, { idempotenc
 }
 export async function listCustodyExpenses(actor, { representativeId, status } = {}) {
   assertCanViewRepCustodyRecords(actor);
-  if (await isPgMode()) {
     const pool = getPool();
     const repRes = actor?.id
       ? await pool.query(`SELECT id FROM representatives WHERE user_id = $1 LIMIT 1`, [actor.id])
@@ -2883,21 +2882,7 @@ export async function listCustodyExpenses(actor, { representativeId, status } = 
     const whereSql = wheres.length ? `WHERE ${wheres.join(' AND ')}` : '';
     const res = await pool.query(`SELECT * FROM rep_custody_expenses ${whereSql} ORDER BY created_at DESC LIMIT 300`, params);
     return res.rows.map(mapPgCustodyExpense);
-  }
-  const db = readJsonDatabase();
-  ensureJsonTreasuryState(db);
-  const repProfileId = resolveRepIdForActor(actor, db.representatives);
-  let rows = [...db.repCustodyExpenses].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  if (actor?.role === 'representative' && !hasGranularPermission(actor, 'canViewAllCashboxes')) {
-    if (!repProfileId) return [];
-    rows = rows.filter((e) => e.representativeId === repProfileId);
-  } else if (representativeId) {
-    rows = rows.filter((e) => e.representativeId === representativeId);
-  }
-  if (status) rows = rows.filter((e) => e.status === status);
-  return rows;
 }
-
 export async function createCustodyExpense(input, actor, { idempotencyKey = null } = {}) {
   const allowed =
     actor?.role === 'representative' ||
