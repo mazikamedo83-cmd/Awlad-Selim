@@ -1845,7 +1845,25 @@ async function sendDispatchBatchToServerUnlocked(params: {
     const updatedQueue = queue.map((q) => {
       if (!orderedOps.some((o) => o.operationId === q.operationId)) return q;
       const r = resultMap.get(q.operationId);
-      if (!r || r.status === 'synced') {
+      if (!r) {
+        // A dispatch response must explicitly acknowledge every selected operation.
+        // Missing results are uncertain, never success: keep the operation locally
+        // retryable/reviewable instead of silently clearing its pending work.
+        return {
+          ...q,
+          status: 'failed' as const,
+          attempts: (q.attempts || 0) + 1,
+          dispatchStage: 'فشل الإرسال' as SyncDispatchBatchStatus,
+          lastError: tr(
+            'لم يؤكد الخادم نتيجة هذه العملية؛ بقيت محفوظة محليًا ولم تُعتبر مرسلة',
+            'The server did not confirm this operation; it remains local and is not treated as sent'
+          ),
+          lastErrorCode: 'DISPATCH_RESULT_MISSING',
+          nextRetryAt: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      if (r.status === 'synced') {
         return {
           ...q,
           status: 'synced' as const,
@@ -1853,6 +1871,7 @@ async function sendDispatchBatchToServerUnlocked(params: {
           dispatchBatchId: serverBatch.id,
           dispatchStage: 'تم الإرسال' as SyncDispatchBatchStatus,
           lastError: undefined,
+          lastErrorCode: undefined,
           nextRetryAt: undefined,
           updatedAt: new Date().toISOString(),
         };
