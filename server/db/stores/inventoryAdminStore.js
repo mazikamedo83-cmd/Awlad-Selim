@@ -4846,6 +4846,7 @@ export async function createAdminUser(payload, actor) {
     : resolveDefaultPermissionsForRole(targetRole, liveSettings.extraSettings || {});
   const resolvedPermissions = sanitizeEffectivePermissionsForRole(targetRole, rawResolvedPermissions);
   assertNoPermissionEscalation(resolvedPermissions, actor);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (!username || username.length < 3) throw new AppError(400, 'اسم المستخدم يجب أن لا يقل عن 3 أحرف', 'INVALID_USERNAME');
   if (!fullName) throw new AppError(400, 'الاسم الكامل مطلوب', 'INVALID_NAME');
   if (!password || password.length < 6) throw new AppError(400, 'كلمة المرور يجب أن لا تقل عن 6 أحرف', 'WEAK_PASSWORD');
@@ -5383,6 +5384,7 @@ export async function updateAdminUser(userId, updates, actor) {
     }
   }
   assertNoPermissionEscalation(updates.permissions, actor);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   const nextPasswordHash = updates.newPassword && String(updates.newPassword).length >= 6 ? await hashPasswordBcrypt(updates.newPassword) : null;
 
   const liveSettings = await getSystemSettingsSafe();
@@ -6173,6 +6175,7 @@ export async function updateAdminUser(userId, updates, actor) {
 
 export async function deleteAdminUser(userId, actor) {
   if (userId === actor.id) throw new AppError(400, 'لا يمكنك حذف حسابك النشط حاليًا', 'CANNOT_DELETE_SELF');
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   if (await isPgMode()) {
     const uname = await withTransaction(async (client) => {
@@ -9693,7 +9696,8 @@ if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات ا
 // Backup Export & Safe Restore (Never loses pre-restore state)
 // ==============================================================================
 
-export async function exportFullBackup(actor) {
+
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');export async function exportFullBackup(actor) {
   if (await isPgMode()) {
     const pool = getPool();
     const full = await getStaffBootstrapData(actor);
