@@ -445,11 +445,35 @@ try {
         paymentType: 'partial',
         paidAmount: 150,
         status: 'confirmed',
-        items: [{ productId, unit: 'كيس', quantity: 20, unitPrice: 15 }],
+        items: [
+          ...Array.from({ length: 10 }, () => ({ productId, unit: 'كيس', quantity: 1, unitPrice: 15 })),
+          { productId, unit: 'كيس', quantity: 5, unitPrice: 15 },
+          { productId, unit: 'كيس', quantity: 5, unitPrice: 15 },
+        ],
       },
     });
     assert.equal(saleRes.status, 201);
     const saleId = saleRes.json.invoice.id;
+
+    // Regression: PostgreSQL must preserve every invoice line, including IDs 10+.
+    const savedSaleLines = await getPool().query(
+      'SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY (regexp_match(id, \'ITM-(\\d+)$\'))[1]::integer ASC',
+      [saleId]
+    );
+    assert.equal(savedSaleLines.rows.length, 12, 'PostgreSQL must persist all 12 invoice lines');
+    assert.deepEqual(
+      savedSaleLines.rows.map((row) => Number(row.quantity)),
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5],
+      'PostgreSQL must preserve line quantities and numeric item order'
+    );
+    const fetchedSale = await req(baseUrl, 'GET', `/api/invoices/${saleId}`, { token: adminToken });
+    assert.equal(fetchedSale.status, 200, JSON.stringify(fetchedSale.json));
+    assert.equal(fetchedSale.json.invoice.items.length, 12, 'Invoice API must return all 12 saved lines');
+    assert.deepEqual(
+      fetchedSale.json.invoice.items.map((item) => Number(item.quantity)),
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5],
+      'Invoice API must return all lines in numeric item order'
+    );
 
     // Customer payment +50
     const payRes = await req(baseUrl, 'POST', `/api/invoices/${saleId}/payments`, {
