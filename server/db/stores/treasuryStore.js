@@ -931,7 +931,7 @@ async function insertPgSingleLedgerEntry(client, {
   const entryNo = formatYearDocNo('JRN', await nextPgSeq(client, 'seq_custody_entry_no'));
   const id = generateServerId('TLE');
   const actorName = actor?.fullName || actor?.username || 'النظام';
-  await client.query(
+  const res = await client.query(
     `INSERT INTO treasury_ledger_entries (
       id, entry_number, journal_group_id, source_key, cashbox_id, cashbox_name,
       debit, credit, balance_after, entry_type, affects_pnl,
