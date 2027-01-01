@@ -1,6 +1,6 @@
 import { getPool } from '../postgres.js';
 import { readJsonDatabase } from '../jsonLedger.js';
-import { round2, round3, todayIso, buildPgInPredicate } from '../../utils/errors.js';
+import { AppError, round2, round3, todayIso, buildPgInPredicate } from '../../utils/errors.js';
 import { isPgMode, isoDateOnly, isoTimestamp } from './mode.js';
 
 function normalizeBrandKey(name) {
