@@ -260,7 +260,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
     }
     if (hintRepId) {
       retParams.push(hintRepId);
-      retClauses.push(`original_invoice_id IN (SELECT id FROM invoices WHERE representative_id = $${retParams.length})`);
+      retClauses.push(`original_invoice_id IN (SELECT id FROM invoices WHERE rcl.representative_id = $${retParams.length})`);
     }
     if (hintCashboxId && !isRep) {
       retParams.push(hintCashboxId);
@@ -474,12 +474,12 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
       ),
       pool.query(`SELECT * FROM financial_transactions ${ftFilter.whereSql} ORDER BY date DESC, created_at DESC`, ftFilter.params),
       (() => {
-        const clauses = ["entry_type = 'collection_in'", "status = 'posted'"];
+        const clauses = ["rcl.entry_type = 'collection_in'", "rcl.status = 'posted'"];
         const params = [];
-        if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push('entry_date >= $' + params.length); }
-        if (!hintProd && hintDateTo) { params.push(hintDateTo); clauses.push('entry_date <= $' + params.length); }
-        if (hintCustomerId) { params.push(hintCustomerId); clauses.push('related_customer_id = $' + params.length); }
-        if (hintCashboxId) { params.push(hintCashboxId); clauses.push('custody_cashbox_id = $' + params.length); }
+        if (!hintProd && hintDateFrom) { params.push(hintDateFrom); clauses.push('rcl.entry_date >= $' + params.length); }
+        if (!hintProd && hintDateTo) { params.push(hintDateTo); clauses.push('rcl.entry_date <= $' + params.length); }
+        if (hintCustomerId) { params.push(hintCustomerId); clauses.push('rcl.related_customer_id = $' + params.length); }
+        if (hintCashboxId) { params.push(hintCashboxId); clauses.push('rcl.custody_cashbox_id = $' + params.length); }
         if (isRep && repProfile?.id) { params.push(repProfile.id); clauses.push('representative_id = $' + params.length); }
         else if (isRep) clauses.push('1 = 0');
         else if (hintRepId) { params.push(hintRepId); clauses.push('representative_id = $' + params.length); }
