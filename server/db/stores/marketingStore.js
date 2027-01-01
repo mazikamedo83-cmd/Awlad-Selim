@@ -711,7 +711,6 @@ export async function createMarketingCollection(payload = {}, actor = null) {
   const requestedProductIds = payload.productIds !== undefined ? normalizeIdArray(payload.productIds) : null;
   const now = nowIso();
 
-  if (await isPgMode()) {
     await withTransaction(async (client) => {
       if (parentId) {
         const pRes = await client.query('SELECT id FROM marketing_collections WHERE id = $1 LIMIT 1', [parentId]);
@@ -741,37 +740,6 @@ export async function createMarketingCollection(payload = {}, actor = null) {
         await replaceCollectionProductsPgTx(client, id, requestedProductIds, now);
       }
     });
-  } else {
-    await withJsonTransaction(async (db) => {
-      if (parentId && !(db.marketingCollections || []).some((c) => c.id === parentId)) {
-        throw new AppError(404, 'المجموعة الأب المحددة غير موجودة', 'PARENT_COLLECTION_NOT_FOUND');
-      }
-      const siblings = (db.marketingCollections || []).filter((c) => (c.parentId || null) === parentId);
-      const sortOrder =
-        payload.sortOrder !== undefined && Number.isFinite(Number(payload.sortOrder))
-          ? Number(payload.sortOrder)
-          : siblings.reduce((m, s) => Math.max(m, Number(s.sortOrder || 0)), 0) + 1;
-
-      db.marketingCollections.push({
-        id,
-        parentId,
-        name,
-        slug,
-        description,
-        imageUrl,
-        sortOrder,
-        isActive,
-        createdBy: actor?.id || undefined,
-        updatedBy: actor?.id || undefined,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      if (requestedProductIds && requestedProductIds.length > 0) {
-        replaceCollectionProductsJsonTx(db, id, requestedProductIds, now);
-      }
-    });
-  }
 
   if (actor) {
     await recordAuditLog({
