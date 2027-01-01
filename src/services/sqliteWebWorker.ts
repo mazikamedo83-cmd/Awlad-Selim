@@ -1,0 +1,137 @@
+import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
+import { WEB_SQLITE_SCHEMA_DDL, WEB_SQLITE_SCHEMA_VERSION } from './sqliteWebSchema';
+
+type Step = { sql: string; params?: unknown[]; kind?: 'query' | 'queryOne' | 'execute' };
+type RequestMessage = { id: number; method: string; args?: any[] };
+
+let db: any = null;
+let pool: any = null;
+let initialized = false;
+let lockHold: Promise<void> | null = null;
+
+function run(sql: string, params: unknown[] = []): any[] {
+  const rows: any[] = [];
+  db.exec({
+    sql,
+    bind: params,
+    rowMode: 'object',
+    callback: (row: any) => rows.push(row),
+  });
+  return rows;
+}
+
+function execute(sql: string, params: unknown[] = []): { changes: number } {
+  db.exec({ sql, bind: params });
+  const row = run('SELECT changes() AS changes')[0];
+  return { changes: Number(row?.changes || 0) };
+}
+
+function runStep(step: Step): any {
+  const kind = step.kind || 'execute';
+  if (kind === 'query') return run(step.sql, step.params || []);
+  if (kind === 'queryOne') return run(step.sql, step.params || [])[0] ?? null;
+  return execute(step.sql, step.params || []);
+}
+
+async function initialize(): Promise<void> {
+  if (initialized) return;
+  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory || !navigator.locks?.request) {
+    throw new Error('Persistent browser SQLite requires OPFS and Web Locks support; no fallback storage is enabled.');
+  }
+
+  // SAH Pool is single-owner per origin. Hold an exclusive Web Lock for the
+  // worker lifetime so a second tab cannot initialize another SQLite owner.
+  let releaseLock!: () => void;
+  const lockReady = new Promise<void>((resolve) => { releaseLock = resolve; });
+  lockHold = navigator.locks.request('tejarty-web-sqlite-opfs-owner-v1', { mode: 'exclusive' }, async () => {
+    postMessage({ type: 'lock-acquired' });
+    await lockReady;
+  });
+  await new Promise<void>((resolve) => {
+    const handler = (event: MessageEvent) => {
+      if (event.data?.type === 'lock-acquired') {
+        removeEventListener('message', handler);
+        resolve();
+      }
+    };
+    addEventListener('message', handler);
+  });
+
+  const sqlite3 = await sqlite3InitModule();
+  pool = await sqlite3.installOpfsSAHPoolVfs({ preserveOnInitFailure: true });
+  db = new pool.OpfsSAHPoolDb('/tejarty_store_offline.sqlite3');
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const ddl of WEB_SQLITE_SCHEMA_DDL) db.exec(ddl);
+    const current = Number(run('PRAGMA user_version')[0]?.user_version || 0);
+    if (current > WEB_SQLITE_SCHEMA_VERSION) {
+      throw new Error('Browser SQLite database schema is newer than this application.');
+    }
+    db.exec(`PRAGMA user_version = ${WEB_SQLITE_SCHEMA_VERSION}`);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* preserve original failure */ }
+    db.close();
+    db = null;
+    throw error;
+  }
+  initialized = true;
+  postMessage({ type: 'ready', schemaVersion: WEB_SQLITE_SCHEMA_VERSION, engine: 'web:sqlite-opfs-sahpool' });
+}
+
+function handle(method: string, args: any[] = []): any {
+  if (!initialized || !db) throw new Error('Browser SQLite worker is not initialized.');
+  switch (method) {
+    case 'query': return run(String(args[0]), args[1] || []);
+    case 'queryOne': return run(String(args[0]), args[1] || [])[0] ?? null;
+    case 'execute': return execute(String(args[0]), args[1] || []);
+    case 'runTransaction': {
+      const steps = Array.isArray(args[0]) ? args[0] as Step[] : [];
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const results = steps.map(runStep);
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        try { db.exec('ROLLBACK'); } catch { /* preserve original failure */ }
+        throw error;
+      }
+    }
+    case 'kvGet': {
+      const row = run('SELECT value_json FROM kv_store WHERE namespace = ? AND key = ?', [String(args[0] || ''), String(args[1] || '')])[0];
+      return row?.value_json == null ? null : JSON.parse(row.value_json);
+    }
+    case 'kvSet': {
+      execute('INSERT INTO kv_store(namespace,key,value_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(namespace,key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at', [String(args[0] || ''), String(args[1] || ''), JSON.stringify(args[2] === undefined ? null : args[2]), new Date().toISOString()]);
+      return null;
+    }
+    case 'kvRemove': execute('DELETE FROM kv_store WHERE namespace = ? AND key = ?', [String(args[0] || ''), String(args[1] || '')]); return null;
+    case 'readMedia': return run('SELECT data_url FROM media_store WHERE media_key = ?', [String(args[0] || '')])[0]?.data_url ?? null;
+    case 'writeMedia': execute('INSERT INTO media_store(media_key,data_url,updated_at) VALUES(?,?,?) ON CONFLICT(media_key) DO UPDATE SET data_url=excluded.data_url,updated_at=excluded.updated_at', [String(args[0] || ''), String(args[1] || ''), new Date().toISOString()]); return null;
+    case 'diagnostics': {
+      const counts: Record<string, number> = {};
+      for (const table of ['products','customers','invoices','sync_outbox','sync_conflicts','sync_dispatch_batches','send_receive_history']) {
+        counts[table] = Number(run('SELECT COUNT(*) AS count FROM ' + table)[0]?.count || 0);
+      }
+      return { engine: 'web:sqlite-opfs-sahpool', schemaVersion: WEB_SQLITE_SCHEMA_VERSION, counts, pendingOutbox: Number(run("SELECT COUNT(*) AS count FROM sync_outbox WHERE status IN ('pending','failed')")[0]?.count || 0) };
+    }
+    default: throw new Error('Unsupported browser SQLite operation: ' + method);
+  }
+}
+
+self.addEventListener('message', async (event: MessageEvent<RequestMessage>) => {
+  const message = event.data;
+  if (!message || typeof message.id !== 'number') return;
+  try {
+    if (message.method === '__init') await initialize();
+    const result = message.method === '__init' ? null : handle(message.method, message.args || []);
+    postMessage({ id: message.id, ok: true, result });
+  } catch (error) {
+    postMessage({ id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) });
+  }
+});
+
+self.addEventListener('close', () => {
+  try { db?.close(); } catch { /* ignore shutdown errors */ }
+});
