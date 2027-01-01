@@ -2000,6 +2000,7 @@ export async function createSalesInvoice(payload, actor, idempotencyKey = '') {
   const endpoint = 'POST /api/invoices/sales';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
   const lockProductIds = (enrichedPayload.items || []).map((i) => i?.productId).filter(Boolean);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const out = await withInventoryLock(lockProductIds, async () =>
     (await isPgMode())
@@ -2068,6 +2069,7 @@ export async function createPurchaseInvoice(payload, actor, idempotencyKey = '')
 
   const endpoint = 'POST /api/invoices/purchase';
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
@@ -2126,6 +2128,7 @@ export async function sendPurchaseInvoice(invoiceId, payload = {}, actor, idempo
   const sendNotes = String(payload.notes || '').trim();
   const endpoint = `POST /api/invoices/purchase/${invoiceId}/send`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
@@ -2270,6 +2273,7 @@ export async function receivePurchaseInvoice(invoiceId, payload = {}, actor, ide
   const overrideCashboxId = payload?.cashboxId ? String(payload.cashboxId).trim() : '';
   const endpoint = `POST /api/invoices/purchase/${invoiceId}/receive`;
   const scopedIdem = buildScopedIdemKey(endpoint, actor, idempotencyKey);
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const out = (await isPgMode())
     ? await withTransaction(async (client) => {
@@ -2502,6 +2506,7 @@ export async function rejectPurchaseInvoice(invoiceId, payload = {}, actor) {
     throw new AppError(400, 'يرجى إدخال سبب رفض فاتورة الشراء', 'REJECTION_REASON_REQUIRED');
   }
   const now = nowIso();
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   const updated = (await isPgMode())
     ? await withTransaction(async (client) => {
@@ -8890,6 +8895,7 @@ export async function rejectSalesReturnRequest(requestId, payload = {}, actor) {
 
 export async function listInvoices(actor = null, filters = {}) {
   let allInvoices = [];
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
   if (await isPgMode()) {
     const pool = getPool();
     const invRes = await pool.query(`SELECT * FROM invoices ORDER BY created_at DESC`);
@@ -8941,6 +8947,7 @@ export async function listInvoices(actor = null, filters = {}) {
 export async function getInvoiceById(invoiceId, actor = null, { customerProfile = null, allowPriceView = true } = {}) {
   const id = String(invoiceId || '').trim();
   if (!id) throw new AppError(400, 'معرف الفاتورة مطلوب', 'INVALID_INVOICE_ID');
+  if (!(await isPgMode())) throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 
   let invoice = null;
   if (await isPgMode()) {
