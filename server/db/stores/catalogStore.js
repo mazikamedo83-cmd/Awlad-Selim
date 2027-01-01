@@ -1105,39 +1105,7 @@ export async function deleteCustomer(customerId, actor) {
     return { ok: true };
   }
 
-  const deleted = await withJsonTransaction(async (db) => {
-    const cur = db.customers.find((c) => c.id === customerId);
-    if (!cur) throw new AppError(404, 'العميل غير موجود', 'CUSTOMER_NOT_FOUND');
-    if (Math.abs(Number(cur.currentBalance || 0)) > 0.001) {
-      throw new AppError(409, 'لا يمكن حذف عميل عليه رصيد مالي غير مسوّى', 'CUSTOMER_HAS_BALANCE');
-    }
-    const hasPayments = (db.financialTransactions || []).some(
-      (tx) => (tx.relatedEntityId === customerId || tx.partyId === customerId) && tx.type === 'customer_payment'
-    );
-    const hasCheques = (db.cheques || []).some((ch) => ch.partyId === customerId);
-    if (
-      (db.invoices || []).some((i) => i.customerId === customerId) ||
-      (db.customerItemOrders || []).some((o) => o.customerId === customerId) ||
-      hasPayments ||
-      hasCheques
-    ) {
-      throw new AppError(
-        409,
-        'لا يمكن حذف عميل مرتبط بفواتير أو طلبات أو حركات مالية. يمكنك إيقافه بدلاً من الحذف.',
-        'CUSTOMER_REFERENCED'
-      );
-    }
-    db.customers = db.customers.filter((c) => c.id !== customerId);
-    return cur;
-  });
-  await recordAuditLog({
-    userId: actor.id,
-    userName: actor.fullName,
-    action: `حذف عميل (${deleted.name})`,
-    module: 'العملاء',
-    recordId: customerId,
-  });
-  return { ok: true };
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
 }
 
 export async function linkCustomerToUser({ customerId, existingUserId, createUser }, actor) {
