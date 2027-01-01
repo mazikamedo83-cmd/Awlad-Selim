@@ -70,25 +70,54 @@ export function redactDiagnosticData<T>(input: T, depth = 0): T {
   return String(input) as unknown as T;
 }
 
-function readStorageEntries(): DiagnosticLogEntry[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(DIAGNOSTICS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+let cachedEntries: DiagnosticLogEntry[] = [];
+let diagnosticsHydration: Promise<void> | null = null;
+let diagnosticsWriteQueue: Promise<void> = Promise.resolve();
+
+async function persistDiagnostics(entries: DiagnosticLogEntry[]): Promise<void> {
+  const { setKV } = await import('./localDb');
+  await setKV('diagnostics', DIAGNOSTICS_STORAGE_KEY, entries.slice(0, MAX_DIAGNOSTIC_ENTRIES));
 }
 
-function writeStorageEntries(entries: DiagnosticLogEntry[]): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(DIAGNOSTICS_STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_DIAGNOSTIC_ENTRIES)));
-  } catch {
-    // ignore storage quota errors
-  }
+async function hydrateDiagnostics(): Promise<void> {
+  if (diagnosticsHydration) return diagnosticsHydration;
+  diagnosticsHydration = (async () => {
+    const { getKV } = await import('./localDb');
+    const stored = await getKV<DiagnosticLogEntry[]>('diagnostics', DIAGNOSTICS_STORAGE_KEY);
+    if (Array.isArray(stored)) {
+      cachedEntries = stored.slice(0, MAX_DIAGNOSTIC_ENTRIES);
+      return;
+    }
+    // Legacy localStorage is import-only. Keep it until SQLite confirms the write.
+    let legacy: DiagnosticLogEntry[] = [];
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DIAGNOSTICS_STORAGE_KEY) : null;
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) legacy = parsed.slice(0, MAX_DIAGNOSTIC_ENTRIES);
+    } catch {
+      // Preserve malformed legacy data for manual recovery.
+    }
+    if (legacy.length) {
+      await persistDiagnostics(legacy);
+      cachedEntries = legacy;
+      try { localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY); } catch { /* legacy cleanup is best effort */ }
+    }
+  })().catch((error) => {
+    diagnosticsHydration = null;
+    throw error;
+  });
+  return diagnosticsHydration;
+}
+
+function enqueueDiagnosticsWrite(entries: DiagnosticLogEntry[]): void {
+  const snapshot = entries.slice(0, MAX_DIAGNOSTIC_ENTRIES);
+  diagnosticsWriteQueue = diagnosticsWriteQueue.then(async () => {
+    await hydrateDiagnostics();
+    await persistDiagnostics(snapshot);
+  }).catch((error) => {
+    // Keep the in-memory entries visible, but never write to a JSON/localStorage fallback.
+    console.error('[TEJARTY] SQLite diagnostics persistence failed:', error);
+  });
 }
 
 export function logDiagnostic(params: {
@@ -107,26 +136,29 @@ export function logDiagnostic(params: {
     message: redactDiagnosticString(String(params.message || '').trim()),
     details: params.details ? redactDiagnosticData(params.details) : undefined,
   };
-
-  const current = readStorageEntries();
-  const next = [entry, ...current].slice(0, MAX_DIAGNOSTIC_ENTRIES);
-  writeStorageEntries(next);
+  cachedEntries = [entry, ...cachedEntries].slice(0, MAX_DIAGNOSTIC_ENTRIES);
+  enqueueDiagnosticsWrite(cachedEntries);
+  void hydrateDiagnostics().then(() => {
+    if (cachedEntries.length) enqueueDiagnosticsWrite(cachedEntries);
+  }).catch((error) => console.error('[TEJARTY] SQLite diagnostics initialization failed:', error));
   notifyListeners();
   return entry;
 }
 
 export function getDiagnostics(): DiagnosticLogEntry[] {
-  return readStorageEntries();
+  void hydrateDiagnostics().then(() => notifyListeners()).catch((error) => {
+    console.error('[TEJARTY] SQLite diagnostics read failed:', error);
+  });
+  return cachedEntries.slice(0, MAX_DIAGNOSTIC_ENTRIES);
 }
 
 export function clearDiagnostics(): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY);
-    }
-  } catch {
-    // ignore
-  }
+  cachedEntries = [];
+  diagnosticsWriteQueue = diagnosticsWriteQueue.then(async () => {
+    const { removeKV } = await import('./localDb');
+    await removeKV('diagnostics', DIAGNOSTICS_STORAGE_KEY);
+    try { localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY); } catch { /* legacy cleanup */ }
+  }).catch((error) => console.error('[TEJARTY] SQLite diagnostics clear failed:', error));
   notifyListeners();
 }
 
