@@ -414,6 +414,9 @@ await test('16. Windows Electron bridge supports Get-Printer metadata, winspool 
   assert.ok(dispatcher.includes("Capacitor.getPlatform() === 'android'"), 'Android thermal80 must enter the direct USB ESC/POS path');
   assert.ok(dispatcher.includes('NativePrint.printRawEscPos'), 'Android thermal80 must dispatch ESC/POS bytes directly');
   assert.ok(dispatcher.includes('widthDots: 576'), 'Android XP-Q808K/80mm raster must use 576 dots');
+  assert.ok(dispatcher.includes('desktopPrintBridge.printHtmlDocument'), 'Windows XP-Q808K must fall back to native 80mm HTML printing if rasterization fails before RAW transmission');
+  assert.ok(dispatcher.includes("format: 'thermal80'"), 'Windows native fallback must preserve the 80mm roll format');
+  assert.ok(dispatcher.includes('usedFallback: true'), 'Fallback print success must be identified separately from RAW ESC/POS transmission');
   assert.ok(dispatcher.includes('NativePrint.requestUsbPermission'), 'Android must request USB permission before direct printing');
 });
 
