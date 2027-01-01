@@ -256,11 +256,15 @@ export async function hydrateServerUrlFromNative(): Promise<void> {
       const desktopInfo = await window.awladDesktop?.getDesktopInfo?.();
       if (desktopInfo?.offlineMode) {
         sqlitePreferenceCache.set('awlad_selim_force_offline_mode', '1');
-        if (desktopInfo.remoteServerUrl) {
-          sqlitePreferenceCache.set('awlad_selim_offline_server_identity', String(desktopInfo.remoteServerUrl));
+        const identity = String(desktopInfo.offlineServerIdentity || '').trim();
+        if (identity) sqlitePreferenceCache.set('awlad_selim_offline_server_identity', identity);
+      } else {
+        sqlitePreferenceCache.delete('awlad_selim_force_offline_mode');
+        sqlitePreferenceCache.delete('awlad_selim_offline_server_identity');
+        if (desktopInfo?.remoteClient && desktopInfo?.remoteServerUrl) {
+          sqlitePreferenceCache.set('awlad_selim_packaged_remote_client_url', String(desktopInfo.remoteServerUrl));
+          sqlitePreferenceCache.set(SERVER_URL_KEY, String(desktopInfo.remoteServerUrl));
         }
-      } else if (desktopInfo?.remoteClient && desktopInfo?.remoteServerUrl) {
-        sqlitePreferenceCache.set('awlad_selim_packaged_remote_client_url', String(desktopInfo.remoteServerUrl));
       }
     } catch (error) {
       console.error('[TEJARTY] Desktop launch configuration unavailable:', error);
