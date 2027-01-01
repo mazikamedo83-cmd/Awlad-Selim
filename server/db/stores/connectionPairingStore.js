@@ -1311,22 +1311,6 @@ export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
   const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
   const now = nowIso();
   const ipAddress = String(req?.ip || req?.socket?.remoteAddress || '').slice(0, 64);
-  if (cleanId) {
-    const pool = getPool();
-    await pool.query(
-      `UPDATE paired_devices SET last_seen_at = $1,
-       server_url_used = COALESCE(NULLIF($2, ''), server_url_used),
-       ip_address = COALESCE(NULLIF($3, ''), ip_address) WHERE device_id = $4`,
-      [now, String(input.serverUrlUsed || '').slice(0, 300), ipAddress, cleanId]
-    );
-  }
-  return getConnectionDiscoveryPayload(req);
-}
-export async function recordDeviceHeartbeat(deviceId, input = {}, req = null) {
-  await ensureStrictPgReady();
-  const cleanId = String(deviceId || req?.get?.('x-device-id') || '').trim().slice(0, 64);
-  const now = nowIso();
-  const ipAddress = String(req?.ip || req?.socket?.remoteAddress || '').slice(0, 64);
 
   if (cleanId) {
     if (await isPgMode()) {
