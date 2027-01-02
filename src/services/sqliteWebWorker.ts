@@ -151,6 +151,13 @@ async function initialize(): Promise<void> {
     db = null;
     throw new Error('Browser SQLite could not enable FULL synchronous durability; offline writes are blocked.');
   }
+  db.exec('PRAGMA secure_delete = ON');
+  const secureDeleteMode = Number(run('PRAGMA secure_delete')[0]?.secure_delete || 0);
+  if (secureDeleteMode !== 1) {
+    db.close();
+    db = null;
+    throw new Error('Browser SQLite secure-delete could not be enabled; refusing offline writes.');
+  }
   db.exec('PRAGMA foreign_keys = ON');
   const foreignKeysEnabled = Number(run('PRAGMA foreign_keys')[0]?.foreign_keys || 0);
   if (foreignKeysEnabled !== 1) {
