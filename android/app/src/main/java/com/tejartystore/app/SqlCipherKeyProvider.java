@@ -144,9 +144,9 @@ final class SqlCipherKeyProvider {
             throw error;
         }
 
-        if (destination.exists() && !destination.delete()) {
+        if (destination.exists()) {
             temporary.delete();
-            throw new IOException("Unable to replace SQLCipher key envelope.");
+            throw new IOException("SQLCipher key envelope appeared during initialization; refusing to replace it.");
         }
         if (!temporary.renameTo(destination)) {
             temporary.delete();
@@ -158,6 +158,9 @@ final class SqlCipherKeyProvider {
             int count;
             while ((count = input.read(buffer)) != -1) readback.write(buffer, 0, count);
             if (!Arrays.equals(envelope.array(), readback.toByteArray())) {
+                if (!destination.delete()) {
+                    throw new IOException("SQLCipher key envelope read-back failed and the invalid envelope could not be removed.");
+                }
                 throw new IOException("SQLCipher key envelope read-back verification failed.");
             }
         }
