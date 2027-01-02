@@ -155,7 +155,12 @@ async function loadRawAccounts(): Promise<SavedDeviceAccount[]> {
     } else {
       await removeSealedKey(VAULT_TOKENS_SECRET_KEY).catch(() => {});
     }
-    await setKV(VAULT_NAMESPACE, VAULT_RECORDS_KEY, stripSensitiveTokensForDisplayMeta(hydrated));
+    const sanitizedRecords = stripSensitiveTokensForDisplayMeta(hydrated);
+    await setKV(VAULT_NAMESPACE, VAULT_RECORDS_KEY, sanitizedRecords);
+    const verifiedRecords = await getKV<SavedDeviceAccount[]>(VAULT_NAMESPACE, VAULT_RECORDS_KEY);
+    if (!Array.isArray(verifiedRecords) || JSON.stringify(verifiedRecords) !== JSON.stringify(sanitizedRecords)) {
+      throw new Error(tr('فشل التحقق من حفظ سجلات الحسابات في SQLite؛ تم الاحتفاظ بمصدر البيانات.', 'Failed to verify saved account records in SQLite; the source data was retained.'));
+    }
   }
 
   return hydrated;
@@ -187,7 +192,12 @@ async function saveRawAccounts(records: SavedDeviceAccount[]): Promise<void> {
     await removeSealedKey(VAULT_TOKENS_SECRET_KEY).catch(() => {});
   }
 
-  await setKV(VAULT_NAMESPACE, VAULT_RECORDS_KEY, stripSensitiveTokensForDisplayMeta(sorted));
+  const sanitizedRecords = stripSensitiveTokensForDisplayMeta(sorted);
+  await setKV(VAULT_NAMESPACE, VAULT_RECORDS_KEY, sanitizedRecords);
+  const verifiedRecords = await getKV<SavedDeviceAccount[]>(VAULT_NAMESPACE, VAULT_RECORDS_KEY);
+  if (!Array.isArray(verifiedRecords) || JSON.stringify(verifiedRecords) !== JSON.stringify(sanitizedRecords)) {
+    throw new Error(tr('فشل التحقق من حفظ سجلات الحسابات في SQLite.', 'Failed to verify saved account records in SQLite.'));
+  }
 }
 
 export async function listSavedAccounts(serverUrl?: string): Promise<SavedDeviceAccount[]> {
