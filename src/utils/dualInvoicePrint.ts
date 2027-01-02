@@ -770,20 +770,10 @@ function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
 }
 
 export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
+  // Hydration imports legacy browser values asynchronously into SQLite. Never
+  // read localStorage as a synchronous operational fallback during rendering.
   hydrateCopyPrintSettings(role);
   if (copyPrintSettingsCache[role]) return normalizeCopyPrintSettings(copyPrintSettingsCache[role], role);
-  try {
-    const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`)
-      : null;
-    if (raw) {
-      const legacy = normalizeCopyPrintSettings(JSON.parse(raw), role);
-      copyPrintSettingsCache[role] = legacy;
-      return legacy;
-    }
-  } catch {
-    // Preserve malformed legacy settings for manual recovery.
-  }
   return defaultCopyPrintSettings(role);
 }
 
@@ -809,7 +799,7 @@ export function resetCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPri
 /**
  * Resolves independent copy layout settings exclusively from Settings & Backup:
  * 1) Persisted central PostgreSQL settings (`settings.extraSettings.dualInvoicePrintSettings[role]`)
- * 2) Local cache saved by Settings & Backup (`localStorage`)
+ * 2) Device-local SQLite cache saved by Settings & Backup
  * 3) Approved defaults
  */
 const SHARED_INVOICE_DESIGNER_FIELDS = [
