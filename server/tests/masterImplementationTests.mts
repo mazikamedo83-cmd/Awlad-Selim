@@ -370,7 +370,7 @@ try {
   assert.ok(repCashbox, 'Rep personal cashbox must be auto-created/resolved');
   assert.equal(Number(repCashbox.current_balance), 400);
   assert.equal(Number(snap.cashboxes.find((c: any) => c.id === 'cb-main').current_balance), 500, 'Main drawer unchanged');
-  assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').currentBalance, 3600, 'Customer balance reduced once by 400');
+  assert.equal(Number(snap.customers.find((c: any) => c.id === 'cust-1').current_balance), 3600, 'Customer balance reduced once by 400');
   assert.equal(snap.financialTransactions.length, 1);
 
   // 5h) Admin CANNOT reduce item amount below already paid amount (400)
@@ -403,7 +403,7 @@ try {
   assert.equal(fullRes.schedule.items[0].payments.length, 2);
   snap = await readSnapshot();
   assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').currentBalance, 3000, 'Customer balance reduced exactly once per payment');
-  assert.equal(snap.cashboxes.find((c: any) => c.id === 'cb-main').currentBalance, 1100);
+  assert.equal(Number(snap.cashboxes.find((c: any) => c.id === 'cb-main').current_balance), 1100);
   assert.equal(snap.financialTransactions.length, 2);
 
   console.log('  ✓ PASS: Scheduled collection RBAC, piaster accuracy, cashbox isolation, receipt linkage, and audit log verified');
