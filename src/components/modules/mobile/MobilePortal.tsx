@@ -179,7 +179,9 @@ export const MobilePortal: React.FC = () => {
         ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
         return next;
       });
-    }).catch(() => {});
+    }).catch((error) => {
+      console.error('[TEJARTY] Server notification preferences could not be loaded:', error);
+    });
     return () => { active = false; };
   }, [currentUser?.id, isOfflineSession, notifStorageKey]);
 
@@ -190,7 +192,11 @@ export const MobilePortal: React.FC = () => {
         setKV('notification_preferences', notifStorageKey, next)
       ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
       window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-      if (key !== 'dispatchAlerts') saveNotificationPreferencesApi({ [key]: next[key] }).catch(() => {});
+      if (key !== 'dispatchAlerts') {
+        saveNotificationPreferencesApi({ [key]: next[key] }).catch((error) => {
+          console.error('[TEJARTY] Server notification preference update failed:', error);
+        });
+      }
       return next;
     });
   };
