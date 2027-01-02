@@ -224,6 +224,10 @@ export async function getPref(key: string): Promise<string | null> {
   if (legacy === null) return null;
 
   await sqlite.kvSet(PREFS_SQLITE_NAMESPACE, key, legacy);
+  const verified = await sqlite.kvGet<string>(PREFS_SQLITE_NAMESPACE, key);
+  if (verified !== legacy) {
+    throw new Error(`SQLite preference migration verification failed for ${key}; legacy source was retained.`);
+  }
   if (key === DEVICE_ID_STORAGE_KEY && legacy.trim()) persistentDeviceIdCache = legacy.trim();
   if (isNativeCapacitor()) await Preferences.remove({ key });
   if (isElectronDesktop() && typeof window !== 'undefined') {
@@ -236,7 +240,11 @@ export async function getPref(key: string): Promise<string | null> {
 export async function setPref(key: string, value: string): Promise<void> {
   const sqlite = await getPreferencesSqlite();
   await sqlite.kvSet(PREFS_SQLITE_NAMESPACE, key, value);
-  // Retire legacy copies only after the authoritative SQLite write commits.
+  const verified = await sqlite.kvGet<string>(PREFS_SQLITE_NAMESPACE, key);
+  if (verified !== value) {
+    throw new Error(`SQLite preference write verification failed for ${key}; legacy source was retained.`);
+  }
+  // Retire legacy copies only after the authoritative SQLite write commits and is verified.
   if (isNativeCapacitor()) await Preferences.remove({ key });
   if (isElectronDesktop() && typeof window !== 'undefined') {
     await window.awladDesktop?.offlineDb?.remove('prefs', key);
