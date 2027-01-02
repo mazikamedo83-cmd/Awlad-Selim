@@ -642,13 +642,7 @@ async function runModeSuite(label) {
 }
 
 try {
-  // Run JSON mode first
-  setInjectedPool(null);
-  resetPgModeCache();
-  assert.equal(await isPgMode(), false);
-  await runModeSuite('JSON Mode');
-
-  // Run PostgreSQL (pg-mem) mode second
+  // PostgreSQL is the only supported server database mode.
   const memPool = createPgMemPool();
   setInjectedPool(memPool);
   await initializeSchema(memPool);
