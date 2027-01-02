@@ -37,19 +37,22 @@ async function hydrateSqlitePreferenceCache(keys: string[]): Promise<void> {
   }
   if (!sqlitePreferencesHydration) {
     sqlitePreferencesHydration = (async () => {
-      // Drain the shared queue until no caller has added more keys. This avoids
-      // a concurrent startup caller being silently skipped by the first caller's
-      // singleton hydration promise.
+      // A failed SQLite read is not equivalent to a missing preference.
+      // Preserve pending work and fail hydration rather than silently using defaults.
       while (sqlitePreferencesPendingKeys.size > 0) {
         const batch = Array.from(sqlitePreferencesPendingKeys);
         for (const key of batch) sqlitePreferencesPendingKeys.delete(key);
-        for (const key of batch) {
+        for (let index = 0; index < batch.length; index += 1) {
+          const key = batch[index];
           try {
             const value = await getPref(key);
             if (value !== null) sqlitePreferenceCache.set(key, value);
+            else sqlitePreferenceCache.delete(key);
             sqlitePreferencesHydratedKeys.add(key);
           } catch (error) {
+            for (const pendingKey of batch.slice(index)) sqlitePreferencesPendingKeys.add(pendingKey);
             console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
+            throw error;
           }
         }
       }
@@ -57,7 +60,6 @@ async function hydrateSqlitePreferenceCache(keys: string[]): Promise<void> {
   }
   await sqlitePreferencesHydration;
 }
-
 export function shouldPersistTokensInNativeVault(): boolean {
   return isElectronDesktop() || isNativeCapacitor();
 }
