@@ -151,7 +151,7 @@ try {
   await test('3. Full product edit updates product card & clears image without altering historical invoices or stock movements', async () => {
     const pool = pgPool;
     await pool.query(`INSERT INTO warehouses (id, name, code, status) VALUES ('WH-HIST-1','مخزن الاختبار','WH-HIST-1','active')`);
-    await pool.query(`INSERT INTO cashboxes (id, name, type, subtype, status) VALUES ('CB-HIST-1','خزينة الاختبار','cashbox','main_cashbox','active')`);
+    await pool.query(`INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default) VALUES ('CB-HIST-1','خزينة الاختبار','cashbox',0,0,FALSE)`);
     await pool.query(`INSERT INTO invoices (id, invoice_number, type, date, warehouse_id, warehouse_name, subtotal, grand_total, payment_type, payment_method, cashbox_id, status, created_by)
       VALUES ('INV-HIST-1','PUR-0001','purchase','2026-12-20','WH-HIST-1','مخزن الاختبار',1000,1000,'cash','cash','CB-HIST-1','confirmed','USR-ADMIN')`);
     await pool.query(`INSERT INTO invoice_items (id, invoice_id, product_id, product_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total)
