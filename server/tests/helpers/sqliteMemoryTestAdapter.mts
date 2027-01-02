@@ -1,6 +1,6 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { WEB_SQLITE_SCHEMA_DDL, WEB_SQLITE_SCHEMA_VERSION } from '../../src/services/sqliteWebSchema.ts';
-import { registerCustomSqliteDriver, type SqliteDriverAdapter, type SqliteTransactionStep } from '../../src/services/sqliteDriver.ts';
+import { WEB_SQLITE_SCHEMA_DDL, WEB_SQLITE_SCHEMA_VERSION } from '../../../src/services/sqliteWebSchema.ts';
+import { registerCustomSqliteDriver, type SqliteDriverAdapter, type SqliteTransactionStep } from '../../../src/services/sqliteDriver.ts';
 
 /**
  * Real SQLite (WASM) in-memory adapter for Node test processes.
@@ -16,7 +16,7 @@ export async function installMemorySqliteTestDriver(): Promise<() => void> {
 
   const rows = (sql: string, params: any[] = []) => {
     const result: any[] = [];
-    db.exec({ sql, bind: params, rowMode: 'object', callback: (row: any) => result.push(row) });
+    db.exec({ sql, bind: params, rowMode: 'object', callback: (row: any) => { result.push(row); } });
     return result;
   };
   const execute = (sql: string, params: any[] = []) => {
