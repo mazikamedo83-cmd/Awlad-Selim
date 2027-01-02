@@ -703,15 +703,8 @@ async function runLegacySchemaRepairTest() {
 }
 
 try {
-  // 1. JSON Ledger Mode
-  setInjectedPool(null);
-  resetPgModeCache();
-  assert.equal(await isPgMode(), false);
-  const existing = readJsonDatabase();
-  if (existing) writeJsonDatabase(existing);
-  await runSuite('JSON_LEDGER', false);
-
-  // 2. PG Mode (pg-mem)
+  // PostgreSQL is the only supported server database mode.
+  // PG Mode (pg-mem)
   const pgDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_transfer_rc_pg_'));
   process.env.AWLAD_DATA_DIR = pgDataDir;
   const pgWrapper = createPgMemPool();
