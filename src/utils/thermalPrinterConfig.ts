@@ -153,7 +153,6 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
   localPrinterSettingsMutationVersion += 1;
   cachedLocalPrinterSettings = normalized;
   void (async () => {
-    const { setKV } = await import('../services/localDb');
     const { getKV, setKV } = await import('../services/localDb');
     await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, normalized);
     const verified = await getKV<Partial<ThermalPrinterSettings>>('printer_settings', LOCAL_PRINTER_SETTINGS_KEY);
