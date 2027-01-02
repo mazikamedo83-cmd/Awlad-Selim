@@ -147,6 +147,13 @@ public class LocalSqlitePlugin extends Plugin {
                     throw new SQLiteException("Local SQLite integrity check failed; local data is preserved and offline writes are blocked.");
                 }
             }
+            // quick_check does not report relational orphan rows; validate every
+            // declared foreign key before allowing offline writes to continue.
+            try (Cursor violations = db.rawQuery("PRAGMA foreign_key_check", null)) {
+                if (violations.moveToFirst()) {
+                    throw new SQLiteException("Local SQLite contains foreign-key violations; local data is preserved and offline writes are blocked.");
+                }
+            }
         }
 
         @Override
