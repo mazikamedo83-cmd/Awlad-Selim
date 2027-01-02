@@ -490,6 +490,7 @@ async function run() {
   assert.ok(invAdminSrc.includes('buildSettingsAuditSnapshot') && invAdminSrc.includes('oldSupplierSnapshot'), 'inventoryAdminStore PG settings/supplier updates capture old snapshots');
   console.log('  [PASS] 10. PostgreSQL audit trail oldValues/newValues verified in store source');
 
+  await pgPool.end();
   console.log('\nALL 10/10 UNIVERSAL OPS & ADVANCED DESIGNER TEST GROUPS PASSED!');
 }
 
