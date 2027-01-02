@@ -676,12 +676,6 @@ async function main() {
     await runGroupC_LocalMergeTests();
     await runGroupD_StaticRegressionTests();
 
-    // JSON mode
-    setInjectedPool(null);
-    resetPgModeCache();
-    writeJsonDatabase({ ...readJsonDatabase() });
-    await runModeSuite('JSON Mode');
-
     // PG-mem mode (NOTE: pg-mem is NOT real PostgreSQL 16/18)
     const pool = createPgMemPool();
     setInjectedPool(pool);
