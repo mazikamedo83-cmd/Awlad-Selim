@@ -12,11 +12,26 @@ for (const k of [
   'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME',
 ]) delete process.env[k];
 
+const { newDb } = await import('pg-mem');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { runDataMigration } = await import('../db/migrator.js');
+const { computeReservedQtyByProductPgTx } = await import('../utils/stockAvailabilityGuard.js');
+const MemPool = newDb({ autoCreateForeignKeyIndices: true }).adapters.createPg().Pool;
+const memPool = new MemPool();
+const pgPool = {
+  query: (sql, params) => memPool.query(sql, params),
+  async connect() { const client = await memPool.connect(); return { query: (sql, params) => client.query(sql, params), release: () => client.release() }; },
+  async end() { await memPool.end(); },
+};
+setInjectedPool(pgPool);
+resetPgModeCache();
+const schemaResult = await initializeSchema();
+if (!schemaResult?.success) throw new Error('Final E2E PostgreSQL schema initialization failed: ' + JSON.stringify(schemaResult));
 const { createApiApp } = await import('../app.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 const { hashPasswordBcrypt } = await import('../utils/crypto.js');
 const { evaluateCartPricingAndOffers, computeOfferFeasibility } = await import('../db/stores/marketingStore.js');
-const { computeReservedQtyByProductJsonTx } = await import('../utils/stockAvailabilityGuard.js');
+const { computeReservedQtyByProductPgTx } = await import('../utils/stockAvailabilityGuard.js');
 
 const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -47,11 +62,6 @@ async function check(section, name, fn) {
   }
 }
 
-const app = createApiApp();
-const server = http.createServer(app);
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const { port } = server.address();
-const baseUrl = `http://127.0.0.1:${port}`;
 
 try {
   // Seed minimal isolated JSON DB
@@ -61,7 +71,7 @@ try {
   const repPw = await hashPasswordBcrypt('Rep@12345');
   const custPw = await hashPasswordBcrypt('Cust@12345');
 
-  const db = readJsonDatabase();
+  const db = {
   db.users = [
     { id: 'u-admin', username: 'admin', passwordHash: adminPw, name: 'المدير', role: 'admin', isActive: true, status: 'active', permissions: {}, createdAt: now },
     { id: 'u-rep1', username: 'rep1', passwordHash: repPw, name: 'أحمد مندوب', role: 'representative', isActive: true, status: 'active', permissions: { canCreateSales: true, canCreateCollection: true, canCreateExpense: true, canCreateReturns: true }, createdAt: now },
@@ -109,7 +119,35 @@ try {
   db.custodyExpenses = [];
   db.employees = [];
   db.offers = [];
-  writeJsonDatabase(db);
+  };
+  const migration = await runDataMigration(db, 'Final E2E PostgreSQL fixture', { targetPool: pgPool });
+  assert.equal(migration.success, true, 'Final E2E PostgreSQL fixture migration failed: ' + JSON.stringify(migration.errors || migration));
+
+  const readPgSnapshot = async () => {
+    const [products, cashboxes, customers, transfers, groups, categories, offers] = await Promise.all([
+      pgPool.query('SELECT * FROM products ORDER BY id'),
+      pgPool.query('SELECT * FROM cashboxes ORDER BY id'),
+      pgPool.query('SELECT * FROM customers ORDER BY id'),
+      pgPool.query('SELECT * FROM treasury_transfers ORDER BY created_at, id'),
+      pgPool.query('SELECT * FROM product_groups ORDER BY id'),
+      pgPool.query('SELECT * FROM product_categories ORDER BY id'),
+      pgPool.query('SELECT * FROM marketing_offers ORDER BY priority DESC, created_at DESC'),
+    ]);
+    return {
+      products: products.rows.map(p => ({ id:p.id, name:p.name, code:p.code, category:p.category, categoryId:p.category_id, groupId:p.group_id, groupName:p.group_name, baseUnit:p.base_unit, purchasePrice:Number(p.purchase_price||0), sellingPrice:Number(p.selling_price||0), wholesaleSellingPrice:Number(p.wholesale_selling_price??p.selling_price??0), retailSellingPrice:Number(p.retail_selling_price??p.selling_price??0), stockPerWarehouse:p.stock_per_warehouse||{}, status:p.status })),
+      cashboxes: cashboxes.rows.map(x => ({ id:x.id, currentBalance:Number(x.current_balance||0), subtype:x.subtype, representativeId:x.representative_id })),
+      customers: customers.rows.map(x => ({ id:x.id, currentBalance:Number(x.current_balance||0) })),
+      treasuryTransfers: transfers.rows.map(x => ({ id:x.id, sourceCashboxId:x.source_cashbox_id, targetCashboxId:x.target_cashbox_id })),
+      productGroups: groups.rows.map(x => ({ id:x.id, name:x.name, image:x.image })),
+      categories: categories.rows.map(x => ({ id:x.id, name:x.name, image:x.image, groupId:x.group_id })),
+      marketingOffers: offers.rows.map(x => ({ ...x, bundleItems:x.bundle_items, saleChannel:x.sale_channel, isActive:x.is_active, isPublished:x.is_published, offerType:x.offer_type, discountValue:Number(x.discount_value||0), targetBrandIds:x.target_brand_ids, targetCustomerGroups:x.target_customer_groups })),
+    };
+  };
+  const app = createApiApp();
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
 
   // Login tokens
   const adminLogin = await req(baseUrl, 'POST', '/api/auth/login', { body: { username: 'admin', password: 'Admin@12345' } });
@@ -158,7 +196,7 @@ try {
     });
     assert.ok(recv2.status >= 400, `double receive should fail, got ${recv2.status}`);
 
-    const snap = readJsonDatabase();
+    const snap = await readPgSnapshot();
     const prdA = snap.products.find((p) => p.id === 'prd-a');
     assert.equal(prdA.stockPerWarehouse['wh-main'], 400, `main should be 400, got ${prdA.stockPerWarehouse['wh-main']}`);
     assert.equal(prdA.stockPerWarehouse['wh-van1'], 100, `van should be 100, got ${prdA.stockPerWarehouse['wh-van1']}`);
@@ -222,7 +260,7 @@ try {
       body: { rejectionReason: 'كمية غير مطابقة' },
     });
     assert.equal(rejRes.status, 200);
-    let snap = readJsonDatabase();
+    let snap = await readPgSnapshot();
     assert.equal(snap.products.find((p) => p.id === 'prd-a').stockPerWarehouse['wh-van1'], 80);
 
     // Approve 30 units return request
@@ -245,7 +283,7 @@ try {
     });
     assert.ok(dupApp.status >= 400, `double approve must fail, got ${dupApp.status}`);
 
-    snap = readJsonDatabase();
+    snap = await readPgSnapshot();
     const prdA = snap.products.find((p) => p.id === 'prd-a');
     assert.equal(prdA.stockPerWarehouse['wh-van1'], 50, `van should be 50, got ${prdA.stockPerWarehouse['wh-van1']}`);
     assert.equal(prdA.stockPerWarehouse['wh-main'], 430, `main should be 430, got ${prdA.stockPerWarehouse['wh-main']}`);
@@ -327,7 +365,7 @@ try {
     assert.equal(stmt.status, 200, `custody stmt failed: ${JSON.stringify(stmt.json)}`);
     const closing = stmt.json.statement.summary.closingBalance;
     const cbBal = stmt.json.statement.currentCashboxBalance;
-    const snap = readJsonDatabase();
+    const snap = await readPgSnapshot();
     const drawerBal = snap.cashboxes.find((c) => c.id === 'cb-drawer').currentBalance;
     const custBal = snap.customers.find((c) => c.id === 'cust-1').currentBalance;
     const inTransitRows = (snap.treasuryTransfers || []).filter((t) => t.sourceCashboxId === 'cb-in-transit' || t.targetCashboxId === 'cb-in-transit');
@@ -371,7 +409,7 @@ try {
 
     const appRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/approve`, { token: adminToken, body: {} });
     assert.equal(appRes.status, 200, `approve order failed: ${JSON.stringify(appRes.json)}`);
-    assert.equal(computeReservedQtyByProductJsonTx(readJsonDatabase(), ['prd-b']).get('prd-b'), 25);
+    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b'), 25);
 
     const assignRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
@@ -390,7 +428,7 @@ try {
     });
     assert.ok(conv2.status >= 400, `double convert must fail, got ${conv2.status}`);
     // Verify reservation released after conversion
-    assert.equal(computeReservedQtyByProductJsonTx(readJsonDatabase(), ['prd-b']).get('prd-b') || 0, 0);
+    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b') || 0, 0);
 
     // Cancel flow releases reservation
     const ord2Res = await req(baseUrl, 'POST', '/api/orders', {
@@ -400,9 +438,9 @@ try {
     assert.equal(ord2Res.status, 201, `ord2 create failed: ${JSON.stringify(ord2Res.json)}`);
     const ord2Id = ord2Res.json.order?.id;
     await req(baseUrl, 'POST', `/api/orders/${ord2Id}/approve`, { token: adminToken, body: {} });
-    assert.equal(computeReservedQtyByProductJsonTx(readJsonDatabase(), ['prd-b']).get('prd-b'), 20);
+    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b'), 20);
     await req(baseUrl, 'POST', `/api/orders/${ord2Id}/reject`, { token: adminToken, body: { reason: 'رفض اختبار' } });
-    assert.equal(computeReservedQtyByProductJsonTx(readJsonDatabase(), ['prd-b']).get('prd-b') || 0, 0);
+    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b') || 0, 0);
 
     // Oversell blocked
     const overOrd = await req(baseUrl, 'POST', '/api/orders', {
@@ -475,7 +513,7 @@ try {
       },
     });
     assert.equal(purRes.status, 201, `purchase failed: ${JSON.stringify(purRes.json)}`);
-    const snap = readJsonDatabase();
+    const snap = await readPgSnapshot();
     const created = snap.products.find((p) => p.name === 'بسكويت فانيليا جديد');
     assert.ok(created, 'inline product not created');
     assert.ok(created.image && String(created.image).length > 0, `inline product image missing: ${created.image}`);
@@ -524,7 +562,7 @@ try {
     });
     assert.equal(offRes.status, 201, `create offer failed: ${JSON.stringify(offRes.json)}`);
     const offer = offRes.json.offer;
-    const feas = computeOfferFeasibility(offer, readJsonDatabase().products);
+    const feas = computeOfferFeasibility(offer, await readPgSnapshot().products);
     assert.equal(feas.totalCost, 150);
     assert.equal(feas.totalRegularPrice, 230);
     assert.equal(feas.totalOfferPrice, 185);
@@ -532,7 +570,7 @@ try {
     assert.equal(feas.expectedProfit, 35);
     assert.equal(feas.isLossMaking, false);
 
-    const snap = readJsonDatabase();
+    const snap = await readPgSnapshot();
     const allOffers = Array.isArray(snap.marketingOffers) && snap.marketingOffers.length > 0 ? snap.marketingOffers : (snap.offers || [offer]);
     const evalRes = evaluateCartPricingAndOffers({
       items: [
@@ -568,7 +606,8 @@ try {
   });
 
 } finally {
-  server.close();
+  server?.close();
+  await pgPool.end();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
 
