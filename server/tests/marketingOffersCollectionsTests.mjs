@@ -888,7 +888,6 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
-  await runSuite('JSON_LEDGER');
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
   console.log(`\nALL MARKETING OFFERS & COLLECTIONS TESTS PASSED (${passed} checks)\n`);
 } finally {
