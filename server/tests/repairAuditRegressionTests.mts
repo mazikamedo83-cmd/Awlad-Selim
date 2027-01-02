@@ -1157,7 +1157,20 @@ async function runTests() {
       assert.ok(idemSource.includes('readJsonIdempotency'));
       console.log('  [PASS] 60. PostgreSQL is the unconditional server database and JSON-ledger file operations remain guarded (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (60 groups; execution pending)!');
+
+    // 61. Every server store must route through PostgreSQL readiness; no health-cache JSON fallback.
+    {
+      const modeSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'stores', 'mode.js'), 'utf8');
+      const modeStart = modeSource.indexOf('export async function isPgMode()');
+      const modeEnd = modeSource.indexOf('\n}', modeStart);
+      const modeBody = modeSource.slice(modeStart, modeEnd);
+      assert.ok(modeBody.includes('await ensureStrictPgReady();'));
+      assert.ok(modeBody.includes('return true;'));
+      assert.ok(!modeBody.includes('return false;'));
+      assert.ok(!modeBody.includes('pgActiveCache !== null'));
+      console.log('  [PASS] 61. Server store mode cannot select JSON after a PostgreSQL health/cache failure (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (61 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
