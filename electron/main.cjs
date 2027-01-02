@@ -1626,7 +1626,7 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           try {
             const sqlite = getOrInitLocalSqlite();
             const diagnostics = sqlite.getDiagnostics();
-            if (!diagnostics || diagnostics.engine !== 'electron:sqlite') {
+            if (!diagnostics || diagnostics.engine !== 'node:sqlite') {
               throw new Error('Local SQLite diagnostics did not confirm the active database.');
             }
           } catch (sqliteError) {
