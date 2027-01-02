@@ -426,6 +426,10 @@ public class LocalSqlitePlugin extends Plugin {
                 call.reject("Invalid SQLite transaction step at index " + i);
                 return;
             }
+            if (sql.matches("(?is)^\\\\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA|ATTACH|DETACH|VACUUM)\\\\b.*")) {
+                call.reject("SQLite transaction step " + i + " contains a forbidden transaction/database-control statement");
+                return;
+            }
         }
         if (steps.length() == 0) {
             JSObject empty = new JSObject();
