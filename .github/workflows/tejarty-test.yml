@@ -78,7 +78,7 @@ jobs:
       - name: Generate Windows icons for packaging tests
         run: node scripts/generate-win-icon.mjs
       - name: Run every non-real-PostgreSQL server, report, audit, pairing & client suite
-        run: node scripts/run-all-server-tests.mjs
+        run: node scripts/run-all-server-tests.mjs --quiet
       - name: Verify Electron bootstrap and Smart Setup source syntax
         run: |
           node --check electron/serviceHost.cjs
