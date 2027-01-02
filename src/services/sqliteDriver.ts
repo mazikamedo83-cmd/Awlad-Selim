@@ -71,12 +71,61 @@ function splitSqlList(source: string): string[] {
  * followed by INSERT OR IGNORE. Both statements remain in the caller's native
  * transaction, preserving atomicity without REPLACE's delete/insert side effects.
  */
+function readSqlParenthesized(source: string, openIndex: number): { value: string; end: number } | null {
+  if (source[openIndex] !== '(') return null;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIndex; i < source.length; i += 1) {
+    const char = source[i];
+    if (quote) {
+      if (char === quote) {
+        if (source[i + 1] === quote) i += 1;
+        else quote = null;
+      } else if (char === '\\' && i + 1 < source.length) i += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '\`') quote = char;
+    else if (char === '[') quote = ']';
+    else if (char === ']') quote = null;
+    else if (char === '(') depth += 1;
+    else if (char === ')') {
+      depth -= 1;
+      if (depth === 0) return { value: source.slice(openIndex + 1, i), end: i + 1 };
+    }
+  }
+  return null;
+}
+
 function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransactionStep[] {
   const sql = String(step.sql || '').trim();
-  const match = sql.match(/^INSERT\s+INTO\s+([A-Za-z_][\w]*)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)\s*ON\s+CONFLICT\s*\(\s*([A-Za-z_][\w]*)\s*\)\s+DO\s+UPDATE\s+SET\s+([\s\S]+)$/i);
-  if (!match) return [step];
-
-  const [, table, rawColumns, rawValues, conflictColumn, rawAssignments] = match;
+  const prefix = sql.match(/^INSERT\s+INTO\s+([A-Za-z_][\w]*)\s*/i);
+  if (!prefix) return [step];
+  const table = prefix[1];
+  let cursor = prefix[0].length;
+  const columnsGroup = readSqlParenthesized(sql, cursor);
+  if (!columnsGroup) return [step];
+  cursor = columnsGroup.end;
+  const valuesPrefix = sql.slice(cursor).match(/^\s*VALUES\s*/i);
+  if (!valuesPrefix) return [step];
+  cursor += valuesPrefix[0].length;
+  const valuesGroup = readSqlParenthesized(sql, cursor);
+  if (!valuesGroup) return [step];
+  cursor = valuesGroup.end;
+  const conflictPrefix = sql.slice(cursor).match(/^\s*ON\s+CONFLICT\s*/i);
+  if (!conflictPrefix) return [step];
+  cursor += conflictPrefix[0].length;
+  const conflictGroup = readSqlParenthesized(sql, cursor);
+  if (!conflictGroup) return [step];
+  const conflictParts = splitSqlList(conflictGroup.value);
+  if (conflictParts.length !== 1 || !/^[A-Za-z_][\w]*$/.test(conflictParts[0])) return [step];
+  const conflictColumn = conflictParts[0];
+  cursor = conflictGroup.end;
+  const updatePrefix = sql.slice(cursor).match(/^\s*DO\s+UPDATE\s+SET\s+/i);
+  if (!updatePrefix) return [step];
+  const rawAssignments = sql.slice(cursor + updatePrefix[0].length);
+  if (!rawAssignments) return [step];
+  const rawColumns = columnsGroup.value;
+  const rawValues = valuesGroup.value;
   const columns = splitSqlList(rawColumns).map((v) => v.trim().replace(/^[`"\[]|[`"\]]$/g, ''));
   const values = splitSqlList(rawValues);
   const params = step.params || [];
@@ -124,7 +173,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   }).join(', ')} WHERE ${conflictColumn} = ?`;
   updateParams.push(conflictValue);
 
-  const insertSql = sql.replace(/^INSERT\s+INTO/i, 'INSERT OR IGNORE INTO').replace(/\s+ON\s+CONFLICT[\s\S]*$/i, '');
+  const insertSql = `INSERT OR IGNORE INTO ${table} (${rawColumns}) VALUES (${rawValues})`;
   return [
     { kind: 'execute', sql: updateSql, params: updateParams },
     { kind: 'execute', sql: insertSql, params },
