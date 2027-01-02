@@ -8,6 +8,9 @@ export interface AwladDesktopInfo {
   programDataDir?: string;
   attachedToService?: boolean;
   offlineMode?: boolean;
+  offlineServerIdentity?: string;
+  remoteClient?: boolean;
+  remoteServerUrl?: string | null;
   localSqlitePath?: string | null;
   envFilePath: string | null;
   port: number;
