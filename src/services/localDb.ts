@@ -359,7 +359,12 @@ async function ensureLegacyBrowserMigration(): Promise<void> {
   if (legacyBrowserMigrationPromise) return legacyBrowserMigrationPromise;
   legacyBrowserMigrationPromise = migrateLegacyBrowserStorageToSqlite().then((result) => {
     if (result.retainedMalformed.length) {
-      console.warn('[TEJARTY] Legacy browser records retained for recovery:', result.retainedMalformed);
+      // Do not start normal offline reads while legacy records are malformed
+      // or use an unknown key shape. Keep their original bytes for recovery
+      // and require reconciliation before the app can treat migration as done.
+      throw new Error(
+        `Legacy browser migration requires recovery; retained records: ${result.retainedMalformed.join(', ')}`
+      );
     }
     if (result.errors.length) {
       throw new Error(`Legacy browser migration incomplete: ${result.errors.join('; ')}`);
