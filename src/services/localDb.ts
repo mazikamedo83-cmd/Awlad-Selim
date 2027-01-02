@@ -66,22 +66,6 @@ const STORE_MEDIA = 'media';
 
 const LS_FALLBACK_PREFIX = 'awlad_selim_ldb_';
 
-function assertBrowserStorageFallbackAllowed(): void {
-  // Native platforms must never silently downgrade from SQLite to browser stores.
-  if (isElectronDesktop() || (isNativeCapacitor() && getNativePlatform() === 'android')) {
-    throw new Error('Native SQLite is unavailable. Offline writes are blocked to prevent split or lost local data.');
-  }
-}
-
-function assertBrowserStorageWriteAllowed(): void {
-  assertBrowserStorageFallbackAllowed();
-  // On the web, IndexedDB/localStorage are legacy migration sources only.
-  // Never create new operational records there when persistent SQLite is unavailable.
-  if (typeof window !== 'undefined' && getNativePlatform() === 'web') {
-    throw new Error('Browser SQLite is unavailable. Legacy browser data remains readable, but new offline writes are blocked until SQLite is available.');
-  }
-}
-
 function getElectronOfflineBridge(): {
   get: (namespace: string, key: string) => Promise<{ ok: boolean; value: any }>;
   set: (namespace: string, key: string, value: any) => Promise<{ ok: boolean }>;
