@@ -122,7 +122,10 @@ for (const fileName of testFiles) {
       : requireRealPg && isRealPg && wasSkipped
       ? 'Real PostgreSQL test reported SKIPPED when strict PG verification was required'
       : `Exited with status ${proc.status ?? 'null'}`;
-    console.error(`✖ FAIL (${elapsedMs}ms): ${fileName} — ${reason}`);
+    // Keep the per-suite failure verdict on stdout alongside [SUITE RESULT].
+    // Some CI log collectors handle captured child stderr inconsistently; the
+    // authoritative parent-process verdict must remain visible in the main log.
+    process.stdout.write(`✖ FAIL (${elapsedMs}ms): ${fileName} — ${reason}\n`);
     results.push({ fileName, status: 'FAIL', elapsedMs, reason });
   } else if (wasSkipped) {
     console.log(`↷ SKIPPED (${elapsedMs}ms): ${fileName}`);
