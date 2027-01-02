@@ -818,13 +818,7 @@ async function runSuite(label) {
 }
 
 try {
-  // Run 1: JSON Ledger mode
-  setInjectedPool(null);
-  delete process.env.DATABASE_URL;
-  resetPgModeCache();
-  await runSuite('JSON Ledger Mode');
-
-  // Run 2: Strict Postgres (pg-mem) mode
+  // Strict PostgreSQL (pg-mem) is the only supported server database mode.
   const pgPool = createPgMemPool();
   setInjectedPool(pgPool);
   resetPgModeCache();
