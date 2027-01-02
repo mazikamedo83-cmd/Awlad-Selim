@@ -58,6 +58,11 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
+// Register the real in-memory SQLite adapter before importing any client
+// module: AuthContext/api may import diagnostics and start asynchronous hydration.
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
+
 const {
   sealJson,
   unsealJson,
@@ -81,9 +86,6 @@ const {
   getDiagnostics,
   clearDiagnostics,
 } = await import('../../src/services/diagnostics.ts');
-const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
-const closeSqliteTestDriver = await installMemorySqliteTestDriver();
-
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) {
   try {
