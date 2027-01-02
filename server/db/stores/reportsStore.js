@@ -1,5 +1,4 @@
 import { getPool } from '../postgres.js';
-import { readJsonDatabase } from '../jsonLedger.js';
 import {
   AppError,
   round2,
@@ -12,6 +11,7 @@ import {
 } from '../../utils/errors.js';
 import {
   isPgMode,
+  createDatabaseUnavailableError,
   isoDateOnly,
   isoTimestamp,
   mapPgProductRow,
@@ -21,6 +21,10 @@ import {
 } from './mode.js';
 import { getRepresentativeByUserId, getSystemSettingsSafe } from './catalogStore.js';
 import { isRepOwnerOfInvoice } from './invoicesStore.js';
+
+function rejectJsonLedgerMode() {
+  throw createDatabaseUnavailableError('json_ledger_disabled');
+}
 
 export const REPORT_TYPES_LIST = [
   { key: 'all', label: 'الكل', group: 1 },
@@ -996,7 +1000,7 @@ export async function loadFullReportDataset(actor, filterHints = {}) {
   }
 
   // JSON Ledger Mode (100% untruncated)
-  const db = readJsonDatabase();
+  const db = rejectJsonLedgerMode();
   const isRepOwnJsonInvoice = (inv) => isRepOwnerOfInvoice(inv, actor, repProfile);
   const invoices = (db.invoices || [])
     .filter((inv) => {
@@ -4899,7 +4903,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         };
       }
     } else {
-      expense = (readJsonDatabase().repCustodyExpenses || []).find((x) => x.id === cleanId) || null;
+      expense = (rejectJsonLedgerMode().repCustodyExpenses || []).find((x) => x.id === cleanId) || null;
     }
     if (!expense) return null;
     const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
@@ -4941,7 +4945,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         };
       }
     } else {
-      entry = (readJsonDatabase().repCustodyLedger || []).find((x) => x.id === cleanId) || null;
+      entry = (rejectJsonLedgerMode().repCustodyLedger || []).find((x) => x.id === cleanId) || null;
     }
     if (!entry) return null;
     const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
@@ -4984,7 +4988,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         };
       }
     } else {
-      settlement = (readJsonDatabase().repCustodySettlements || []).find((x) => x.id === cleanId) || null;
+      settlement = (rejectJsonLedgerMode().repCustodySettlements || []).find((x) => x.id === cleanId) || null;
     }
     if (!settlement) return null;
     const ownRepId = (data.representatives || []).find((r) => r.userId === actor?.id)?.id;
@@ -5003,7 +5007,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
       const result = await getPool().query('SELECT * FROM treasury_transfers WHERE id = $1 LIMIT 1', [cleanId]);
       transfer = result.rows[0] || null;
     } else {
-      transfer = (readJsonDatabase().treasuryTransfers || []).find((x) => x.id === cleanId) || null;
+      transfer = (rejectJsonLedgerMode().treasuryTransfers || []).find((x) => x.id === cleanId) || null;
     }
     if (!transfer) return null;
 
@@ -5013,7 +5017,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         const ownRepResult = await getPool().query('SELECT id FROM representatives WHERE user_id = $1 LIMIT 1', [actor.id]);
         ownRepId = ownRepResult.rows[0]?.id || null;
       } else {
-        ownRepId = (readJsonDatabase().representatives || []).find((x) => x.userId === actor.id)?.id || null;
+        ownRepId = (rejectJsonLedgerMode().representatives || []).find((x) => x.userId === actor.id)?.id || null;
       }
       if (!ownRepId) return null;
       const relatedRep =
@@ -5029,7 +5033,7 @@ export async function getSourceDocumentForReport(docType, docId, actor) {
         );
         ownsCashbox = owned.rows.length > 0;
       } else {
-        ownsCashbox = (readJsonDatabase().cashboxes || []).some((x) =>
+        ownsCashbox = (rejectJsonLedgerMode().cashboxes || []).some((x) =>
           [sourceCashboxId, targetCashboxId].includes(x.id) &&
           x.representativeId === ownRepId && x.subtype === 'rep_cashbox'
         );
