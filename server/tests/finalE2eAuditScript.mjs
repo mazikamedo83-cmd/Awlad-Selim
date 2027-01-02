@@ -436,9 +436,9 @@ try {
     assert.equal(ord2Res.status, 201, `ord2 create failed: ${JSON.stringify(ord2Res.json)}`);
     const ord2Id = ord2Res.json.order?.id;
     await req(baseUrl, 'POST', `/api/orders/${ord2Id}/approve`, { token: adminToken, body: {} });
-    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b'), 20);
+    assert.equal((await computeReservedQtyByProductPgTx(pgPool, ['prd-b'])).get('prd-b'), 20);
     await req(baseUrl, 'POST', `/api/orders/${ord2Id}/reject`, { token: adminToken, body: { reason: 'رفض اختبار' } });
-    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b') || 0, 0);
+    assert.equal((await computeReservedQtyByProductPgTx(pgPool, ['prd-b'])).get('prd-b') || 0, 0);
 
     // Oversell blocked
     const overOrd = await req(baseUrl, 'POST', '/api/orders', {
