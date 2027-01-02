@@ -268,8 +268,18 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
 
   // Browser-only persistent SQLite uses OPFS through a dedicated module worker.
   // Electron and Android have already selected their native SQLite adapters.
-  if (typeof window !== 'undefined' && getNativePlatform() === 'web' && typeof Worker !== 'undefined') {
-    return getBrowserSqliteDriver();
+  if (typeof window !== 'undefined' && getNativePlatform() === 'web') {
+    // Do not advertise a browser SQLite adapter on runtimes that cannot
+    // actually provide its persistent OPFS + cross-tab lock requirements.
+    // The worker repeats these checks before opening the database; this early
+    // guard prevents callers from mistaking an unusable adapter for availability.
+    const supportsPersistentBrowserSqlite =
+      typeof Worker !== 'undefined' &&
+      window.isSecureContext === true &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.storage?.getDirectory === 'function' &&
+      typeof navigator.locks?.request === 'function';
+    if (supportsPersistentBrowserSqlite) return getBrowserSqliteDriver();
   }
 
   return null;
