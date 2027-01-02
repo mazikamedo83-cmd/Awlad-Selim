@@ -41,9 +41,7 @@ final class SqlCipherMigration {
             }
             return;
         }
-        if (temporary.exists() && !temporary.delete()) {
-            throw new IOException("Unable to clear an interrupted SQLCipher migration attempt.");
-        }
+        deleteTemporaryArtifacts(temporary);
 
         SQLiteDatabase source = null;
         boolean published = false;
@@ -82,6 +80,9 @@ final class SqlCipherMigration {
             source.close();
             source = null;
 
+            // The ATTACH/DETACH export must leave a self-contained destination.
+            // Never publish a database while a temporary WAL/journal is pending.
+            checkpointAndVerifyTemporary(temporary, passphrase);
             verifyEncryptedDatabase(temporary, passphrase);
             if (encrypted.exists()) {
                 throw new IOException("Encrypted Android database appeared during migration; refusing to overwrite it.");
@@ -96,9 +97,52 @@ final class SqlCipherMigration {
                 try { source.close(); } catch (Exception ignored) { }
             }
             if (!published && temporary.exists()) {
-                // Only the unpublished temporary destination is removed.
+                // Remove the unpublished destination and all SQLite sidecars.
                 // The original plaintext database is always retained.
-                SQLiteDatabase.deleteDatabase(temporary);
+                deleteTemporaryArtifacts(temporary);
+            }
+        }
+    }
+
+
+    private static void deleteTemporaryArtifacts(File databaseFile) throws IOException {
+        SQLiteDatabase.deleteDatabase(databaseFile);
+        String[] suffixes = { "", "-journal", "-wal", "-shm" };
+        for (String suffix : suffixes) {
+            File artifact = new File(databaseFile.getAbsolutePath() + suffix);
+            if (artifact.exists() && !artifact.delete()) {
+                throw new IOException("Unable to remove interrupted SQLCipher migration artifact: " + suffix);
+            }
+        }
+    }
+
+    private static void checkpointAndVerifyTemporary(File file, byte[] passphrase) throws Exception {
+        if (!file.isFile() || file.length() == 0L) {
+            throw new IOException("SQLCipher migration did not produce a database file.");
+        }
+        SQLiteDatabase database = SQLiteDatabase.openDatabase(
+            file.getAbsolutePath(), passphrase, null,
+            SQLiteDatabase.OPEN_READWRITE, null, null
+        );
+        try {
+            try (Cursor mode = database.rawQuery("PRAGMA journal_mode", null)) {
+                if (!mode.moveToFirst()) throw new IOException("Unable to inspect migration journal mode.");
+                String journalMode = mode.getString(0);
+                if ("wal".equalsIgnoreCase(journalMode)) {
+                    try (Cursor checkpoint = database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+                        if (!checkpoint.moveToFirst() || checkpoint.getInt(0) != 0 || checkpoint.getInt(1) != checkpoint.getInt(2)) {
+                            throw new IOException("SQLCipher migration WAL checkpoint was incomplete.");
+                        }
+                    }
+                }
+            }
+        } finally {
+            database.close();
+        }
+        String[] sidecars = { "-wal", "-shm", "-journal" };
+        for (String suffix : sidecars) {
+            if (new File(file.getAbsolutePath() + suffix).exists()) {
+                throw new IOException("SQLCipher migration left an uncheckpointed database sidecar: " + suffix);
             }
         }
     }
@@ -106,6 +150,14 @@ final class SqlCipherMigration {
     private static void verifyEncryptedDatabase(File file, byte[] passphrase) throws Exception {
         if (!file.isFile() || file.length() == 0L) {
             throw new IOException("Encrypted Android database is missing or empty.");
+        }
+        byte[] sqliteHeader = new byte[] { 'S', 'Q', 'L', 'i', 't', 'e', ' ', 'f', 'o', 'r', 'm', 'a', 't', ' ', '3', 0 };
+        try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
+            byte[] header = new byte[sqliteHeader.length];
+            int read = input.read(header);
+            if (read != header.length || Arrays.equals(header, sqliteHeader)) {
+                throw new IOException("SQLCipher destination is not a valid encrypted-header database.");
+            }
         }
         SQLiteDatabase database = SQLiteDatabase.openDatabase(
             file.getAbsolutePath(), passphrase, null,
