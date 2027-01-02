@@ -21,7 +21,6 @@ const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
 const { bootstrapAdmin, ensureInstallationId, getAuthStatus } = await import('../db/stores/authStore.js');
 const { getLegacyInTransitReview } = await import('../db/stores/treasuryStore.js');
-const { readJsonDatabase } = await import('../db/jsonLedger.js');
 const {
   resolveProgramDataPaths,
   saveProtectedDatabaseConfig,
@@ -527,48 +526,51 @@ try {
   });
 
   // -------------------------------------------------------------------------
-  // 5. JSON Ledger Fallback Mode (non-strict dev/sandbox) + Duplicate Protection
+  // 5. PostgreSQL-only fresh bootstrap + duplicate protection
   // -------------------------------------------------------------------------
-  await test('5. JSON Ledger mode creates single admin cleanly and rejects duplicate bootstrap', async () => {
-    const jsonSubDir = path.join(sandboxDir, 'json_only');
-    fs.mkdirSync(jsonSubDir, { recursive: true });
+  await test('5. PostgreSQL creates exactly one operational admin/cashbox and rejects duplicate bootstrap', async () => {
     const prevEnv = { ...process.env };
+    const pool = createPgMemPool();
     try {
-      process.env.AWLAD_DATA_DIR = jsonSubDir;
+      process.env.AWLAD_DATA_DIR = path.join(sandboxDir, 'postgres_bootstrap_only');
+      fs.mkdirSync(process.env.AWLAD_DATA_DIR, { recursive: true });
       process.env.NODE_ENV = 'test';
-      delete process.env.AWLAD_REQUIRE_POSTGRES;
+      process.env.AWLAD_REQUIRE_POSTGRES = 'true';
       delete process.env.BOOTSTRAP_ADMIN_SECRET;
-      setInjectedPool(null);
+      setInjectedPool(pool);
       resetPgModeCache();
+      await initializeSchema();
 
-      const admin1 = await bootstrapAdmin({
-        fullName: 'مدير محلي',
-        username: 'json_admin_1',
-        password: 'JsonPassword#2026',
+      const admin = await bootstrapAdmin({
+        fullName: 'مدير PostgreSQL',
+        username: 'pg_admin_single',
+        password: 'PgPassword#2026',
         phone: '01099887766',
       });
-      assert.equal(admin1.role, 'admin');
+      assert.equal(admin.role, 'admin');
 
-      const jsonDb = readJsonDatabase();
-      assert.equal(
-        (jsonDb.cashboxes || []).some((c) => c.id === 'cb-in-transit'),
-        false,
-        'Fresh JSON ledger must NOT seed retired cb-in-transit'
-      );
-      assert.equal((jsonDb.cashboxes || []).length, 1, 'Fresh JSON ledger must contain strictly cb-main');
-      assert.equal(jsonDb.cashboxes[0].id, 'cb-main');
-      assert.equal(jsonDb.cashboxes[0].isDefault, true);
+      const users = await pool.query("SELECT id, username, role FROM users WHERE username = $1", ['pg_admin_single']);
+      assert.equal(users.rows.length, 1);
+      assert.equal(users.rows[0].role, 'admin');
+
+      const cashboxes = await pool.query("SELECT id, is_default, is_system FROM cashboxes");
+      assert.equal(cashboxes.rows.length, 1, 'Fresh PostgreSQL bootstrap must create exactly cb-main');
+      assert.equal(cashboxes.rows[0].id, 'cb-main');
+      assert.equal(cashboxes.rows[0].is_default, true);
+      assert.equal(cashboxes.rows[0].is_system, false);
 
       await assert.rejects(
-        () =>
-          bootstrapAdmin({
-            fullName: 'مدير محلي 2',
-            username: 'json_admin_2',
-            password: 'JsonPassword#2026',
-          }),
+        () => bootstrapAdmin({
+          fullName: 'مدير مكرر',
+          username: 'pg_admin_duplicate',
+          password: 'PgPassword#2026',
+        }),
         (err) => err?.status === 403 && err?.code === 'ALREADY_BOOTSTRAPPED'
       );
+      const after = await pool.query('SELECT COUNT(*)::int AS c FROM users');
+      assert.equal(after.rows[0].c, 1, 'Duplicate bootstrap must not create a second admin');
     } finally {
+      setInjectedPool(null);
       for (const k of Object.keys(process.env)) {
         if (!(k in prevEnv)) delete process.env[k];
       }
