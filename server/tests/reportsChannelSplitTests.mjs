@@ -2,16 +2,33 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { newDb } from 'pg-mem';
 
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_rpt_channel_'));
 process.env.TEJARTY_DATA_DIR = TMP_DIR;
 process.env.AWLAD_DATA_DIR = TMP_DIR;
-process.env.DATABASE_URL = '';
-process.env.TEJARTY_REQUIRE_POSTGRES = 'false';
-process.env.AWLAD_REQUIRE_POSTGRES = 'false';
-
-const { writeJsonDatabase } = await import('../db/jsonLedger.js');
+const { setInjectedPool } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+const { runDataMigration } = await import('../db/migrator.js');
 const { getComprehensiveReport } = await import('../db/stores/reportsStore.js');
+
+function createPgMemPool() {
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = db.adapters.createPg().Pool;
+  const memPool = new MemPool();
+  return {
+    query: (sql, params) => memPool.query(sql, params),
+    async connect() {
+      const client = await memPool.connect();
+      return { query: (sql, params) => client.query(sql, params), release: () => client.release() };
+    },
+    async end() { await memPool.end(); },
+  };
+}
+
+const pgPool = createPgMemPool();
+setInjectedPool(pgPool);
+resetPgModeCache();
 
 let passed = 0;
 async function test(name, fn) {
@@ -204,7 +221,8 @@ try {
     expenseIncomes: [],
     auditLogs: [],
   };
-  writeJsonDatabase(seedDb);
+  const migration = await runDataMigration(seedDb, 'تقارير اختبارية', { targetPool: pgPool });
+  assert.equal(migration.success, true, 'PostgreSQL report fixtures must migrate: ' + JSON.stringify(migration.errors || migration));
 
   const admin = { id: 'U-ADM', role: 'admin', permissions: { canViewReports: true } };
   const rep = { id: 'U-REP', role: 'representative', permissions: { canViewReports: true } };
@@ -276,5 +294,8 @@ try {
 
   console.log(`\nALL REPORTS CHANNEL SPLIT TESTS PASSED: ${passed}`);
 } finally {
+  setInjectedPool(null);
+  resetPgModeCache();
+  await pgPool.end();
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
 }
