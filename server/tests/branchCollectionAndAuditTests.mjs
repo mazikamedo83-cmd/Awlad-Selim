@@ -559,10 +559,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
 
 async function main() {
   try {
-    setInjectedPool(null);
-    resetPgModeCache();
-    await runSuite('JSON Ledger Branch Collection & Audit', false, null);
-
+    // PostgreSQL is the only supported server database mode.
     const pgPool = createPgMemPool();
     setInjectedPool(pgPool);
     const init = await initializeSchema();
