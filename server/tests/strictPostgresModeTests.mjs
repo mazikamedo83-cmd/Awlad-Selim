@@ -23,6 +23,8 @@ const {
   readJsonSessions,
   readJsonAuditLogs,
   readJsonIdempotency,
+  withJsonMutex,
+  flushJsonWrites,
 } = await import('../db/jsonLedger.js');
 const { setInjectedPool, isStrictPostgresMode, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, DATABASE_UNAVAILABLE_CODE } = await import('../db/stores/mode.js');
@@ -1063,7 +1065,19 @@ await saveAndRestoreEnv(async () => {
       assert.equal(Number(migAdv.rows[0].amount), 250);
     });
 
-    await test('15. Strict Mode with PGHOST from runtime.env but missing PGPASSWORD returns 503 PG_PASSWORD_MISSING cleanly (no SCRAM TypeError, no JSON fallback)', async () => {
+    await test('15. Strict PostgreSQL mode rejects JSON-ledger mutex and flush entry points', async () => {
+      assert.equal(isStrictPostgresMode(), true);
+      await assert.rejects(
+        () => withJsonMutex(async () => 'must not execute'),
+        (error) => error?.code === 'DATABASE_UNAVAILABLE'
+      );
+      await assert.rejects(
+        () => flushJsonWrites(),
+        (error) => error?.code === 'DATABASE_UNAVAILABLE'
+      );
+    });
+
+    await test('16. Strict Mode with PGHOST from runtime.env but missing PGPASSWORD returns 503 PG_PASSWORD_MISSING cleanly (no SCRAM TypeError, no JSON fallback)', async () => {
       const prevHost = process.env.PGHOST;
       const prevPass = process.env.PGPASSWORD;
       const prevDbPass = process.env.DB_PASSWORD;
