@@ -11,8 +11,7 @@ process.env.JWT_SECRET = 'order_stage_lifecycle_jwt_secret_key_for_awlad_selim_2
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
-const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { withJsonTransaction, readJsonDatabase } = await import('../db/jsonLedger.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { errorMiddleware } = await import('../middleware/auth.js');
 const { canRepAccessCustomerByRoute } = await import('../db/stores/routesStore.js');
 
@@ -193,15 +192,9 @@ function createPgMemPool() {
     },
     async connect() {
       const client = await memPool.connect();
-      return {
-        query(sql, params) {
-          return client.query(sql, params);
-        },
-        release() {
-          client.release();
-        },
-      };
+      return { query: (sql, params) => client.query(sql, params), release: () => client.release() };
     },
+    async end() { await memPool.end(); },
   };
 }
 
@@ -360,7 +353,6 @@ async function runOrderStageSuite(label) {
 
     await test(`${label} | 2. Seed target order ORD-MX3S3CPH-FA4351 (under_review) & sibling order and read via GET`, async () => {
       const now = new Date().toISOString();
-      if (await isPgMode()) {
         const pool = getPool();
         await pool.query(
           `INSERT INTO customer_item_orders (id, request_number, customer_id, customer_name, customer_phone, total_amount, advance_paid_amount, remaining_amount, status, delivery_rep_id, delivery_rep_name, created_at, updated_at)
@@ -377,44 +369,6 @@ async function runOrderStageSuite(label) {
            VALUES ($1,$2,$3,$4,$5,$6,0,$6,'pending',$7,$8,$9,$9)`,
           [siblingOrderId, 'COR-90002', custId, 'سوبر ماركت النور', '01094444444', 200, rep2Id, 'مندوب ثاني', now]
         );
-      } else {
-        await withJsonTransaction((db) => {
-          db.customerItemOrders.push({
-            id: targetOrderId,
-            requestNumber: 'COR-90001',
-            customerId: custId,
-            customerName: 'سوبر ماركت النور',
-            customerPhone: '01094444444',
-            totalAmount: 300,
-            advancePaidAmount: 0,
-            remainingAmount: 300,
-            status: 'under_review',
-            deliveryRepId: rep1Id,
-            deliveryRepName: 'مندوب أول',
-            items: [{ productId: prodId, productName: 'مكرونة اختبار 400 جم', unit: 'كرتونة', unitFactor: 1, quantity: 3, unitPrice: 100 }],
-            statusHistory: [],
-            createdAt: now,
-            updatedAt: now,
-          });
-          db.customerItemOrders.push({
-            id: siblingOrderId,
-            requestNumber: 'COR-90002',
-            customerId: custId,
-            customerName: 'سوبر ماركت النور',
-            customerPhone: '01094444444',
-            totalAmount: 200,
-            advancePaidAmount: 0,
-            remainingAmount: 200,
-            status: 'pending',
-            deliveryRepId: rep2Id,
-            deliveryRepName: 'مندوب ثاني',
-            items: [{ productId: prodId, productName: 'مكرونة اختبار 400 جم', unit: 'كرتونة', unitFactor: 1, quantity: 2, unitPrice: 100 }],
-            statusHistory: [],
-            createdAt: now,
-            updatedAt: now,
-          });
-        });
-      }
 
       const readRes = await req(baseUrl, 'GET', `/api/orders/${targetOrderId}`, { token: adminToken });
       assert.equal(readRes.status, 200);
@@ -595,12 +549,12 @@ async function runOrderStageSuite(label) {
         150,
         'Cashbox must increase by exact non-duplicated collected amount (150)'
       );
-      if (!await isPgMode()) {
-        const rawDb = readJsonDatabase();
-        const advForOrder = (rawDb.orderAdvancePayments || []).filter((a) => a.orderId === targetOrderId);
-        assert.equal(advForOrder.length, 2, 'Exactly 2 non-duplicated advance collection records expected');
-        assert.equal((rawDb.repCustodyOperations || []).length, 0, 'Stage transitions must NOT touch rep goods custody');
-      }
+      const [advanceRows, custodyRows] = await Promise.all([
+        getPool().query('SELECT id FROM order_advance_payments WHERE order_id = $1', [targetOrderId]),
+        getPool().query('SELECT id FROM rep_custody_operations'),
+      ]);
+      assert.equal(advanceRows.rows.length, 2, 'Exactly 2 non-duplicated advance collection records expected');
+      assert.equal(custodyRows.rows.length, 0, 'Stage transitions must NOT touch rep goods custody');
 
       // Verify sibling order was completely untouched
       const siblingAfter = await req(baseUrl, 'GET', `/api/orders/${siblingOrderId}`, { token: adminToken });
@@ -974,8 +928,6 @@ async function runOrderStageSuite(label) {
 async function main() {
   try {
     resetPgModeCache();
-    await runOrderStageSuite('JSON Ledger HTTP API');
-
     const pgPool = createPgMemPool();
     setInjectedPool(pgPool);
     const init = await initializeSchema();
@@ -983,6 +935,7 @@ async function main() {
     process.env.DB_STRICT_MODE = 'true';
     resetPgModeCache();
     await runOrderStageSuite('Strict Postgres (pg-mem) HTTP API');
+    await pgPool.end();
 
     console.log(`\nALL ORDER STAGE LIFECYCLE TESTS PASSED: ${passed} / ${passed}`);
   } finally {
