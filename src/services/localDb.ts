@@ -119,7 +119,13 @@ function openIdb(): Promise<IDBDatabase | null> {
     }
   });
 
-  return dbPromise;
+  const pending = dbPromise;
+  return pending.then((db) => {
+    // A transient legacy-database open failure must not poison every future
+    // migration attempt for the lifetime of this app session.
+    if (!db && dbPromise === pending) dbPromise = null;
+    return db;
+  });
 }
 
 function lsGet<T>(fullKey: string): T | null {
