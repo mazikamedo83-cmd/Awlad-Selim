@@ -325,6 +325,7 @@ export function readJsonDatabase() {
 }
 
 export function hasJsonDatabaseFile() {
+  assertJsonLedgerAllowed('hasJsonDatabaseFile');
   return fs.existsSync(databaseFile);
 }
 
