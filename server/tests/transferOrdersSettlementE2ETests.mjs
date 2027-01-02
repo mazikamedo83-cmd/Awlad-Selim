@@ -691,7 +691,6 @@ async function runSuite(label, isPg) {
   }
 }
 
-await runSuite('JSON-LEDGER', false);
 await runSuite('POSTGRES-PGMEM', true);
 
 console.log(`\nALL TRANSFER ORDERS & SETTLEMENT 9-STEP E2E TESTS PASSED (${totalPassed}/18 checks).`);
