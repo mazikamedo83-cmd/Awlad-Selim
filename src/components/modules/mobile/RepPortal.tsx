@@ -303,6 +303,8 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     dispatchAlerts: boolean;
     orderAlerts: boolean;
   }>({ soundEnabled: true, dispatchAlerts: true, orderAlerts: true });
+  const repNotifPrefsRef = useRef(repNotifPrefs);
+  const repNotifWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let active = true;
@@ -328,11 +330,13 @@ export const RepPortal: React.FC<RepPortalProps> = ({
           }
         }
         if (active && stored) {
-          setRepNotifPrefs({
+          const normalized = {
             soundEnabled: stored.soundEnabled !== false,
             dispatchAlerts: stored.dispatchAlerts !== false,
             orderAlerts: stored.orderAlerts !== false,
-          });
+          };
+          repNotifPrefsRef.current = normalized;
+          setRepNotifPrefs(normalized);
         }
       } catch (error) {
         console.error('[TEJARTY] SQLite representative notification preferences load failed:', error);
@@ -347,17 +351,17 @@ export const RepPortal: React.FC<RepPortalProps> = ({
   }, [repNotifStorageKey]);
 
   const toggleRepNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts') => {
-    const next = { ...repNotifPrefs, [key]: !repNotifPrefs[key] };
+    const next = { ...repNotifPrefsRef.current, [key]: !repNotifPrefsRef.current[key] };
+    repNotifPrefsRef.current = next;
     setRepNotifPrefs(next);
-    void setKV('notification_preferences', repNotifStorageKey, next)
-      .then(() => {
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-        }
-      })
-      .catch((error) => {
-        console.error('[TEJARTY] SQLite representative notification preferences save failed:', error);
-      });
+    repNotifWriteQueueRef.current = repNotifWriteQueueRef.current.catch(() => {}).then(async () => {
+      await setKV('notification_preferences', repNotifStorageKey, next);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
+      }
+    }).catch((error) => {
+      console.error('[TEJARTY] SQLite representative notification preferences save failed:', error);
+    });
   };
 
   const [showRepPwdBox, setShowRepPwdBox] = useState(false);
