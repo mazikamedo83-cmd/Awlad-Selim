@@ -1840,6 +1840,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
       throw new Error(
         'قاعدة PostgreSQL مطلوبة لكل عمليات الترحيل؛ يُمنع إنشاء وجهة JSON أو اعتبارها قاعدة بيانات بديلة.'
       );
+    }
 
     entry.migratedRecords =
       details.users + details.warehouses + details.categories + details.products + details.productUnits +
