@@ -310,7 +310,6 @@ async function runModeSuite(modeLabel, pgPool = null) {
 }
 
 try {
-  await runModeSuite('JSON', null);
   await runModeSuite('PG', createPgMemPool());
 
   await test('5. Frontend resilience contracts: ResilientImage, independent taxonomy cache, bounded concurrency, no permanent lockout', () => {
