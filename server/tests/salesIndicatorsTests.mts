@@ -206,14 +206,12 @@ try {
     assert.equal(visShowAll.visibleCount, 3);
   });
 
-  await test('7. Backend JSON Ledger: admin persists manual hide, survives reload, non-admin blocked (403)', async () => {
+  await test('7. Backend PostgreSQL: admin persists manual hide, survives reload, non-admin blocked (403)', async () => {
     const {
       updateSalesIndicatorsSettings,
       updateSystemSettings,
       sanitizeSalesIndicatorsSettings,
     } = await import('../db/stores/inventoryAdminStore.js');
-
-
 
     const adminActor = { id: 'U-ADM', fullName: 'مدير النظام', role: 'admin' };
     const managerActor = {
@@ -234,7 +232,7 @@ try {
     assert.equal(saved.salesIndicators.retailMode, 'hide');
     assert.equal(saved.salesIndicators.combinedMode, 'hide');
 
-    // Simulated restart: re-read from persisted JSON file
+    // Simulated restart: re-read persisted PostgreSQL settings
     const persisted = await pgPool.query('SELECT extra_settings FROM system_settings WHERE id = $1', ['default']);
     assert.equal(persisted.rows[0]?.extra_settings?.salesIndicators?.retailMode, 'hide');
     assert.equal(persisted.rows[0]?.extra_settings?.salesIndicators?.combinedMode, 'hide');
