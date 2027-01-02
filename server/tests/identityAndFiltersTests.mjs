@@ -891,10 +891,6 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
-  setInjectedPool(null);
-  resetPgModeCache();
-  await runSuite('JSON Ledger', null);
-
   const memPool = createPgMemPool();
   setInjectedPool(memPool);
   resetPgModeCache();
