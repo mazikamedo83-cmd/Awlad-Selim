@@ -30,6 +30,38 @@ public class LocalSqlitePlugin extends Plugin {
 
     private DbHelper dbHelper;
 
+
+    private static boolean hasMultipleSqlStatements(String sql) {
+        char quote = 0;
+        boolean lineComment = false;
+        boolean blockComment = false;
+        boolean terminated = false;
+        for (int i = 0; i < sql.length(); i++) {
+            char ch = sql.charAt(i);
+            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : 0;
+            if (lineComment) { if (ch == '\\n') lineComment = false; continue; }
+            if (blockComment) {
+                if (ch == '*' && next == '/') { blockComment = false; i++; }
+                continue;
+            }
+            if (quote != 0) {
+                if (quote == ']' && ch == ']') quote = 0;
+                else if (ch == quote) {
+                    if (next == quote) i++;
+                    else quote = 0;
+                }
+                continue;
+            }
+            if (ch == '-' && next == '-') { lineComment = true; i++; continue; }
+            if (ch == '/' && next == '*') { blockComment = true; i++; continue; }
+            if (ch == '\'' || ch == '"' || ch == '`') { quote = ch; continue; }
+            if (ch == '[') { quote = ']'; continue; }
+            if (ch == ';') { terminated = true; continue; }
+            if (terminated && !Character.isWhitespace(ch)) return true;
+        }
+        return false;
+    }
+
     private static java.util.List<String> splitSqlDefinitions(String source) {
         java.util.List<String> parts = new java.util.ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -426,7 +458,7 @@ public class LocalSqlitePlugin extends Plugin {
                 call.reject("Invalid SQLite transaction step at index " + i);
                 return;
             }
-            if (sql.matches("(?is)^\\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA|ATTACH|DETACH|VACUUM)\\b.*")) {
+            if (hasMultipleSqlStatements(sql) || sql.matches("(?is)^\\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA|ATTACH|DETACH|VACUUM)\\b.*")) {
                 call.reject("SQLite transaction step " + i + " contains a forbidden transaction/database-control statement");
                 return;
             }
