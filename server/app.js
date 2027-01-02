@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import authRoutes from './routes/auth.js';
@@ -57,54 +56,35 @@ import {
   DATABASE_UNAVAILABLE_MESSAGE,
 } from './db/stores/mode.js';
 
-const __appDirname = path.dirname(fileURLToPath(import.meta.url));
-
 async function ensureStartupIdentitiesBackfilled() {
-  if (await isPgMode()) {
-    const pool = getPool();
-    const check = await pool.query(`
-      SELECT 1 FROM (
-        SELECT id FROM users WHERE identity_id IS NULL LIMIT 1
-      ) u
-      UNION ALL
-      SELECT 1 FROM (
-        SELECT id FROM employees WHERE identity_id IS NULL LIMIT 1
-      ) e
-      UNION ALL
-      SELECT 1 FROM (
-        SELECT id FROM customers WHERE identity_id IS NULL LIMIT 1
-      ) c
-      UNION ALL
-      SELECT 1 FROM (
-        SELECT id FROM representatives WHERE identity_id IS NULL LIMIT 1
-      ) r
-      UNION ALL
-      SELECT 1 FROM (
-        SELECT id FROM suppliers WHERE identity_id IS NULL LIMIT 1
-      ) s
-      LIMIT 1
-    `);
-    if (check.rows.length > 0) {
-      await runSafeIdentityAuditAndBackfill({ executedBy: 'system_startup', createBackup: false });
-    }
-    return;
-  }
-
-  const dataDir = (process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-    ? path.resolve(process.env.TEJARTY_DATA_DIR || process.env.AWLAD_DATA_DIR)
-    : path.join(__appDirname, 'data');
-  const dbFile = path.join(dataDir, 'database.json');
-  if (!fs.existsSync(dbFile)) return;
-  try {
-    const raw = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
-    const needsBackfill = ['users', 'employees', 'customers', 'representatives', 'suppliers'].some(
-      (key) => Array.isArray(raw?.[key]) && raw[key].some((rec) => rec && !rec.identityId)
-    );
-    if (needsBackfill) {
-      await runSafeIdentityAuditAndBackfill({ executedBy: 'system_startup', createBackup: false });
-    }
-  } catch {
-    // Non-fatal on unreadable legacy file
+  // The server is PostgreSQL-only. isPgMode() fails closed when PostgreSQL
+  // is unavailable, so startup identity maintenance must never inspect JSON.
+  await isPgMode();
+  const pool = getPool();
+  const check = await pool.query(`
+    SELECT 1 FROM (
+      SELECT id FROM users WHERE identity_id IS NULL LIMIT 1
+    ) u
+    UNION ALL
+    SELECT 1 FROM (
+      SELECT id FROM employees WHERE identity_id IS NULL LIMIT 1
+    ) e
+    UNION ALL
+    SELECT 1 FROM (
+      SELECT id FROM customers WHERE identity_id IS NULL LIMIT 1
+    ) c
+    UNION ALL
+    SELECT 1 FROM (
+      SELECT id FROM representatives WHERE identity_id IS NULL LIMIT 1
+    ) r
+    UNION ALL
+    SELECT 1 FROM (
+      SELECT id FROM suppliers WHERE identity_id IS NULL LIMIT 1
+    ) s
+    LIMIT 1
+  `);
+  if (check.rows.length > 0) {
+    await runSafeIdentityAuditAndBackfill({ executedBy: 'system_startup', createBackup: false });
   }
 }
 
