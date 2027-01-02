@@ -93,61 +93,38 @@ export async function initializeServerRuntime() {
   const strict = isStrictPostgresMode();
   const health = await checkPostgresHealth();
 
-  if (strict) {
-    if (health.status !== 'online') {
-      const reasonDetail =
-        health.status === 'not_configured'
-          ? 'متغيرات اتصال PostgreSQL (DATABASE_URL أو PGHOST) غير مضبوطة.'
-          : `تعذر الاتصال بقاعدة بيانات PostgreSQL (${health.code || health.status}): ${sanitizePgErrorMessage(health.error || health.message)}`;
-      const err = new Error(
-        `[Production Strict Mode] تم رفض تشغيل السيرفر المركزي لأن PostgreSQL غير متاحة: ${reasonDetail} يُمنع الرجوع إلى JSON Ledger لحماية البيانات ومنع انقسامها.`
-      );
-      err.code = DATABASE_UNAVAILABLE_CODE;
-      err.reason = health.code || health.status;
-      err.statusCode = 503;
-      throw err;
-    }
-
-    const schemaOpts =
-      !isUsingInjectedPool() || process.env.AWLAD_DATA_DIR || process.env.AWLAD_PG_BACKUPS_DIR
-        ? { backupsDir: resolveDefaultPgBackupsDir(), requireBackupOnExistingData: true, backupReason: 'server_boot_strict' }
-        : {};
-    const schemaRes = await initializeSchema(null, schemaOpts);
-    if (!schemaRes?.success) {
-      const err = new Error(
-        `[Production Strict Mode] فشل تهيئة/التحقق من جداول PostgreSQL: ${sanitizePgErrorMessage(schemaRes?.error || 'unknown_error')}`
-      );
-      err.code = schemaRes?.code || DATABASE_UNAVAILABLE_CODE;
-      err.statusCode = 503;
-      throw err;
-    }
-
-    markPgAvailable({ schemaReady: true });
-    console.log(
-      `[Database] Production Strict Mode مفعّل — متصل حصريًا بـ PostgreSQL (${health.databaseName || 'tejarty_store'}) دون أي رجوع إلى JSON.`
+  if (health.status !== 'online') {
+    const reasonDetail =
+      health.status === 'not_configured'
+        ? 'متغيرات اتصال PostgreSQL (DATABASE_URL أو PGHOST) غير مضبوطة.'
+        : `تعذر الاتصال بقاعدة بيانات PostgreSQL (${health.code || health.status}): ${sanitizePgErrorMessage(health.error || health.message)}`;
+    const err = new Error(
+      `[PostgreSQL Required] تم رفض تشغيل السيرفر المركزي لأن PostgreSQL غير متاحة: ${reasonDetail} لا يوجد أي رجوع إلى JSON Ledger.`
     );
-  } else {
-    if (health.status === 'online') {
-      const schemaOpts =
-        !isUsingInjectedPool() ||
-        process.env.TEJARTY_DATA_DIR ||
-        process.env.AWLAD_DATA_DIR ||
-        process.env.TEJARTY_PG_BACKUPS_DIR ||
-        process.env.AWLAD_PG_BACKUPS_DIR
-          ? { backupsDir: resolveDefaultPgBackupsDir(), requireBackupOnExistingData: true, backupReason: 'server_boot' }
-          : {};
-      const bootSchemaRes = await initializeSchema(null, schemaOpts);
-      if (!bootSchemaRes?.success && bootSchemaRes?.code === 'DB_PRE_MIGRATION_BACKUP_FAILED') {
-        throw new Error(bootSchemaRes.error || 'فشل النسخ الاحتياطي قبل ترحيل PostgreSQL.');
-      }
-      console.log(`[Database] متصل بقاعدة بيانات PostgreSQL (${health.databaseName || 'tejarty_store'}) بنجاح.`);
-    } else if (health.status === 'not_configured') {
-      console.log('[Database] لم يتم إعداد متغيرات اتصال PostgreSQL بعد (DATABASE_URL أو PGHOST). يعمل السيرفر بأمان على قاعدة السجلات المحلية المؤمنة دون حذف أو تصفير أي بيانات.');
-    } else {
-      console.warn(`[Database Warning] تعذر الاتصال بـ PostgreSQL (${health.status}). يعمل السيرفر بأمان على قاعدة السجلات المحلية المؤمنة دون حذف أو تصفير أي بيانات.`);
-    }
-    await isPgMode();
+    err.code = DATABASE_UNAVAILABLE_CODE;
+    err.reason = health.code || health.status;
+    err.statusCode = 503;
+    throw err;
   }
+
+  const schemaOpts =
+    !isUsingInjectedPool() || process.env.AWLAD_DATA_DIR || process.env.AWLAD_PG_BACKUPS_DIR
+      ? { backupsDir: resolveDefaultPgBackupsDir(), requireBackupOnExistingData: true, backupReason: 'server_boot_strict' }
+      : {};
+  const schemaRes = await initializeSchema(null, schemaOpts);
+  if (!schemaRes?.success) {
+    const err = new Error(
+      `[PostgreSQL Required] فشل تهيئة/التحقق من جداول PostgreSQL: ${sanitizePgErrorMessage(schemaRes?.error || 'unknown_error')}`
+    );
+    err.code = schemaRes?.code || DATABASE_UNAVAILABLE_CODE;
+    err.statusCode = 503;
+    throw err;
+  }
+
+  markPgAvailable({ schemaReady: true });
+  console.log(
+    `[Database] متصل حصريًا بـ PostgreSQL (${health.databaseName || 'tejarty_store'}) دون أي رجوع إلى JSON.`
+  );
 
   // Optional automated initial admin creation ONLY in non-packaged server setups when explicitly configured AND zero users exist
   const isPackagedElectron =
