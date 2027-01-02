@@ -1,4 +1,5 @@
 name: TEJARTY STORE - One Unified Workflow (Tests, Security, Builds & Releases)
+# Canonical CI pipeline: all validation and platform test builds run here; no duplicate test workflow.
 # Automatic push and pull-request runs are temporarily paused while the
 # requested code/security audit is being closed. The final full run is manual.
 on:
