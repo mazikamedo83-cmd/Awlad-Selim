@@ -36,7 +36,7 @@ final class SqlCipherKeyProvider {
     private static final String KEY_FILE = "tejarty_sqlcipher_key.v1";
     private static final byte[] MAGIC = new byte[] { 'T', 'J', 'S', 'Q', 'L', 'K', '1' };
     private static final int IV_LENGTH = 12;
-    private static final int KEY_LENGTH = 32;
+    private static final int KEY_LENGTH = 64;
     private static final int TAG_BITS = 128;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -63,8 +63,10 @@ final class SqlCipherKeyProvider {
         }
 
         SecretKey wrappingKey = createWrappingKey();
-        byte[] databaseKey = new byte[KEY_LENGTH];
-        RANDOM.nextBytes(databaseKey);
+        byte[] randomKey = new byte[32];
+        RANDOM.nextBytes(randomKey);
+        byte[] databaseKey = toPassphraseHex(randomKey);
+        Arrays.fill(randomKey, (byte) 0);
         boolean persisted = false;
         try {
             writeWrappedKey(app, wrappingKey, databaseKey, keyFile);
@@ -78,6 +80,18 @@ final class SqlCipherKeyProvider {
                 if (cleanup.containsAlias(WRAPPING_ALIAS)) cleanup.deleteEntry(WRAPPING_ALIAS);
             }
         }
+    }
+
+
+    private static byte[] toPassphraseHex(byte[] rawKey) {
+        final byte[] hex = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
+        byte[] encoded = new byte[rawKey.length * 2];
+        for (int i = 0; i < rawKey.length; i++) {
+            int value = rawKey[i] & 0xff;
+            encoded[i * 2] = hex[value >>> 4];
+            encoded[i * 2 + 1] = hex[value & 0x0f];
+        }
+        return encoded;
     }
 
     private static SecretKey createWrappingKey() throws Exception {
