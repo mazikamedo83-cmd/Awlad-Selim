@@ -22,9 +22,40 @@ function run(sql: string, params: unknown[] = []): any[] {
 }
 
 /**
+ * Split SQLite table definitions only at top-level commas. Commas inside
+ * CHECK expressions, composite keys, function calls, or quoted defaults must
+ * not be mistaken for column boundaries during additive migrations.
+ */
+function splitSqlDefinitions(source: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    if (quote) {
+      if (char === quote) {
+        if (source[i + 1] === quote) i += 1;
+        else quote = null;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') quote = char;
+    else if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (char === ',' && depth === 0) {
+      parts.push(source.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/**
  * Additive-only schema reconciliation for existing OPFS databases. Existing
  * rows and table identities are preserved; no table is dropped or rebuilt.
- * Current schema column declarations do not contain nested comma expressions.
  */
 function ensureSchemaColumns(): void {
   for (const ddl of WEB_SQLITE_SCHEMA_DDL) {
@@ -38,7 +69,7 @@ function ensureSchemaColumns(): void {
       run(`PRAGMA table_info("${tableName.replace(/"/g, '""')}")`)
         .map((row: any) => String(row.name || '').toLowerCase())
     );
-    for (const definition of definitions.split(',')) {
+    for (const definition of splitSqlDefinitions(definitions)) {
       const columnDefinition = definition.trim();
       if (!columnDefinition) continue;
       const upper = columnDefinition.toUpperCase();
