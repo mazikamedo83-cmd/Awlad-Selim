@@ -21,6 +21,43 @@ function run(sql: string, params: unknown[] = []): any[] {
   return rows;
 }
 
+/**
+ * Additive-only schema reconciliation for existing OPFS databases. Existing
+ * rows and table identities are preserved; no table is dropped or rebuilt.
+ * Current schema column declarations do not contain nested comma expressions.
+ */
+function ensureSchemaColumns(): void {
+  for (const ddl of WEB_SQLITE_SCHEMA_DDL) {
+    if (!/^CREATE TABLE IF NOT EXISTS\\b/i.test(ddl.trim())) continue;
+    const open = ddl.indexOf('(');
+    const close = ddl.lastIndexOf(')');
+    if (open < 0 || close <= open) continue;
+    const tableName = ddl.slice('CREATE TABLE IF NOT EXISTS '.length, open).trim();
+    const definitions = ddl.slice(open + 1, close);
+    const existing = new Set(
+      run(`PRAGMA table_info("${tableName.replace(/"/g, '""')}")`)
+        .map((row: any) => String(row.name || '').toLowerCase())
+    );
+    for (const definition of definitions.split(',')) {
+      const columnDefinition = definition.trim();
+      if (!columnDefinition) continue;
+      const upper = columnDefinition.toUpperCase();
+      if (/^(PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK)\\b/.test(upper)) continue;
+      const parts = columnDefinition.split(/\\s+/, 2);
+      if (parts.length < 2) continue;
+      const columnName = parts[0].replace(/["`]/g, '');
+      if (existing.has(columnName.toLowerCase())) continue;
+      const additiveDefinition = parts[0] + ' ' + parts[1]
+        .replace(/\\s+NOT\\s+NULL/ig, '')
+        .replace(/\\s+PRIMARY\\s+KEY/ig, '')
+        .replace(/\\s+UNIQUE/ig, '')
+        .replace(/\\s+REFERENCES\\s+[^ ]+(?:\\s+ON\\s+DELETE\\s+\\w+)?/ig, '');
+      db.exec(`ALTER TABLE "${tableName.replace(/"/g, '""')}" ADD COLUMN ${additiveDefinition}`);
+      existing.add(columnName.toLowerCase());
+    }
+  }
+}
+
 function execute(sql: string, params: unknown[] = []): { changes: number } {
   db.exec({ sql, bind: params });
   const row = run('SELECT changes() AS changes')[0];
@@ -75,12 +112,21 @@ async function initialize(): Promise<void> {
   pool = await sqlite3.installOpfsSAHPoolVfs({ preserveOnInitFailure: true });
   db = new pool.OpfsSAHPoolDb('/tejarty_store_offline.sqlite3');
 
+  db.exec('PRAGMA foreign_keys = ON');
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const ddl of WEB_SQLITE_SCHEMA_DDL) db.exec(ddl);
     const current = Number(run('PRAGMA user_version')[0]?.user_version || 0);
     if (current > WEB_SQLITE_SCHEMA_VERSION) {
       throw new Error('Browser SQLite database schema is newer than this application.');
+    }
+    // Create missing tables before adding columns to pre-existing tables.
+    for (const ddl of WEB_SQLITE_SCHEMA_DDL) {
+      if (/^CREATE TABLE IF NOT EXISTS\\b/i.test(ddl.trim())) db.exec(ddl);
+    }
+    ensureSchemaColumns();
+    // Indexes are created only after additive columns exist.
+    for (const ddl of WEB_SQLITE_SCHEMA_DDL) {
+      if (/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\\b/i.test(ddl.trim())) db.exec(ddl);
     }
     db.exec(`PRAGMA user_version = ${WEB_SQLITE_SCHEMA_VERSION}`);
     db.exec('COMMIT');
