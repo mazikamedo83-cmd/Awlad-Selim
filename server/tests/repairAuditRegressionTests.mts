@@ -1101,7 +1101,26 @@ async function runTests() {
       assert.ok(manifest.includes('android:allowBackup="false"'));
       console.log('  [PASS] 57. Android SQLCipher passphrase is wrapped by a non-exportable Keystore key and excluded from backup (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (57 groups; execution pending)!');
+
+    // 58. Android offline persistence must open SQLCipher and preserve the legacy source through verified export.
+    {
+      const plugin = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const migration = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'SqlCipherMigration.java'), 'utf8');
+      const keyProvider = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'SqlCipherKeyProvider.java'), 'utf8');
+      assert.ok(plugin.includes('System.loadLibrary("sqlcipher")'));
+      assert.ok(plugin.includes('SqlCipherKeyProvider.getOrCreateDatabaseKey'));
+      assert.ok(plugin.includes('SqlCipherMigration.ensureEncryptedDatabase'));
+      assert.ok(plugin.includes('net.zetetic.database.sqlcipher.SQLiteOpenHelper'));
+      assert.ok(plugin.includes('android:sqlcipher') || plugin.includes('"android:sqlcipher"'));
+      assert.ok(migration.includes("SELECT sqlcipher_export('encrypted')"));
+      assert.ok(migration.includes('PRAGMA cipher_integrity_check'));
+      assert.ok(migration.includes('PRAGMA foreign_key_check'));
+      assert.ok(migration.includes('legacy.getAbsolutePath()'));
+      assert.ok(migration.includes('The original plaintext database is always retained'));
+      assert.ok(keyProvider.includes('toPassphraseHex(randomKey)'));
+      console.log('  [PASS] 58. Android local persistence uses SQLCipher with verified non-destructive legacy export (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (58 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
