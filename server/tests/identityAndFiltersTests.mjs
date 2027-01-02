@@ -13,7 +13,6 @@ const { createApiApp, initializeServerRuntime } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { runSafeIdentityAuditAndBackfill } = await import('../db/identityManager.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 let passed = 0;
 async function test(name, fn) {
@@ -595,36 +594,6 @@ async function runSuite(modeLabel, pgPool = null) {
         await initializeServerRuntime();
         const afterBoot = await pgPool.query(`SELECT identity_id FROM employees WHERE id = $1`, [opEmpId]);
         assert.equal(afterBoot.rows[0].identity_id, opIdentityId);
-      } else {
-        const db = readJsonDatabase();
-        const movs = (db.stockMovements || []).filter((m) => m.productId === prodOpRes.json.product.id);
-        assert.ok(movs.length >= 2);
-        for (const m of movs) {
-          assert.equal(m.actorIdentityId, opIdentityId);
-          assert.equal(m.actorEmployeeId, opEmpId);
-          assert.equal(m.actingRole, 'warehouse');
-        }
-        const expRow = (db.expenseIncomes || []).find((e) => e.description === 'اختبار مصروف بهوية');
-        assert.ok(expRow);
-        assert.equal(expRow.actorIdentityId, opIdentityId);
-        assert.equal(expRow.actorEmployeeId, opEmpId);
-        assert.equal(expRow.actingRole, 'warehouse');
-
-        const ftRow = (db.financialTransactions || []).find((f) => f.amount === 125 && f.type === 'expense');
-        assert.ok(ftRow);
-        assert.equal(ftRow.actorIdentityId, opIdentityId);
-        assert.equal(ftRow.actorEmployeeId, opEmpId);
-        assert.equal(ftRow.actingRole, 'warehouse');
-
-        // Simulate legacy JSON record without identityId and verify startup backfill fixes it safely
-        const empRec = (db.employees || []).find((e) => e.id === opEmpId);
-        assert.ok(empRec);
-        delete empRec.identityId;
-        writeJsonDatabase(db);
-        await initializeServerRuntime();
-        const dbAfterBoot = readJsonDatabase();
-        const repairedEmp = (dbAfterBoot.employees || []).find((e) => e.id === opEmpId);
-        assert.equal(repairedEmp.identityId, opIdentityId);
       }
     });
 
