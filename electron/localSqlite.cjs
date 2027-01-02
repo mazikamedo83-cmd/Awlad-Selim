@@ -391,6 +391,17 @@ function openLocalSqlite(options = {}) {
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec('PRAGMA busy_timeout = 5000;');
 
+  const foreignKeysEnabled = Number(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys || 0);
+  if (foreignKeysEnabled !== 1) {
+    db.close();
+    throw new Error('Local SQLite foreign-key enforcement is disabled; offline writes are blocked.');
+  }
+  const integrityRows = db.prepare('PRAGMA quick_check').all();
+  if (integrityRows.length !== 1 || String(integrityRows[0]?.quick_check || '').toLowerCase() !== 'ok') {
+    db.close();
+    throw new Error('Local SQLite integrity check failed; local data is preserved and offline writes are blocked.');
+  }
+
   const verRow = db.prepare('PRAGMA user_version').get();
   const currentVersion = Number(verRow?.user_version || 0);
 
