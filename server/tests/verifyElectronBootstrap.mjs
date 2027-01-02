@@ -137,7 +137,7 @@ const childPackagedNoPg = `
   const { startStandaloneServer } = await import('./server/index.js');
   await assert.rejects(
     () => startStandaloneServer({ port: 0, host: '127.0.0.1', envFiles: [] }),
-    (err) => err?.code === 'DATABASE_UNAVAILABLE' && /Production Strict Mode/.test(err.message)
+    (err) => err?.code === 'DATABASE_UNAVAILABLE' && err?.statusCode === 503 && err?.reason === 'not_configured' && /PostgreSQL غير متاحة/.test(err.message)
   );
   console.log('PACKAGED_NO_PG_REFUSED_OK');
 `;
