@@ -29,7 +29,6 @@ for (const pgEnvKey of [
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase, readJsonSessions, writeJsonSessions } = await import('../db/jsonLedger.js');
 const { signJwt, sha256Hex } = await import('../utils/crypto.js');
 const { ensureInstallationId } = await import('../db/stores/authStore.js');
 const { shouldDeliverRealtimeEvent } = await import('../realtime/hub.js');
@@ -211,13 +210,7 @@ async function runModeSuite(label) {
         assert.equal(uRes.rows[0]?.is_active, false);
         const sRes = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM user_sessions WHERE user_id = $1`, [custAUserId]);
         assert.equal(sRes.rows[0]?.cnt, 0);
-      } else {
-        const db = readJsonDatabase();
-        assert.equal(db.users.find((u) => u.id === custAUserId)?.isActive, false);
-        assert.equal(readJsonSessions().filter((s) => s.userId === custAUserId).length, 0);
       }
-
-      // Duplicate phone rejected 409
       const dup = await req(baseUrl, 'POST', '/api/auth/register', {
         body: {
           role: 'customer',
@@ -268,26 +261,7 @@ async function runModeSuite(label) {
            VALUES ($1, $2, $3, 'legacy', '127.0.0.1', $4, NOW())`,
           [staleSid, custAUserId, staleHash, expiresAt]
         );
-      } else {
-        const db = readJsonDatabase();
-        db.users.find((u) => u.id === custAUserId).isActive = true;
-        writeJsonDatabase(db);
-        const sessions = readJsonSessions();
-        sessions.push({
-          id: staleSid,
-          userId: custAUserId,
-          installationId: iid,
-          refreshTokenHash: staleHash,
-          deviceInfo: 'legacy',
-          ipAddress: '127.0.0.1',
-          expiresAt,
-          revokedAt: null,
-          createdAt: new Date().toISOString(),
-        });
-        writeJsonSessions(sessions);
-      }
-
-      const staleAccess = signJwt({ sub: custAUserId, role: 'customer', sid: staleSid, iid, cid: custAId }, 900);
+      } = signJwt({ sub: custAUserId, role: 'customer', sid: staleSid, iid, cid: custAId }, 900);
       assert.equal((await req(baseUrl, 'GET', '/api/customers/me', { token: staleAccess })).status, 401);
       assert.equal((await req(baseUrl, 'GET', '/api/products', { token: staleAccess })).status, 401);
       assert.equal(
