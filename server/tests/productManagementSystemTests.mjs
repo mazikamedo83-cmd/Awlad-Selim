@@ -28,8 +28,7 @@ for (const pgEnvKey of [
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
-const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
 
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW0kAAAAASUVORK5CYII=';
@@ -548,25 +547,11 @@ async function runModeSuite(label) {
         })
       ).json.product;
 
-      if (await isPgMode()) {
-        await getPool().query(
-          `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_after, related_doc_type, notes, created_by, created_at)
-           VALUES ($1, $2, '2026-12-20', $3, $4, $5, 'المخزن الرئيسي', 'adjust', 5, 'قطعة', 1, 50, 5, 'manual', 'تعديل اختبار', 'مدير النظام', $6)`,
-          [`SM-TST-${Date.now()}`, `MV-TST-${Date.now()}`, pMove.id, pMove.name, whId, new Date().toISOString()]
-        );
-      } else {
-        const db = readJsonDatabase();
-        db.stockMovements = db.stockMovements || [];
-        db.stockMovements.push({
-          id: `SM-TST-${Date.now()}`,
-          productId: pMove.id,
-          warehouseId: whId,
-          type: 'adjust',
-          quantityDelta: 5,
-          createdAt: new Date().toISOString(),
-        });
-        writeJsonDatabase(db);
-      }
+      await getPool().query(
+        `INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_after, related_doc_type, notes, created_by, created_at)
+         VALUES ($1, $2, '2026-12-20', $3, $4, $5, 'المخزن الرئيسي', 'adjust', 5, 'قطعة', 1, 50, 5, 'manual', 'تعديل اختبار', 'مدير النظام', $6)`,
+        [`SM-TST-${Date.now()}`, `MV-TST-${Date.now()}`, pMove.id, pMove.name, whId, new Date().toISOString()]
+      );
       const delMove = await req(baseUrl, 'DELETE', `/api/products/${pMove.id}`, { token: adminToken });
       assert.equal(delMove.status, 409);
       assert.equal(delMove.json.code, 'PRODUCT_REFERENCED');
@@ -579,28 +564,17 @@ async function runModeSuite(label) {
         })
       ).json.product;
 
-      if (await isPgMode()) {
-        const reqId = `SRQ-TST-${Date.now()}`;
-        await getPool().query(
-          `INSERT INTO sales_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, customer_id, customer_name, warehouse_id, warehouse_name, requested_by_user_id, requested_by_name, reason, created_at)
-           VALUES ($1, $2, '2026-12-20', $3, $4, $5, 'عميل الجملة', $6, 'المخزن الرئيسي', 'u1', 'مدير النظام', 'مرتجع اختبار', $7)`,
-          [reqId, `SRR-${Date.now()}`, lastSaleId, lastSaleNumber, custId, whId, new Date().toISOString()]
-        );
-        await getPool().query(
-          `INSERT INTO sales_return_request_items (id, request_id, product_id, product_name, unit, unit_factor, quantity, unit_price, total)
-           VALUES ($1, $2, $3, $4, 'قطعة', 1, 1, 30, 30)`,
-          [`SRQI-${Date.now()}`, reqId, pRet.id, pRet.name]
-        );
-      } else {
-        const db = readJsonDatabase();
-        db.salesReturnRequests = db.salesReturnRequests || [];
-        db.salesReturnRequests.push({
-          id: `SRQ-TST-${Date.now()}`,
-          status: 'pending',
-          items: [{ productId: pRet.id, quantity: 1 }],
-        });
-        writeJsonDatabase(db);
-      }
+      const reqId = `SRQ-TST-${Date.now()}`;
+      await getPool().query(
+        `INSERT INTO sales_return_requests (id, request_number, date, original_invoice_id, original_invoice_number, customer_id, customer_name, warehouse_id, warehouse_name, requested_by_user_id, requested_by_name, reason, created_at)
+         VALUES ($1, $2, '2026-12-20', $3, $4, $5, 'عميل الجملة', $6, 'المخزن الرئيسي', 'u1', 'مدير النظام', 'مرتجع اختبار', $7)`,
+        [reqId, `SRR-${Date.now()}`, lastSaleId, lastSaleNumber, custId, whId, new Date().toISOString()]
+      );
+      await getPool().query(
+        `INSERT INTO sales_return_request_items (id, request_id, product_id, product_name, unit, unit_factor, quantity, unit_price, total)
+         VALUES ($1, $2, $3, $4, 'قطعة', 1, 1, 30, 30)`,
+        [`SRQI-${Date.now()}`, reqId, pRet.id, pRet.name]
+      );
       const delRet = await req(baseUrl, 'DELETE', `/api/products/${pRet.id}`, { token: adminToken });
       assert.equal(delRet.status, 409);
       assert.equal(delRet.json.code, 'PRODUCT_REFERENCED');
