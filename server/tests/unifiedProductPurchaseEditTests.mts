@@ -8,26 +8,35 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..', '..');
 
-// Isolate JSON ledger & media directories inside a temp directory
+// Isolate media directories while exercising the PostgreSQL store path.
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-unified-prod-'));
-process.env.STORAGE_MODE = 'json';
-process.env.JSON_DB_PATH = path.join(TMP_DIR, 'db.json');
 process.env.DATA_DIR = TMP_DIR;
 process.env.TEJARTY_DATA_DIR = TMP_DIR;
 process.env.AWLAD_DATA_DIR = TMP_DIR;
 process.env.MEDIA_DIR = path.join(TMP_DIR, 'media');
 process.env.TAXONOMY_MEDIA_DIR = path.join(TMP_DIR, 'media');
-
-const { readJsonDatabase, writeJsonDatabase }: any = await import('../db/jsonLedger.js');
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL = '';
+delete process.env.STORAGE_MODE;
+delete process.env.DB_MODE;
+delete process.env.USE_POSTGRES;
+const { newDb } = await import('pg-mem');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+const MemPool = newDb({ autoCreateForeignKeyIndices: true }).adapters.createPg().Pool;
+const memPool = new MemPool();
+const pgPool = {
+  query: (sql: string, params?: any[]) => memPool.query(sql, params),
+  async connect() { const client = await memPool.connect(); return { query: (sql: string, params?: any[]) => client.query(sql, params), release: () => client.release() }; },
+  async end() { await memPool.end(); },
+};
+setInjectedPool(pgPool);
+resetPgModeCache();
+const schemaResult = await initializeSchema();
+if (!schemaResult?.success) throw new Error('Unified product edit PostgreSQL schema initialization failed: ' + JSON.stringify(schemaResult));
 const {
-  createProductGroup,
-  updateProductGroup,
-  createCategory,
-  updateCategory,
-  createProduct,
-  updateProduct,
-  listCategories,
-  listProducts,
+  createProductGroup, updateProductGroup, createCategory, updateCategory,
+  createProduct, updateProduct, listCategories, listProducts,
 }: any = await import('../db/stores/catalogStore.js');
 
 const VALID_PNG_BYTES = Buffer.from([
@@ -140,36 +149,15 @@ try {
   });
 
   await test('3. Full product edit updates product card & clears image without altering historical invoices or stock movements', async () => {
-    const db = readJsonDatabase();
-    db.invoices = [
-      {
-        id: 'INV-HIST-1',
-        invoiceNumber: 'PUR-0001',
-        type: 'purchase',
-        status: 'confirmed',
-        total: 1000,
-        items: [
-          {
-            productId: prodId,
-            productName: 'خلاط ستانلس 1000 واط',
-            unit: 'قطعة',
-            quantity: 2,
-            unitPrice: 500,
-            total: 1000,
-          },
-        ],
-      },
-    ];
-    db.stockMovements = [
-      {
-        id: 'MOV-HIST-1',
-        productId: prodId,
-        type: 'purchase',
-        quantity: 2,
-        unitCost: 500,
-      },
-    ];
-    writeJsonDatabase(db);
+    const pool = pgPool;
+    await pool.query(`INSERT INTO warehouses (id, name, code, status) VALUES ('WH-HIST-1','مخزن الاختبار','WH-HIST-1','active')`);
+    await pool.query(`INSERT INTO cashboxes (id, name, type, subtype, status) VALUES ('CB-HIST-1','خزينة الاختبار','cashbox','main_cashbox','active')`);
+    await pool.query(`INSERT INTO invoices (id, invoice_number, type, date, warehouse_id, warehouse_name, subtotal, grand_total, payment_type, payment_method, cashbox_id, status, created_by)
+      VALUES ('INV-HIST-1','PUR-0001','purchase','2026-12-20','WH-HIST-1','مخزن الاختبار',1000,1000,'cash','cash','CB-HIST-1','confirmed','USR-ADMIN')`);
+    await pool.query(`INSERT INTO invoice_items (id, invoice_id, product_id, product_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total)
+      VALUES ('INV-HIST-ITEM-1','INV-HIST-1',$1,'خلاط ستانلس 1000 واط','قطعة',1,2,500,500,0,1000)`, [prodId]);
+    await pool.query(`INSERT INTO stock_movements (id, movement_number, date, product_id, product_name, warehouse_id, warehouse_name, movement_type, quantity, unit, unit_factor, unit_cost, balance_after, created_by)
+      VALUES ('MOV-HIST-1','MOV-HIST-1','2026-12-20',$1,'خلاط ستانلس 1000 واط','WH-HIST-1','مخزن الاختبار','purchase',2,'قطعة',1,500,2,'USR-ADMIN')`, [prodId]);
 
     const updated = await updateProduct(
       prodId,
@@ -192,10 +180,13 @@ try {
     assert.equal(updated.retailSellingPrice, 900);
     assert.equal(updated.image || '', '');
 
-    const dbAfter = readJsonDatabase();
-    assert.equal(dbAfter.invoices[0].items[0].unitPrice, 500, 'Historical invoice unit price must never change');
-    assert.equal(dbAfter.invoices[0].items[0].total, 1000, 'Historical invoice total must never change');
-    assert.equal(dbAfter.stockMovements[0].unitCost, 500, 'Historical stock movement unit cost must never change');
+    const [invoiceItem, stockMovement] = await Promise.all([
+      pgPool.query('SELECT unit_price, total FROM invoice_items WHERE id = $1', ['INV-HIST-ITEM-1']),
+      pgPool.query('SELECT unit_cost FROM stock_movements WHERE id = $1', ['MOV-HIST-1']),
+    ]);
+    assert.equal(Number(invoiceItem.rows[0]?.unit_price), 500, 'Historical invoice unit price must never change');
+    assert.equal(Number(invoiceItem.rows[0]?.total), 1000, 'Historical invoice total must never change');
+    assert.equal(Number(stockMovement.rows[0]?.unit_cost), 500, 'Historical stock movement unit cost must never change');
   });
 
   await test('4. Static unification contracts across QuickAddProductModal, EditableItemGrid, PurchaseInvoicesView, Mobile, Inventory & Dark Mode', () => {
@@ -245,5 +236,6 @@ try {
 
   console.log(`\nALL UNIFIED PRODUCT & PURCHASE EDIT TESTS PASSED (${passed} suites)`);
 } finally {
+  await pgPool.end();
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
 }
