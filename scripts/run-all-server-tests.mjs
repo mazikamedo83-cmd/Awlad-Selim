@@ -91,6 +91,17 @@ for (const fileName of testFiles) {
     timeout: TEST_SUITE_TIMEOUT_MS,
   });
   const elapsedMs = Date.now() - startedAt;
+  const stdoutBytes = Buffer.byteLength(proc.stdout || '', 'utf8');
+  const stderrBytes = Buffer.byteLength(proc.stderr || '', 'utf8');
+  const spawnErrorCode = proc.error?.code || '';
+  const exitSignal = proc.signal || '';
+
+  // Emit one compact, unconditional record per child process. This makes
+  // quiet-mode CI runs auditable even when child output is very large or
+  // GitHub's log viewer omits portions of streamed output.
+  console.log(
+    `[SUITE RESULT] ${fileName} | status=${proc.status ?? 'null'} | signal=${exitSignal || 'none'} | error=${spawnErrorCode || 'none'} | stdout=${stdoutBytes}B | stderr=${stderrBytes}B | elapsed=${elapsedMs}ms`
+  );
 
   if (!quietMode || proc.status !== 0 || proc.error) {
     if (proc.stdout) process.stdout.write(proc.stdout);
