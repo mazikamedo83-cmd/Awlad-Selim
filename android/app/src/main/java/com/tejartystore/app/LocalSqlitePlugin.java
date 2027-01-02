@@ -113,6 +113,23 @@ public class LocalSqlitePlugin extends Plugin {
         }
 
         @Override
+        public void onOpen(SQLiteDatabase db) {
+            super.onOpen(db);
+            try (Cursor foreignKeys = db.rawQuery("PRAGMA foreign_keys", null)) {
+                if (!foreignKeys.moveToFirst() || foreignKeys.getInt(0) != 1) {
+                    throw new SQLiteException("Local SQLite foreign-key enforcement is disabled; offline writes are blocked.");
+                }
+            }
+            // quick_check validates the local database structure without modifying
+            // or rebuilding it. Preserve the file and fail closed if corruption is found.
+            try (Cursor integrity = db.rawQuery("PRAGMA quick_check", null)) {
+                if (!integrity.moveToFirst() || !"ok".equalsIgnoreCase(integrity.getString(0)) || integrity.moveToNext()) {
+                    throw new SQLiteException("Local SQLite integrity check failed; local data is preserved and offline writes are blocked.");
+                }
+            }
+        }
+
+        @Override
         public void onCreate(SQLiteDatabase db) {
             for (String ddl : SCHEMA_DDL) {
                 db.execSQL(ddl);
