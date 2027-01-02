@@ -479,7 +479,7 @@ async function runModeSuite(label, isPg) {
   }
 }
 
-await runModeSuite('JSON Ledger', false);
+// PostgreSQL is the only supported server database mode; retain all behavioral assertions in this mode.
 await runModeSuite('PostgreSQL (pg-mem)', true);
 
 fs.rmSync(tempDataDir, { recursive: true, force: true });
