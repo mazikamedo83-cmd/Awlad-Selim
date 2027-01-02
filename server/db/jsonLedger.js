@@ -400,6 +400,9 @@ export function writeJsonIdempotency(map) {
 }
 
 export function nextJsonSequence(db, seqKey, items = [], field = '', regex = null) {
+  // Keep the legacy sequence helper fail-closed as well: no JSON-backed
+  // transaction code may mutate even an in-memory JSON ledger in PG-only mode.
+  assertJsonLedgerAllowed('nextJsonSequence');
   let maxExisting = Number(db.sequences?.[seqKey] || 0);
   if (field && regex && Array.isArray(items)) {
     for (const it of items) {
