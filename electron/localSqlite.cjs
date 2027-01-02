@@ -386,7 +386,12 @@ function openLocalSqlite(options = {}) {
   let lastMigrationBackupPath = null;
 
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
+  const journalModeRow = db.prepare('PRAGMA journal_mode = WAL').get();
+  const journalMode = String(journalModeRow?.journal_mode || '').toLowerCase();
+  if (journalMode !== 'wal') {
+    db.close();
+    throw new Error(`Local SQLite could not enable WAL mode (reported: ${journalMode || 'unknown'}); offline writes are blocked.`);
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA synchronous = FULL;');
   db.exec('PRAGMA secure_delete = ON;');
