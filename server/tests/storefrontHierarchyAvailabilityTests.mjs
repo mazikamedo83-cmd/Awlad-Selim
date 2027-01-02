@@ -1266,9 +1266,9 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
-  await runSuite('JSON_LEDGER');
+  // Server persistence is PostgreSQL-only; legacy JSON-ledger mode is unsupported.
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
-  console.log(`\nALL STOREFRONT HIERARCHY & AVAILABILITY TESTS PASSED (${passed} suites across JSON & PG-mem)\n`);
+  console.log(`\nALL STOREFRONT HIERARCHY & AVAILABILITY TESTS PASSED (${passed} suites on PostgreSQL pg-mem)\n`);
 } finally {
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
