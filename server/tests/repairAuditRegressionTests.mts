@@ -1190,9 +1190,24 @@ async function runTests() {
       assert.ok(electronSqlite.includes('forbidden transaction/database-control statement'));
       assert.ok(webSqlite.includes('forbidden transaction/database-control statement'));
       assert.ok(androidSqlite.includes('forbidden transaction/database-control statement'));
+
+      assert.ok(electronSqlite.includes('hasMultipleSqlStatements(sql)'));
+      assert.ok(webSqlite.includes('hasMultipleSqlStatements(step.sql)'));
+      assert.ok(androidSqlite.includes('hasMultipleSqlStatements(sql)'));
       console.log('  [PASS] 63. Electron, Web and Android SQLite reject caller-controlled transaction/database commands inside atomic batches (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (63 groups; execution pending)!');
+
+    // 64. A second SQL statement cannot follow an allowed statement inside a transaction step.
+    {
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const webSqlite = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      assert.ok(electronSqlite.includes('function hasMultipleSqlStatements(sql)'));
+      assert.ok(webSqlite.includes('function hasMultipleSqlStatements(sql: string): boolean'));
+      assert.ok(androidSqlite.includes('private static boolean hasMultipleSqlStatements(String sql)'));
+      console.log('  [PASS] 64. Electron, Web and Android reject stacked SQL statements inside atomic offline batches (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (64 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
