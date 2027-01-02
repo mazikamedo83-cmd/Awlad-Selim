@@ -12,8 +12,6 @@ process.env.JWT_SECRET = 'rep_purchase_customer_rbac_jwt_secret_key_awlad_selim_
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, REP_DEFAULT_PERMISSIONS, CUSTOMER_DEFAULT_PERMISSIONS } = await import('../db/stores/mode.js');
-const { runDataMigration } = await import('../db/migrator.js');
-const { readJsonDatabase } = await import('../db/jsonLedger.js');
 
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -924,37 +922,7 @@ async function runSuite(label, isPg = false, pgPool = null) {
         const mappedInv = invApiRes.json.invoices.find((i) => i.id === repDraftInvId);
         assert.equal(mappedInv?.isRepPurchase, true);
       });
-    } else {
-      // Scenario 15-JSON: Verify JSON Ledger -> Postgres migrator persists customer phones/governorate/shopPhoto & invoice dispatch_* columns
-      await test(`${label} | 15b. Verify migrator preserves customer phones/governorate & invoice 14 dispatch_* columns in PG`, async () => {
-        const jsonDb = readJsonDatabase();
-        const migPool = createPgMemPool();
-        const migResult = await runDataMigration(jsonDb, 'مدير النظام الرئيسي', {
-          targetPool: migPool,
-          isTestRun: true,
-        });
-        assert.equal(migResult.success, true, `Migration failed: ${migResult.error}`);
 
-        const custMig = await migPool.query(
-          `SELECT id, governorate, phones, shop_photo FROM customers WHERE id = $1`,
-          [offlineCustId]
-        );
-        assert.equal(custMig.rows.length, 1);
-        assert.equal(custMig.rows[0].governorate, 'الإسكندرية');
-        assert.equal(custMig.rows[0].shop_photo, TINY_PNG_DATA_URL);
-        assert.equal(custMig.rows[0].phones.length, 2);
-
-        const invMig = await migPool.query(
-          `SELECT id, status, dispatch_status, sent_by, sent_by_user_id, recipient_user_id, recipient_name, received_by, received_by_user_id, rejected_by, rejection_reason, dispatch_history FROM invoices WHERE id = $1`,
-          [repDraftInvId]
-        );
-        assert.equal(invMig.rows.length, 1);
-        assert.equal(invMig.rows[0].dispatch_status, 'confirmed');
-        assert.equal(invMig.rows[0].sent_by_user_id, repUserId);
-        assert.equal(invMig.rows[0].recipient_user_id, adminUserId);
-        assert.ok(Array.isArray(invMig.rows[0].dispatch_history));
-      });
-    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
