@@ -1136,7 +1136,28 @@ async function runTests() {
       assert.ok(keyProvider.includes('refusing to replace it'));
       console.log('  [PASS] 59. Android SQLCipher migration verifies WAL checkpoint, encrypted header and non-overwrite key publication (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (59 groups; execution pending)!');
+
+    // 60. Server persistence is PostgreSQL-only; JSON ledger helpers remain unreachable in every runtime mode.
+    {
+      const pgSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'postgres.js'), 'utf8');
+      const ledgerSource = fs.readFileSync(path.join(projectRoot, 'server', 'db', 'jsonLedger.js'), 'utf8');
+      const idemSource = fs.readFileSync(path.join(projectRoot, 'server', 'utils', 'idempotency.js'), 'utf8');
+      const strictFnStart = pgSource.indexOf('export function isStrictPostgresMode()');
+      const strictFnEnd = pgSource.indexOf('\n}', strictFnStart);
+      const strictFn = pgSource.slice(strictFnStart, strictFnEnd);
+      assert.ok(strictFn.includes('return true;'));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('readJsonDatabase')"));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('writeJsonDatabase')"));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('withJsonTransaction')"));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('appendJsonAuditLog')"));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('readJsonIdempotency')"));
+      assert.ok(ledgerSource.includes("assertJsonLedgerAllowed('writeJsonIdempotency')"));
+      assert.ok(idemSource.includes('findPgIdempotency'));
+      assert.ok(idemSource.includes('savePgIdempotency'));
+      assert.ok(idemSource.includes('readJsonIdempotency'));
+      console.log('  [PASS] 60. PostgreSQL is the unconditional server database and JSON-ledger file operations remain guarded (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (60 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
