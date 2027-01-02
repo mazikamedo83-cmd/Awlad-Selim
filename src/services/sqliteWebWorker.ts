@@ -174,6 +174,12 @@ async function initialize(): Promise<void> {
     db = null;
     throw new Error('Browser SQLite integrity check failed; local data is preserved and offline writes are disabled.');
   }
+  const foreignKeyViolations = run('PRAGMA foreign_key_check');
+  if (foreignKeyViolations.length > 0) {
+    db.close();
+    db = null;
+    throw new Error(`Browser SQLite contains ${foreignKeyViolations.length} foreign-key violation(s); local data is preserved and offline writes are disabled.`);
+  }
 
   db.exec('BEGIN IMMEDIATE');
   try {
