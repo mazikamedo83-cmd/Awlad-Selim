@@ -33,6 +33,8 @@ import {
   renderDesignerElementsHtml,
   resolveEffectiveCopyPrintSettings,
   resolveCopyPrintSettingsForFormat,
+  logoNudgeStyle,
+  tableBoxStyle,
 } from '../../utils/dualInvoicePrint';
 import { resolveGlobalPrintConfig } from '../../utils/globalPrintConfig';
 
@@ -178,7 +180,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const logoRowStyle: React.CSSProperties | undefined = logoBeside
     ? { display: 'flex', alignItems: 'center', gap: '6px', direction: logoSide }
     : undefined;
-  const logoImgStyle: React.CSSProperties = logoBeside ? { maxWidth: '45%', flexShrink: 0, margin: 0 } : {};
+  const logoImgStyle: React.CSSProperties = { ...(logoBeside ? { maxWidth: '45%', flexShrink: 0, margin: 0 } : {}), ...logoNudgeStyle(layoutCfg) };
+  const itemsBoxStyle: React.CSSProperties = tableBoxStyle(layoutCfg);
   const logoTextStyle: React.CSSProperties | undefined = logoBeside ? { flex: 1, minWidth: 0, direction: dir } : undefined;
 
   const tpl = settings.extraSettings?.invoiceTemplate;
@@ -677,7 +680,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       <img
                         src={OFFICIAL_LOGO_PATH}
                         alt={COMPANY_NAME_EN}
-                        style={{ maxHeight: `${headerLogoMaxH}px` }}
+                        style={{ maxHeight: `${headerLogoMaxH}px`, ...logoNudgeStyle(layoutCfg) }}
                         className="object-contain"
                       />
                     </div>
@@ -770,6 +773,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       fontSize: `${globalPrintCfg.fontSizePx}px`,
                       textAlign: layoutCfg.textAlign,
                       marginBottom: `${Math.max(4, layoutCfg.tableToTotalsSpacingPx)}px`,
+                      ...itemsBoxStyle,
                     }}
                   >
                     <thead>
@@ -1064,7 +1068,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
                 {/* Dedicated Account Statement Thermal Ledger */}
                 {isStatementDoc && data.statementRows && (
-                  <div className="my-1.5 border-b-2 border-black">
+                  <div className="my-1.5 border-b-2 border-black" style={itemsBoxStyle}>
                     <div className="flex justify-between font-black border-b border-black pb-0.5 mb-0.5" style={{ fontSize: thermalFontSizePx(9.5) }}>
                       <span>{t('الحركة / المستند', 'Entry / Doc')}</span>
                       <span>{t('الرصيد بعد', 'Balance')}</span>
@@ -1096,7 +1100,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
                 {/* Stacked 2-Line Thermal Items (NO squeezed columns, NO truncated Arabic names) */}
                 {!isStatementDoc && data.items && data.items.length > 0 && (
-                  <div className="my-1.5 border-b-2 border-black">
+                  <div className="my-1.5 border-b-2 border-black" style={itemsBoxStyle}>
                     <div className="flex justify-between font-black border-b border-black pb-0.5 mb-0.5" style={{ fontSize: thermalFontSizePx(9.8) }}>
                       <span>{t('الصنف (الكمية × السعر)', 'Item (Qty × Price)')}</span>
                       <span>{t('الإجمالي', 'Total')}</span>
@@ -1311,7 +1315,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 )}
 
                 {isStatementDoc && data.statementRows && (
-                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black">
+                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black" style={itemsBoxStyle}>
                     {data.statementRows.map((row, idx) => (
                       <div key={idx} className="thermal-stmt-row py-0.5 break-inside-avoid" style={{ fontSize: thermalFontSizePx(8.5) }}>
                         <div className="font-bold break-words">{row.type} ({row.docNumber})</div>
@@ -1325,7 +1329,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                 )}
 
                 {!isStatementDoc && data.items && data.items.length > 0 && (
-                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black">
+                  <div className="divide-y divide-dashed divide-slate-500 my-1 border-y border-black" style={itemsBoxStyle}>
                     {data.items.map((item, idx) => (
                       <div key={idx} className="thermal-item-block py-1 break-inside-avoid">
                         <div className="font-bold break-words" style={{ fontSize: thermalFontSizePx(9.2) }}>{item.name}</div>

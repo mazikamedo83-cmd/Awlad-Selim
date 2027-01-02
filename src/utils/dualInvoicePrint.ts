@@ -126,6 +126,13 @@ export interface InvoiceCopyPrintSettings {
   logoSizePx: number;
   /** Where the logo sits relative to the company details; 'auto' keeps each template's own layout. */
   logoPosition?: 'auto' | 'top' | 'left' | 'right';
+  /** Manual nudges in px (positive = right / down) and table box placement. Zero / 100% changes nothing. */
+  logoOffsetX?: number;
+  logoOffsetY?: number;
+  tableAlign?: 'right' | 'center' | 'left';
+  tableWidthPct?: number;
+  tableOffsetX?: number;
+  tableOffsetY?: number;
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
   hiddenFields?: InvoiceDesignerBindableDataSource[];
@@ -488,6 +495,12 @@ export function normalizeCopyPrintSettings(
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
     logoSizePx: clamp(raw?.logoSizePx, 16, 200, base.logoSizePx),
     logoPosition: raw?.logoPosition === 'top' || raw?.logoPosition === 'left' || raw?.logoPosition === 'right' ? raw.logoPosition : 'auto',
+    logoOffsetX: clamp(raw?.logoOffsetX ?? 0, -150, 150, 0),
+    logoOffsetY: clamp(raw?.logoOffsetY ?? 0, -100, 100, 0),
+    tableAlign: validAlign(raw?.tableAlign, 'center'),
+    tableWidthPct: clamp(raw?.tableWidthPct ?? 100, 50, 100, 100),
+    tableOffsetX: clamp(raw?.tableOffsetX ?? 0, -150, 150, 0),
+    tableOffsetY: clamp(raw?.tableOffsetY ?? 0, -100, 100, 0),
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     // Historical customer prices are opt-in on the representative copy only.
     showLastThreePrices: role === 'rep' ? Boolean(raw?.showLastThreePrices) : false,
@@ -834,6 +847,12 @@ const SHARED_INVOICE_DESIGNER_FIELDS = [
   'wrapText',
   'logoSizePx',
   'logoPosition',
+  'logoOffsetX',
+  'logoOffsetY',
+  'tableAlign',
+  'tableWidthPct',
+  'tableOffsetX',
+  'tableOffsetY',
   'showTotalPieces',
   'hiddenFields',
   'customElements',
@@ -842,6 +861,34 @@ const SHARED_INVOICE_DESIGNER_FIELDS = [
 ] as const;
 
 /** Merge the central visual designer while retaining each copy's table geometry. */
+/** Inline style for the logo nudge; empty when the user has not moved it. */
+export function logoNudgeStyle(ps?: Partial<InvoiceCopyPrintSettings> | null): { position?: 'relative'; left?: string; top?: string } {
+  const x = Number(ps?.logoOffsetX) || 0;
+  const y = Number(ps?.logoOffsetY) || 0;
+  return x || y ? { position: 'relative', left: `${x}px`, top: `${y}px` } : {};
+}
+
+/** Inline style for the items table box; empty at the default full width with no nudge. */
+export function tableBoxStyle(ps?: Partial<InvoiceCopyPrintSettings> | null): {
+  width?: string; minWidth?: string; marginLeft?: string; marginRight?: string; position?: 'relative'; left?: string; top?: string;
+} {
+  const width = Number(ps?.tableWidthPct) || 100;
+  const x = Number(ps?.tableOffsetX) || 0;
+  const y = Number(ps?.tableOffsetY) || 0;
+  const align = ps?.tableAlign || 'center';
+  return {
+    ...(width < 100
+      ? { width: `${width}%`, minWidth: '0', marginLeft: align === 'left' ? '0' : 'auto', marginRight: align === 'right' ? '0' : 'auto' }
+      : {}),
+    ...(x || y ? { position: 'relative' as const, left: `${x}px`, top: `${y}px` } : {}),
+  };
+}
+
+const toCssText = (style: Record<string, string | undefined>): string =>
+  Object.entries(style)
+    .map(([key, value]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${value} !important;`)
+    .join(' ');
+
 export function applySharedInvoiceDesignerSettings(
   target: InvoiceCopyPrintSettings,
   source: InvoiceCopyPrintSettings
@@ -1667,6 +1714,7 @@ function basePrintCss(
     .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
     ${ps?.logoPosition === 'left' || ps?.logoPosition === 'right' ? `.brand-block { flex-direction: row; direction: ${ps.logoPosition === 'left' ? 'ltr' : 'rtl'}; justify-content: center; align-self: stretch; gap: 6px; } .brand-block > div { direction: ${dir}; flex: 1; min-width: 0; } .brand-logo { max-width: 45%; flex-shrink: 0; }` : ps?.logoPosition === 'top' ? '.brand-block { flex-direction: column; justify-content: center; }' : ''}
+    ${toCssText(logoNudgeStyle(ps)) ? `.brand-logo { ${toCssText(logoNudgeStyle(ps))} }` : ''}
     .brand-name { margin: 0; font-size: ${headerFontPx}px; font-weight: 900; color: #001868; }
     .brand-sub { margin: 1px 0 0; font-size: ${Math.max(7.5, Math.round(metaFontPx * 0.92 * 10) / 10)}px; color: #334155; }
     .doc-badge { background: #EEF3FA; border: 1.5px solid #001868; border-radius: 5px; padding: ${isThermal ? '3px 7px' : '6px 12px'}; text-align: center; min-width: ${isThermal ? 'auto' : '170px'}; }
@@ -1687,6 +1735,7 @@ function basePrintCss(
     .dept-title { background: #EEF3FA; border: 1px solid #94a3b8; border-${dir === 'ltr' ? 'left' : 'right'}: 3px solid #001868; padding: 3px 6px; font-weight: 900; color: #001868; font-size: ${Math.max(8, Math.round(basePx * 1.02 * fontScale * 10) / 10)}px; display: flex; justify-content: space-between; page-break-after: avoid; break-after: avoid; }
     table.invoice-table { transform: translate(${(isThermal ? 0 : (ps?.sectionOffsets?.table?.x || 0))}px, ${ps?.sectionOffsets?.table?.y || 0}px); width: 100%; max-width: 100%; min-width: 100%; margin-left: 0; margin-right: 0; border-collapse: collapse; table-layout: fixed; direction: rtl; margin-bottom: ${Math.max(4, Math.round(sectionGap * 0.5))}px; border: 1.5px solid #001868; }
     .invoice-table { direction: rtl; unicode-bidi: isolate; }
+    ${toCssText(tableBoxStyle(ps)) ? `table.invoice-table { ${toCssText(tableBoxStyle(ps))} }` : ''}
     .invoice-table thead { display: table-header-group !important; }
     .invoice-table tbody { display: table-row-group !important; }
     .invoice-table tr { display: table-row !important; page-break-inside: avoid; break-inside: avoid; }

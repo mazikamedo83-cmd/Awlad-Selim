@@ -23,6 +23,7 @@ import {
   resolveGlobalPrintConfig,
   type GlobalPrintRole,
 } from '../../utils/globalPrintConfig';
+import { logoNudgeStyle, tableBoxStyle } from '../../utils/dualInvoicePrint';
 import { renderDesignerElementsHtml } from '../../utils/dualInvoicePrint';
 
 // Bilingual RTL/LTR Unified Printing & PDF Engine connected to central SystemSettings.
@@ -327,9 +328,11 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
         .join('')}</div>`
     : '';
 
+  const toInline = (style: object) =>
+    Object.entries(style).map(([k, v]) => `${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`).join(';');
   const tableHtml =
     tableHeaders.length > 0
-      ? `<table>
+      ? `<table style="${toInline(tableBoxStyle(globalCfg.layout))}">
           <thead>
             <tr>${tableHeaders.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
           </thead>
@@ -536,7 +539,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
   ${isReprint ? `<div style="text-align:center;"><span class="reprint-tag">${escapeHtml(tr('نسخة معادة الطباعة', 'REPRINT COPY'))}</span></div>` : ''}
   <div class="header">
     ${logoBeside ? `<div class="brand-row" style="direction:${logoPosition === 'left' ? 'ltr' : 'rtl'}">` : ''}
-    ${showLogo ? `<img src="${origin ? `${origin}${OFFICIAL_LOGO_PATH}` : OFFICIAL_LOGO_PATH}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
+    ${showLogo ? `<img src="${origin ? `${origin}${OFFICIAL_LOGO_PATH}` : OFFICIAL_LOGO_PATH}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" style="${toInline(logoNudgeStyle(globalCfg.layout))}" />` : ''}
     <div class="company-info"${logoBeside ? ` style="direction:${dir}"` : ''}>
       ${showCompanyName ? `<h1>${escapeHtml(companyName)}</h1>` : ''}
       ${subtitle || companySubtitle ? `<p>${escapeHtml(subtitle || companySubtitle)}</p>` : ''}

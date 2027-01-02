@@ -70,6 +70,12 @@ interface CopyDraftStrings {
   tableToTotalsSpacingPx: string;
   logoSizePx: string;
   logoPosition: 'auto' | 'top' | 'left' | 'right';
+  tableAlign: 'right' | 'center' | 'left';
+  logoOffsetX: string;
+  logoOffsetY: string;
+  tableWidthPct: string;
+  tableOffsetX: string;
+  tableOffsetY: string;
   columnWidthsPct: string[];
   columnOrder: number[];
   columnLabels: string[];
@@ -104,6 +110,12 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   tableToTotalsSpacingPx: String(cfg.tableToTotalsSpacingPx),
   logoSizePx: String(cfg.logoSizePx),
   logoPosition: cfg.logoPosition || 'auto',
+  tableAlign: cfg.tableAlign || 'center',
+  logoOffsetX: String(cfg.logoOffsetX ?? 0),
+  logoOffsetY: String(cfg.logoOffsetY ?? 0),
+  tableWidthPct: String(cfg.tableWidthPct ?? 100),
+  tableOffsetX: String(cfg.tableOffsetX ?? 0),
+  tableOffsetY: String(cfg.tableOffsetY ?? 0),
   columnWidthsPct: cfg.columnWidthsPct.map((w) => String(Math.round(w * 10) / 10)),
   columnOrder:
     Array.isArray(cfg.columnOrder) && cfg.columnOrder.length === cfg.columnWidthsPct.length
@@ -231,6 +243,12 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           tableToTotalsSpacingPx: tableToTotalsSpacingPx!,
           logoSizePx: logoSizePx!,
           logoPosition: d.logoPosition,
+          tableAlign: d.tableAlign,
+          logoOffsetX: Number(d.logoOffsetX),
+          logoOffsetY: Number(d.logoOffsetY),
+          tableWidthPct: Number(d.tableWidthPct),
+          tableOffsetX: Number(d.tableOffsetX),
+          tableOffsetY: Number(d.tableOffsetY),
           columnWidthsPct: normalizedCols,
           columnOrder: d.columnOrder,
           columnLabels: d.columnLabels.map((label) => String(label || '').trim().slice(0, 40)),
@@ -671,19 +689,58 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
         </div>
       </div>
 
-      <label className="flex flex-col gap-0.5 font-bold text-slate-700 dark:text-[#CBD9EE]">
-        <span>{t('مكان الشعار من بيانات الشركة', 'Logo position')}</span>
-        <select
-          value={activeDraft.logoPosition}
-          onChange={(e) => updateActive({ logoPosition: e.target.value as CopyDraftStrings['logoPosition'] })}
-          className={numInputClass('logoPosition')}
-        >
-          <option value="auto">{t('التصميم الافتراضي', 'Default layout')}</option>
-          <option value="left">{t('على الشمال وجنبه البيانات', 'Left, beside details')}</option>
-          <option value="right">{t('على اليمين وجنبه البيانات', 'Right, beside details')}</option>
-          <option value="top">{t('فوق البيانات', 'Above details')}</option>
-        </select>
-      </label>
+      {/* Manual placement of the logo and the items table */}
+      <div className="space-y-2 rounded-lg border border-slate-300 dark:border-[#21375C] p-2 font-bold text-slate-700 dark:text-[#CBD9EE]">
+        {(
+          [
+            ['logoPosition', t('مكان الشعار', 'Logo position'), [['auto', t('الافتراضي', 'Default')], ['right', t('يمين', 'Right')], ['top', t('وسط', 'Center')], ['left', t('شمال', 'Left')]]],
+            ['tableAlign', t('مكان الجدول (لما عرضه أقل من 100%)', 'Table position (width below 100%)'), [['right', t('يمين', 'Right')], ['center', t('وسط', 'Center')], ['left', t('شمال', 'Left')]]],
+          ] as const
+        ).map(([key, label, options]) => (
+          <div key={key} className="flex flex-wrap items-center gap-1">
+            <span className="me-1">{label}:</span>
+            {options.map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={activeDraft[key] === value}
+                onClick={() => updateActive({ [key]: value } as Partial<CopyDraftStrings>)}
+                className={`px-2.5 py-1 rounded border ${activeDraft[key] === value ? 'bg-[#001868] text-white border-[#001868]' : 'border-slate-300 dark:border-[#21375C]'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        ))}
+        {(
+          [
+            ['logoOffsetX', t('الشعار: يمين / شمال', 'Logo: horizontal'), -150, 150, 0],
+            ['logoOffsetY', t('الشعار: فوق / تحت', 'Logo: vertical'), -100, 100, 0],
+            ['tableWidthPct', t('عرض الجدول %', 'Table width %'), 50, 100, 100],
+            ['tableOffsetX', t('الجدول: يمين / شمال', 'Table: horizontal'), -150, 150, 0],
+            ['tableOffsetY', t('الجدول: فوق / تحت', 'Table: vertical'), -100, 100, 0],
+          ] as const
+        ).map(([key, label, min, max, reset]) => (
+          <div key={key} className="flex items-center gap-2">
+            <span className="w-32 shrink-0">{label}</span>
+            <input
+              type="range"
+              dir="ltr"
+              aria-label={label}
+              min={min}
+              max={max}
+              step={1}
+              value={Number(activeDraft[key])}
+              onChange={(e) => updateActive({ [key]: e.target.value } as Partial<CopyDraftStrings>)}
+              className="flex-1 min-w-0"
+            />
+            <span className="w-8 text-center font-mono" dir="ltr">{activeDraft[key]}</span>
+            <button type="button" onClick={() => updateActive({ [key]: String(reset) } as Partial<CopyDraftStrings>)} className="underline shrink-0">
+              {t('رجّع', 'Reset')}
+            </button>
+          </div>
+        ))}
+      </div>
 
       {/* Rows & Spacing (5) */}
       <div>
