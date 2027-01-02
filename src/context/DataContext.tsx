@@ -4252,7 +4252,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setReadNotificationIds(Array.isArray(readIds) ? readIds : []);
       if (Array.isArray(cached)) setMobileNotifications(cached);
     })().catch((error) => {
-      logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsHydration', message: String(error?.message || error) });
+      logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsHydration', message: String(error?.message || error) });
     });
     return () => { active = false; };
   }, [currentUser?.id]);
@@ -4275,7 +4275,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (storageError) {
         // Keep the fresh server response visible; report the local cache failure separately.
-        logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsCacheWrite', message: String(storageError?.message || storageError) });
+        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCacheWrite', message: String(storageError?.message || storageError) });
       }
     } catch {
       // Network failure: offline fallback reads only the authoritative local SQLite cache.
@@ -4283,7 +4283,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const cached = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
         if (Array.isArray(cached)) setMobileNotifications(cached);
       } catch (storageError) {
-        logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsCache', message: String(storageError?.message || storageError) });
+        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCache', message: String(storageError?.message || storageError) });
       }
     }
   }, [isAuthenticated, currentUser]);
@@ -4297,7 +4297,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void Promise.all([
       localDb.setKV('mobile_notification_read', currentUser.id, allIds),
       localDb.setKV('mobile_notification_cache', currentUser.id, nextNotifications.slice(0, 60)),
-    ]).catch((error) => logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.markNotificationsRead', message: String(error?.message || error) }));
+    ]).catch((error) => logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.markNotificationsRead', message: String(error?.message || error) }));
     void markAllNotificationsReadApi().catch(() => {});
   }, [currentUser, mobileNotifications]);
 
@@ -4318,7 +4318,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void Promise.all([
         localDb.setKV('mobile_notification_read', currentUser.id, nextReadIds),
         localDb.setKV('mobile_notification_cache', currentUser.id, nextNotifications.slice(0, 60)),
-      ]).catch((error) => logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.markSingleNotificationRead', message: String(error?.message || error) }));
+      ]).catch((error) => logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.markSingleNotificationRead', message: String(error?.message || error) }));
       if (shouldPersist || notificationId.startsWith('NTF-')) {
         void markNotificationReadApi(notificationId).catch(() => {});
       }
