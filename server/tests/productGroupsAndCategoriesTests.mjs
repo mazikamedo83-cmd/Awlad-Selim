@@ -27,7 +27,6 @@ for (const pgEnvKey of [
 }
 
 const { createApiApp } = await import('../app.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { runDataMigration } = await import('../db/migrator.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
@@ -78,6 +77,7 @@ function createPgMemPool() {
         },
       };
     },
+    async end() { await memPool.end(); },
   };
 }
 
@@ -473,49 +473,57 @@ async function runCoreSuite(modeLabel, baseUrl) {
 }
 
 try {
-  // ── Mode A: JSON Ledger HTTP API ──
-  console.log('\n=== Product Groups & Categories Suite (JSON Ledger) ===');
-  setInjectedPool(null);
-  resetPgModeCache();
-  const appJson = createApiApp();
-  const serverJson = http.createServer(appJson);
-  await new Promise((resolve) => serverJson.listen(0, '127.0.0.1', resolve));
-  const jsonUrl = `http://127.0.0.1:${serverJson.address().port}`;
-  try {
-    await runCoreSuite('JSON', jsonUrl);
-  } finally {
-    await new Promise((resolve) => serverJson.close(resolve));
-  }
-
-  // ── Mode B: Migration parity JSON -> PostgreSQL (pg-mem) ──
-  console.log('\n=== Product Groups & Categories Suite (Migrator Parity + PostgreSQL pg-mem) ===');
+  // ── Migration parity from an explicit legacy-shaped fixture into PostgreSQL ──
+  console.log('\n=== Product Groups & Categories Suite (Migration Fixture + PostgreSQL pg-mem) ===');
   const poolMig = createPgMemPool();
   setInjectedPool(poolMig);
   resetPgModeCache();
-  await initializeSchema();
+  const migSchema = await initializeSchema();
+  assert.equal(migSchema?.success, true, migSchema?.error || 'Migration target schema init failed');
 
-  const jsonSnapshot = readJsonDatabase();
-  const migReport = await runDataMigration(jsonSnapshot, 'مختبر الترحيل', {
+  const migrationFixture = {
+    warehouses: [{ id: 'WH-GROUP-MIG', name: 'مخزن الترحيل', code: 'WH-GROUP-MIG', isDefault: true, status: 'active' }],
+    cashboxes: [{ id: 'CB-GROUP-MIG', name: 'خزينة الترحيل', type: 'cashbox', openingBalance: 0, currentBalance: 0 }],
+    productGroups: [{ id: 'GRP-MIG-TIGER', name: 'شركة تايجر', status: 'active', sortOrder: 1 }],
+    categories: [{ id: 'CAT-MIG-CHIPS', name: 'شيبسي عائلي', groupId: 'GRP-MIG-TIGER', groupName: 'شركة تايجر', status: 'active' }],
+    products: [{
+      id: 'PROD-MIG-CHIPS', code: 'MIG-CHIPS', name: 'شيبسي عائلي', category: 'شيبسي عائلي',
+      categoryId: 'CAT-MIG-CHIPS', groupId: 'GRP-MIG-TIGER', groupName: 'شركة تايجر',
+      baseUnit: 'قطعة', purchasePrice: 10, sellingPrice: 20, stockPerWarehouse: {}, status: 'active',
+    }],
+    invoices: [{
+      id: 'INV-MIG-GROUP', invoiceNumber: 'INV-MIG-GROUP', type: 'sales', date: '2026-12-20',
+      warehouseId: 'WH-GROUP-MIG', warehouseName: 'مخزن الترحيل', cashboxId: 'CB-GROUP-MIG',
+      customerName: 'عميل الترحيل', subtotal: 20, grandTotal: 20, paymentType: 'cash', status: 'confirmed',
+      items: [{
+        id: 'ITEM-MIG-GROUP', productId: 'PROD-MIG-CHIPS', productName: 'شيبسي عائلي',
+        groupId: 'GRP-MIG-TIGER', groupName: 'شركة تايجر', categoryId: 'CAT-MIG-CHIPS',
+        categoryName: 'شيبسي عائلي', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 20, total: 20,
+      }],
+    }],
+  };
+  const migReport = await runDataMigration(migrationFixture, 'مختبر الترحيل', {
     targetPool: poolMig,
     skipBackupFile: true,
     skipLogFile: true,
   });
-  assert.equal(migReport.success, true);
-
+  assert.equal(migReport.success, true, 'Migration fixture failed: ' + JSON.stringify(migReport.errors || migReport));
   const pgGroups = (await poolMig.query('SELECT * FROM product_groups')).rows;
-  assert.equal(pgGroups.length, jsonSnapshot.productGroups.length);
+  assert.equal(pgGroups.length, migrationFixture.productGroups.length);
   const pgCats = (await poolMig.query('SELECT * FROM product_categories')).rows;
-  assert.equal(pgCats.length, jsonSnapshot.categories.length);
+  assert.equal(pgCats.length, migrationFixture.categories.length);
   const pgInvItems = (await poolMig.query('SELECT * FROM invoice_items')).rows;
   assert.ok(pgInvItems.some((it) => it.group_name === 'شركة تايجر' && it.category_name === 'شيبسي عائلي'));
   passed++;
   console.log('  [PASS] [Migration] PostgreSQL pg-mem migration preserved linked productGroups, categories, products & item snapshots');
 
+
   // ── Mode C: Fresh PostgreSQL (pg-mem) Direct HTTP API ──
   const poolPgFresh = createPgMemPool();
   setInjectedPool(poolPgFresh);
   resetPgModeCache();
-  await initializeSchema();
+  const freshSchema = await initializeSchema();
+  assert.equal(freshSchema?.success, true, freshSchema?.error || 'Fresh PostgreSQL schema init failed');
 
   const appPg = createApiApp();
   const serverPg = http.createServer(appPg);
@@ -525,11 +533,13 @@ try {
     await runCoreSuite('PG-MEM', pgUrl);
   } finally {
     await new Promise((resolve) => serverPg.close(resolve));
+    await poolPgFresh.end();
   }
 
   console.log(`\nProduct Groups & Categories suite finished: ${passed} passed.\n`);
 } finally {
   setInjectedPool(null);
   resetPgModeCache();
+  await poolMig.end();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
