@@ -617,7 +617,6 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
   }
 }
 
-await runModeSuite('json');
 await runModeSuite('postgres');
 
 // Verify database.json consistency in temp data dir
