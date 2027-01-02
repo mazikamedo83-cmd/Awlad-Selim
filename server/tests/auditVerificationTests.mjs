@@ -650,11 +650,7 @@ async function runAuditLifecycleSuite(label) {
 
 async function main() {
   try {
-    // Run against JSON Ledger Mode
-    resetPgModeCache();
-    await runAuditLifecycleSuite('JSON Ledger HTTP API');
-
-    // Run against Strict Postgres (pg-mem) Mode
+    // PostgreSQL is the only supported server database mode.
     const pgPool = createPgMemPool();
     setInjectedPool(pgPool);
     const init = await initializeSchema();
