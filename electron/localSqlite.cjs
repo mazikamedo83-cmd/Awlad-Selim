@@ -516,6 +516,12 @@ function openLocalSqlite(options = {}) {
       if (!step || typeof step !== 'object' || !sql || !['execute', 'query', 'queryOne'].includes(kind)) {
         throw new Error(`Invalid SQLite transaction step at index ${i}`);
       }
+      // Transaction ownership belongs to this API. A caller-supplied control
+      // statement could commit/rollback early and break all-or-nothing writes.
+      const firstKeyword = sql.replace(/^(?:(?:--[^\\n]*\\n)|(?:\\/\\*[\\s\\S]*?\\*\\/))\\s*/g, '').match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
+      if (['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
+        throw new Error(`SQLite transaction step ${i} contains a forbidden transaction/database-control statement (${firstKeyword})`);
+      }
     }
     const results = [];
     db.exec('BEGIN IMMEDIATE');
