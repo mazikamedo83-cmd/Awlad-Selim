@@ -38,7 +38,8 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 async function runChunkedSteps(steps: SqliteTransactionStep[]): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || steps.length === 0) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip a local transaction.');
+  if (steps.length === 0) return;
 
   // An invoice header, replacement of its item rows, and all new item rows
   // form one logical record. Never split that group across SQLite commits.
@@ -717,7 +718,8 @@ export async function syncSnapshotToNormalizedSqlite(dbState: Partial<DatabaseSt
 
 export async function listOutboxOperationsSqlite(userId: string): Promise<SyncQueueItem[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; cannot read the local sync queue.');
+  if (!userId) return [];
   const rows = await driver.query(
     `SELECT * FROM sync_outbox WHERE user_id = ? ORDER BY created_at ASC, rowid ASC`,
     [userId]
@@ -747,7 +749,8 @@ export async function listOutboxOperationsSqlite(userId: string): Promise<SyncQu
 
 export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueueItem[]): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip a local persistence operation.');
+  if (!userId) return;
 
   const nonSyncedOrBatched = queue.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
   const recentRegularSynced = queue
@@ -797,13 +800,15 @@ export async function putOutboxOperationSqlite(item: SyncQueueItem): Promise<voi
 
 export async function deleteOutboxOperationSqlite(userId: string, operationId: string): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId || !operationId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip an outbox deletion.');
+  if (!userId || !operationId) return;
   await driver.execute(`DELETE FROM sync_outbox WHERE user_id = ? AND operation_id = ?`, [userId, operationId]);
 }
 
 export async function listConflictsSqlite(userId: string): Promise<SyncConflictRecord[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; cannot read the local sync queue.');
+  if (!userId) return [];
   const rows = await driver.query(
     `SELECT raw_json FROM sync_conflicts WHERE user_id = ? ORDER BY created_at DESC`,
     [userId]
@@ -815,7 +820,8 @@ export async function listConflictsSqlite(userId: string): Promise<SyncConflictR
 
 export async function saveConflictsSqlite(userId: string, conflicts: SyncConflictRecord[]): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip a local persistence operation.');
+  if (!userId) return;
   const steps: SqliteTransactionStep[] = [
     { kind: 'execute', sql: `DELETE FROM sync_conflicts WHERE user_id = ?`, params: [userId] },
     ...conflicts.map((c) => ({
@@ -841,7 +847,8 @@ export async function saveConflictsSqlite(userId: string, conflicts: SyncConflic
 
 export async function listDispatchBatchesSqlite(userId: string): Promise<SyncDispatchBatch[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; cannot read the local sync queue.');
+  if (!userId) return [];
   const rows = await driver.query(
     `SELECT raw_json FROM sync_dispatch_batches WHERE user_id = ? ORDER BY created_at DESC`,
     [userId]
@@ -853,7 +860,8 @@ export async function listDispatchBatchesSqlite(userId: string): Promise<SyncDis
 
 export async function saveDispatchBatchesSqlite(userId: string, batches: SyncDispatchBatch[]): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip a local persistence operation.');
+  if (!userId) return;
   const steps: SqliteTransactionStep[] = [
     { kind: 'execute', sql: `DELETE FROM sync_dispatch_batches WHERE user_id = ?`, params: [userId] },
     ...batches.map((b) => ({
@@ -878,7 +886,8 @@ export async function saveDispatchBatchesSqlite(userId: string, batches: SyncDis
 
 export async function listSendReceiveHistorySqlite(userId: string): Promise<SendReceiveHistoryEntry[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; cannot read the local sync queue.');
+  if (!userId) return [];
   const rows = await driver.query(
     `SELECT raw_json FROM send_receive_history WHERE user_id = ? ORDER BY finished_at DESC LIMIT 100`,
     [userId]
@@ -893,7 +902,8 @@ export async function saveSendReceiveHistorySqlite(
   entries: SendReceiveHistoryEntry[]
 ): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip a local persistence operation.');
+  if (!userId) return;
   const normalized = [...(Array.isArray(entries) ? entries : [])]
     .filter((entry) => Boolean(entry?.id))
     .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
@@ -913,7 +923,8 @@ export async function appendSendReceiveHistorySqlite(
   entry: SendReceiveHistoryEntry
 ): Promise<SendReceiveHistoryEntry[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !userId || !entry?.id) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; cannot update send/receive history.');
+  if (!userId || !entry?.id) return [];
   const params = [entry.id, userId, (entry as any).direction || '', entry.finishedAt || nowIso(), JSON.stringify(entry)];
   // Android devices may ship SQLite older than 3.24, which does not support
   // INSERT ... ON CONFLICT DO UPDATE. Keep this write atomic and portable.
@@ -940,7 +951,7 @@ export async function searchProductsLocal(
   options?: { categoryId?: string; groupId?: string; status?: string; limit?: number }
 ): Promise<Product[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; local query was not executed.');
   const clauses: string[] = ['deleted_at IS NULL'];
   const params: any[] = [];
   const cleanQ = String(query || '').trim();
@@ -975,7 +986,7 @@ export async function searchCustomersLocal(
   options?: { status?: string; limit?: number }
 ): Promise<Customer[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; local query was not executed.');
   const clauses: string[] = ['deleted_at IS NULL'];
   const params: any[] = [];
   const cleanQ = String(query || '').trim();
@@ -1007,7 +1018,7 @@ export async function queryInvoicesLocal(options?: {
   limit?: number;
 }): Promise<Invoice[]> {
   const driver = getActiveSqliteDriver();
-  if (!driver) return [];
+  if (!driver) throw new Error('SQLite offline storage is unavailable; local query was not executed.');
   const clauses: string[] = ['deleted_at IS NULL'];
   const params: any[] = [];
   if (options?.type) {
