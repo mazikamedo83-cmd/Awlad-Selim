@@ -236,6 +236,10 @@ export async function loadOfflineOrdersQueue(userId?: string): Promise<QueuedCus
   }
 
   await setKV(OFFLINE_ORDERS_QUEUE_NAMESPACE, key, parsed);
+  const verifiedQueue = await getKV<QueuedCustomerOrder[]>(OFFLINE_ORDERS_QUEUE_NAMESPACE, key);
+  if (!Array.isArray(verifiedQueue) || JSON.stringify(verifiedQueue) !== JSON.stringify(parsed)) {
+    throw new Error('SQLite offline orders queue migration read-back did not match; legacy source was retained.');
+  }
   try {
     localStorage.removeItem(legacyKey);
   } catch (error) {
@@ -310,6 +314,10 @@ export async function loadReadCache<T = any>(
   }
   if (parsed?.userId !== userId || parsed?.role !== role || !parsed?.data) return null;
   await setKV(READ_CACHE_NAMESPACE, userId, parsed);
+  const verifiedCache = await getKV<MobileReadCacheSnapshot<T>>(READ_CACHE_NAMESPACE, userId);
+  if (!verifiedCache || JSON.stringify(verifiedCache) !== JSON.stringify(parsed)) {
+    throw new Error('SQLite read-cache migration read-back did not match; legacy source was retained.');
+  }
   try {
     localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`);
     localStorage.removeItem(LEGACY_READ_CACHE_KEY);
