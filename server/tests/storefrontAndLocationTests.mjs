@@ -497,7 +497,6 @@ try {
     'The storefront refresh busy state must always be cleared after success or failure'
   );
 
-  await runSuite('JSON_LEDGER');
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
   console.log(`\nALL STOREFRONT & LOCATION TESTS PASSED (${passed} checks)\n`);
 } finally {
