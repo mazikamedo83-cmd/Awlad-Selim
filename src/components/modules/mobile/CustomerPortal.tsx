@@ -289,7 +289,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 notes: typeof legacy.notes === 'string' ? legacy.notes : '',
               };
               await setKV(namespace, currentCustomerId, saved);
-              // Preserve the source if migration fails; remove only after durable write.
+              // Verify the committed SQLite value before retiring the only legacy copy.
+              const verified = await getKV<{ items?: any[]; notes?: string }>(namespace, currentCustomerId);
+              if (JSON.stringify(verified) !== JSON.stringify(saved)) {
+                throw new Error('Customer cart SQLite migration read-back did not match; legacy source was retained.');
+              }
               window.localStorage.removeItem(cartStorageKey(currentCustomerId));
             }
           }
