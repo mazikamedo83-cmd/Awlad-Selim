@@ -676,6 +676,16 @@ function registerIpcHandlers() {
   handleMainIpc('awlad:sqlite-kv-set', (_event, namespace, key, value) => {
     try {
       getOrInitLocalSqlite().kvSet(namespace, key, value);
+      // The new SQLite value is durable; retire any older encrypted-file copy
+      // so it cannot later be mistaken for the current record.
+      if (desktopState.offlineClientDir) {
+        const filePath = path.join(
+          desktopState.offlineClientDir,
+          sanitizeKeySegment(namespace),
+          `${sanitizeKeySegment(key)}.enc`
+        );
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
