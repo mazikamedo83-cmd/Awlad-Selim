@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
 const {
   ensureOfflineClientKey,
   writeEncryptedOfflineFile,
@@ -81,6 +82,7 @@ const {
   getDiagnostics,
   clearDiagnostics,
 } = await import('../../src/services/diagnostics.ts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) {
@@ -395,4 +397,5 @@ await test('6. ReportsView and ItemLifecycleAndPnlPanel never display literal "C
   assert.equal(itemPanel.includes('تكلفة البضاعة المباعة'), true);
 });
 
+closeSqliteTestDriver();
 console.log(`\nALL CLIENT SECURITY COMPLETION TESTS PASSED (${passed} assertion groups)!`);
