@@ -1002,6 +1002,20 @@ export async function renderStandaloneHtmlToJpeg(
       xhtmlRoot.appendChild(document.importNode(child, true));
     }
 
+    // A captured preview sheet gets its font and line height from html/body rules.
+    // Rebuild those ancestors, otherwise the raster lays out with default fonts, no
+    // longer matches the measured height, and the bottom of the invoice is cut off.
+    let rasterRoot: Element = xhtmlRoot;
+    for (let ancestor = source?.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      const shell = frameDoc.createElementNS(xhtmlNs, ancestor.localName);
+      for (const name of ['class', 'dir', 'lang', 'style']) {
+        const value = ancestor.getAttribute(name);
+        if (value !== null) shell.setAttribute(name, value);
+      }
+      shell.appendChild(rasterRoot);
+      rasterRoot = shell;
+    }
+
     // Final allow-list pass on the exact XHTML subtree that will be embedded in
     // the SVG. Sanitizing the source document alone is insufficient because
     // imported SVG/HTML descendants and CSS resource references can survive
@@ -1015,7 +1029,7 @@ export async function renderStandaloneHtmlToJpeg(
         .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, 'none');
     // Include the XHTML root itself: querySelectorAll('*') only returns descendants,
     // so root-level style/src/href attributes must receive the same resource allow-list.
-    [xhtmlRoot, ...Array.from(xhtmlRoot.querySelectorAll('*'))].forEach((element) => {
+    [rasterRoot, ...Array.from(rasterRoot.querySelectorAll('*'))].forEach((element) => {
       for (const attribute of Array.from(element.attributes)) {
         const name = attribute.name.toLowerCase();
         const value = attribute.value.trim();
@@ -1034,10 +1048,10 @@ export async function renderStandaloneHtmlToJpeg(
         }
       }
     });
-    xhtmlRoot.querySelectorAll('style').forEach((style) => {
+    rasterRoot.querySelectorAll('style').forEach((style) => {
       style.textContent = sanitizeCssResources(style.textContent || '');
     });
-    foreignObject.appendChild(xhtmlRoot);
+    foreignObject.appendChild(rasterRoot);
     svgNode.appendChild(foreignObject);
     const svg = new XMLSerializer().serializeToString(svgNode);
     // Use a data URL so Chromium can rasterize the sanitized foreignObject SVG.
