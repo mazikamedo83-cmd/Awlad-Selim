@@ -12,7 +12,6 @@ process.env.JWT_SECRET = 'comprehensive_orders_transfers_jwt_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 let passed = 0;
 
