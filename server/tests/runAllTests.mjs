@@ -28,7 +28,7 @@ for (const pgEnvKey of [
 }
 
 const { createApiApp } = await import('../app.js');
-const { readJsonDatabase, writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
+const { createEmptyDatabaseState } = await import('../db/jsonLedger.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { runDataMigration, rollbackMigration } = await import('../db/migrator.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
@@ -1786,7 +1786,7 @@ async function runSuiteA_PostgresHttp() {
       assert.equal(cbAfterSettle, cbBeforeSettle, 'Advance settlement must NEVER change cashbox balance');
     });
 
-    await test('37. Dual/Multi-Connection System (JSON Ledger): 4 modes, HTTPS enforcement, dynamic CORS, zero secret leaks & RBAC guards', async () => {
+    await test('37. Dual/Multi-Connection System (PostgreSQL): 4 modes, HTTPS enforcement, dynamic CORS, zero secret leaks & RBAC guards', async () => {
       // 1. Public /api/health reports supported modes & X-Forwarded-Proto HTTPS detection without secrets
       const hPlain = await req(baseUrl, 'GET', '/api/health');
       assert.equal(hPlain.status, 200);
@@ -3102,7 +3102,7 @@ async function runSuiteB_PostgresPgMem() {
   });
 
   await test('15. Migrator migrates JSON dataset -> PG, preserves duplicate-phone safety, verifies sums, and tests rollback', async () => {
-    const sourceData = readJsonDatabase();
+    const sourceData = createEmptyDatabaseState(); // legacy migration fixture only; not an operational database
     // Add an extra unlinked user & customer matching a unique phone + confirm CustA/B duplicate phone warning triggers
     const uniqCustId = 'CUST-UNIQ-PG';
     const uniqUserId = 'USR-UNIQ-PG';
