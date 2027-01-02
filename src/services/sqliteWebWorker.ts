@@ -228,6 +228,10 @@ function handle(method: string, args: any[] = []): any {
           || (step.params !== undefined && !Array.isArray(step.params))) {
           throw new Error(`Invalid SQLite transaction step at index ${i}`);
         }
+        const firstKeyword = step.sql.replace(/^(?:(?:--[^\\n]*\\n)|(?:\\/\\*[\\s\\S]*?\\*\\/))\\s*/g, '').match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
+        if (['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
+          throw new Error(`SQLite transaction step ${i} contains a forbidden transaction/database-control statement (${firstKeyword})`);
+        }
       }
       db.exec('BEGIN IMMEDIATE');
       try {
