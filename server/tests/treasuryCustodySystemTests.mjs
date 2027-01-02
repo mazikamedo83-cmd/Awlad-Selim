@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newDb } from 'pg-mem';
 
-// Isolate JSON ledger data dir before importing jsonLedger / stores
+// Isolate test data directory before importing PostgreSQL stores
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-treasury-test-'));
 process.env.TEJARTY_DATA_DIR = tmpDir;
 process.env.AWLAD_DATA_DIR = tmpDir;
@@ -13,7 +13,6 @@ delete process.env.AWLAD_STRICT_PG;
 
 const { initializeSchema, setInjectedPool, getPool } = await import('../db/postgres.js');
 const { setPgActive, resetPgModeCache } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
 const {
   IN_TRANSIT_ACCOUNT_ID,
   listTreasuryAccounts,
@@ -43,7 +42,6 @@ const {
 } = await import('../db/stores/treasuryStore.js');
 const {
   resolveMainDrawerCashboxPg,
-  resolveMainDrawerCashboxJson,
 } = await import('../db/stores/transferSettlementStore.js');
 
 const treasuryStoreSource = fs.readFileSync(new URL('../db/stores/treasuryStore.js', import.meta.url), 'utf8');
@@ -132,49 +130,6 @@ const VIEWER_DENIED = {
 
 async function seedMode(mode) {
   resetPgModeCache();
-  if (mode === 'json') {
-    setInjectedPool(null);
-    setPgActive(false);
-    const db = createEmptyDatabaseState();
-    const historicalMain = { id: 'cb-main', name: 'الخزينة الرئيسية التاريخية', type: 'cashbox', subtype: 'main_cashbox', accountCode: 'CB-0001', openingBalance: 50000, currentBalance: 50000, isPrimary: true, isDefault: true, isSystem: false, status: 'active' };
-    const existingMainIndex = db.cashboxes.findIndex((cashbox) => cashbox.id === historicalMain.id);
-    if (existingMainIndex >= 0) Object.assign(db.cashboxes[existingMainIndex], historicalMain);
-    else db.cashboxes.push(historicalMain);
-    db.representatives.push(
-      { id: 'rep-1', name: 'أحمد المندوب', userId: 'u-rep-1', phone: '01000000001', status: 'active' },
-      { id: 'rep-2', name: 'محمود المندوب', userId: 'u-rep-2', phone: '01000000002', status: 'active' }
-    );
-    db.customers.push({
-      id: 'cust-1',
-      code: 'C-0001',
-      name: 'عميل النور',
-      phone: '01011111111',
-      openingBalance: 12000,
-      currentBalance: 12000,
-      status: 'active',
-    });
-    db.customers.push({
-      id: 'cust-2',
-      code: 'C-0002',
-      name: 'عميل آخر',
-      phone: '01022222222',
-      openingBalance: 5000,
-      currentBalance: 5000,
-      status: 'active',
-    });
-    db.invoices.push({
-      id: 'inv-1',
-      invoiceNumber: 'INV-2026-00001',
-      type: 'sale',
-      customerId: 'cust-1',
-      grandTotal: 12000,
-      paidAmount: 0,
-      remainingAmount: 12000,
-      payments: [],
-    });
-    await writeJsonDatabase(db);
-    return;
-  }
 
   const mem = newDb({ autoCreateForeignKeyIndices: true });
   const pool = new (mem.adapters.createPg().Pool)();
@@ -218,16 +173,12 @@ async function getAccountBal(mode, id) {
   return accounts.find((a) => a.id === id)?.currentBalance ?? null;
 }
 
-async function getCustBal(mode, custId) {
-  if (mode === 'json') {
-    return readJsonDatabase().customers.find((c) => c.id === custId)?.currentBalance;
-  }
+async function getCustBal(_mode, custId) {
   const r = await getPool().query(`SELECT current_balance FROM customers WHERE id = $1`, [custId]);
   return Number(r.rows[0]?.current_balance ?? 0);
 }
 
-async function countExpensesIncomes(mode) {
-  if (mode === 'json') return readJsonDatabase().expenseIncomes.length;
+async function countExpensesIncomes(_mode) {
   const r = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM expenses_incomes`);
   return Number(r.rows[0]?.cnt ?? 0);
 }
@@ -248,25 +199,12 @@ async function runSuiteForMode(mode) {
 
   // Explicitly selected settlement drawers must obey the same active/non-archived
   // rules as automatically selected drawers in both persistence modes.
-  if (mode === 'json') {
-    const state = readJsonDatabase();
-    const selected = state.cashboxes.find((cashbox) => cashbox.id === cbB.id);
-    selected.status = 'suspended';
-    await writeJsonDatabase(state);
-    assert.throws(
-      () => resolveMainDrawerCashboxJson(readJsonDatabase(), cbB.id),
-      (error) => error.code === 'INVALID_MAIN_CASHBOX'
-    );
-    selected.status = 'active';
-    await writeJsonDatabase(state);
-  } else {
-    await getPool().query(`UPDATE cashboxes SET status = 'suspended' WHERE id = $1`, [cbB.id]);
-    await assert.rejects(
-      () => resolveMainDrawerCashboxPg(getPool(), cbB.id),
-      (error) => error.code === 'INVALID_MAIN_CASHBOX'
-    );
-    await getPool().query(`UPDATE cashboxes SET status = 'active' WHERE id = $1`, [cbB.id]);
-  }
+  await getPool().query(`UPDATE cashboxes SET status = 'suspended' WHERE id = $1`, [cbB.id]);
+  await assert.rejects(
+    () => resolveMainDrawerCashboxPg(getPool(), cbB.id),
+    (error) => error.code === 'INVALID_MAIN_CASHBOX'
+  );
+  await getPool().query(`UPDATE cashboxes SET status = 'active' WHERE id = $1`, [cbB.id]);
 
   const initialTotal = (await getTreasuryReports(ADMIN)).totalFundsBreakdown.totalCompanyFunds;
   assert.equal(initialTotal, 50000, 'Only the preserved historical cashbox balance contributes; new accounts start at zero');
@@ -563,9 +501,8 @@ await assert.rejects(
 console.log('  [PASS] Rep custody lists and statements reject staff without explicit custody/report view permission');
 
 try {
-  await runSuiteForMode('json');
   await runSuiteForMode('pg');
-  console.log('\nALL 15 TREASURY & CUSTODY SCENARIOS PASSED IN BOTH JSON AND PG-MEM MODES!');
+  console.log('\nALL 15 TREASURY & CUSTODY SCENARIOS PASSED IN POSTGRESQL PG-MEM MODE!');
 } finally {
   setInjectedPool(null);
   fs.rmSync(tmpDir, { recursive: true, force: true });
