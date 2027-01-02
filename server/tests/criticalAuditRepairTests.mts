@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { newDb } from 'pg-mem';
+import { installMemorySqliteTestDriver } from './helpers/sqliteMemoryTestAdapter.mts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..', '..');
