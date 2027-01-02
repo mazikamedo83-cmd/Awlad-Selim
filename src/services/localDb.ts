@@ -84,31 +84,27 @@ function openIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise((resolve) => {
+  dbPromise = new Promise((resolve, reject) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_KV)) {
-          db.createObjectStore(STORE_KV);
-        }
-        if (!db.objectStoreNames.contains(STORE_MEDIA)) {
-          db.createObjectStore(STORE_MEDIA);
-        }
+        if (!db.objectStoreNames.contains(STORE_KV)) db.createObjectStore(STORE_KV);
+        if (!db.objectStoreNames.contains(STORE_MEDIA)) db.createObjectStore(STORE_MEDIA);
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
+      req.onerror = () => reject(req.error || new Error('Legacy IndexedDB open failed; migration cannot safely continue'));
+      req.onblocked = () => reject(new Error('Legacy IndexedDB open is blocked; migration cannot safely continue'));
+    } catch (error) {
+      reject(error);
     }
   });
 
   const pending = dbPromise;
-  return pending.then((db) => {
-    // A transient legacy-database open failure must not poison every future
-    // migration attempt for the lifetime of this app session.
-    if (!db && dbPromise === pending) dbPromise = null;
-    return db;
+  return pending.catch((error) => {
+    // A transient legacy-database open failure must not poison future retries.
+    if (dbPromise === pending) dbPromise = null;
+    throw error;
   });
 }
 
