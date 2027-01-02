@@ -1,3 +1,4 @@
+import { setExcelImportHandoff } from '../../../services/excelImportHandoff';
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Plus, Search, Phone, MapPin, DollarSign, FileText, 
@@ -570,9 +571,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => {
-                try {
-                  sessionStorage.setItem('tejarty_excel_import_entity', 'suppliers');
-                } catch {}
+                setExcelImportHandoff('suppliers');
                 onNavigate('excel-import');
               }}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors cursor-pointer"
