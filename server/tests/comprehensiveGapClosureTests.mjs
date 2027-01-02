@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { newDb } from 'pg-mem';
 import { redactInvoiceForCustomer } from '../utils/errors.js';
 import { computeOfferFeasibility } from '../db/stores/marketingStore.js';
 import {
@@ -7,6 +8,8 @@ import {
   getLegacyInTransitReview,
   IN_TRANSIT_ACCOUNT_ID,
 } from '../db/stores/treasuryStore.js';
+import { setInjectedPool, initializeSchema } from '../db/postgres.js';
+import { resetPgModeCache } from '../db/stores/mode.js';
 import { ACTIVE_ORDER_RESERVATION_STATUSES, computeReservedQtyByProductJsonTx } from '../utils/stockAvailabilityGuard.js';
 
 console.log('=== Comprehensive Gap Closure Targeted Tests ===');
@@ -179,14 +182,28 @@ console.log('=== Comprehensive Gap Closure Targeted Tests ===');
   console.log('  [PASS] Req 5: 1:1 personal employee & rep cashboxes (idempotent reactivate preserves balance)');
 }
 
-// --- Req 6: Legacy cb-in-transit review API works cleanly ---
+// --- Req 6: Legacy cb-in-transit review API works against an initialized PostgreSQL test database ---
 {
-  const review = await getLegacyInTransitReview({ role: 'admin', permissions: { canManageAccounts: true } });
-  assert.equal(review.retired, true);
-  assert.equal(typeof review.currentBalance, 'number');
-  assert.equal(typeof review.hasHistoricalEntries, 'boolean');
-  assert.ok(Array.isArray(review.pendingLegacyTransfers));
-  console.log('  [PASS] Req 6: Legacy in-transit review helper works read-only');
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  const PgPool = mem.adapters.createPg().Pool;
+  const pool = new PgPool();
+  try {
+    setInjectedPool(pool);
+    resetPgModeCache();
+    const initialized = await initializeSchema();
+    assert.equal(initialized.success, true, initialized.error || 'PostgreSQL test schema initialization failed');
+
+    const review = await getLegacyInTransitReview({ role: 'admin', permissions: { canManageAccounts: true } });
+    assert.equal(review.retired, true);
+    assert.equal(typeof review.currentBalance, 'number');
+    assert.equal(typeof review.hasHistoricalEntries, 'boolean');
+    assert.ok(Array.isArray(review.pendingLegacyTransfers));
+    console.log('  [PASS] Req 6: Legacy in-transit review helper works read-only on PostgreSQL');
+  } finally {
+    setInjectedPool(null);
+    resetPgModeCache();
+    await pool.end();
+  }
 }
 
 // --- Req 8: Stock reservation lifecycle (approved reserves, cancelled/rejected releases, invoiced releases reservation) ---
