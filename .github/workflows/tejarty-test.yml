@@ -338,7 +338,7 @@ jobs:
           if (-not [string]::IsNullOrWhiteSpace($env:CSC_LINK) -and (Test-Path $env:CSC_LINK)) {
             Remove-Item -LiteralPath $env:CSC_LINK -Force
           }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TEJARTY-STORE-Windows-${{ steps.meta.outputs.version }}
           path: dist-electron/TEJARTY-STORE-Setup-${{ steps.meta.outputs.version }}.exe
@@ -399,7 +399,7 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           mkdir -p dist-android-test
           cp "$APK" "dist-android-test/TEJARTY-STORE-$VERSION-Test.apk"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TEJARTY-STORE-Android-Test-${{ github.run_number }}
           path: dist-android-test/TEJARTY-STORE-*-Test.apk
@@ -597,7 +597,7 @@ jobs:
       - name: Remove temporary keystore
         if: always()
         run: rm -f "${{ runner.temp }}/TEJARTY-STORE-Release.jks"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TEJARTY-STORE-Android-${{ steps.meta.outputs.version }}
           path: |
@@ -733,7 +733,7 @@ jobs:
           if [ -n "${{ steps.ios_sign.outputs.keychain_path }}" ]; then security delete-keychain "${{ steps.ios_sign.outputs.keychain_path }}" || true; fi
           if [ -n "${{ steps.ios_sign.outputs.profile_uuid }}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${{ steps.ios_sign.outputs.profile_uuid }}.mobileprovision"; fi
           rm -f "${{ runner.temp }}/dist_cert.p12" "${{ runner.temp }}/profile.mobileprovision" "${{ runner.temp }}/profile.plist" "${{ runner.temp }}/ExportOptions.plist"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TEJARTY-STORE-iOS-${{ steps.meta.outputs.version }}
           path: dist-ios/TEJARTY-STORE-*-Release.ipa
@@ -764,7 +764,7 @@ jobs:
           chmod 600 tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
           keytool -list -v -keystore tejarty-release.jks -storepass "$STORE_PASS" -alias tejarty 2>/dev/null | grep 'SHA256:'
       - run: zip -j -9 TEJARTY-ANDROID-SIGNING-KEY.zip tejarty-release.jks ANDROID_KEYSTORE_BASE64.txt ANDROID_SIGNING_CREDENTIALS.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TEJARTY-ANDROID-SIGNING-KEY-ONE-TIME
           path: TEJARTY-ANDROID-SIGNING-KEY.zip
