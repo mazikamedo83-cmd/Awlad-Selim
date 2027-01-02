@@ -29,6 +29,46 @@ public class LocalSqlitePlugin extends Plugin {
 
     private DbHelper dbHelper;
 
+    private static java.util.List<String> splitSqlDefinitions(String source) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            if (quote != 0) {
+                current.append(ch);
+                if (ch == quote) {
+                    if (i + 1 < source.length() && source.charAt(i + 1) == quote) {
+                        current.append(source.charAt(++i));
+                    } else {
+                        quote = 0;
+                    }
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"' || ch == '`') {
+                quote = ch;
+                current.append(ch);
+            } else if (ch == '(') {
+                depth++;
+                current.append(ch);
+            } else if (ch == ')') {
+                depth = Math.max(0, depth - 1);
+                current.append(ch);
+            } else if (ch == ',' && depth == 0) {
+                String part = current.toString().trim();
+                if (!part.isEmpty()) parts.add(part);
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        String tail = current.toString().trim();
+        if (!tail.isEmpty()) parts.add(tail);
+        return parts;
+    }
+
     private static final String[] SCHEMA_DDL = new String[] {
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value_json TEXT, updated_at TEXT)",
         "CREATE TABLE IF NOT EXISTS kv_store (namespace TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT, updated_at TEXT, PRIMARY KEY (namespace, key))",
@@ -104,10 +144,10 @@ public class LocalSqlitePlugin extends Plugin {
                     }
                 }
 
-                // Current DDL column declarations contain no nested comma expressions.
-                // Table-level constraints are intentionally skipped; existing primary keys
-                // and foreign keys are never rebuilt or replaced by this additive migration.
-                for (String definition : definitions.split(",")) {
+                // Split only on top-level commas so nested CHECK/default expressions
+                // and quoted text remain part of their original column definition.
+                // Existing table constraints and keys are never rebuilt.
+                for (String definition : splitSqlDefinitions(definitions)) {
                     String columnDefinition = definition.trim();
                     if (columnDefinition.isEmpty()) continue;
                     String upper = columnDefinition.toUpperCase(Locale.ROOT);
