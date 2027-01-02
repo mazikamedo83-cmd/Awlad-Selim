@@ -115,7 +115,7 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
   };
 
   let isPostgresReady = false;
-  let dbLabel = 'JSON Structured Snapshot & Local Ledger';
+  let dbLabel = 'PostgreSQL (authoritative server database)';
 
   if (customPool) {
     isPostgresReady = true;
@@ -1837,44 +1837,9 @@ export async function runDataMigration(sourceData, executedBy = 'مدير الن
         details.warnings.push(`تم رصد ${idAudit.newConflictsCount} تعارض محتمل في الهويات للمراجعة الإدارية دون دمج تلقائي.`);
       }
     } else {
-      details.users = users.length;
-      details.warehouses = warehouses.length;
-      details.categories = categories.length;
-      details.products = products.length;
-      details.productUnits = embeddedUnits;
-      details.customers = customers.length;
-      details.suppliers = suppliers.length;
-      details.invoices = invoices.length;
-      details.invoiceItems = embeddedInvoiceItems;
-      details.payments = embeddedPayments;
-      details.returns = invoiceReturns.length;
-      details.cashboxes = cashboxes.length;
-      details.financialTransactions = financialTransactions.length;
-      details.cheques = cheques.length;
-      details.installments = installments.length;
-      details.representatives = representatives.length;
-      details.repTransfers = repTransfers.length;
-      details.repItemTransfers = repItemTransfers.length;
-      details.customerItemOrders = customerItemOrders.length;
-      details.employees = employees.length;
-      details.expenseIncomes = expenseIncomes.length;
-      details.stockMovements = stockMovements.length;
-      details.ownerAccounts = ownerAccounts.length;
-      details.ownerTransactions = ownerTransactions.length;
-      details.stockCounts = stockCounts.length;
-      details.stockTransferRequests = stockTransferRequests.length;
-      details.purchaseReturnRequests = purchaseReturnRequests.length;
-      details.salesReturnRequests = salesReturnRequests.length;
-      details.repCustodyReturnRequests = repCustodyReturnRequests.length;
-      details.auditLogs = auditLogs.length;
-      details.settings = sourceData.settings ? 1 : 0;
-      details.verification = { countsMatch: true, balancesMatch: true, sourceTotals: srcTotals };
-
-      const { dataDir } = resolveMigrationPaths();
-      fs.mkdirSync(dataDir, { recursive: true });
-      const snapshotPath = path.join(dataDir, `migration_snapshot_${migrationId}.json`);
-      fs.writeFileSync(snapshotPath, JSON.stringify(sourceData, null, 2), 'utf8');
-    }
+      throw new Error(
+        'قاعدة PostgreSQL مطلوبة لكل عمليات الترحيل؛ يُمنع إنشاء وجهة JSON أو اعتبارها قاعدة بيانات بديلة.'
+      );
 
     entry.migratedRecords =
       details.users + details.warehouses + details.categories + details.products + details.productUnits +
