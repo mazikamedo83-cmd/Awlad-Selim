@@ -137,7 +137,10 @@ async function idbVaultSet(storeName: string, key: string, value: unknown): Prom
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).put(value, key);
       tx.oncomplete = () => resolve(true);
+      // IndexedDB may abort a transaction without a useful request-level error.
+      // Treat both terminal failure events as a failed durable write.
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
       resolve(false);
     }
@@ -153,6 +156,7 @@ async function idbVaultRemove(storeName: string, key: string): Promise<boolean> 
       tx.objectStore(storeName).delete(key);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
       resolve(false);
     }
