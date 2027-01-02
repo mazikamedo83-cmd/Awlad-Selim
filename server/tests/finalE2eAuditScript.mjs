@@ -49,6 +49,7 @@ async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {})
 }
 
 const results = [];
+let server;
 async function check(section, name, fn) {
   try {
     const detail = await fn();
@@ -141,7 +142,7 @@ try {
     };
   };
   const app = createApiApp();
-  const server = http.createServer(app);
+  server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -406,7 +407,7 @@ try {
 
     const appRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/approve`, { token: adminToken, body: {} });
     assert.equal(appRes.status, 200, `approve order failed: ${JSON.stringify(appRes.json)}`);
-    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b'), 25);
+    assert.equal((await computeReservedQtyByProductPgTx(pgPool, ['prd-b'])).get('prd-b'), 25);
 
     const assignRes = await req(baseUrl, 'POST', `/api/orders/${ordId}/assign-rep`, {
       token: adminToken,
@@ -425,7 +426,7 @@ try {
     });
     assert.ok(conv2.status >= 400, `double convert must fail, got ${conv2.status}`);
     // Verify reservation released after conversion
-    assert.equal(await computeReservedQtyByProductPgTx(pgPool, ['prd-b']).get('prd-b') || 0, 0);
+    assert.equal((await computeReservedQtyByProductPgTx(pgPool, ['prd-b'])).get('prd-b') || 0, 0);
 
     // Cancel flow releases reservation
     const ord2Res = await req(baseUrl, 'POST', '/api/orders', {
@@ -559,7 +560,8 @@ try {
     });
     assert.equal(offRes.status, 201, `create offer failed: ${JSON.stringify(offRes.json)}`);
     const offer = offRes.json.offer;
-    const feas = computeOfferFeasibility(offer, await readPgSnapshot().products);
+    const offerSnap = await readPgSnapshot();
+    const feas = computeOfferFeasibility(offer, offerSnap.products);
     assert.equal(feas.totalCost, 150);
     assert.equal(feas.totalRegularPrice, 230);
     assert.equal(feas.totalOfferPrice, 185);
