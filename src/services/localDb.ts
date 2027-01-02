@@ -373,6 +373,10 @@ export async function getKV<T = any>(namespace: string, key: string): Promise<T 
       const legacy = await readLegacyStorageValue<T>(STORE_KV, `${namespace}::${key}`);
       if (legacy !== null && legacy !== undefined) {
         await sqlite.kvSet(namespace, key, legacy);
+        const verified = await sqlite.kvGet<T>(namespace, key);
+        if (!legacyValuesEqual(verified, legacy)) {
+          throw new Error('SQLite KV import read-back did not match; legacy source was retained.');
+        }
         await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
         return legacy;
       }
