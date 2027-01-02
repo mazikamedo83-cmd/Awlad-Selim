@@ -4,6 +4,31 @@ import { WEB_SQLITE_SCHEMA_DDL, WEB_SQLITE_SCHEMA_VERSION } from './sqliteWebSch
 type Step = { sql: string; params?: unknown[]; kind?: 'query' | 'queryOne' | 'execute' };
 type RequestMessage = { id: number; method: string; args?: any[] };
 
+function hasMultipleSqlStatements(sql: string): boolean {
+  let quote: string | null = null;
+  let lineComment = false;
+  let blockComment = false;
+  let terminated = false;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i], next = sql[i + 1];
+    if (lineComment) { if (ch === '\n') lineComment = false; continue; }
+    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i += 1; } continue; }
+    if (quote) {
+      if (quote === ']' && ch === ']') quote = null;
+      else if (ch === quote) { if (next === quote) i += 1; else quote = null; }
+      continue;
+    }
+    if (ch === '-' && next === '-') { lineComment = true; i += 1; continue; }
+    if (ch === '/' && next === '*') { blockComment = true; i += 1; continue; }
+    if (ch === "'" || ch === '"' || ch === '\`') { quote = ch; continue; }
+    if (ch === '[') { quote = ']'; continue; }
+    if (ch === ';') { terminated = true; continue; }
+    if (terminated && !/\s/.test(ch)) return true;
+  }
+  return false;
+}
+
+
 let db: any = null;
 let pool: any = null;
 let initialized = false;
@@ -229,7 +254,7 @@ function handle(method: string, args: any[] = []): any {
           throw new Error(`Invalid SQLite transaction step at index ${i}`);
         }
         const firstKeyword = step.sql.replace(/^(?:(?:--[^\n]*\n)|(?:\/\*[\s\S]*?\*\/))\s*/g, '').match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
-        if (['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
+        if (hasMultipleSqlStatements(step.sql) || ['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
           throw new Error(`SQLite transaction step ${i} contains a forbidden transaction/database-control statement (${firstKeyword})`);
         }
       }
