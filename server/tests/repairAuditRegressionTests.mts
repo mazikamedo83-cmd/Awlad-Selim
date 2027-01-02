@@ -1061,7 +1061,7 @@ async function runTests() {
       const webSqlite = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
       const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
       assert.ok(electronSqlite.includes("PRAGMA secure_delete = ON"));
-      assert.ok(electronSqlite.includes("PRAGMA secure_delete").includes ? true : electronSqlite.includes('secureDeleteMode !== 1'));
+      assert.ok(electronSqlite.includes("PRAGMA secure_delete = ON") && electronSqlite.includes('secureDeleteMode !== 1'));
       assert.ok(webSqlite.includes("PRAGMA secure_delete = ON") && webSqlite.includes('secureDeleteMode !== 1'));
       assert.ok(androidSqlite.includes("PRAGMA secure_delete = ON") && androidSqlite.includes('secure-delete could not be enabled'));
       console.log('  [PASS] 54. Electron, Web and Android SQLite enable and verify secure-delete (source guard)');
