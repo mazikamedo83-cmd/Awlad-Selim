@@ -416,10 +416,12 @@ async function runSuite(label, isPg = false, pgPool = null) {
       // Verify customer statements still reflect full balances including opening balance (400) and advance credit (-250)
       const stmtFifo = await req(baseUrl, 'GET', `/api/customers/${custFifoId}/statement`, { token: adminToken });
       assert.equal(stmtFifo.status, 200);
+      assert.ok(stmtFifo.json?.statement?.customer, `FIFO statement response shape mismatch: ${JSON.stringify(stmtFifo.json)}`);
       assert.equal(Number(stmtFifo.json.statement.customer.currentBalance), -250);
 
       const stmtOpen = await req(baseUrl, 'GET', `/api/customers/${custOpeningId}/statement`, { token: adminToken });
       assert.equal(stmtOpen.status, 200);
+      assert.ok(stmtOpen.json?.statement?.customer, `Opening-balance statement response shape mismatch: ${JSON.stringify(stmtOpen.json)}`);
       assert.equal(Number(stmtOpen.json.statement.customer.currentBalance), 0);
     });
 
