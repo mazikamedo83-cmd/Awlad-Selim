@@ -505,32 +505,6 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   return [];
 }
 
-export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
-  if (!userId) return [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    const sqlRows = await listOutboxOperationsSqlite(userId);
-    if (sqlRows.length > 0) {
-      return sqlRows;
-    }
-    // Transparent one-time migration from legacy KV if SQLite outbox is empty.
-    // If SQLite is available but fails, propagate the error: silently reading KV
-    // would hide a broken authoritative local outbox and can resurrect stale work.
-    const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      await saveOutboxOperationsSqlite(userId, legacy);
-      // Leaving the old snapshot behind would resurrect already-synced work
-      // if pruning later makes the authoritative SQLite outbox empty.
-      await clearMigratedKvCopies('sync_queue', userId);
-      return [...legacy].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-    }
-    return [];
-  }
-  const items = await getKV<SyncQueueItem[]>('sync_queue', userId);
-  if (!Array.isArray(items)) return [];
-  return [...items].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-}
-
 export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Promise<void> {
   if (!userId) return;
   if (!getActiveSqliteDriver()) {
