@@ -615,9 +615,7 @@ export async function checkPostgresHealth() {
     return {
       configured: false,
       status: 'not_configured',
-      message: isStrictPostgresMode()
-        ? 'لم يتم ضبط إعدادات PostgreSQL المطلوبة لتشغيل وضع الإنتاج الصارم.'
-        : 'لم يتم ضبط إعدادات PostgreSQL بعد. يعمل الخادم بقاعدة السجلات التسلسلية المؤمنة.',
+      message: 'لم يتم ضبط إعدادات PostgreSQL المطلوبة. PostgreSQL هي قاعدة البيانات الوحيدة للخادم، ولا يتم استخدام JSON كقاعدة بيانات بديلة.',
     };
   }
 
