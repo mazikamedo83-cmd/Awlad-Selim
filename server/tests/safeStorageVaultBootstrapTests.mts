@@ -314,4 +314,19 @@ await test('8. Wiring checks across electron/main.cjs, electron/preload.cjs, and
   assert.ok(authCtxSrc.includes("code: 'VAULT_ERROR_AFTER_BOOTSTRAP'"), 'AuthContext must report split-brain vault failure honestly');
 });
 
+await test('9. Encrypted vault payload is authenticated and compared on temporary-file read-back before rename', () => {
+  const vaultSrc = fs.readFileSync(path.resolve('electron/vaultCrypto.cjs'), 'utf8');
+  const writeStart = vaultSrc.indexOf('function writeEncryptedOfflineFile(');
+  const writeEnd = vaultSrc.indexOf('function readEncryptedOfflineFile(', writeStart);
+  assert.ok(writeStart >= 0 && writeEnd > writeStart, 'Encrypted file writer must exist');
+  const writeBlock = vaultSrc.slice(writeStart, writeEnd);
+  const verifyAt = writeBlock.indexOf('const verifiedPlain = readEncryptedOfflineFile(');
+  const compareAt = writeBlock.indexOf('verifiedPlain.equals(plainBuffer)');
+  const renameAt = writeBlock.indexOf('fs.renameSync(tmpPath, filePath)');
+  assert.ok(verifyAt >= 0, 'Temporary encrypted payload must be decrypted before commit');
+  assert.ok(compareAt > verifyAt, 'Decrypted temporary payload must match the original bytes');
+  assert.ok(renameAt > compareAt, 'Existing encrypted file is not replaced until read-back verification succeeds');
+  assert.ok(writeBlock.includes('VAULT_PAYLOAD_READBACK_MISMATCH'));
+});
+
 console.log(`\nSAFE_STORAGE_VAULT_BOOTSTRAP_TESTS_DONE: ${passed} passed\n`);
