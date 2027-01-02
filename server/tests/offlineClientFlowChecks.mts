@@ -28,6 +28,12 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
+// Install real in-memory SQLite before importing api/AuthContext: those modules
+// can initialize diagnostics and offline persistence during module evaluation.
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
+const diagnosticsModule = await import('../../src/services/diagnostics.ts');
+
 const { saveStoredTokens } = await import('../../src/services/api.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
 const {
@@ -833,3 +839,7 @@ await test('11 (Offline Stage & Stock Transfer Overlay). advance_order_stage and
 });
 
 console.log(`Client offline sub-suite finished: ${passed} passed.`);
+
+
+await diagnosticsModule.flushDiagnosticsStorage();
+closeSqliteTestDriver();
