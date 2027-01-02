@@ -119,6 +119,8 @@ try {
   assert.equal(migration.success, true, 'Final E2E PostgreSQL fixture migration failed: ' + JSON.stringify(migration.errors || migration));
   await pgPool.query(`INSERT INTO customer_min_order_overrides (id, customer_id, min_order_amount, updated_by_name)
     VALUES ('MIN-OVERRIDE-CUST-1','cust-1',1000,'Final E2E fixture')`);
+  await pgPool.query(`UPDATE cashboxes SET subtype = 'main_cashbox', is_primary = TRUE, is_default = TRUE, status = 'active' WHERE id = 'cb-drawer'`);
+  await pgPool.query(`UPDATE cashboxes SET subtype = 'rep_cashbox', representative_id = 'rep-1', is_primary = FALSE, is_default = FALSE, status = 'active' WHERE id = 'cb-rep-1'`);
 
   const readPgSnapshot = async () => {
     const [products, cashboxes, customers, transfers, groups, categories] = await Promise.all([
