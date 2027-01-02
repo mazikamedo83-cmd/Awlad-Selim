@@ -12,7 +12,7 @@ const ACTIVE_ACCOUNT_PREF_KEY = 'awlad_selim_active_account_id_v1';
 let activeAccountIdCache: string | null = null;
 const RUNTIME_UNLOCKED_KEY = 'awlad_selim_runtime_unlocked_uid';
 
-// Plain Web runtimes must never persist JWTs in IndexedDB/localStorage/Preferences; hold per-tab memory only
+// Plain Web runtimes keep JWTs in per-tab memory only. The separate IndexedDB use in secureVault stores only AES-GCM encrypted envelopes and a non-extractable CryptoKey, never a general offline data database.
 const webInMemoryAccountTokens = new Map<string, { accessToken?: string; refreshToken?: string }>();
 
 function shouldPersistAccountTokensToNativeVault(): boolean {
