@@ -470,18 +470,14 @@ export async function saveSnapshot(snapshot: LocalDbSnapshot): Promise<void> {
 
 async function clearMigratedKvCopies(namespace: string, userId: string): Promise<void> {
   const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    // Remove the legacy KV copy only after the normalized outbox migration committed.
-    await sqlite.kvRemove(namespace, userId);
+  if (!sqlite) {
+    throw new Error('SQLite offline storage is unavailable; migrated queue cleanup was not attempted.');
   }
-  const electronDb = getElectronOfflineBridge();
-  if (electronDb) {
-    const result = await electronDb.remove(namespace, userId);
-    if (!result?.ok) throw new Error('Could not clear migrated legacy sync queue from Electron storage');
-  }
-  // This cleanup is post-commit legacy maintenance, not a browser fallback
-  // write. Use the migration-only remover so native SQLite platforms do not
-  // trip the guard that correctly blocks ordinary IndexedDB operations.
+  // The normalized records must already be committed before this legacy KV
+  // envelope is retired. The Electron bridge targets the same SQLite store,
+  // so a second bridge delete would be redundant and could obscure failures.
+  await sqlite.kvRemove(namespace, userId);
+  // Remove only the old browser copy after the authoritative SQLite cleanup.
   await removeLegacyStorageValue(STORE_KV, `${namespace}::${userId}`);
 }
 
