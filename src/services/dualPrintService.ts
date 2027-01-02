@@ -118,7 +118,7 @@ async function hydrateDualPrintHistory(): Promise<void> {
   return dualPrintHistoryHydration;
 }
 
-function getDualPrintHistory(invoiceId?: string): DualPrintLogEntry[] {
+export function getDualPrintHistory(invoiceId?: string): DualPrintLogEntry[] {
   void hydrateDualPrintHistory().catch((error) => console.error('[TEJARTY] SQLite print history read failed:', error));
   const entries = cachedDualPrintHistory;
   return invoiceId ? entries.filter((entry) => entry.invoiceId === invoiceId) : entries.slice();
