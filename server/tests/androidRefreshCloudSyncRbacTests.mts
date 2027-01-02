@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { newDb } from 'pg-mem';
 
 const __filename = fileURLToPath(import.meta.url);
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..', '..');
 
@@ -65,6 +66,7 @@ const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
 
 const { setConfiguredApiBaseUrl, saveStoredTokens } = await import('../../src/services/api.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
 const { enqueueSyncOperation, runSyncCycle } = await import('../../src/services/syncEngine.ts');
 const {
   canUserAccessSync,
@@ -639,6 +641,7 @@ try {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setInjectedPool(null);
   resetPgModeCache();
+  closeSqliteTestDriver();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
 
