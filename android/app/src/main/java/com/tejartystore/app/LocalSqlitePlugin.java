@@ -144,6 +144,15 @@ public class LocalSqlitePlugin extends Plugin {
         @Override
         public void onConfigure(SQLiteDatabase db) {
             super.onConfigure(db);
+            // Do not trust the Java class name alone: confirm the native SQLCipher
+            // codec is loaded before any schema or application data is accessed.
+            try (Cursor cipherVersion = db.rawQuery("PRAGMA cipher_version", null)) {
+                if (!cipherVersion.moveToFirst()
+                    || cipherVersion.getString(0) == null
+                    || cipherVersion.getString(0).trim().isEmpty()) {
+                    throw new SQLiteException("SQLCipher codec is unavailable; encrypted offline database access is blocked.");
+                }
+            }
             // WAL is requested by the SQLCipher SQLiteOpenHelper constructor.
             // Verify the effective journal mode instead of enabling it twice.
             boolean walEnabled;
@@ -639,7 +648,16 @@ public class LocalSqlitePlugin extends Plugin {
             }
             JSObject ret = new JSObject();
             ret.put("ok", true);
+            String cipherVersionValue = null;
+            try (Cursor cipherVersion = db.rawQuery("PRAGMA cipher_version", null)) {
+                if (cipherVersion.moveToFirst()) cipherVersionValue = cipherVersion.getString(0);
+            }
+            if (cipherVersionValue == null || cipherVersionValue.trim().isEmpty()) {
+                throw new SQLiteException("SQLCipher codec is unavailable; refusing to report encrypted database diagnostics.");
+            }
             ret.put("engine", "android:sqlcipher");
+            ret.put("encryption", "sqlcipher-at-rest");
+            ret.put("cipherVersion", cipherVersionValue);
             ret.put("dbPath", dbFile.getAbsolutePath());
             ret.put("schemaVersion", SCHEMA_VERSION);
             ret.put("sizeBytes", sizeBytes);
