@@ -125,6 +125,15 @@ async function main() {
     }
   });
 
+    // The ring-buffer test intentionally clears the store; write a fresh marker
+    // after that clear so this assertion verifies a persisted post-clear event.
+    const persistenceMarker = diagMod.logDiagnostic({
+      category: 'app_event',
+      severity: 'info',
+      source: 'diagnostics_persistence_test',
+      message: 'sqlite_persistence_verified',
+    });
+
     // Let the fire-and-forget diagnostics write queue settle, then verify the
     // authoritative SQLite KV record rather than relying only on the memory cache.
     const { getKV } = await import('../../src/services/localDb.ts');
@@ -135,6 +144,7 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert.ok(Array.isArray(persisted), 'Diagnostics must persist in the SQLite KV store');
+    assert.ok(persisted.some((entry) => entry.id === persistenceMarker.id), 'The post-clear diagnostic event must be persisted in SQLite');
     assert.ok(persisted.length <= 300, 'Persisted diagnostics must respect the 300-entry cap');
     console.log(`\nALL DIAGNOSTICS & GPS TESTS PASSED: ${passed} / ${passed}`);
   } finally {
