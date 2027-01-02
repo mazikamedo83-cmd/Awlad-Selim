@@ -181,11 +181,9 @@ async function readLegacyPlaintextTokensRaw(): Promise<string | null> {
     // ignore
   }
   if (isNativeCapacitor()) {
-    try {
-      return await getPref(TOKENS_KEY);
-    } catch {
-      return null;
-    }
+    // A SQLite/preferences read failure is not evidence that the legacy token
+    // is absent. Propagate it so initialization can retry without losing session data.
+    return await getPref(TOKENS_KEY);
   }
   return null;
 }
@@ -204,8 +202,10 @@ export async function initSecureTokenCache(): Promise<void> {
   }
 
   let safeToPurgeLegacy = false;
+  let vaultReadCompleted = false;
   try {
     const sealed = await unsealJson<StoredTokens>(VAULT_TOKENS_KEY);
+    vaultReadCompleted = true;
     if (sealed?.accessToken && sealed?.refreshToken && !inMemoryTokens) {
       inMemoryTokens = {
         accessToken: String(sealed.accessToken),
@@ -252,7 +252,9 @@ export async function initSecureTokenCache(): Promise<void> {
       message: fallbackMsg,
     });
   } finally {
-    tokenHydrated = true;
+    // Do not memoize a transient vault/SQLite failure as a completed hydration.
+    // The next startup/auth call must be able to retry the secure read.
+    tokenHydrated = vaultReadCompleted;
     if (safeToPurgeLegacy) {
       purgeLegacyPlaintextTokens();
     }
