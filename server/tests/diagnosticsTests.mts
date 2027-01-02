@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { installMemorySqliteTestDriver } from './helpers/sqliteMemoryTestAdapter.mts';
 
 const memStorage = new Map<string, string>();
 (globalThis as any).localStorage = {
@@ -31,7 +32,9 @@ async function test(name: string, fn: () => Promise<void> | void) {
 }
 
 async function main() {
-  console.log('\n=== Diagnostics Redaction & GPS Reverse Geocode Verification ===');
+  const uninstallSqlite = await installMemorySqliteTestDriver();
+  try {
+    console.log('\n=== Diagnostics Redaction & GPS Reverse Geocode Verification ===');
 
   await test('logDiagnostic redacts secrets, tokens, passwords, Bearer JWTs, and query tokens', () => {
     diagMod.clearDiagnostics();
@@ -122,7 +125,17 @@ async function main() {
     }
   });
 
-  console.log(`\nALL DIAGNOSTICS & GPS TESTS PASSED: ${passed} / ${passed}`);
+    // Let the fire-and-forget diagnostics write queue settle, then verify the
+    // authoritative SQLite KV record rather than relying only on the memory cache.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { getKV } = await import('../../src/services/localDb.ts');
+    const persisted = await getKV<any[]>('diagnostics', 'awlad_selim_diagnostic_logs_v1');
+    assert.ok(Array.isArray(persisted), 'Diagnostics must persist in the SQLite KV store');
+    assert.ok(persisted.length <= 300, 'Persisted diagnostics must respect the 300-entry cap');
+    console.log(`\nALL DIAGNOSTICS & GPS TESTS PASSED: ${passed} / ${passed}`);
+  } finally {
+    uninstallSqlite();
+  }
 }
 
 main().catch((err) => {
