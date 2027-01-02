@@ -120,8 +120,21 @@ async function idbVaultGet<T>(storeName: string, key: string): Promise<T | null>
     try {
       const tx = db.transaction(storeName, 'readonly');
       const req = tx.objectStore(storeName).get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
+      let result: T | null = null;
+      let requestSucceeded = false;
+      req.onsuccess = () => {
+        result = (req.result as T) ?? null;
+        requestSucceeded = true;
+      };
       req.onerror = () => reject(req.error || new SecureVaultError('Secure vault read failed'));
+      tx.oncomplete = () => {
+        if (!requestSucceeded) {
+          reject(new SecureVaultError('Secure vault read completed without a result'));
+          return;
+        }
+        resolve(result);
+      };
+      tx.onerror = () => reject(tx.error || new SecureVaultError('Secure vault read transaction failed'));
       tx.onabort = () => reject(tx.error || new SecureVaultError('Secure vault read aborted'));
     } catch (error) {
       reject(error);
