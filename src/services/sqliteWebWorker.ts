@@ -144,6 +144,22 @@ async function initialize(): Promise<void> {
   db = new pool.OpfsSAHPoolDb('/tejarty_store_offline.sqlite3');
 
   db.exec('PRAGMA foreign_keys = ON');
+  const foreignKeysEnabled = Number(run('PRAGMA foreign_keys')[0]?.foreign_keys || 0);
+  if (foreignKeysEnabled !== 1) {
+    db.close();
+    db = null;
+    throw new Error('Browser SQLite could not enable foreign-key enforcement; refusing offline writes.');
+  }
+  // Fail closed on a damaged local database instead of letting corrupted
+  // offline records enter the manual synchronization queue.
+  const integrityRows = run('PRAGMA quick_check');
+  const integrityResult = String(integrityRows[0]?.quick_check || '').toLowerCase();
+  if (integrityResult !== 'ok' || integrityRows.length !== 1) {
+    db.close();
+    db = null;
+    throw new Error('Browser SQLite integrity check failed; local data is preserved and offline writes are disabled.');
+  }
+
   db.exec('BEGIN IMMEDIATE');
   try {
     const current = Number(run('PRAGMA user_version')[0]?.user_version || 0);
