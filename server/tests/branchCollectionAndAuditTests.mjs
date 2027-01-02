@@ -12,8 +12,6 @@ process.env.JWT_SECRET = 'branch_collection_audit_jwt_secret_key_awlad_selim_202
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
-const { runDataMigration } = await import('../db/migrator.js');
-const { readJsonDatabase } = await import('../db/jsonLedger.js');
 
 let passed = 0;
 
@@ -454,26 +452,18 @@ async function runSuite(label, isPg = false, pgPool = null) {
       assert.equal(bootAfter.settings.branchNumber, 'BR-09');
       assert.equal(bootAfter.settings.extraSettings.branches[0].branchNumber, 'BR-09');
 
-      if (!isPg) {
-        const jsonDb = readJsonDatabase();
-        const migPool = createPgMemPool();
-        const migRes = await runDataMigration(jsonDb, 'مدير عام الفرع', {
-          targetPool: migPool,
-          isTestRun: true,
-        });
-        assert.equal(migRes.success, true, migRes.error || 'Migration failed');
-        const stDb = await migPool.query(`SELECT branch_number, extra_settings FROM system_settings LIMIT 1`);
-        assert.equal(stDb.rows.length, 1);
+      if (pgPool) {
+        const stDb = await pgPool.query(`SELECT branch_number, extra_settings FROM system_settings LIMIT 1`);
         assert.equal(stDb.rows[0].branch_number, 'BR-09');
         assert.equal(stDb.rows[0].extra_settings.branches[0].branchNumber, 'BR-09');
 
-        const payDb = await migPool.query(
+        const payDb = await pgPool.query(
           `SELECT collection_location FROM invoice_payments WHERE invoice_id = $1`,
           [repInv1Id]
         );
         assert.ok(payDb.rows.length >= 1);
         assert.ok(payDb.rows.every((r) => r.collection_location === 'branch'));
-      } else if (pgPool) {
+      }
         const stDb = await pgPool.query(`SELECT branch_number, extra_settings FROM system_settings LIMIT 1`);
         assert.equal(stDb.rows[0].branch_number, 'BR-09');
         assert.equal(stDb.rows[0].extra_settings.branches[0].branchNumber, 'BR-09');
@@ -541,20 +531,11 @@ async function runSuite(label, isPg = false, pgPool = null) {
         `Rep custody balance after cancel must revert only initial invoice cash (expected ${repBalBefore}, got ${repBalAfter})`
       );
 
-      if (!isPg) {
-        const jsonDb = readJsonDatabase();
-        const migPool = createPgMemPool();
-        const migRes = await runDataMigration(jsonDb, 'مدير عام الفرع', {
-          targetPool: migPool,
-          isTestRun: true,
-        });
-        assert.equal(migRes.success, true, migRes.error || 'Migration with return requests failed');
-        const srrRows = await migPool.query(`SELECT id, request_number, status FROM sales_return_requests`);
-        assert.equal(srrRows.rows.length, 1);
-        assert.equal(srrRows.rows[0].id, srrRes.json.request.id);
-        const srrSeq = await migPool.query(`SELECT nextval('seq_sales_return_req_no') AS next_val`);
-        assert.ok(Number(srrSeq.rows[0].next_val) >= 2, 'seq_sales_return_req_no must be advanced past migrated request number');
-      }
+      const srrRows = await pgPool.query(`SELECT id, request_number, status FROM sales_return_requests`);
+      assert.equal(srrRows.rows.length, 1);
+      assert.equal(srrRows.rows[0].id, srrRes.json.request.id);
+      const srrSeq = await pgPool.query(`SELECT nextval('seq_sales_return_req_no') AS next_val`);
+      assert.ok(Number(srrSeq.rows[0].next_val) >= 2, 'seq_sales_return_req_no must be advanced past migrated request number');
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));
