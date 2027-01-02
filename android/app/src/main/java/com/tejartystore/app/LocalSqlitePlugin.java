@@ -115,6 +115,16 @@ public class LocalSqlitePlugin extends Plugin {
             db.execSQL("PRAGMA synchronous = FULL");
             db.execSQL("PRAGMA secure_delete = ON");
             db.execSQL("PRAGMA busy_timeout = 5000");
+            try (Cursor synchronous = db.rawQuery("PRAGMA synchronous", null)) {
+                if (!synchronous.moveToFirst() || synchronous.getInt(0) != 2) {
+                    throw new SQLiteException("Android SQLite FULL synchronous durability could not be verified; offline writes are blocked.");
+                }
+            }
+            try (Cursor busyTimeout = db.rawQuery("PRAGMA busy_timeout", null)) {
+                if (!busyTimeout.moveToFirst() || busyTimeout.getInt(0) != 5000) {
+                    throw new SQLiteException("Android SQLite busy timeout could not be verified; offline writes are blocked.");
+                }
+            }
             try (Cursor secureDelete = db.rawQuery("PRAGMA secure_delete", null)) {
                 if (!secureDelete.moveToFirst() || secureDelete.getInt(0) != 1) {
                     throw new SQLiteException("Android SQLite secure-delete could not be enabled; offline writes are blocked.");
