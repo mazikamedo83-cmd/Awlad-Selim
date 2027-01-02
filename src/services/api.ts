@@ -913,15 +913,23 @@ export function resolveAuthenticatedApiUrl(rawPath: string): string {
 
 export async function setConfiguredApiBaseUrlAsync(url: string): Promise<void> {
   const clean = normalizeServerUrl(url);
+  // Keep synchronous API consumers in step with the persisted preference.
+  // In particular, a reconnect immediately after changing the server URL must
+  // not issue requests against a stale/empty endpoint while SQLite is writing.
   if (!clean) {
+    sqlitePreferenceCache.delete(SERVER_URL_KEY);
     await removePref(SERVER_URL_KEY);
   } else {
+    sqlitePreferenceCache.set(SERVER_URL_KEY, clean);
     await setPref(SERVER_URL_KEY, clean);
   }
 }
 
 export function setConfiguredApiBaseUrl(url: string): void {
-  setConfiguredApiBaseUrlAsync(url).catch(() => {});
+  const clean = normalizeServerUrl(url);
+  if (!clean) sqlitePreferenceCache.delete(SERVER_URL_KEY);
+  else sqlitePreferenceCache.set(SERVER_URL_KEY, clean);
+  setConfiguredApiBaseUrlAsync(clean).catch(() => {});
 }
 
 export function getStoredInstallationId(): string {
