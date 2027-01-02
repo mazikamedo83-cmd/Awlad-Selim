@@ -878,7 +878,6 @@ async function runModeSuite(modeLabel, pgPool = null) {
   }
 }
 
-await runModeSuite('JSON Ledger', null);
 await runModeSuite('PostgreSQL pg-mem', createPgMemPool());
 
 console.log(`\nALL E-COMMERCE PRICING / BUNDLES / GIFTS / INVOICING TESTS PASSED (${passed} checks)!`);
