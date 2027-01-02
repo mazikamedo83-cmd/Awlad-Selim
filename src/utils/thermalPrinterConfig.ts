@@ -160,8 +160,9 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
 /**
  * Resolves effective thermal printer configuration:
  * 1. Central PostgreSQL system settings (`settings.extraSettings.thermalPrinter`) — PRIMARY source of truth
- * 2. Device-local cache (`localStorage`) — ONLY used when central settings are absent (e.g. offline cold start)
- * 3. Xprinter XP-Q805K 80mm / 72mm clean-install defaults
+ * 2. Device-local SQLite cache — used when central settings are absent (e.g. offline cold start)
+ * 3. Xprinter XP-Q805K 80mm / 72mm clean-install defaults.
+ * Legacy localStorage is imported asynchronously into SQLite only; it is never an active fallback.
  */
 export function resolveEffectivePrinterSettings(
   settings?: Partial<SystemSettings> | null
