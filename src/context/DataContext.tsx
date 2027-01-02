@@ -5169,14 +5169,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       payload: Record<string, any>;
     }) => {
       if (!currentUser) throw new Error(tr('المستخدم غير مسجل', 'User is not logged in'));
-      const existingSnap = await localDb.getSnapshot(currentUser.id).catch(() => null);
+      const sqliteReady = isRealSqliteAvailable();
+      if (!sqliteReady) {
+        throw new Error(tr('قاعدة SQLite المحلية غير متاحة؛ تم إيقاف العملية دون حفظ جزئي أو استخدام بديل.', 'Local SQLite is unavailable; the operation was stopped without partial persistence or fallback.'));
+      }
+      const existingSnap = await localDb.getSnapshot(currentUser.id);
       const holdForDispatchBatch = shouldHoldForManualDispatch(
         currentUser.role,
         params.operationType,
         params.payload
       );
-      const sqliteReady = isRealSqliteAvailable();
-      const existingQueue = await localDb.listSyncQueue(currentUser.id).catch(() => [] as SyncQueueItem[]);
+      const existingQueue = await localDb.listSyncQueue(currentUser.id);
       const queued = await enqueueSyncOperation({
         userId: currentUser.id,
         ...params,
@@ -5273,9 +5276,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             operationId: queued.operationId,
           },
         });
-        if (sqliteReady) {
-          throw atomicErr;
-        }
+        throw atomicErr;
       }
 
       setSyncQueue(updatedQueue);
