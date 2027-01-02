@@ -124,7 +124,11 @@ export async function hydrateLocalPrinterSettings(): Promise<void> {
     }
     if (legacy && hydrationVersion === localPrinterSettingsMutationVersion) {
       await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, legacy);
-      if (hydrationVersion === localPrinterSettingsMutationVersion) cachedLocalPrinterSettings = legacy;
+      const verified = await getKV<Partial<ThermalPrinterSettings>>('printer_settings', LOCAL_PRINTER_SETTINGS_KEY);
+      if (!verified || JSON.stringify(verified) !== JSON.stringify(legacy)) {
+        throw new Error('SQLite printer settings migration read-back did not match; legacy source was retained.');
+      }
+      if (hydrationVersion === localPrinterSettingsMutationVersion) cachedLocalPrinterSettings = verified;
       try { localStorage.removeItem(LOCAL_PRINTER_SETTINGS_KEY); } catch { /* best-effort cleanup */ }
     }
   })().catch((error) => {
@@ -150,7 +154,12 @@ export function saveLocalPrinterSettings(next: ThermalPrinterSettings): void {
   cachedLocalPrinterSettings = normalized;
   void (async () => {
     const { setKV } = await import('../services/localDb');
+    const { getKV, setKV } = await import('../services/localDb');
     await setKV('printer_settings', LOCAL_PRINTER_SETTINGS_KEY, normalized);
+    const verified = await getKV<Partial<ThermalPrinterSettings>>('printer_settings', LOCAL_PRINTER_SETTINGS_KEY);
+    if (!verified || JSON.stringify(verified) !== JSON.stringify(normalized)) {
+      throw new Error('SQLite printer settings read-back did not match; legacy source was retained.');
+    }
     try { localStorage.removeItem(LOCAL_PRINTER_SETTINGS_KEY); } catch { /* legacy cleanup */ }
   })().catch((error) => {
     console.error('[TEJARTY] SQLite printer settings persistence failed:', error);
