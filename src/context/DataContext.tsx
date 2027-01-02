@@ -4283,7 +4283,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const cached = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
         if (Array.isArray(cached)) setMobileNotifications(cached);
       } catch (storageError) {
-        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCache', message: String(storageError?.message || storageError) });
+        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCache', message: String((storageError as Error)?.message || storageError) });
       }
     }
   }, [isAuthenticated, currentUser]);
