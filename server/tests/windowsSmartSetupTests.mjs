@@ -1198,7 +1198,7 @@ try {
   assert.ok(mainSrc.includes('startOfflineUiShell(distDir)'), 'Cached offline mode must start the local static shell without a remote API proxy');
   assert.ok(mainSrc.includes("if (urlPath.startsWith('/api/') && !remoteBase)") && mainSrc.includes('req.socket.destroy()'), 'Offline shell must block remote API requests when no remote API URL is configured');
   assert.ok(mainSrc.includes('Runtime configuration is exposed through the authenticated Electron preload bridge') && mainSrc.includes('Never inject persistent application settings into renderer LocalStorage'), 'Offline shell must restore settings through the authenticated preload bridge without injecting renderer LocalStorage');
-  assert.ok(offlineAuthSrc.includes("localStorage.getItem('awlad_selim_offline_server_identity')"), 'Offline credential validation must use the original central server identity');
+  assert.ok(offlineAuthSrc.includes('getOfflineServerIdentity()') && offlineAuthSrc.includes('normalizeServerOrigin'), 'Offline credential validation must resolve the original central server identity through the persistent API preference bridge');
   assert.ok(apiClientSrc.includes('if (isElectronDesktop())') && apiClientSrc.includes('const value = await getPref(key)'), 'Electron must restore persistent server/installation preferences across ephemeral local shell origins');
   assert.ok(mainSrc.includes('https://tejarty-store.dockhosting.cloud'), 'Packaged Windows cloud-client default must target the configured DockHosting API');
   const serviceHostSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'serviceHost.cjs'), 'utf8');
