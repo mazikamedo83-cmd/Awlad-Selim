@@ -131,21 +131,6 @@ function lsGet<T>(fullKey: string): T | null {
   }
 }
 
-function lsSet(fullKey: string, value: any): void {
-  assertBrowserStorageWriteAllowed();
-  try {
-    const serialized = JSON.stringify(value === undefined ? null : value);
-    if (typeof serialized !== 'string') {
-      throw new Error('Local storage value could not be serialized');
-    }
-    localStorage.setItem(`${LS_FALLBACK_PREFIX}${fullKey}`, serialized);
-  } catch (error) {
-    // A fallback write is still a persistence operation; never acknowledge it
-    // when quota, browser policy, or serialization prevented the data from landing.
-    throw new Error('Local offline storage write failed', { cause: error });
-  }
-}
-
 function lsRemove(fullKey: string): void {
   try {
     localStorage.removeItem(`${LS_FALLBACK_PREFIX}${fullKey}`);
@@ -204,65 +189,6 @@ async function removeLegacyStorageValue(storeName: string, key: string): Promise
       }
     });
   }
-  lsRemove(`${storeName}:${key}`);
-}
-
-async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
-  assertBrowserStorageFallbackAllowed();
-  const db = await openIdb();
-  if (!db) return lsGet<T>(`${storeName}:${key}`);
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readonly');
-      const store = tx.objectStore(storeName);
-      const req = store.get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-async function idbSet(storeName: string, key: string, value: any): Promise<void> {
-  assertBrowserStorageWriteAllowed();
-  const db = await openIdb();
-  if (!db) {
-    throw new Error('SQLite offline storage is unavailable; refusing to write operational data to legacy LocalStorage.');
-  }
-  await new Promise<void>((resolve, reject) => {
-    try {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      store.put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-async function idbRemove(storeName: string, key: string): Promise<void> {
-  assertBrowserStorageFallbackAllowed();
-  const db = await openIdb();
-  if (db) {
-    await new Promise<void>((resolve, reject) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        tx.objectStore(storeName).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed'));
-        tx.onabort = () => reject(tx.error || new Error('IndexedDB delete aborted'));
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
-  // Clear the legacy mirror only after the IndexedDB delete is confirmed.
-  // Otherwise a failed primary delete could be followed by stale-value resurrection.
   lsRemove(`${storeName}:${key}`);
 }
 
