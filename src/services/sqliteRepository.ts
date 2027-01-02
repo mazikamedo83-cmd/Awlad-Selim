@@ -1046,7 +1046,7 @@ export async function queryInvoicesLocal(options?: {
 export async function getLocalSqliteDiagnostics(): Promise<SqliteDiagnostics> {
   const driver = getActiveSqliteDriver();
   if (!driver) {
-    return { engine: 'web:indexeddb-legacy' };
+    throw new Error('SQLite offline storage is unavailable; IndexedDB is not an operational database fallback.');
   }
   return driver.getDiagnostics();
 }
