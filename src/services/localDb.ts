@@ -726,22 +726,13 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
   await ensureLegacyBrowserMigration();
   if (!mediaKey || !dataUrl) return;
   const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    // An active SQLite adapter is authoritative. Missing media support is a
-    // hard capability error, never permission to split writes into legacy stores.
-    if (!sqlite.writeMedia) throw new Error('Active SQLite driver does not support media writes');
-    await sqlite.writeMedia(mediaKey, dataUrl);
-    // Retire legacy media only after the authoritative SQLite write succeeds.
-    await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
-    return;
+  if (!sqlite) {
+    throw new Error('SQLite offline media storage is unavailable; refusing to write through the legacy Electron bridge or browser stores.');
   }
-  const electronDb = getElectronOfflineBridge();
-  if (electronDb) {
-    const result = await electronDb.writeMedia(mediaKey, dataUrl);
-    if (!result?.ok) throw new Error('Electron offline media write failed');
-    return;
-  }
-  throw new Error('SQLite offline media storage is unavailable; refusing to write media to IndexedDB.');
+  if (!sqlite.writeMedia) throw new Error('Active SQLite driver does not support media writes');
+  await sqlite.writeMedia(mediaKey, dataUrl);
+  // Retire legacy media only after the authoritative SQLite write succeeds.
+  await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
 }
 
 export async function readMedia(mediaKey: string): Promise<string | null> {
