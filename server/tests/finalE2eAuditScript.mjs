@@ -31,8 +31,6 @@ if (!schemaResult?.success) throw new Error('Final E2E PostgreSQL schema initial
 const { createApiApp } = await import('../app.js');
 const { hashPasswordBcrypt } = await import('../utils/crypto.js');
 const { evaluateCartPricingAndOffers, computeOfferFeasibility } = await import('../db/stores/marketingStore.js');
-const { computeReservedQtyByProductPgTx } = await import('../utils/stockAvailabilityGuard.js');
-
 const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 async function req(baseUrl, method, urlPath, { token, body, headers = {} } = {}) {
@@ -71,7 +69,7 @@ try {
   const repPw = await hashPasswordBcrypt('Rep@12345');
   const custPw = await hashPasswordBcrypt('Cust@12345');
 
-  const db = {
+  const db = {};
   db.users = [
     { id: 'u-admin', username: 'admin', passwordHash: adminPw, name: 'المدير', role: 'admin', isActive: true, status: 'active', permissions: {}, createdAt: now },
     { id: 'u-rep1', username: 'rep1', passwordHash: repPw, name: 'أحمد مندوب', role: 'representative', isActive: true, status: 'active', permissions: { canCreateSales: true, canCreateCollection: true, canCreateExpense: true, canCreateReturns: true }, createdAt: now },
@@ -119,7 +117,6 @@ try {
   db.custodyExpenses = [];
   db.employees = [];
   db.offers = [];
-  };
   const migration = await runDataMigration(db, 'Final E2E PostgreSQL fixture', { targetPool: pgPool });
   assert.equal(migration.success, true, 'Final E2E PostgreSQL fixture migration failed: ' + JSON.stringify(migration.errors || migration));
 
