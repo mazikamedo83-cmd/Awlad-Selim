@@ -238,7 +238,7 @@ function resolveLayoutForRole(
  * Priority:
  *   1. Explicit `settingsOverride` (when passed by a React modal / service / test)
  *   2. Live central PostgreSQL snapshot synced from `DataContext.tsx`
- *   3. Cold-start local cache (`localStorage`) for offline/pre-load safety
+ *   3. Cold-start device-local SQLite cache for offline/pre-load safety
  *   4. Approved XP-Q805K 80mm / 72mm clean-install defaults
  */
 export function resolveGlobalPrintConfig(
