@@ -2045,6 +2045,7 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
       location: w.location || '',
       status: w.status || 'active',
     }));
+  return products;
 }
 
 async function resolveProductGroupCategoryPgTx(client, payload, cur = null) {
