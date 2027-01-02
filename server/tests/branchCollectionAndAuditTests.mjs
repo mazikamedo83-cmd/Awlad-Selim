@@ -416,11 +416,11 @@ async function runSuite(label, isPg = false, pgPool = null) {
       // Verify customer statements still reflect full balances including opening balance (400) and advance credit (-250)
       const stmtFifo = await req(baseUrl, 'GET', `/api/customers/${custFifoId}/statement`, { token: adminToken });
       assert.equal(stmtFifo.status, 200);
-      assert.equal(Number(stmtFifo.json.statement.customer.currentBalance), -250);
+      assert.equal(Number(stmtFifo.json.statement.currentBalance), -250);
 
       const stmtOpen = await req(baseUrl, 'GET', `/api/customers/${custOpeningId}/statement`, { token: adminToken });
       assert.equal(stmtOpen.status, 200);
-      assert.equal(Number(stmtOpen.json.statement.customer.currentBalance), 0);
+      assert.equal(Number(stmtOpen.json.statement.currentBalance), 0);
     });
 
     await test(`${label} | 5. branchNumber persists in settings + branches and migrates cleanly to Postgres`, async () => {
