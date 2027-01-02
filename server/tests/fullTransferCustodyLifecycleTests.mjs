@@ -12,7 +12,6 @@ process.env.JWT_SECRET = 'full_transfer_custody_lifecycle_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 const round3 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000;
@@ -119,12 +118,6 @@ async function runSuite(label, isPg) {
     setInjectedPool(pgPool);
     resetPgModeCache();
     await initializeSchema();
-  } else {
-    setInjectedPool(null);
-    resetPgModeCache();
-    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_full_24_json_'));
-    process.env.AWLAD_DATA_DIR = emptyDir;
-    writeJsonDatabase(readJsonDatabase());
   }
 
   const app = createApiApp();
