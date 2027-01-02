@@ -598,12 +598,7 @@ async function runComprehensiveScenario(modeLabel) {
 }
 
 try {
-  // Run in JSON Ledger mode
-  setInjectedPool(null);
-  resetPgModeCache();
-  await runComprehensiveScenario('JSON Ledger');
-
-  // Run in PostgreSQL (pg-mem) mode
+  // PostgreSQL is the only supported server database mode.
   const memPool = createPgMemPool();
   setInjectedPool(memPool);
   resetPgModeCache();
