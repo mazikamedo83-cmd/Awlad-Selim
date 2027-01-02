@@ -643,7 +643,7 @@ async function runModeSuite(modeName, usePgMem = false) {
 }
 
 try {
-  await runModeSuite('JSON_LEDGER', false);
+  // PostgreSQL is the only supported server database mode.
   await runModeSuite('POSTGRES_PG_MEM', true);
   console.log(`\nALL CUSTOMER LAST-3-PRICES BACKEND TESTS PASSED: ${passed}`);
 } finally {
