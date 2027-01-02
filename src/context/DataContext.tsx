@@ -4202,23 +4202,59 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     handleServerAuthRevoked,
   ]);
 
-  // Mobile Notifications Polling + Native Local Notifications
+  // Mobile notifications and read-state are persisted in the platform SQLite store.
+  // localStorage is consulted only as a one-way, verified legacy import source.
   useEffect(() => {
     if (!currentUser) {
       setReadNotificationIds([]);
+      setMobileNotifications([]);
       return;
     }
-    try {
-      const savedRead = localStorage.getItem(`awlad_selim_read_notifs_${currentUser.id}`);
-      setReadNotificationIds(savedRead ? JSON.parse(savedRead) : []);
-      const cachedNotifs = localStorage.getItem(`tejarty_cached_notifs_${currentUser.id}`);
-      if (cachedNotifs) {
-        const parsed = JSON.parse(cachedNotifs);
-        if (Array.isArray(parsed)) setMobileNotifications(parsed);
+    let active = true;
+    const userId = currentUser.id;
+    void (async () => {
+      const readKey = `awlad_selim_read_notifs_${userId}`;
+      const cacheKey = `tejarty_cached_notifs_${userId}`;
+      let readIds = await localDb.getKV<string[]>('mobile_notification_read', userId);
+      if (!Array.isArray(readIds)) {
+        const legacyRaw = localStorage.getItem(readKey);
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw);
+          if (Array.isArray(legacy) && legacy.every((id) => typeof id === 'string')) {
+            await localDb.setKV('mobile_notification_read', userId, legacy);
+            const verified = await localDb.getKV<string[]>('mobile_notification_read', userId);
+            if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(legacy)) {
+              throw new Error('SQLite notification read-state migration did not verify; legacy data was retained.');
+            }
+            readIds = verified;
+            localStorage.removeItem(readKey);
+          }
+        }
       }
-    } catch {
-      setReadNotificationIds([]);
-    }
+
+      let cached = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', userId);
+      if (!Array.isArray(cached)) {
+        const legacyRaw = localStorage.getItem(cacheKey);
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw);
+          if (Array.isArray(legacy)) {
+            await localDb.setKV('mobile_notification_cache', userId, legacy);
+            const verified = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', userId);
+            if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(legacy)) {
+              throw new Error('SQLite notification cache migration did not verify; legacy data was retained.');
+            }
+            cached = verified;
+            localStorage.removeItem(cacheKey);
+          }
+        }
+      }
+      if (!active) return;
+      setReadNotificationIds(Array.isArray(readIds) ? readIds : []);
+      if (Array.isArray(cached)) setMobileNotifications(cached);
+    })().catch((error) => {
+      logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsHydration', message: String(error?.message || error) });
+    });
+    return () => { active = false; };
   }, [currentUser?.id]);
 
   const refreshMobileNotifications = useCallback(async () => {
@@ -4230,24 +4266,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const list = Array.isArray(res.notifications) ? res.notifications : [];
       setMobileNotifications(list);
 
-      const seenKey = `awlad_selim_seen_notifs_${currentUser.id}`;
-      const cacheKey = `tejarty_cached_notifs_${currentUser.id}`;
-      try {
-        localStorage.setItem(seenKey, JSON.stringify(list.map((n) => n.id)));
-        localStorage.setItem(cacheKey, JSON.stringify(list.slice(0, 60)));
-      } catch {
-        // ignore storage errors
+      const cacheSnapshot = list.slice(0, 60);
+      await localDb.setKV('mobile_notification_cache', currentUser.id, cacheSnapshot);
+      const verified = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
+      if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(cacheSnapshot)) {
+        throw new Error('SQLite notification cache write verification failed.');
       }
-    } catch {
-      // Offline fallback: retain cached notifications from localStorage
+    } catch (error) {
+      // Offline fallback reads only the authoritative local SQLite cache.
       try {
-        const cached = localStorage.getItem(`tejarty_cached_notifs_${currentUser.id}`);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed)) setMobileNotifications(parsed);
-        }
-      } catch {
-        // ignore storage errors
+        const cached = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
+        if (Array.isArray(cached)) setMobileNotifications(cached);
+      } catch (storageError) {
+        logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsCache', message: String(storageError?.message || storageError) });
       }
     }
   }, [isAuthenticated, currentUser]);
@@ -4255,58 +4286,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markNotificationsRead = useCallback(() => {
     if (!currentUser) return;
     const allIds = mobileNotifications.map((n) => n.id);
+    const nextNotifications = mobileNotifications.map((n) => ({ ...n, isRead: true }));
     setReadNotificationIds(allIds);
-    setMobileNotifications((prev) => {
-      const next = prev.map((n) => ({ ...n, isRead: true }));
-      try {
-        localStorage.setItem(`tejarty_cached_notifs_${currentUser.id}`, JSON.stringify(next.slice(0, 60)));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-    try {
-      localStorage.setItem(`awlad_selim_read_notifs_${currentUser.id}`, JSON.stringify(allIds));
-    } catch {
-      // ignore storage errors
-    }
+    setMobileNotifications(nextNotifications);
+    void Promise.all([
+      localDb.setKV('mobile_notification_read', currentUser.id, allIds),
+      localDb.setKV('mobile_notification_cache', currentUser.id, nextNotifications.slice(0, 60)),
+    ]).catch((error) => logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.markNotificationsRead', message: String(error?.message || error) }));
     void markAllNotificationsReadApi().catch(() => {});
   }, [currentUser, mobileNotifications]);
 
   const markSingleNotificationRead = useCallback(
     (notificationId: string) => {
       if (!currentUser || !notificationId) return;
-      setReadNotificationIds((prev) => {
-        if (prev.includes(notificationId)) return prev;
-        const next = [...prev, notificationId];
-        try {
-          localStorage.setItem(`awlad_selim_read_notifs_${currentUser.id}`, JSON.stringify(next));
-        } catch {
-          // ignore storage errors
-        }
-        return next;
-      });
+      const nextReadIds = readNotificationIds.includes(notificationId)
+        ? readNotificationIds
+        : [...readNotificationIds, notificationId];
       let shouldPersist = false;
-      setMobileNotifications((prev) => {
-        const next = prev.map((n) => {
-          if (n.id === notificationId) {
-            if (n.isPersistent) shouldPersist = true;
-            return { ...n, isRead: true };
-          }
-          return n;
-        });
-        try {
-          localStorage.setItem(`tejarty_cached_notifs_${currentUser.id}`, JSON.stringify(next.slice(0, 60)));
-        } catch {
-          // ignore storage errors
-        }
-        return next;
+      const nextNotifications = mobileNotifications.map((n) => {
+        if (n.id !== notificationId) return n;
+        if (n.isPersistent) shouldPersist = true;
+        return { ...n, isRead: true };
       });
+      setReadNotificationIds(nextReadIds);
+      setMobileNotifications(nextNotifications);
+      void Promise.all([
+        localDb.setKV('mobile_notification_read', currentUser.id, nextReadIds),
+        localDb.setKV('mobile_notification_cache', currentUser.id, nextNotifications.slice(0, 60)),
+      ]).catch((error) => logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.markSingleNotificationRead', message: String(error?.message || error) }));
       if (shouldPersist || notificationId.startsWith('NTF-')) {
         void markNotificationReadApi(notificationId).catch(() => {});
       }
     },
-    [currentUser]
+    [currentUser, mobileNotifications, readNotificationIds]
   );
 
   const unreadNotificationCount = mobileNotifications.filter((n) => {
