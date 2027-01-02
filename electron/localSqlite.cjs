@@ -604,6 +604,7 @@ function openLocalSqlite(options = {}) {
     const invoicesRow = queryOne(`SELECT COUNT(*) AS cnt FROM invoices WHERE deleted_at IS NULL`);
     return {
       engine: 'node:sqlite',
+      encryption: { atRest: false, cipher: null, status: 'not-encrypted' },
       dbPath,
       backupsDir,
       schemaVersion: LATEST_SQLITE_SCHEMA_VERSION,
