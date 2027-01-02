@@ -397,6 +397,12 @@ function openLocalSqlite(options = {}) {
   db.exec('PRAGMA secure_delete = ON;');
   db.exec('PRAGMA busy_timeout = 5000;')
   const secureDeleteMode = Number(db.prepare('PRAGMA secure_delete').get()?.secure_delete || 0);
+  const synchronousMode = Number(db.prepare('PRAGMA synchronous').get()?.synchronous || 0);
+  const busyTimeout = Number(db.prepare('PRAGMA busy_timeout').get()?.timeout || 0);
+  if (synchronousMode !== 2 || busyTimeout !== 5000) {
+    db.close();
+    throw new Error('Local SQLite durability or busy-timeout settings could not be verified; offline writes are blocked.');
+  }
   if (secureDeleteMode !== 1) {
     db.close();
     throw new Error('Local SQLite secure-delete could not be enabled; offline writes are blocked.');
