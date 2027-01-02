@@ -3,19 +3,9 @@ import { AR_TO_EN_MAP, translateDynamicArabic } from './dictionary';
 
 export const LANGUAGE_PREF_KEY = 'awlad_selim_language_v1';
 
-function readInitialLanguageSync(): LanguagePreference {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const saved = window.localStorage.getItem(LANGUAGE_PREF_KEY);
-      if (saved === 'en' || saved === 'ar') return saved;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'ar';
-}
-
-let activeLanguage: LanguagePreference = readInitialLanguageSync();
+// Durable language preference is hydrated asynchronously from SQLite during app startup.
+// Keep this module free of synchronous browser-storage reads during import/render.
+let activeLanguage: LanguagePreference = 'ar';
 
 export function getActiveLanguage(): LanguagePreference {
   return activeLanguage;
