@@ -33,6 +33,9 @@ import { localDb } from '../../src/services/localDb.ts';
 import { setConfiguredApiBaseUrl, saveStoredTokens } from '../../src/services/api.ts';
 import { runTechnicalOutboxSync } from '../../src/services/syncEngine.ts';
 import type { SyncQueueItem } from '../../src/types/index.ts';
+import { installMemorySqliteTestDriver } from './helpers/sqliteMemoryTestAdapter.mts';
+
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
 
 const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_audit_closure_'));
 process.env.AWLAD_DATA_DIR = tempDataDir;
@@ -685,6 +688,7 @@ async function main() {
 
     console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);
   } finally {
+    closeSqliteTestDriver();
     fs.rmSync(tempDataDir, { recursive: true, force: true });
   }
 }
