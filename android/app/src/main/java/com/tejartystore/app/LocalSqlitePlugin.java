@@ -112,7 +112,7 @@ public class LocalSqlitePlugin extends Plugin {
                 throw new SQLiteException("Android SQLite could not enable WAL mode; offline writes are blocked.");
             }
             db.setForeignKeyConstraintsEnabled(true);
-            db.execSQL("PRAGMA synchronous = NORMAL");
+            db.execSQL("PRAGMA synchronous = FULL");
             db.execSQL("PRAGMA busy_timeout = 5000");
         }
 
