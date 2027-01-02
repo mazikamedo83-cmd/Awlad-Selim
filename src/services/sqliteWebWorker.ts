@@ -259,7 +259,7 @@ function handle(method: string, args: any[] = []): any {
       for (const table of ['products','customers','invoices','sync_outbox','sync_conflicts','sync_dispatch_batches','send_receive_history']) {
         counts[table] = Number(run('SELECT COUNT(*) AS count FROM ' + table)[0]?.count || 0);
       }
-      return { engine: 'web:sqlite-opfs-sahpool', schemaVersion: WEB_SQLITE_SCHEMA_VERSION, counts, pendingOutbox: Number(run("SELECT COUNT(*) AS count FROM sync_outbox WHERE status IN ('pending','failed')")[0]?.count || 0) };
+      return { engine: 'web:sqlite-opfs-sahpool', encryption: { atRest: false, cipher: null, status: 'not-encrypted' }, schemaVersion: WEB_SQLITE_SCHEMA_VERSION, counts, pendingOutbox: Number(run("SELECT COUNT(*) AS count FROM sync_outbox WHERE status IN ('pending','failed')")[0]?.count || 0) };
     }
     default: throw new Error('Unsupported browser SQLite operation: ' + method);
   }
