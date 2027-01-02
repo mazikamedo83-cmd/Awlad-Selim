@@ -215,8 +215,9 @@ export async function initSecureTokenCache(): Promise<void> {
         try {
           parsed = JSON.parse(legacyRaw);
         } catch {
+          // Keep malformed legacy token data for manual recovery; it was not
+          // successfully migrated or verified in the secure vault.
           parsed = null;
-          safeToPurgeLegacy = true;
         }
         if (parsed?.accessToken && parsed?.refreshToken) {
           const migrated: StoredTokens = {
