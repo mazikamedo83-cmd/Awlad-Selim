@@ -1120,7 +1120,23 @@ async function runTests() {
       assert.ok(keyProvider.includes('toPassphraseHex(randomKey)'));
       console.log('  [PASS] 58. Android local persistence uses SQLCipher with verified non-destructive legacy export (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (58 groups; execution pending)!');
+
+    // 59. Android SQLCipher migration must not publish plaintext files or leave WAL sidecars.
+    {
+      const migration = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'SqlCipherMigration.java'), 'utf8');
+      const plugin = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const keyProvider = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'SqlCipherKeyProvider.java'), 'utf8');
+      assert.ok(migration.includes('deleteTemporaryArtifacts(temporary)'));
+      assert.ok(migration.includes('PRAGMA wal_checkpoint(TRUNCATE)'));
+      assert.ok(migration.includes('PRAGMA cipher_integrity_check'));
+      assert.ok(migration.includes('SQLCipher destination is not a valid encrypted-header database'));
+      assert.ok(migration.includes('legacy.getAbsolutePath()'));
+      assert.ok(plugin.includes('PRAGMA journal_mode'));
+      assert.ok(plugin.includes('"wal".equalsIgnoreCase'));
+      assert.ok(keyProvider.includes('refusing to replace it'));
+      console.log('  [PASS] 59. Android SQLCipher migration verifies WAL checkpoint, encrypted header and non-overwrite key publication (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (59 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
