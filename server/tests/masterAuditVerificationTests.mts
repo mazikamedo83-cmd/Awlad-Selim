@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { newDb } from 'pg-mem';
 import {
   buildCustomerConsolidatedHtml,
   buildDualInvoiceDocuments,
@@ -32,9 +33,9 @@ await test('1. Main Cashbox translation preserves الخزينة الرئيسي�
   }
   assert.equal(translateSystemEntityName('الدرج'), 'الدرج');
   const authSrc = fs.readFileSync(path.resolve('server/db/stores/authStore.js'), 'utf8');
-  const jsonSrc = fs.readFileSync(path.resolve('server/db/jsonLedger.js'), 'utf8');
   assert.ok(authSrc.includes("VALUES ('cb-main', 'الدرج'"), 'authStore bootstrap must name cb-main الدرج');
-  assert.ok(jsonSrc.includes("name: 'الدرج'"), 'jsonLedger default seed must name cb-main الدرج');
+  const schemaSrc = fs.readFileSync(path.resolve('server/db/schema.sql'), 'utf8');
+  assert.ok(schemaSrc.includes("'cb-main'"), 'PostgreSQL schema must preserve the canonical main cashbox');
 });
 
 await test('2. allowCustomerPriceView defaults to TRUE (not Boolean(undefined)) across marketing, invoices, and customers', () => {
@@ -47,7 +48,7 @@ await test('2. allowCustomerPriceView defaults to TRUE (not Boolean(undefined)) 
   assert.ok(mkt.includes('mobileCfg.allowCustomerPriceView !== false'));
   assert.ok(invRoute.includes('settings.mobileConfig?.allowCustomerPriceView !== false'));
   assert.ok(custRoute.includes('settings.mobileConfig?.allowCustomerPriceView !== false'));
-  assert.ok(mkt.includes('db.settings?.mobileConfig || {}'), 'JSON mode must fallback to db.settings.mobileConfig');
+  assert.ok(mkt.includes('isPgMode') || mkt.includes('getPool'), 'Marketing settings must read through the PostgreSQL store');
 });
 
 await test('3. Dual Invoice strictly enforces 4-column customer privacy (Group | Qty 20 | Unit | Total 300.00) while rep copy keeps full detail', () => {
@@ -182,28 +183,26 @@ await test('4. Independent Rep vs Customer thermal printSettings visibly apply t
   assert.ok(custHtml.includes('text-align: right'), 'Customer layout alignment must remain independent');
 });
 
-await test('5. Auto personal cashbox in JSON mode is idempotent, linked to employee/user, and preserved on deactivation', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-master-audit-'));
-  const prevTejartyDir = process.env.TEJARTY_DATA_DIR;
-  const prevAwladDir = process.env.AWLAD_DATA_DIR;
-  const prevDbUrl = process.env.DATABASE_URL;
-  process.env.TEJARTY_DATA_DIR = tmpDir;
-  process.env.AWLAD_DATA_DIR = tmpDir;
-  delete process.env.DATABASE_URL;
+await test('5. Auto personal cashbox in PostgreSQL is idempotent, linked to employee/user, and preserved on deactivation', async () => {
+  const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+  const { resetPgModeCache, setPgActive } = await import('../db/stores/mode.js');
+  const { createAdminUser, addEmployee, updateEmployee } = await import('../db/stores/inventoryAdminStore.js');
+  const mem = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = mem.adapters.createPg().Pool;
+  const pgPool = new MemPool();
+  setInjectedPool(pgPool);
+  resetPgModeCache();
+  const schemaResult = await initializeSchema(pgPool);
+  assert.equal(schemaResult.success, true, `PostgreSQL schema initialization failed: ${schemaResult.error}`);
+  setPgActive(true);
   try {
-    const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
-    const { createAdminUser, addEmployee, updateEmployee } = await import('../db/stores/inventoryAdminStore.js');
-
-    const db0 = readJsonDatabase();
-    assert.equal(db0.cashboxes.find((c: { id: string }) => c.id === 'cb-main')?.name, 'الدرج');
-    writeJsonDatabase(db0);
-
     const adminActor: any = { id: 'usr-admin', fullName: 'المدير العام', username: 'admin', role: 'admin', permissions: { canManageUsers: true } };
     const createdUser = await createAdminUser(
       {
         username: 'emp_test_1',
         fullName: 'أحمد الموظف',
         password: 'Password123!',
+        phone: '01012345678',
         role: 'sales',
         isActive: true,
       },
@@ -220,40 +219,26 @@ await test('5. Auto personal cashbox in JSON mode is idempotent, linked to emplo
       adminActor
     );
 
-    const db1 = readJsonDatabase();
-    const empCashboxes1 = db1.cashboxes.filter(
-      (c: { employeeId?: string; subtype?: string }) =>
-        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
+    const readCashboxes = async () => pgPool.query(
+      "SELECT id, employee_id, responsible_user_id, is_primary, subtype FROM cashboxes WHERE employee_id = $1 AND subtype = 'employee_cashbox'",
+      [createdEmp.id]
     );
-    assert.equal(empCashboxes1.length, 1, 'Exactly one personal employee_cashbox must exist');
-    assert.equal(empCashboxes1[0].isPrimary, false, 'Personal employee_cashbox must never be primary');
-    assert.equal(empCashboxes1[0].responsibleUserId, createdUser.id, 'Personal employee_cashbox must link to userId');
+    const first = await readCashboxes();
+    assert.equal(first.rows.length, 1, 'Exactly one personal employee_cashbox must exist');
+    assert.equal(first.rows[0].is_primary, false, 'Personal employee_cashbox must never be primary');
+    assert.equal(first.rows[0].responsible_user_id, createdUser.id, 'Personal employee_cashbox must link to userId');
 
-    // Deactivate -> cashbox must NOT be deleted
     await updateEmployee(createdEmp.id, { status: 'inactive' }, adminActor);
-    const db2 = readJsonDatabase();
-    const empCashboxes2 = db2.cashboxes.filter(
-      (c: { employeeId?: string; subtype?: string }) =>
-        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
-    );
-    assert.equal(empCashboxes2.length, 1, 'Deactivating employee must preserve personal cashbox');
+    const afterDeactivate = await readCashboxes();
+    assert.equal(afterDeactivate.rows.length, 1, 'Deactivating employee must preserve personal cashbox');
 
-    // Reactivate -> must NOT duplicate
     await updateEmployee(createdEmp.id, { status: 'active' }, adminActor);
-    const db3 = readJsonDatabase();
-    const empCashboxes3 = db3.cashboxes.filter(
-      (c: { employeeId?: string; subtype?: string }) =>
-        c.employeeId === createdEmp.id && c.subtype === 'employee_cashbox'
-    );
-    assert.equal(empCashboxes3.length, 1, 'Reactivating employee must never duplicate personal cashbox');
+    const afterReactivate = await readCashboxes();
+    assert.equal(afterReactivate.rows.length, 1, 'Reactivating employee must never duplicate personal cashbox');
   } finally {
-    if (prevTejartyDir === undefined) delete process.env.TEJARTY_DATA_DIR;
-    else process.env.TEJARTY_DATA_DIR = prevTejartyDir;
-    if (prevAwladDir === undefined) delete process.env.AWLAD_DATA_DIR;
-    else process.env.AWLAD_DATA_DIR = prevAwladDir;
-    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = prevDbUrl;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    setInjectedPool(null);
+    resetPgModeCache();
+    await pgPool.end();
   }
 });
 
