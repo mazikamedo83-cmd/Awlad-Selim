@@ -1,5 +1,11 @@
 import { getPool, withTransaction } from '../postgres.js';
-import { createEmptyDatabaseState } from '../jsonLedger.js';
+const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
+  companyName: 'تجارتي ستور',
+  companySubtitle: 'شركة تجارتي ستور لتجارة الجملة والتوزيع',
+  currency: 'ج.م',
+  defaultPrintMode: 'thermal80',
+  invoiceNotes: 'شكرًا لتعاملكم معنا',
+});
 import { generateServerId } from '../../utils/crypto.js';
 import { AppError, nowIso, round2 } from '../../utils/errors.js';
 import { recordAuditLog } from './authStore.js';
@@ -322,7 +328,7 @@ export async function saveStorefrontDraft(payload, actor) {
       };
       if (!id) {
         id = 'settings-main';
-        const fallback = createEmptyDatabaseState().settings;
+        const fallback = DEFAULT_SYSTEM_SETTINGS;
         await client.query(
           `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -391,7 +397,7 @@ export async function publishStorefront(payload, actor) {
       };
       if (!id) {
         id = 'settings-main';
-        const fallback = createEmptyDatabaseState().settings;
+        const fallback = DEFAULT_SYSTEM_SETTINGS;
         await client.query(
           `INSERT INTO system_settings (id, company_name, company_subtitle, currency, default_print_mode, invoice_notes, allow_negative_stock, extra_settings, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
