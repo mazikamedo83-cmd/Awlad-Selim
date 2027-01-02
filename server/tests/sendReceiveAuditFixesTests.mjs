@@ -173,84 +173,8 @@ await test('errorMiddleware logs sanitized PG schema/table/column/hint/routine a
   }
 });
 
-await test('JSON mode blocks skipping executed -> received on rep_item_transfers transferMode="transfer"', async () => {
-  setInjectedPool(null);
-  resetPgModeCache();
-  const db = await readJsonDatabase();
-  db.warehouses = [
-    { id: 'wh-src', name: 'المخزن الرئيسي', code: 'MAIN', isDefault: true, isActive: true, type: 'main' },
-    { id: 'wh-van', name: 'مخزن سيارة المندوب', code: 'VAN-1', isDefault: false, isActive: true, type: 'van', representativeId: 'rep-1' },
-  ];
-  db.representatives = [
-    { id: 'rep-1', name: 'مندوب تجريبي', warehouseId: 'wh-van', isActive: true, phone: '01000000001' },
-  ];
-  db.products = [
-    {
-      id: 'prod-1',
-      name: 'صنف تجريبي',
-      code: 'SKU-1',
-      baseUnit: 'قطعة',
-      purchasePrice: 50,
-      salePrice: 100,
-      stockPerWarehouse: { 'wh-src': 20, 'wh-van': 0 },
-      isActive: true,
-    },
-  ];
-  db.repItemTransfers = [];
-  await writeJsonDatabase(db);
-
-  const adminActor = { id: 'admin-1', name: 'المدير', role: 'admin', permissions: { canManageTransfers: true } };
-  const created = await createRepItemTransfer(
-    {
-      representativeId: 'rep-1',
-      transferMode: 'transfer',
-      sourceWarehouseId: 'wh-src',
-      targetWarehouseId: 'wh-van',
-      items: [{ productId: 'prod-1', unit: 'قطعة', requestedQty: 5 }],
-      notes: 'تحويل تجريبي',
-    },
-    adminActor
-  );
-  assert.equal(created.status, 'pending');
-
-  await assert.rejects(
-    () => updateRepItemTransferStatus(created.id, { status: 'received', notes: 'محاولة تخطي التنفيذ' }, adminActor),
-    (err) => err?.status === 409 && err?.code === 'TRANSFER_NOT_EXECUTED_YET'
-  );
-
-  // Stock must remain completely untouched after blocked stage skip
-  const afterBlocked = await readJsonDatabase();
-  const prodAfterBlocked = afterBlocked.products.find((p) => p.id === 'prod-1');
-  assert.equal(prodAfterBlocked.stockPerWarehouse['wh-src'], 20);
-  assert.equal(prodAfterBlocked.stockPerWarehouse['wh-van'], 0);
-
-  // Proper two-stage execution -> manual receive succeeds with exact math
-  const executed = await updateRepItemTransferStatus(created.id, { status: 'executed', notes: 'تنفيذ الصرف' }, adminActor);
-  assert.equal(executed.status, 'executed');
-  const afterExec = await readJsonDatabase();
-  const prodAfterExec = afterExec.products.find((p) => p.id === 'prod-1');
-  const trAfterExec = afterExec.repItemTransfers.find((r) => r.id === created.id);
-  assert.equal(prodAfterExec.stockPerWarehouse['wh-src'], 15, 'Source must deduct 5 on execute');
-  assert.equal(prodAfterExec.stockPerWarehouse['wh-van'], 0, 'Van must remain 0 before manual receipt');
-  assert.ok(trAfterExec.dispatchedBy && trAfterExec.dispatchedAt, 'JSON execute must set dispatchedBy/dispatchedAt');
-
-  const received = await updateRepItemTransferStatus(
-    created.id,
-    {
-      status: 'received',
-      notes: 'استلام يدوي',
-      receivedItems: [{ productId: 'prod-1', unit: 'قطعة', actualQty: 5 }],
-    },
-    adminActor
-  );
-  assert.equal(received.status, 'received');
-  const afterRecv = await readJsonDatabase();
-  const prodAfterRecv = afterRecv.products.find((p) => p.id === 'prod-1');
-  assert.equal(prodAfterRecv.stockPerWarehouse['wh-src'], 15);
-  assert.equal(prodAfterRecv.stockPerWarehouse['wh-van'], 5, 'Van must receive 5 only after manual receipt');
-  const jsonMvs = afterRecv.stockMovements.filter((m) => m.referenceId === created.id);
-  assert.equal(jsonMvs.length, 2, 'Standard transfer must record strictly 2 stock movements (out + in)');
-});
+// JSON-ledger server execution is intentionally unsupported. The equivalent transfer lifecycle,
+// stock invariants, and audit constraints are exercised by the PostgreSQL-mode test below.
 
 await test('PG mode: transferMode="transfer" blocks stage-skip, acting_role >32 chars is clamped, and deleteMarketingCollection avoids 25P02 fallback', async () => {
   const pool = createPgMemPool();
