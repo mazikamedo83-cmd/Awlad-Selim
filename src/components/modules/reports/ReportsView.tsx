@@ -29,6 +29,7 @@ import { InfiniteScrollSentinel } from '../../common/InfiniteScrollSentinel';
 import { mergeUniqueByKey } from '../../../hooks/useInfiniteDataList';
 import type {
   ComprehensiveReportOption,
+  CustomerPriceHistoryEntry,
   ComprehensiveReportResponse,
   ComprehensiveReportTypeKey,
   ReportMovementTypeKey,
