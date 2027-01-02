@@ -281,6 +281,10 @@ export async function saveReadCache<T = any>(userId: string, role: string, data:
     data,
   };
   await setKV(READ_CACHE_NAMESPACE, userId, payload);
+  const verified = await getKV<MobileReadCacheSnapshot<T>>(READ_CACHE_NAMESPACE, userId);
+  if (!verified || JSON.stringify(verified) !== JSON.stringify(payload)) {
+    throw new Error('SQLite read-cache write verification failed; existing legacy copies were retained.');
+  }
   try {
     localStorage.removeItem(`${READ_CACHE_KEY_PREFIX}${userId}`);
     localStorage.removeItem(LEGACY_READ_CACHE_KEY);
