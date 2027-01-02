@@ -1086,7 +1086,22 @@ async function runTests() {
       assert.ok(androidSqlite.includes("PRAGMA foreign_key_check") && androidSqlite.includes('foreign-key violations'));
       console.log('  [PASS] 56. Electron, Web and Android SQLite reject existing foreign-key violations at startup (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (56 groups; execution pending)!');
+
+    // 57. Android SQLCipher key material must be device-bound, authenticated, and excluded from backup.
+    {
+      const keyProvider = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'SqlCipherKeyProvider.java'), 'utf8');
+      const manifest = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+      assert.ok(keyProvider.includes('AndroidKeyStore'));
+      assert.ok(keyProvider.includes('AES/GCM/NoPadding'));
+      assert.ok(keyProvider.includes('setKeySize(256)'));
+      assert.ok(keyProvider.includes('getNoBackupFilesDir()'));
+      assert.ok(keyProvider.includes('cipher.updateAAD(associatedData(context))'));
+      assert.ok(keyProvider.includes('refusing to replace the device database key'));
+      assert.ok(keyProvider.includes('SQLCipher key envelope read-back verification failed'));
+      assert.ok(manifest.includes('android:allowBackup="false"'));
+      console.log('  [PASS] 57. Android SQLCipher passphrase is wrapped by a non-exportable Keystore key and excluded from backup (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (57 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
