@@ -15,9 +15,6 @@ const memStorage = new Map<string, string>();
   },
 };
 
-const diagMod = await import('../../src/services/diagnostics.ts');
-const nativeMod = await import('../../src/services/native.ts');
-
 let passed = 0;
 async function test(name: string, fn: () => Promise<void> | void) {
   try {
@@ -34,6 +31,9 @@ async function test(name: string, fn: () => Promise<void> | void) {
 async function main() {
   const uninstallSqlite = await installMemorySqliteTestDriver();
   try {
+    // Import diagnostics only after SQLite is registered: module hydration starts on import.
+    const diagMod = await import('../../src/services/diagnostics.ts');
+    const nativeMod = await import('../../src/services/native.ts');
     console.log('\n=== Diagnostics Redaction & GPS Reverse Geocode Verification ===');
 
   await test('logDiagnostic redacts secrets, tokens, passwords, Bearer JWTs, and query tokens', () => {
