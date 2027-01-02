@@ -766,7 +766,9 @@ function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
     } catch (error) {
       console.error('[TEJARTY] SQLite print settings migration failed:', error);
     }
-  })().finally(() => { delete copyPrintSettingsHydration[role]; });
+  })().catch((error) => {
+    console.error('[TEJARTY] SQLite invoice print settings hydration failed:', error);
+  }).finally(() => { delete copyPrintSettingsHydration[role]; });
 }
 
 export function loadCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
