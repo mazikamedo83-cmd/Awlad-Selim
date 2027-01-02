@@ -12,7 +12,6 @@ process.env.JWT_SECRET = 'transfer_orders_settlement_e2e_secret_2026_!#';
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 let totalPassed = 0;
 
@@ -124,13 +123,6 @@ async function runSuite(label, isPg) {
     setInjectedPool(pgPool);
     resetPgModeCache();
     await initializeSchema();
-  } else {
-    setInjectedPool(null);
-    resetPgModeCache();
-    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_transfer_json_'));
-    process.env.AWLAD_DATA_DIR = emptyDir;
-    const db = readJsonDatabase();
-    writeJsonDatabase(db);
   }
 
   const app = createApiApp();
