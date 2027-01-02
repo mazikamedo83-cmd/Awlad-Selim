@@ -127,9 +127,13 @@ async function main() {
 
     // Let the fire-and-forget diagnostics write queue settle, then verify the
     // authoritative SQLite KV record rather than relying only on the memory cache.
-    await new Promise((resolve) => setTimeout(resolve, 50));
     const { getKV } = await import('../../src/services/localDb.ts');
-    const persisted = await getKV<any[]>('diagnostics', 'awlad_selim_diagnostic_logs_v1');
+    let persisted: any[] | null = null;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      persisted = await getKV<any[]>('diagnostics', 'awlad_selim_diagnostic_logs_v1');
+      if (Array.isArray(persisted) && persisted.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.ok(Array.isArray(persisted), 'Diagnostics must persist in the SQLite KV store');
     assert.ok(persisted.length <= 300, 'Persisted diagnostics must respect the 300-entry cap');
     console.log(`\nALL DIAGNOSTICS & GPS TESTS PASSED: ${passed} / ${passed}`);
