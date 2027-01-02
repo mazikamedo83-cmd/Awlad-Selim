@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { newDb } from 'pg-mem';
 import {
   DEFAULT_SALES_INDICATORS_SETTINGS,
   computeFallbackChannelBreakdown,
@@ -13,9 +14,26 @@ import {
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_sales_ind_'));
 process.env.TEJARTY_DATA_DIR = TMP_DIR;
 process.env.AWLAD_DATA_DIR = TMP_DIR;
-process.env.DATABASE_URL = '';
-process.env.TEJARTY_REQUIRE_POSTGRES = 'false';
-process.env.AWLAD_REQUIRE_POSTGRES = 'false';
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+function createPgMemPool() {
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = db.adapters.createPg().Pool;
+  const memPool = new MemPool();
+  return {
+    query: (sql: string, params?: any[]) => memPool.query(sql, params),
+    async connect() {
+      const client = await memPool.connect();
+      return { query: (sql: string, params?: any[]) => client.query(sql, params), release: () => client.release() };
+    },
+    async end() { await memPool.end(); },
+  };
+}
+const pgPool = createPgMemPool();
+setInjectedPool(pgPool);
+resetPgModeCache();
+const schemaResult = await initializeSchema();
+if (!schemaResult?.success) throw new Error('Sales indicators PostgreSQL schema initialization failed: ' + JSON.stringify(schemaResult));
 
 let passed = 0;
 let failed = 0;
@@ -189,28 +207,13 @@ try {
   });
 
   await test('7. Backend JSON Ledger: admin persists manual hide, survives reload, non-admin blocked (403)', async () => {
-    const { writeJsonDatabase, readJsonDatabase } = await import('../db/jsonLedger.js');
     const {
       updateSalesIndicatorsSettings,
       updateSystemSettings,
       sanitizeSalesIndicatorsSettings,
     } = await import('../db/stores/inventoryAdminStore.js');
 
-    await writeJsonDatabase({
-      settings: { companyName: 'TEJARTY STORE', currency: 'ج.م', extraSettings: {} },
-      warehouses: [],
-      cashboxes: [],
-      categories: [],
-      products: [],
-      customers: [],
-      suppliers: [],
-      representatives: [],
-      employees: [],
-      users: [],
-      invoices: [],
-      invoiceReturns: [],
-      auditLogs: [],
-    });
+
 
     const adminActor = { id: 'U-ADM', fullName: 'مدير النظام', role: 'admin' };
     const managerActor = {
@@ -232,18 +235,18 @@ try {
     assert.equal(saved.salesIndicators.combinedMode, 'hide');
 
     // Simulated restart: re-read from persisted JSON file
-    const persisted = await readJsonDatabase();
-    assert.equal(persisted.settings.extraSettings.salesIndicators.retailMode, 'hide');
-    assert.equal(persisted.settings.extraSettings.salesIndicators.combinedMode, 'hide');
+    const persisted = await pgPool.query('SELECT extra_settings FROM system_settings WHERE id = $1', ['default']);
+    assert.equal(persisted.rows[0]?.extra_settings?.salesIndicators?.retailMode, 'hide');
+    assert.equal(persisted.rows[0]?.extra_settings?.salesIndicators?.combinedMode, 'hide');
 
     // Non-admin trying to spoof via generic updateSystemSettings cannot overwrite salesIndicators
     await updateSystemSettings(
       { extraSettings: { salesIndicators: { retailMode: 'show', combinedMode: 'show' } } },
       managerActor
     );
-    const afterSpoofAttempt = await readJsonDatabase();
-    assert.equal(afterSpoofAttempt.settings.extraSettings.salesIndicators.retailMode, 'hide');
-    assert.equal(afterSpoofAttempt.settings.extraSettings.salesIndicators.combinedMode, 'hide');
+    const afterSpoofAttempt = await pgPool.query('SELECT extra_settings FROM system_settings WHERE id = $1', ['default']);
+    assert.equal(afterSpoofAttempt.rows[0]?.extra_settings?.salesIndicators?.retailMode, 'hide');
+    assert.equal(afterSpoofAttempt.rows[0]?.extra_settings?.salesIndicators?.combinedMode, 'hide');
 
     // Invalid value rejected with 400
     await assert.rejects(
@@ -295,5 +298,8 @@ try {
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
   assert.equal(failed, 0);
 } finally {
+  setInjectedPool(null);
+  resetPgModeCache();
+  await pgPool.end();
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
 }
