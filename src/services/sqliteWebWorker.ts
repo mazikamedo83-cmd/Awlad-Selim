@@ -195,6 +195,19 @@ function handle(method: string, args: any[] = []): any {
     case 'execute': return execute(String(args[0]), args[1] || []);
     case 'runTransaction': {
       const steps = Array.isArray(args[0]) ? args[0] as Step[] : [];
+      if (steps.length === 0) return [];
+      // Validate the complete batch before opening a write transaction so a
+      // malformed later step cannot cause ambiguous partial offline work.
+      for (let i = 0; i < steps.length; i += 1) {
+        const step = steps[i];
+        const kind = step?.kind || 'execute';
+        if (!step || typeof step !== 'object'
+          || typeof step.sql !== 'string' || !step.sql.trim()
+          || !['execute', 'query', 'queryOne'].includes(kind)
+          || (step.params !== undefined && !Array.isArray(step.params))) {
+          throw new Error(`Invalid SQLite transaction step at index ${i}`);
+        }
+      }
       db.exec('BEGIN IMMEDIATE');
       try {
         const results = steps.map(runStep);
