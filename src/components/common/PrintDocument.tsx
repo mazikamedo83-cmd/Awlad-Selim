@@ -32,6 +32,7 @@ import {
   computeInvoicePrintFinancials,
   renderDesignerElementsHtml,
   resolveEffectiveCopyPrintSettings,
+  resolveCopyPrintSettingsForFormat,
 } from '../../utils/dualInvoicePrint';
 import { resolveGlobalPrintConfig } from '../../utils/globalPrintConfig';
 
@@ -104,16 +105,16 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
   const registerHandler = shortcutsCtx?.registerHandler ?? noopRegisterHandler;
   const { t, dir, locale } = usePreferences();
 
+  const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(
+    settings.defaultPrintMode || 'thermal80'
+  );
   const globalPrintCfg = useMemo(
-    () => resolveGlobalPrintConfig(settings, 'customer'),
-    [settings, isOpen]
+    () => resolveGlobalPrintConfig(settings, 'customer', { formatOverride: printFormat }),
+    [settings, isOpen, printFormat]
   );
   const thermalCfg = globalPrintCfg.thermal;
   const layoutCfg = globalPrintCfg.layout;
 
-  const [printFormat, setPrintFormat] = useState<'a4' | 'thermal80' | 'thermal58'>(
-    settings.defaultPrintMode || 'thermal80'
-  );
   // Read printer name, copies & silent-print exclusively from Settings & Backup
   const configuredPrinterName = (thermalCfg.defaultPrinterName || '').trim() || undefined;
   const configuredCopies = Math.max(1, Math.min(20, Number(thermalCfg.copies) || 1));
@@ -173,9 +174,9 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
   const tpl = settings.extraSettings?.invoiceTemplate;
   const showLogo = tpl?.showLogo !== false;
-  const showCompanyName = tpl?.showCompanyName !== false;
-  const showCompanyAddress = tpl?.showCompanyAddress !== false;
-  const showCompanyPhones = tpl?.showCompanyPhones !== false;
+  const showCompanyName = tpl?.showCompanyName !== false && !layoutCfg.hiddenFields?.includes('companyName');
+  const showCompanyAddress = tpl?.showCompanyAddress !== false && !layoutCfg.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = tpl?.showCompanyPhones !== false && !layoutCfg.hiddenFields?.includes('companyPhones');
   const showPreviousBalance = tpl?.showPreviousBalance !== false;
   const showRemainingBalance = tpl?.showRemainingBalance !== false;
   const showSignatureBoxes = tpl?.showSignatureBoxes !== false;
@@ -219,8 +220,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
   const brandLang: 'ar' | 'en' = locale.toLowerCase().startsWith('en') ? 'en' : 'ar';
   const designerCopySettings = useMemo(
-    () => resolveEffectiveCopyPrintSettings('customer', settings),
-    [settings]
+    () => resolveCopyPrintSettingsForFormat(resolveEffectiveCopyPrintSettings('customer', settings), 'customer', printFormat),
+    [settings, printFormat]
   );
   const designerEntityRecords = useMemo(() => {
     const partyRecord =

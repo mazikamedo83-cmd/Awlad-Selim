@@ -235,9 +235,9 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
       : tpl.showLogo !== undefined
       ? tpl.showLogo
       : globalCfg.visibility.showLogo;
-  const showCompanyName = globalCfg.visibility.showCompanyName !== false;
-  const showCompanyAddress = globalCfg.visibility.showCompanyAddress !== false;
-  const showCompanyPhones = globalCfg.visibility.showCompanyPhones !== false;
+  const showCompanyName = globalCfg.visibility.showCompanyName !== false && !globalCfg.layout.hiddenFields?.includes('companyName');
+  const showCompanyAddress = globalCfg.visibility.showCompanyAddress !== false && !globalCfg.layout.hiddenFields?.includes('companyAddress');
+  const showCompanyPhones = globalCfg.visibility.showCompanyPhones !== false && !globalCfg.layout.hiddenFields?.includes('companyPhones');
 
   const companyName = resolveDisplayCompanyName(rawCompanyName, lang);
   const trimmedSub = String(rawCompanySubtitle || '').trim();

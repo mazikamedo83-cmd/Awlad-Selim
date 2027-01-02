@@ -765,7 +765,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
       format: previewFormat,
       lang: (language === 'en' ? 'en' : 'ar') as 'ar' | 'en',
       paperWidthMm: previewFormat === 'thermal58' ? 58 : previewFormat === 'thermal80' ? 80 : 210,
-      printableWidthMm: previewFormat === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : previewFormat === 'thermal80' ? XPRINTER_PRINT_WIDTH_MM_80 : 190,
+      printableWidthMm: previewFormat === 'a4' ? 190 : previewFormat === 'thermal58' ? (effectivePreviewThermal.paperWidthMm === 58 ? effectivePreviewThermal.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58) : effectivePreviewThermal.printableWidthMm,
       bottomFeedMm: 0,
       fontScale: 1,
     };
@@ -801,7 +801,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'genera
         deviceName: effectivePreviewThermal.defaultPrinterName || undefined,
         silent: false,
         copies: 1,
-        printableWidthMm: previewFormat === 'thermal58' ? XPRINTER_PRINT_WIDTH_MM_58 : previewFormat === 'thermal80' ? XPRINTER_PRINT_WIDTH_MM_80 : 190,
+        printableWidthMm: previewFormat === 'a4' ? 190 : previewFormat === 'thermal58' ? (effectivePreviewThermal.paperWidthMm === 58 ? effectivePreviewThermal.printableWidthMm : XPRINTER_PRINT_WIDTH_MM_58) : effectivePreviewThermal.printableWidthMm,
         autoCut: effectivePreviewThermal.autoCut,
         bottomFeedMm: effectivePreviewThermal.bottomFeedMm,
       });

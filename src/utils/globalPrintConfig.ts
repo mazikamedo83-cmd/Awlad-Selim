@@ -11,6 +11,7 @@ import {
   loadCopyPrintSettings,
   normalizeCopyPrintSettings,
   applySharedInvoiceDesignerSettings,
+  resolveCopyPrintSettingsForFormat,
   type DualPrintFormat,
   type InvoiceCopyPrintSettings,
 } from './dualInvoicePrint';
@@ -252,11 +253,19 @@ export function resolveGlobalPrintConfig(
     : activeGlobalPrintSettings;
 
   const thermal = resolveEffectivePrinterSettings(source);
-  const layout = resolveLayoutForRole(source, role, hasExplicitOverride);
-
   const format: DualPrintFormat = options?.formatOverride
     ? normalizeFormat(options.formatOverride)
     : normalizeFormat(source?.defaultPrintMode);
+
+  // Apply the design saved for this paper size in the preview, so every print path uses it.
+  let layout = resolveLayoutForRole(source, role, hasExplicitOverride);
+  if (layout.paperLayouts?.[format]) {
+    const sized = resolveCopyPrintSettingsForFormat(layout, role === 'rep' ? 'rep' : 'customer', format);
+    // Admin reports keep their own table shape and never take invoice-only elements.
+    layout = role === 'admin'
+      ? { ...sized, columnWidthsPct: layout.columnWidthsPct, customElements: layout.customElements }
+      : sized;
+  }
 
   const paperWidthMm =
     format === 'a4'
