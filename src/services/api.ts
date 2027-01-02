@@ -35,30 +35,32 @@ async function hydrateSqlitePreferenceCache(keys: string[]): Promise<void> {
   for (const key of keys) {
     if (!sqlitePreferencesHydratedKeys.has(key)) sqlitePreferencesPendingKeys.add(key);
   }
-  if (!sqlitePreferencesHydration) {
-    sqlitePreferencesHydration = (async () => {
-      // A failed SQLite read is not equivalent to a missing preference.
-      // Preserve pending work and fail hydration rather than silently using defaults.
-      while (sqlitePreferencesPendingKeys.size > 0) {
-        const batch = Array.from(sqlitePreferencesPendingKeys);
-        for (const key of batch) sqlitePreferencesPendingKeys.delete(key);
-        for (let index = 0; index < batch.length; index += 1) {
-          const key = batch[index];
-          try {
-            const value = await getPref(key);
-            if (value !== null) sqlitePreferenceCache.set(key, value);
-            else sqlitePreferenceCache.delete(key);
-            sqlitePreferencesHydratedKeys.add(key);
-          } catch (error) {
-            for (const pendingKey of batch.slice(index)) sqlitePreferencesPendingKeys.add(pendingKey);
-            console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
-            throw error;
+  // A caller can enqueue another key at the exact moment a previous drain is
+  // finishing. Loop after awaiting the shared drain so no queued key is stranded.
+  while (sqlitePreferencesPendingKeys.size > 0) {
+    if (!sqlitePreferencesHydration) {
+      sqlitePreferencesHydration = (async () => {
+        while (sqlitePreferencesPendingKeys.size > 0) {
+          const batch = Array.from(sqlitePreferencesPendingKeys);
+          for (const key of batch) sqlitePreferencesPendingKeys.delete(key);
+          for (let index = 0; index < batch.length; index += 1) {
+            const key = batch[index];
+            try {
+              const value = await getPref(key);
+              if (value !== null) sqlitePreferenceCache.set(key, value);
+              else sqlitePreferenceCache.delete(key);
+              sqlitePreferencesHydratedKeys.add(key);
+            } catch (error) {
+              for (const pendingKey of batch.slice(index)) sqlitePreferencesPendingKeys.add(pendingKey);
+              console.error('[TEJARTY] SQLite preference hydration failed:', key, error);
+              throw error;
+            }
           }
         }
-      }
-    })().finally(() => { sqlitePreferencesHydration = null; });
+      })().finally(() => { sqlitePreferencesHydration = null; });
+    }
+    await sqlitePreferencesHydration;
   }
-  await sqlitePreferencesHydration;
 }
 export function shouldPersistTokensInNativeVault(): boolean {
   return isElectronDesktop() || isNativeCapacitor();
