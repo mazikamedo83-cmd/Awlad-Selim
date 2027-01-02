@@ -3,8 +3,7 @@ name: TEJARTY STORE - One Unified Workflow (Tests, Security, Builds & Releases)
 # Automatic push and pull-request runs are temporarily paused while the
 # requested code/security audit is being closed. The final full run is manual.
 on:
-  push:
-    branches: [main]
+  # Push runs stay paused until the requested failure audit is closed.
   workflow_dispatch:
     inputs:
       task:
