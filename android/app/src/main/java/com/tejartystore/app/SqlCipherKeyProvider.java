@@ -57,7 +57,7 @@ final class SqlCipherKeyProvider {
 
         // A missing envelope with an existing Keystore alias can indicate lost
         // key material. Never silently mint a replacement for an existing DB.
-        File databaseFile = app.getDatabasePath("tejarty_offline_local.sqlite");
+        File databaseFile = app.getDatabasePath(SqlCipherMigration.ENCRYPTED_DATABASE_NAME);
         if (keyStore.containsAlias(WRAPPING_ALIAS) || databaseFile.exists()) {
             throw new IOException("SQLCipher key material is incomplete; database access is blocked to protect existing data.");
         }
