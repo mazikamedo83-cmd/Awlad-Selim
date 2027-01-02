@@ -791,7 +791,7 @@ async function runStaticAndHelperChecks() {
 
 try {
   await runStaticAndHelperChecks();
-  await runBackendSuite('JSON_LEDGER', false);
+  // Server persistence is PostgreSQL-only; verify the supported backend.
   await runBackendSuite('PG_MEM', true);
   console.log(`\nALL TEJARTY UPGRADE VERIFICATION TESTS PASSED: ${totalPassed}`);
 } finally {
