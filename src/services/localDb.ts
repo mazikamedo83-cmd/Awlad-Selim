@@ -401,30 +401,14 @@ export async function setKV<T = any>(namespace: string, key: string, value: T): 
 export async function removeKV(namespace: string, key: string): Promise<void> {
   await ensureLegacyBrowserMigration();
   const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    // Do not let a failed authoritative delete leave a stale value readable.
-    await sqlite.kvRemove(namespace, key);
-    // Clear old copies after the authoritative delete so they cannot be re-imported.
-    await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
+  if (!sqlite) {
+    throw new Error('SQLite offline storage is unavailable; refusing to delete operational data through a legacy bridge or browser fallback.');
   }
-  const electronDb = getElectronOfflineBridge();
-  if (electronDb) {
-    if (sqlite) {
-      // SQLite is authoritative; Electron KV is only a legacy mirror.
-      await electronDb.remove(namespace, key).catch(() => {});
-    } else {
-      const result = await electronDb.remove(namespace, key);
-      if (!result?.ok) throw new Error('Electron offline KV delete failed');
-      return;
-    }
-  }
-  // Legacy browser stores are touched only when no authoritative native/SQLite
-  // backend handled this delete. Calling idbRemove on native platforms is
-  // intentionally forbidden because it would turn a successful SQLite delete
-  // into a reported failure.
-  if (!sqlite && !electronDb) {
-    throw new Error('SQLite offline storage is unavailable; refusing to delete operational data through a legacy IndexedDB fallback.');
-  }
+  // SQLite is the sole operational local store. Never route a delete through
+  // the legacy Electron bridge, even when the SQLite adapter is unavailable.
+  await sqlite.kvRemove(namespace, key);
+  // Retire legacy browser copies only after the authoritative SQLite delete.
+  await removeLegacyStorageValue(STORE_KV, `${namespace}::${key}`);
 }
 
 export async function getMeta<T = any>(key: string): Promise<T | null> {
