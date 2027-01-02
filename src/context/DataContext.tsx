@@ -4267,13 +4267,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMobileNotifications(list);
 
       const cacheSnapshot = list.slice(0, 60);
-      await localDb.setKV('mobile_notification_cache', currentUser.id, cacheSnapshot);
-      const verified = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
-      if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(cacheSnapshot)) {
-        throw new Error('SQLite notification cache write verification failed.');
+      try {
+        await localDb.setKV('mobile_notification_cache', currentUser.id, cacheSnapshot);
+        const verified = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
+        if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(cacheSnapshot)) {
+          throw new Error('SQLite notification cache write verification failed.');
+        }
+      } catch (storageError) {
+        // Keep the fresh server response visible; report the local cache failure separately.
+        logDiagnostic({ category: 'storage', severity: 'error', source: 'DataContext.notificationsCacheWrite', message: String(storageError?.message || storageError) });
       }
-    } catch (error) {
-      // Offline fallback reads only the authoritative local SQLite cache.
+    } catch {
+      // Network failure: offline fallback reads only the authoritative local SQLite cache.
       try {
         const cached = await localDb.getKV<MobileNotificationItem[]>('mobile_notification_cache', currentUser.id);
         if (Array.isArray(cached)) setMobileNotifications(cached);
