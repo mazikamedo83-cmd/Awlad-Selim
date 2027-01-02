@@ -1170,7 +1170,16 @@ async function runTests() {
       assert.ok(!modeBody.includes('pgActiveCache !== null'));
       console.log('  [PASS] 61. Server store mode cannot select JSON after a PostgreSQL health/cache failure (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (61 groups; execution pending)!');
+
+    // 62. Plain SQLite engines must never be reported as encrypted at rest.
+    {
+      const electronSource = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const webSource = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
+      assert.ok(electronSource.includes("encryption: { atRest: false, cipher: null, status: 'not-encrypted' }"));
+      assert.ok(webSource.includes("encryption: { atRest: false, cipher: null, status: 'not-encrypted' }"));
+      console.log('  [PASS] 62. Standard SQLite diagnostics explicitly disclose lack of at-rest encryption (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (62 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
