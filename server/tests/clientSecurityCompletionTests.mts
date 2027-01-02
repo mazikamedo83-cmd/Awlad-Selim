@@ -5,7 +5,6 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
 const {
   ensureOfflineClientKey,
   writeEncryptedOfflineFile,
@@ -82,6 +81,7 @@ const {
   getDiagnostics,
   clearDiagnostics,
 } = await import('../../src/services/diagnostics.ts');
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
 const closeSqliteTestDriver = await installMemorySqliteTestDriver();
 
 let passed = 0;
