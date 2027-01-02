@@ -1,3 +1,11 @@
+## تحقق إعدادات متانة SQLite عند بدء التشغيل — 02-01-2027
+
+- Windows/Electron: لم يعد التطبيق يكتفي بطلب WAL؛ أصبح يقرأ القيمة الفعلية من `PRAGMA journal_mode` ويرفض الكتابة إذا لم تكن `wal`. كما يتحقق من `synchronous=FULL` و`busy_timeout=5000` و`secure_delete=ON`.
+- Android: بعد تهيئة WAL وFULL synchronous وbusy timeout وsecure-delete، يجري التحقق من القيم الفعلية ويرفض الكتابة إذا لم تتطابق.
+- أضيفت مجموعة حراسة مصدرية رقم 55 لهذه الشروط. لم تُشغّل الاختبارات.
+- هذه التغييرات تقوي إعدادات SQLite الحالية لكنها **لا تضيف تشفيرًا لصفحات قاعدة البيانات**، ولا تنشئ backup/restore مشفرًا موحدًا.
+- لا يمكن اعتماد SQLCipher بأمان بمجرد إضافة dependency إلى package.json: يجب أن يتطابق محرك SQLite المشفر وملفات native binaries وفتح قواعد البيانات ومفاتيح Android Keystore وWindows DPAPI/WebCrypto، مع ترحيل قائم قابل للاسترجاع. لا يوجد في الاعتماديات الحالية محرك SQLCipher مثبت أو تكامل platform-complete مثبت. لذلك لم أبدّل محرك البيانات بتخمين قد يمنع فتح قواعد المستخدمين.
+ 
 ## تقوية حذف بيانات SQLite محليًا — 02-01-2027
 
 - تم تفعيل `PRAGMA secure_delete = ON` والتحقق من قيمته عند فتح قاعدة SQLite في Electron وAndroid وSQLite WASM/OPFS على الويب. إذا لم يقبل المحرك الإعداد، يتم رفض تشغيل الكتابة المحلية بدل الاستمرار بإعداد أضعف.
