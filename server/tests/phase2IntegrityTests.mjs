@@ -26,7 +26,6 @@ for (const pgEnvKey of [
 }
 
 const { createApiApp } = await import('../app.js');
-const { readJsonDatabase, writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 
@@ -129,16 +128,12 @@ function createPgMemPool() {
 
 async function runModeSuite(modeLabel, usePg) {
   console.log(`\n=== Phase 2 Integrity Suite (${modeLabel}) ===`);
-  let memPool = null;
-  if (usePg) {
-    memPool = createPgMemPool();
-    setInjectedPool(memPool);
-    await initializeSchema(memPool);
-  } else {
-    setInjectedPool(null);
-    writeJsonDatabase(createEmptyDatabaseState());
-  }
+  if (!usePg) throw new Error('Phase 2 integrity scenarios require PostgreSQL; JSON mode is not supported.');
+  const memPool = createPgMemPool();
+  setInjectedPool(memPool);
   resetPgModeCache();
+  const schemaResult = await initializeSchema(memPool);
+  assert.equal(schemaResult?.success, true, schemaResult?.error || 'Phase 2 PostgreSQL schema initialization failed');
 
   const app = createApiApp();
   const server = http.createServer(app);
