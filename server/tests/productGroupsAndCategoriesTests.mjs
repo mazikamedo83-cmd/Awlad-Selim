@@ -472,10 +472,11 @@ async function runCoreSuite(modeLabel, baseUrl) {
   });
 }
 
+let poolMig;
 try {
   // ── Migration parity from an explicit legacy-shaped fixture into PostgreSQL ──
   console.log('\n=== Product Groups & Categories Suite (Migration Fixture + PostgreSQL pg-mem) ===');
-  const poolMig = createPgMemPool();
+  poolMig = createPgMemPool();
   setInjectedPool(poolMig);
   resetPgModeCache();
   const migSchema = await initializeSchema();
