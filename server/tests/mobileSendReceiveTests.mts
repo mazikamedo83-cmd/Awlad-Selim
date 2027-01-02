@@ -58,6 +58,11 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
+// Provide real in-memory SQLite before importing client persistence modules.
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
+const diagnosticsModule = await import('../../src/services/diagnostics.ts');
+
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
@@ -736,6 +741,8 @@ try {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setInjectedPool(null);
   resetPgModeCache();
+  await diagnosticsModule.flushDiagnosticsStorage();
+  closeSqliteTestDriver();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
 
