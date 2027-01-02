@@ -373,8 +373,8 @@ for (const r of renderers) {
     const htmlB = r.render(settingsB);
 
     // Paper & centering margin on 80mm roll (XP-Q805K: 72mm printable -> 4mm @page side margin, NO double margin)
-    assert.match(htmlA, /@page\s*\{\s*size:\s*(?:80mm auto|auto);\s*margin:\s*0mm 4mm;/);
-    assert.match(htmlB, /@page\s*\{\s*size:\s*(?:80mm auto|auto);\s*margin:\s*0mm 4mm;/);
+    assert.match(htmlA, /@page\s*\{\s*size:\s*(?:80mm auto|auto);\s*margin:\s*0mm;/);
+    assert.match(htmlB, /@page\s*\{\s*size:\s*(?:80mm auto|auto);\s*margin:\s*0mm;/);
 
     // Padding reflects configured margins (A: 2mm top / 1.5mm sides; B: 6mm top / 3mm sides / 11mm bottom)
     assert.ok(htmlA.includes('padding: 2mm 1.5mm 8mm 1.5mm'), `${r.label} A should contain 2mm 1.5mm 8mm 1.5mm padding`);
@@ -490,7 +490,7 @@ test('Thermal layout clamps oversized inner side margins so content never clips 
   });
   // Printable width 72mm, min readable inner width 32mm => max inner side padding 20mm each
   assert.ok(html.includes('padding: 4mm 20mm 8mm 20mm'));
-  assert.match(html, /@page\s*\{\s*size:\s*80mm auto;\s*margin:\s*0mm 4mm;/);
+  assert.match(html, /@page\s*\{\s*size:\s*80mm auto;\s*margin:\s*0mm;/);
 });
 
 // Shared page-fit controls apply to customer, representative and admin output.

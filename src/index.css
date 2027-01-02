@@ -301,12 +301,12 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
   @page thermal80 {
     size: auto;
-    margin: 0mm 4mm;
+    margin: 0mm;
   }
 
   @page thermal58 {
     size: auto;
-    margin: 0mm 5mm;
+    margin: 0mm;
   }
 
   @page a4 {

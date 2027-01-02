@@ -1621,8 +1621,11 @@ function basePrintCss(
   // The native Windows/Android bridges define thermal roll width and dynamic height.
   // A CSS descriptor such as "80mm auto" is invalid and can trigger Chromium's A4 fallback.
   const pageSize = isThermal ? 'auto' : 'A4';
+  // No thermal page margin: drivers often report only the 72mm printable width as the
+  // page, and extra side margins then push the left edge of an RTL receipt off paper.
+  // On a wider page the body centres itself with margin: 0 auto.
   const pageMargin = isThermal
-    ? `0mm ${sideMarginMm}mm`
+    ? '0mm'
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const maxSafeThermalInnerSide = isThermal ? Math.max(0, (innerMm - 32) / 2) : mRight;
   const innerPadRightMm = isThermal ? Math.min(hasCustomSettings ? mRight : 0.5, maxSafeThermalInnerSide) : mRight;
@@ -1655,7 +1658,7 @@ function basePrintCss(
     * { box-sizing: border-box; font-family: ${resolvedFontFamily}; }
     html, body { margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: #fff; color: #000; color-scheme: light; direction: ${dir}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { width: ${bodyWidth}; max-width: ${bodyWidth}; margin: 0 auto; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
+    body { width: ${bodyWidth}; max-width: 100%; margin: 0 auto; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : `${hasCustomSettings ? `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm` : '6px'}`}; font-size: ${fontSize}; line-height: ${lineHeight}; }
     .doc-header { transform: translate(${(isThermal ? 0 : (ps?.sectionOffsets?.header?.x || 0))}px, ${ps?.sectionOffsets?.header?.y || 0}px); display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
     .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
@@ -1717,7 +1720,7 @@ function basePrintCss(
     .cut-safe-space { height: ${bottomFeedMm}mm; width: 100%; }
     @media print {
       html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
-      body { width: ${bodyWidth} !important; margin: 0 auto !important; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : '0'} !important; }
+      body { width: ${bodyWidth} !important; max-width: 100% !important; margin: 0 auto !important; padding: ${isThermal ? `${innerPadTopMm}mm ${innerPadRightMm}mm ${innerPadBottomMm}mm ${innerPadLeftMm}mm` : '0'} !important; }
       .no-print { display: none !important; }
     }
   `;

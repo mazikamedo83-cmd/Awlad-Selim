@@ -127,7 +127,7 @@ await test('1. Single-item sales invoice on XP-Q805K 80mm / 72mm (576 dots @ 203
     bottomFeedMm: 8,
   });
   assert.ok(html.includes('size: auto'));
-  assert.ok(html.includes('margin: 0mm 4mm;'), '80mm roll must center the 72mm printable head with 4mm side margins');
+  assert.ok(html.includes('margin: 0mm;'), 'Thermal pages must not add side margins: drivers may report only the printable width');
   assert.ok(html.includes('width: 72mm'));
   assert.ok(html.includes("width: calc(100% - 2mm)"), 'Thermal invoice table must keep a 1mm safety inset on both sides so the final total column is not clipped by printer edge tolerance');
   assert.ok(html.includes('margin-left: auto; margin-right: auto;'), 'Thermal invoice table must remain centered within the printable head');
@@ -328,7 +328,7 @@ await test('14. Test receipt verifies 80mm/72mm ruler, Arabic shaping, decimals,
     lang: 'ar',
   });
   assert.ok(hasPrintableContent(html));
-  assert.ok(html.includes('size: auto; margin: 0mm 4mm;'));
+  assert.ok(html.includes('size: auto; margin: 0mm;'));
   assert.ok(html.includes('width: 72mm'));
   assert.ok(html.includes('Xprinter XP-Q805K'));
   assert.ok(html.includes('12,345.75 EGP'));

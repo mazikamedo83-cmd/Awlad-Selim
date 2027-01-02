@@ -432,9 +432,9 @@ function buildPageSizeCss(
   // Center the printable head area inside the nominal roll width. The XP-Q805K
   // uses 72mm of an 80mm roll (4mm each side); the 58mm profile similarly
   // reserves the difference between roll and printable width.
-  const thermalSideMarginMm = isThermal ? Math.max(0, (paperMm - sheetMm) / 2) : 0;
+  // No thermal page margin: drivers often report only the printable width as the page.
   const pageMargin = isThermal
-    ? `0mm ${thermalSideMarginMm}mm`
+    ? '0mm'
     : `${mTop}mm ${mRight}mm ${mBottom}mm ${mLeft}mm`;
   const sheetWidth = isThermal ? `${sheetMm}mm` : '100%';
   const sheetPadding = isThermal
@@ -494,10 +494,10 @@ function buildPageSizeCss(
     }
     .tejarty-wysiwyg-sheet {
       width: ${sheetWidth} !important;
-      max-width: ${sheetWidth} !important;
+      max-width: 100% !important;
       min-height: 0 !important;
       height: auto !important;
-      margin: 0 !important;
+      margin: 0 auto !important;
       padding: ${sheetPadding} !important;
       border: none !important;
       border-radius: 0 !important;
