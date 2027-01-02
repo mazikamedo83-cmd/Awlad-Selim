@@ -1043,7 +1043,19 @@ async function runTests() {
       assert.ok(dispatchSource.includes('withTransaction(persistConflict)'));
       console.log('  [PASS] 52. Sync conflicts and needs-review ledger rows are atomic in push/send/dispatch (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (52 groups; execution pending)!');
+    // 53. Legacy browser migration never discards divergent or malformed records.
+    {
+      const localDb = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'localDb.ts'), 'utf8');
+      const migrateBlock = localDb.slice(localDb.indexOf('export async function migrateLegacyBrowserStorageToSqlite'), localDb.indexOf('let legacyBrowserMigrationPromise'));
+      const ensureBlock = localDb.slice(localDb.indexOf('async function ensureLegacyBrowserMigration'), localDb.indexOf('export async function getKV'));
+      assert.ok(migrateBlock.includes('SQLite already contains a different KV value; legacy copy was retained for recovery'));
+      assert.ok(migrateBlock.includes('SQLite KV read-back did not match; legacy source was retained'));
+      assert.ok(migrateBlock.includes('SQLite already contains different media; legacy copy was retained to prevent data loss'));
+      assert.ok(ensureBlock.includes('Legacy browser migration requires recovery; retained records:'));
+      assert.ok(ensureBlock.includes('Legacy browser migration incomplete:'));
+      console.log('  [PASS] 53. Divergent/malformed legacy browser records are retained and block unsafe migration completion (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (53 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
