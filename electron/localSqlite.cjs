@@ -389,7 +389,13 @@ function openLocalSqlite(options = {}) {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA synchronous = FULL;');
-  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA secure_delete = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;')
+  const secureDeleteMode = Number(db.prepare('PRAGMA secure_delete').get()?.secure_delete || 0);
+  if (secureDeleteMode !== 1) {
+    db.close();
+    throw new Error('Local SQLite secure-delete could not be enabled; offline writes are blocked.');
+  }
 
   const foreignKeysEnabled = Number(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys || 0);
   if (foreignKeysEnabled !== 1) {
