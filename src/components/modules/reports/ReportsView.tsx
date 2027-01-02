@@ -299,7 +299,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
   const previousPrice = (row: { docType: string; docId: string; productId?: string; customerId?: string }, index: number): string => {
     if (!canViewPreviousPrices || row.docType !== 'sales_invoice' || !row.productId || !row.customerId) return '';
     const entries = (customerById.get(row.customerId)?.priceHistory?.[row.productId] || [])
-      .filter((e) => e.invoiceId !== row.docId && Number(e.price) > 0)
+      .filter((e) => typeof e === 'object' && e !== null && e.invoiceId !== row.docId && Number(e.price) > 0)
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     const entry = entries[index];
     return entry ? `${fmtMoney(entry.price)}${entry.unit ? ` / ${t(entry.unit)}` : ''}` : '';
