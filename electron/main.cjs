@@ -289,6 +289,24 @@ function sanitizeKeySegment(val) {
   return String(val || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'default';
 }
 
+const LEGACY_OFFLINE_FILE_TOMBSTONES = '__legacy_offline_file_tombstones';
+
+function legacyOfflineFileTombstoneKey(namespace, key) {
+  return `${sanitizeKeySegment(namespace)}:${sanitizeKeySegment(key)}`;
+}
+
+function clearLegacyOfflineFileTombstone(sqlite, namespace, key) {
+  sqlite.kvRemove(LEGACY_OFFLINE_FILE_TOMBSTONES, legacyOfflineFileTombstoneKey(namespace, key));
+}
+
+function markLegacyOfflineFileTombstone(sqlite, namespace, key) {
+  sqlite.kvSet(LEGACY_OFFLINE_FILE_TOMBSTONES, legacyOfflineFileTombstoneKey(namespace, key), true);
+}
+
+function hasLegacyOfflineFileTombstone(sqlite, namespace, key) {
+  return sqlite.kvGet(LEGACY_OFFLINE_FILE_TOMBSTONES, legacyOfflineFileTombstoneKey(namespace, key)) === true;
+}
+
 function writeEncryptedOfflineFile(filePath, plainBuffer) {
   return writeVaultEncryptedFile({
     offlineClientDir: desktopState.offlineClientDir,
@@ -545,6 +563,11 @@ function registerIpcHandlers() {
       if (existing !== null) {
         return { ok: true, value: existing };
       }
+      // A durable SQLite tombstone prevents an undeleted legacy file from
+      // resurrecting a key after an explicit user/application deletion.
+      if (hasLegacyOfflineFileTombstone(sqlite, namespace, key)) {
+        return { ok: true, value: null };
+      }
       if (desktopState.offlineClientDir) {
         const filePath = path.join(
           desktopState.offlineClientDir,
@@ -568,6 +591,7 @@ function registerIpcHandlers() {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.kvSet(namespace, key, value);
+      clearLegacyOfflineFileTombstone(sqlite, namespace, key);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
@@ -578,6 +602,7 @@ function registerIpcHandlers() {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.kvRemove(namespace, key);
+      markLegacyOfflineFileTombstone(sqlite, namespace, key);
       if (desktopState.offlineClientDir) {
         const filePath = path.join(
           desktopState.offlineClientDir,
@@ -677,7 +702,9 @@ function registerIpcHandlers() {
 
   handleMainIpc('awlad:sqlite-kv-set', (_event, namespace, key, value) => {
     try {
-      getOrInitLocalSqlite().kvSet(namespace, key, value);
+      const sqlite = getOrInitLocalSqlite();
+      sqlite.kvSet(namespace, key, value);
+      clearLegacyOfflineFileTombstone(sqlite, namespace, key);
       // The new SQLite value is durable; retire any older encrypted-file copy
       // so it cannot later be mistaken for the current record.
       if (desktopState.offlineClientDir) {
@@ -696,7 +723,9 @@ function registerIpcHandlers() {
 
   handleMainIpc('awlad:sqlite-kv-remove', (_event, namespace, key) => {
     try {
-      getOrInitLocalSqlite().kvRemove(namespace, key);
+      const sqlite = getOrInitLocalSqlite();
+      sqlite.kvRemove(namespace, key);
+      markLegacyOfflineFileTombstone(sqlite, namespace, key);
       // Remove any retired encrypted-file copy only after the SQLite delete
       // succeeds, otherwise a later compatibility read could resurrect it.
       if (desktopState.offlineClientDir) {
