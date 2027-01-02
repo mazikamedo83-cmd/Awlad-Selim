@@ -292,7 +292,10 @@ function sanitizeKeySegment(val) {
 const LEGACY_OFFLINE_FILE_TOMBSTONES = '__legacy_offline_file_tombstones';
 
 function legacyOfflineFileTombstoneKey(namespace, key) {
-  return `${sanitizeKeySegment(namespace)}:${sanitizeKeySegment(key)}`;
+  // Keep the logical identity collision-free. File paths are sanitized for
+  // compatibility, but tombstones must distinguish keys such as "a/b" and
+  // "a_b" so deleting one can never hide the other's legacy record.
+  return JSON.stringify([String(namespace), String(key)]);
 }
 
 function clearLegacyOfflineFileTombstone(sqlite, namespace, key) {
