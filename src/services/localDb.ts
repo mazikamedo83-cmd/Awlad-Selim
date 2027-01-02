@@ -132,8 +132,21 @@ async function readLegacyIdbValue<T>(storeName: string, key: string): Promise<T 
     try {
       const tx = db.transaction(storeName, 'readonly');
       const request = tx.objectStore(storeName).get(key);
-      request.onsuccess = () => resolve((request.result as T) ?? null);
+      let value: T | null = null;
+      let requestSucceeded = false;
+      request.onsuccess = () => {
+        value = (request.result as T) ?? null;
+        requestSucceeded = true;
+      };
       request.onerror = () => reject(request.error || new Error('Legacy IndexedDB read failed'));
+      tx.oncomplete = () => {
+        if (!requestSucceeded) {
+          reject(new Error('Legacy IndexedDB read completed without a result'));
+          return;
+        }
+        resolve(value);
+      };
+      tx.onerror = () => reject(tx.error || new Error('Legacy IndexedDB read transaction failed'));
       tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB read aborted'));
     } catch (error) {
       reject(error);
@@ -148,8 +161,21 @@ async function readLegacyStorageValue<T>(storeName: string, key: string): Promis
       try {
         const tx = db.transaction(storeName, 'readonly');
         const request = tx.objectStore(storeName).get(key);
-        request.onsuccess = () => resolve((request.result as T) ?? null);
+        let value: T | null = null;
+        let requestSucceeded = false;
+        request.onsuccess = () => {
+          value = (request.result as T) ?? null;
+          requestSucceeded = true;
+        };
         request.onerror = () => reject(request.error || new Error('Legacy IndexedDB read failed'));
+        tx.oncomplete = () => {
+          if (!requestSucceeded) {
+            reject(new Error('Legacy IndexedDB read completed without a result'));
+            return;
+          }
+          resolve(value);
+        };
+        tx.onerror = () => reject(tx.error || new Error('Legacy IndexedDB read transaction failed'));
         tx.onabort = () => reject(tx.error || new Error('Legacy IndexedDB read aborted'));
       } catch (error) {
         reject(error);
