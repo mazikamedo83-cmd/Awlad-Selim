@@ -146,6 +146,10 @@ export const MobilePortal: React.FC = () => {
             quietHoursEnabled: parsed.quietHoursEnabled === true,
           };
           await setKV('notification_preferences', notifStorageKey, normalized);
+          const verified = await getKV<typeof normalized>('notification_preferences', notifStorageKey);
+          if (!verified || JSON.stringify(verified) !== JSON.stringify(normalized)) {
+            throw new Error('SQLite notification preference read-back did not match; legacy preference was retained');
+          }
           if (!active) return;
           setNotifPrefs(normalized);
           try { window.localStorage.removeItem(notifStorageKey); } catch { /* keep legacy copy if cleanup fails */ }
