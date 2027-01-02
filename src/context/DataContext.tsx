@@ -4275,7 +4275,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (storageError) {
         // Keep the fresh server response visible; report the local cache failure separately.
-        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCacheWrite', message: String(storageError?.message || storageError) });
+        logDiagnostic({ category: 'app_event', severity: 'error', source: 'DataContext.notificationsCacheWrite', message: String((storageError as Error)?.message || storageError) });
       }
     } catch {
       // Network failure: offline fallback reads only the authoritative local SQLite cache.
