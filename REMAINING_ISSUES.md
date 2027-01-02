@@ -4,7 +4,7 @@
 - Android: بعد تهيئة WAL وFULL synchronous وbusy timeout وsecure-delete، يجري التحقق من القيم الفعلية ويرفض الكتابة إذا لم تتطابق.
 - أضيفت مجموعة حراسة مصدرية رقم 55 لهذه الشروط. لم تُشغّل الاختبارات.
 - هذه التغييرات تقوي إعدادات SQLite الحالية لكنها **لا تضيف تشفيرًا لصفحات قاعدة البيانات**، ولا تنشئ backup/restore مشفرًا موحدًا.
-- تم تثبيت اعتماد SQLCipher Community Android `net.zetetic:sqlcipher-android:4.22.0@aar` مع `androidx.sqlite:sqlite:2.7.0` في `android/app/build.gradle` كمرحلة تجهيز للمحرك. **هذا لا يفعّل التشفير بعد**: `LocalSqlitePlugin.java` ما زال يستورد `android.database.sqlite` ويستخدم `SQLiteOpenHelper` القياسي، ولم يُربط بمفتاح SQLCipher أو مسار ترحيل plaintext إلى encrypted. يجب تنفيذ Android Keystore key wrapping، ثم `sqlcipher_export` والتحقق قبل الاستبدال، مع إبقاء الأصل حتى اكتمال التحقق.
+- تم ربط `LocalSqlitePlugin.java` فعليًا بمحرك SQLCipher Android (`net.zetetic.database.sqlcipher`) ويستخدم قاعدة `tejarty_offline_local.sqlcipher` مع `SqlCipherKeyProvider` ومفتاح ملفوف بواسطة Android Keystore، كما يوجد مسار ترحيل legacy plaintext عبر `SqlCipherMigration` مع فحوص سلامة قبل اعتماد الملف المشفر. هذه حالة تنفيذ مصدري فقط حتى الآن: لم يتم تشغيل Gradle أو التحقق على جهاز فعلي، فلا يُعلن نجاح التشغيل أو اكتمال الترحيل ميدانيًا.
 - إصدار 4.22.0 وواجهات دمجه موثقان في مستودع Zetetic الرسمي؛ أما Windows وWeb فلا يوجد لهما حتى الآن محرك SQLCipher مدمج في التطبيق. لا يكفي تثبيت dependency أو تغيير اسم المحرك: يلزم native engine فعلي، إدارة مفاتيح، ترحيل قابل للاسترجاع، ثم backup/restore مشفر. لم تُشغّل الاختبارات أو builds.
  
 ## تقوية حذف بيانات SQLite محليًا — 02-01-2027
