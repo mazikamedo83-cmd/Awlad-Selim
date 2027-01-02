@@ -1,9 +1,7 @@
 /**
  * TEJARTY STORE — Flexible Treasury Management Comprehensive Tests
  *
- * Covers ALL 13 mandatory user scenarios against BOTH:
- *   1. PostgreSQL SQL engine (via pg-mem in-memory PostgreSQL dialect)
- *   PostgreSQL SQL engine via pg-mem in-memory PostgreSQL dialect
+ * Covers all mandatory treasury scenarios using PostgreSQL via pg-mem.
  *
  * Run: node server/tests/flexibleTreasuryManagementTests.mjs
  */
