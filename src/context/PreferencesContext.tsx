@@ -111,7 +111,12 @@ async function importLegacyHiddenBalances(): Promise<Record<DashboardBalanceSect
     const raw = window.sessionStorage.getItem(DASHBOARD_HIDDEN_BALANCES_KEY);
     if (!raw) return null;
     const parsed = parseHiddenBalances(raw);
-    await setPref(DASHBOARD_HIDDEN_BALANCES_KEY, JSON.stringify(parsed));
+    const serialized = JSON.stringify(parsed);
+    await setPref(DASHBOARD_HIDDEN_BALANCES_KEY, serialized);
+    const verifiedRaw = await getPref(DASHBOARD_HIDDEN_BALANCES_KEY);
+    if (verifiedRaw !== serialized) {
+      throw new Error('SQLite dashboard visibility migration read-back did not match; sessionStorage source was retained.');
+    }
     window.sessionStorage.removeItem(DASHBOARD_HIDDEN_BALANCES_KEY);
     return parsed;
   } catch (error) {
