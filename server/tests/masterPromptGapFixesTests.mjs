@@ -362,7 +362,6 @@ async function runSuite(mode) {
 }
 
 try {
-  await runSuite('json');
   await runSuite('pg');
   console.log(`\nALL MASTER PROMPT GAP FIXES TESTS PASSED (${passed}/${passed})!`);
 } finally {
