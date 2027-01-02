@@ -590,7 +590,7 @@ public class LocalSqlitePlugin extends Plugin {
             }
             JSObject ret = new JSObject();
             ret.put("ok", true);
-            ret.put("engine", "android:sqlite");
+            ret.put("engine", "android:sqlcipher");
             ret.put("dbPath", dbFile.getAbsolutePath());
             ret.put("schemaVersion", SCHEMA_VERSION);
             ret.put("sizeBytes", sizeBytes);
