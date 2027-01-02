@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { newDb } from 'pg-mem';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '../..');
@@ -53,12 +54,29 @@ for (const k of ['DATABASE_URL', 'PG_CONNECTION_STRING', 'PGHOST', 'PGPORT', 'PG
 }
 
 const { createApiApp } = await import('../app.js');
-const { setInjectedPool } = await import('../db/postgres.js');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
+function createPgMemPool() {
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = db.adapters.createPg().Pool;
+  const memPool = new MemPool();
+  return {
+    query: (sql: string, params?: any[]) => memPool.query(sql, params),
+    async connect() {
+      const client = await memPool.connect();
+      return { query: (sql: string, params?: any[]) => client.query(sql, params), release: () => client.release() };
+    },
+    async end() { await memPool.end(); },
+  };
+}
 
-setInjectedPool(null);
+const pgPool = createPgMemPool();
+setInjectedPool(pgPool);
 resetPgModeCache();
+const schemaResult = await initializeSchema();
+if (!schemaResult?.success) {
+  throw new Error('Stage 3 PostgreSQL test schema initialization failed: ' + JSON.stringify(schemaResult));
+}
 
 const app = await createApiApp();
 const server = createServer(app);
@@ -537,34 +555,23 @@ try {
     const behalfInvId = adminBehalfPur.json.invoice.id;
 
     // 3. Sent-by legacy purchase invoice (sentByUserId = repAUserId, createdByUserId = adminUser.id, representativeId = undefined)
-    const jsonDb = readJsonDatabase();
     const legacySentId = 'INV-PUR-SENTBY-1';
-    jsonDb.invoices.push({
-      id: legacySentId,
-      invoiceNumber: 'PUR-LEGACY-SENT',
-      type: 'purchase',
-      date: '2026-11-30',
-      supplierId: suppId,
-      supplierName: 'مورد المرحلة 3',
-      warehouseId: mainWhId,
-      warehouseName: 'المخزن الرئيسي',
-      items: [{ productId: prodId, productName: 'صنف مرحلة 3', unit: 'قطعة', unitFactor: 1, quantity: 1, unitPrice: 40, total: 40 }],
-      subtotal: 40,
-      discountTotal: 0,
-      taxTotal: 0,
-      grandTotal: 40,
-      paidAmount: 0,
-      remainingAmount: 40,
-      paymentType: 'credit',
-      status: 'confirmed',
-      dispatchStatus: 'confirmed',
-      createdBy: adminUser.fullName,
-      createdByUserId: adminUser.id,
-      sentByUserId: repAUserId,
-      createdAt: new Date().toISOString(),
-      confirmedAt: new Date().toISOString(),
-    });
-    writeJsonDatabase(jsonDb);
+    await pgPool.query(
+      `INSERT INTO invoices (
+        id, invoice_number, type, date, supplier_id, supplier_name,
+        warehouse_id, warehouse_name, subtotal, discount_total, tax_total,
+        grand_total, paid_amount, remaining_amount, payment_type, cashbox_id,
+        status, dispatch_status, sent_by_user_id, sent_by, created_by,
+        created_by_user_id, created_at, updated_at
+      ) VALUES ($1, $2, 'purchase', $3, $4, $5, $6, $7, 40, 0, 0, 40, 0, 40, 'credit', $8,
+        'confirmed', 'confirmed', $9, $10, $11, $12, NOW(), NOW())`,
+      [legacySentId, 'PUR-LEGACY-SENT', '2026-11-30', suppId, 'مورد المرحلة 3', mainWhId, 'المخزن الرئيسي', cashboxId, repAUserId, 'مندوب أ', adminUser.fullName, adminUser.id],
+    );
+    await pgPool.query(
+      `INSERT INTO invoice_items (id, invoice_id, product_id, product_name, unit, unit_factor, quantity, unit_price, purchase_price_at_time, discount, total)
+       VALUES ($1, $2, $3, $4, $5, 1, 1, 40, 40, 0, 40)`,
+      [`${legacySentId}-ITEM-1`, legacySentId, prodId, 'صنف مرحلة 3', 'قطعة'],
+    );
 
     // 4. Rep B purchase invoice -> must NOT appear in Rep A updatedDocuments
     const repBPur = await req('POST', '/api/invoices/purchase', {
@@ -849,6 +856,7 @@ try {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setInjectedPool(null);
   resetPgModeCache();
+  await pgPool.end();
   await diagnosticsModule.flushDiagnosticsStorage();
   closeSqliteTestDriver();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
