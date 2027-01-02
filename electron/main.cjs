@@ -619,6 +619,8 @@ function registerIpcHandlers() {
         if (buf) {
           const dataUrl = buf.toString('utf8');
           sqlite.writeMedia(mediaKey, dataUrl);
+          // Keep the encrypted source until SQLite confirms the media write.
+          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
           return { ok: true, dataUrl };
         }
       }
@@ -714,6 +716,10 @@ function registerIpcHandlers() {
   handleMainIpc('awlad:sqlite-media-write', (_event, mediaKey, dataUrl) => {
     try {
       getOrInitLocalSqlite().writeMedia(mediaKey, dataUrl);
+      if (desktopState.offlineClientDir) {
+        const legacyPath = path.join(desktopState.offlineClientDir, 'media', `${sanitizeKeySegment(mediaKey)}.enc`);
+        if (fs.existsSync(legacyPath)) fs.unlinkSync(legacyPath);
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
