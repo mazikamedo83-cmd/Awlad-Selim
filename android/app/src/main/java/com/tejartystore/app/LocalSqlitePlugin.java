@@ -3,10 +3,7 @@ package com.tejartystore.app;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
-import android.database.sqlite.SQLiteOpenHelper;
-import android.database.sqlite.SQLiteStatement;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -16,16 +13,20 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteOpenHelper;
+import net.zetetic.database.sqlcipher.SQLiteStatement;
 
 @CapacitorPlugin(name = "LocalSqlite")
 public class LocalSqlitePlugin extends Plugin {
     private static final int SCHEMA_VERSION = 3;
-    private static final String DB_NAME = "tejarty_offline_local.sqlite";
+    private static final String DB_NAME = SqlCipherMigration.ENCRYPTED_DATABASE_NAME;
 
     private DbHelper dbHelper;
 
@@ -101,8 +102,11 @@ public class LocalSqlitePlugin extends Plugin {
     };
 
     private static class DbHelper extends SQLiteOpenHelper {
-        DbHelper(Context context) {
-            super(context, DB_NAME, null, SCHEMA_VERSION);
+        DbHelper(Context context, byte[] passphrase) {
+            // SQLCipher 4.22.0 owns the database connection. The passphrase
+            // originates from the Android Keystore-backed provider and is
+            // retained only for this helper's connection lifecycle.
+            super(context, DB_NAME, passphrase, null, SCHEMA_VERSION, 0, null, null, true);
         }
 
         @Override
@@ -227,7 +231,23 @@ public class LocalSqlitePlugin extends Plugin {
 
     private synchronized DbHelper getHelper() {
         if (dbHelper == null) {
-            dbHelper = new DbHelper(getContext());
+            byte[] passphrase = null;
+            try {
+                System.loadLibrary("sqlcipher");
+                passphrase = SqlCipherKeyProvider.getOrCreateDatabaseKey(getContext());
+                SqlCipherMigration.ensureEncryptedDatabase(getContext(), passphrase);
+                dbHelper = new DbHelper(getContext(), passphrase);
+                // Open immediately so the helper consumes the passphrase while
+                // it is still available; all subsequent access uses this handle.
+                dbHelper.getWritableDatabase();
+            } catch (Exception error) {
+                if (dbHelper != null) {
+                    try { dbHelper.close(); } catch (Exception closeError) { error.addSuppressed(closeError); }
+                    dbHelper = null;
+                }
+                if (passphrase != null) Arrays.fill(passphrase, (byte) 0);
+                throw new SQLiteException("Encrypted local database could not be opened safely; existing data was preserved.", error);
+            }
         }
         return dbHelper;
     }
