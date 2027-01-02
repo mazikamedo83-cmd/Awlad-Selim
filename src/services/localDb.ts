@@ -13,7 +13,7 @@ import type {
   User,
 } from '../types';
 import type { DatabaseState } from './storage';
-import { getActiveSqliteDriver } from './sqliteDriver';
+import { getActiveSqliteDriver } from './sqliteDriver.ts';
 import { getNativePlatform, isNativeCapacitor, isElectronDesktop } from './native';
 import {
   appendSendReceiveHistorySqlite,
