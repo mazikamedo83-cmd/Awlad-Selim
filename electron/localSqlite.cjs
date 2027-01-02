@@ -39,6 +39,31 @@ function splitSqlDefinitions(source) {
   return parts;
 }
 
+
+function hasMultipleSqlStatements(sql) {
+  let quote = null;
+  let lineComment = false;
+  let blockComment = false;
+  let terminated = false;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i], next = sql[i + 1];
+    if (lineComment) { if (ch === '\n') lineComment = false; continue; }
+    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i += 1; } continue; }
+    if (quote) {
+      if (quote === ']' && ch === ']') quote = null;
+      else if (ch === quote) { if (next === quote) i += 1; else quote = null; }
+      continue;
+    }
+    if (ch === '-' && next === '-') { lineComment = true; i += 1; continue; }
+    if (ch === '/' && next === '*') { blockComment = true; i += 1; continue; }
+    if (ch === "'" || ch === '"' || ch === '\`') { quote = ch; continue; }
+    if (ch === '[') { quote = ']'; continue; }
+    if (ch === ';') { terminated = true; continue; }
+    if (terminated && !/\s/.test(ch)) return true;
+  }
+  return false;
+}
+
 function ensureSchemaColumns(db) {
   for (const statement of SCHEMA_STATEMENTS) {
     const match = statement.match(/^CREATE TABLE IF NOT EXISTS\s+([A-Za-z_][\w]*)\s*\(([\s\S]*)\)\s*$/i);
@@ -519,7 +544,7 @@ function openLocalSqlite(options = {}) {
       // Transaction ownership belongs to this API. A caller-supplied control
       // statement could commit/rollback early and break all-or-nothing writes.
       const firstKeyword = sql.replace(/^(?:(?:--[^\n]*\n)|(?:\/\*[\s\S]*?\*\/))\s*/g, '').match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
-      if (['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
+      if (hasMultipleSqlStatements(sql) || ['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM'].includes(firstKeyword)) {
         throw new Error(`SQLite transaction step ${i} contains a forbidden transaction/database-control statement (${firstKeyword})`);
       }
     }
