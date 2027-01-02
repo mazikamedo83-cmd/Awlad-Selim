@@ -87,14 +87,13 @@ function addDaysYmd(ymd, delta) {
   return d.toISOString().slice(0, 10);
 }
 
-async function runModeSuite(modeLabel, pgPool = null) {
+async function runModeSuite(modeLabel, pgPool) {
+  if (!pgPool) throw new Error('Store analytics tests require PostgreSQL; JSON mode is not supported.');
   console.log(`\n=== Stage 4 Real Store Analytics (${modeLabel}) ===`);
-  if (pgPool) {
-    setInjectedPool(pgPool);
-    resetPgModeCache();
-    const init = await initializeSchema(pgPool);
-    assert.equal(init.success, true, init.error || 'PG-mem init failed');
-  } 
+  setInjectedPool(pgPool);
+  resetPgModeCache();
+  const init = await initializeSchema(pgPool);
+  assert.equal(init.success, true, init.error || 'PG-mem init failed');
 
   const app = createApiApp();
   const server = http.createServer(app);
