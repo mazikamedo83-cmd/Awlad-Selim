@@ -69,6 +69,7 @@ interface CopyDraftStrings {
   spacingPx: string;
   tableToTotalsSpacingPx: string;
   logoSizePx: string;
+  logoPosition: 'auto' | 'top' | 'left' | 'right';
   columnWidthsPct: string[];
   columnOrder: number[];
   columnLabels: string[];
@@ -102,6 +103,7 @@ const toCopyDraft = (cfg: InvoiceCopyPrintSettings): CopyDraftStrings => ({
   spacingPx: String(cfg.spacingPx),
   tableToTotalsSpacingPx: String(cfg.tableToTotalsSpacingPx),
   logoSizePx: String(cfg.logoSizePx),
+  logoPosition: cfg.logoPosition || 'auto',
   columnWidthsPct: cfg.columnWidthsPct.map((w) => String(Math.round(w * 10) / 10)),
   columnOrder:
     Array.isArray(cfg.columnOrder) && cfg.columnOrder.length === cfg.columnWidthsPct.length
@@ -183,16 +185,16 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
       const marginBottomMm = checkRange('marginBottomMm', 0, 40, 'هامش أسفل', 'Bottom margin');
       const marginRightMm = checkRange('marginRightMm', 0, 40, 'هامش يمين', 'Right margin');
       const marginLeftMm = checkRange('marginLeftMm', 0, 40, 'هامش يسار', 'Left margin');
-      const headerFontSizePx = checkRange('headerFontSizePx', 9, 30, 'خط العنوان', 'Header font');
-      const metaFontSizePx = checkRange('metaFontSizePx', 6, 20, 'خط البيانات', 'Metadata font');
-      const fontSizePx = checkRange('fontSizePx', 6, 20, 'خط الجدول', 'Table font');
-      const totalsFontSizePx = checkRange('totalsFontSizePx', 7, 24, 'خط الإجماليات', 'Totals font');
+      const headerFontSizePx = checkRange('headerFontSizePx', 7, 48, 'خط العنوان', 'Header font');
+      const metaFontSizePx = checkRange('metaFontSizePx', 5, 36, 'خط البيانات', 'Metadata font');
+      const fontSizePx = checkRange('fontSizePx', 5, 36, 'خط الجدول', 'Table font');
+      const totalsFontSizePx = checkRange('totalsFontSizePx', 5, 40, 'خط الإجماليات', 'Totals font');
       const rowHeightPx = checkRange('rowHeightPx', 14, 56, 'ارتفاع الصف', 'Row height');
       const lineHeight = checkRange('lineHeight', 1.0, 2.4, 'ارتفاع السطر', 'Line height');
       const columnGapPx = checkRange('columnGapPx', 0, 20, 'المسافة بين الأعمدة', 'Column gap');
       const spacingPx = checkRange('spacingPx', 0, 32, 'مسافة العنوان للجدول', 'Header-to-table gap');
       const tableToTotalsSpacingPx = checkRange('tableToTotalsSpacingPx', 0, 36, 'مسافة الجدول للإجماليات', 'Table-to-totals gap');
-      const logoSizePx = checkRange('logoSizePx', 16, 110, 'حجم الشعار', 'Logo size');
+      const logoSizePx = checkRange('logoSizePx', 16, 200, 'حجم الشعار', 'Logo size');
 
       const parsedCols: number[] = [];
       for (let i = 0; i < d.columnWidthsPct.length; i++) {
@@ -228,6 +230,7 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           spacingPx: spacingPx!,
           tableToTotalsSpacingPx: tableToTotalsSpacingPx!,
           logoSizePx: logoSizePx!,
+          logoPosition: d.logoPosition,
           columnWidthsPct: normalizedCols,
           columnOrder: d.columnOrder,
           columnLabels: d.columnLabels.map((label) => String(label || '').trim().slice(0, 40)),
@@ -667,6 +670,20 @@ export const DualInvoiceLayoutSettingsPanel: React.FC<DualInvoiceLayoutSettingsP
           ))}
         </div>
       </div>
+
+      <label className="flex flex-col gap-0.5 font-bold text-slate-700 dark:text-[#CBD9EE]">
+        <span>{t('مكان الشعار من بيانات الشركة', 'Logo position')}</span>
+        <select
+          value={activeDraft.logoPosition}
+          onChange={(e) => updateActive({ logoPosition: e.target.value as CopyDraftStrings['logoPosition'] })}
+          className={numInputClass('logoPosition')}
+        >
+          <option value="auto">{t('التصميم الافتراضي', 'Default layout')}</option>
+          <option value="left">{t('على الشمال وجنبه البيانات', 'Left, beside details')}</option>
+          <option value="right">{t('على اليمين وجنبه البيانات', 'Right, beside details')}</option>
+          <option value="top">{t('فوق البيانات', 'Above details')}</option>
+        </select>
+      </label>
 
       {/* Rows & Spacing (5) */}
       <div>

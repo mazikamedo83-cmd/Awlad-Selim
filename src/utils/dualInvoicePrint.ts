@@ -124,6 +124,8 @@ export interface InvoiceCopyPrintSettings {
   numberAlign: 'right' | 'center' | 'left';
   wrapText: boolean;
   logoSizePx: number;
+  /** Where the logo sits relative to the company details; 'auto' keeps each template's own layout. */
+  logoPosition?: 'auto' | 'top' | 'left' | 'right';
   showTotalPieces?: boolean;
   showLastThreePrices?: boolean;
   hiddenFields?: InvoiceDesignerBindableDataSource[];
@@ -468,10 +470,10 @@ export function normalizeCopyPrintSettings(
     marginRightMm: clamp(raw?.marginRightMm, 0, 40, base.marginRightMm),
     marginLeftMm: clamp(raw?.marginLeftMm, 0, 40, base.marginLeftMm),
     fontFamily: raw?.fontFamily ? sanitizeDesignerFontFamily(raw.fontFamily) : base.fontFamily,
-    fontSizePx: clamp(raw?.fontSizePx, 6, 20, base.fontSizePx),
-    headerFontSizePx: clamp(raw?.headerFontSizePx, 9, 30, base.headerFontSizePx),
-    metaFontSizePx: clamp(raw?.metaFontSizePx, 6, 20, base.metaFontSizePx),
-    totalsFontSizePx: clamp(raw?.totalsFontSizePx, 7, 24, base.totalsFontSizePx),
+    fontSizePx: clamp(raw?.fontSizePx, 5, 36, base.fontSizePx),
+    headerFontSizePx: clamp(raw?.headerFontSizePx, 7, 48, base.headerFontSizePx),
+    metaFontSizePx: clamp(raw?.metaFontSizePx, 5, 36, base.metaFontSizePx),
+    totalsFontSizePx: clamp(raw?.totalsFontSizePx, 5, 40, base.totalsFontSizePx),
     rowHeightPx: clamp(raw?.rowHeightPx, 14, 56, base.rowHeightPx),
     lineHeight: clamp(raw?.lineHeight, 1.0, 2.4, base.lineHeight),
     columnGapPx: clamp(raw?.columnGapPx, 0, 20, base.columnGapPx),
@@ -484,7 +486,8 @@ export function normalizeCopyPrintSettings(
     textAlign: validAlign(raw?.textAlign, base.textAlign),
     numberAlign: validAlign(raw?.numberAlign, base.numberAlign),
     wrapText: raw?.wrapText !== undefined ? Boolean(raw.wrapText) : base.wrapText,
-    logoSizePx: clamp(raw?.logoSizePx, 16, 110, base.logoSizePx),
+    logoSizePx: clamp(raw?.logoSizePx, 16, 200, base.logoSizePx),
+    logoPosition: raw?.logoPosition === 'top' || raw?.logoPosition === 'left' || raw?.logoPosition === 'right' ? raw.logoPosition : 'auto',
     showTotalPieces: raw?.showTotalPieces !== undefined ? Boolean(raw.showTotalPieces) : true,
     // Historical customer prices are opt-in on the representative copy only.
     showLastThreePrices: role === 'rep' ? Boolean(raw?.showLastThreePrices) : false,
@@ -830,6 +833,7 @@ const SHARED_INVOICE_DESIGNER_FIELDS = [
   'numberAlign',
   'wrapText',
   'logoSizePx',
+  'logoPosition',
   'showTotalPieces',
   'hiddenFields',
   'customElements',
@@ -1662,6 +1666,7 @@ function basePrintCss(
     .doc-header { transform: translate(${(isThermal ? 0 : (ps?.sectionOffsets?.header?.x || 0))}px, ${ps?.sectionOffsets?.header?.y || 0}px); display: flex; justify-content: space-between; align-items: center; gap: ${sectionGap}px; border-bottom: 2px solid #001868; padding-bottom: 5px; margin-bottom: ${sectionGap}px; ${isThermal ? 'flex-direction: column; text-align: center; border-bottom-color: #000;' : ''} }
     .brand-block { display: flex; align-items: center; gap: ${sectionGap}px; ${isThermal ? 'flex-direction: column; justify-content: center; gap: 2px;' : ''} }
     .brand-logo { max-height: ${logoMaxH}px; max-width: ${Math.round(logoMaxH * 2.6)}px; object-fit: contain; }
+    ${ps?.logoPosition === 'left' || ps?.logoPosition === 'right' ? `.brand-block { flex-direction: row; direction: ${ps.logoPosition === 'left' ? 'ltr' : 'rtl'}; justify-content: center; align-self: stretch; gap: 6px; } .brand-block > div { direction: ${dir}; flex: 1; min-width: 0; } .brand-logo { max-width: 45%; flex-shrink: 0; }` : ps?.logoPosition === 'top' ? '.brand-block { flex-direction: column; justify-content: center; }' : ''}
     .brand-name { margin: 0; font-size: ${headerFontPx}px; font-weight: 900; color: #001868; }
     .brand-sub { margin: 1px 0 0; font-size: ${Math.max(7.5, Math.round(metaFontPx * 0.92 * 10) / 10)}px; color: #334155; }
     .doc-badge { background: #EEF3FA; border: 1.5px solid #001868; border-radius: 5px; padding: ${isThermal ? '3px 7px' : '6px 12px'}; text-align: center; min-width: ${isThermal ? 'auto' : '170px'}; }

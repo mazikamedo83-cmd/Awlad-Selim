@@ -235,6 +235,8 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
       : tpl.showLogo !== undefined
       ? tpl.showLogo
       : globalCfg.visibility.showLogo;
+  const logoPosition = globalCfg.layout.logoPosition;
+  const logoBeside = logoPosition === 'left' || logoPosition === 'right';
   const showCompanyName = globalCfg.visibility.showCompanyName !== false && !globalCfg.layout.hiddenFields?.includes('companyName');
   const showCompanyAddress = globalCfg.visibility.showCompanyAddress !== false && !globalCfg.layout.hiddenFields?.includes('companyAddress');
   const showCompanyPhones = globalCfg.visibility.showCompanyPhones !== false && !globalCfg.layout.hiddenFields?.includes('companyPhones');
@@ -454,6 +456,9 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
       margin-bottom: ${Math.max(4, globalCfg.spacingPx)}px;
     }
     .header img { height: ${globalCfg.logoSizePx}px; max-height: ${globalCfg.logoSizePx}px; width: auto; object-fit: contain; ${isThermal ? 'margin: 0 auto;' : ''} }
+    .brand-row { display: flex; flex-direction: row; align-items: center; gap: 6px; flex: 1; align-self: stretch; min-width: 0; }
+    .brand-row img { max-width: 45%; margin: 0; flex-shrink: 0; }
+    ${logoPosition === 'top' ? '.header { flex-direction: column; align-items: center; }' : ''}
     .company-info { text-align: center; flex: 1; padding: ${isThermal ? '0' : '0 12px'}; }
     .company-info h1 { margin: 0; font-size: ${hdrFontPx}px; color: ${isThermal ? '#000' : '#001868'}; font-weight: 800; line-height: 1.25; }
     .company-info p { margin: 2px 0 0; font-size: ${metaFontPx}px; color: ${isThermal ? '#000' : '#475569'}; }
@@ -530,8 +535,9 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
   ${isDraft ? `<div class="draft-banner">${escapeHtml(tr('مسودة غير معتمدة — للمراجعة فقط ولا يُعتد بها كمستند مالي نهائي', 'UNAPPROVED DRAFT — FOR REVIEW ONLY, NOT A FINAL FINANCIAL DOCUMENT'))}</div>` : ''}
   ${isReprint ? `<div style="text-align:center;"><span class="reprint-tag">${escapeHtml(tr('نسخة معادة الطباعة', 'REPRINT COPY'))}</span></div>` : ''}
   <div class="header">
+    ${logoBeside ? `<div class="brand-row" style="direction:${logoPosition === 'left' ? 'ltr' : 'rtl'}">` : ''}
     ${showLogo ? `<img src="${origin ? `${origin}${OFFICIAL_LOGO_PATH}` : OFFICIAL_LOGO_PATH}" alt="${escapeHtml(COMPANY_NAME_EN)}" onerror="this.style.display='none'" />` : ''}
-    <div class="company-info">
+    <div class="company-info"${logoBeside ? ` style="direction:${dir}"` : ''}>
       ${showCompanyName ? `<h1>${escapeHtml(companyName)}</h1>` : ''}
       ${subtitle || companySubtitle ? `<p>${escapeHtml(subtitle || companySubtitle)}</p>` : ''}
       ${branchLine ? `<p><strong>${escapeHtml(branchLine)}</strong></p>` : ''}
@@ -540,6 +546,7 @@ export function buildPrintableHtml(options: PdfExportOptions): string {
       ${headerFieldsHtml}
       ${dateRangeText ? `<p>${escapeHtml(dateRangeText)}</p>` : ''}
     </div>
+    ${logoBeside ? '</div>' : ''}
     <div class="doc-badge">
       <span class="title">${escapeHtml(title)}</span>
       ${docNumber ? `<span class="num">${escapeHtml(docNumber)}</span>` : ''}

@@ -148,7 +148,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
       : 210;
   const fontScale = thermalCfg.fontScale || 1;
   const bottomFeedMm = Math.max(4, thermalCfg.bottomFeedMm ?? 8);
-  const baseFontScaleRatio = Math.max(0.7, Math.min(1.8, (layoutCfg.fontSizePx || 10) / 10));
+  const baseFontScaleRatio = Math.max(0.5, Math.min(3.6, (layoutCfg.fontSizePx || 10) / 10));
   const effectiveFontMultiplier = fontScale * baseFontScaleRatio;
   const sheetPaddingStyle = isThermal
     ? {
@@ -170,7 +170,16 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
         fontSize: `${globalPrintCfg.fontSizePx}px`,
         fontFamily: globalPrintCfg.fontFamily,
       };
-  const headerLogoMaxH = Math.max(16, Math.min(110, layoutCfg.logoSizePx || 40));
+  const headerLogoMaxH = Math.max(16, Math.min(200, layoutCfg.logoSizePx || 40));
+  const logoPosition = layoutCfg.logoPosition;
+  const logoBeside = logoPosition === 'left' || logoPosition === 'right';
+  const logoSide: 'ltr' | 'rtl' = logoPosition === 'left' ? 'ltr' : 'rtl';
+  // Beside: logo and details share a row; `direction` picks the physical side of the logo.
+  const logoRowStyle: React.CSSProperties | undefined = logoBeside
+    ? { display: 'flex', alignItems: 'center', gap: '6px', direction: logoSide }
+    : undefined;
+  const logoImgStyle: React.CSSProperties = logoBeside ? { maxWidth: '45%', flexShrink: 0, margin: 0 } : {};
+  const logoTextStyle: React.CSSProperties | undefined = logoBeside ? { flex: 1, minWidth: 0, direction: dir } : undefined;
 
   const tpl = settings.extraSettings?.invoiceTemplate;
   const showLogo = tpl?.showLogo !== false;
@@ -662,7 +671,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 {/* Header with Official Logo */}
-                <div className="flex items-center justify-between border-b-2 border-[#001868] pb-5" style={{ paddingBottom: `${Math.max(6, layoutCfg.spacingPx)}px`, marginBottom: `${Math.max(6, layoutCfg.spacingPx)}px` }}>
+                <div className="flex items-center justify-between border-b-2 border-[#001868] pb-5" style={{ ...(logoBeside ? { direction: logoSide } : {}), ...(logoPosition === 'top' ? { flexDirection: 'column' as const } : {}), paddingBottom: `${Math.max(6, layoutCfg.spacingPx)}px`, marginBottom: `${Math.max(6, layoutCfg.spacingPx)}px` }}>
                   {showLogo ? (
                     <div className="w-48">
                       <img
@@ -675,7 +684,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   ) : (
                     <div className="w-16" />
                   )}
-                  <div className="text-center flex-1 px-4">
+                  <div className="text-center flex-1 px-4" style={logoBeside ? { direction: dir } : undefined}>
                     {showCompanyName && (
                       <h1 className="font-black text-[#001868] tracking-tight" style={{ fontSize: `${globalPrintCfg.headerFontSizePx}px` }}>{displayCompanyName}</h1>
                     )}
@@ -708,7 +717,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       </div>
                     )}
                   </div>
-                  <div className="w-44 text-end font-mono text-xs text-slate-600 space-y-1">
+                  <div className="w-44 text-end font-mono text-xs text-slate-600 space-y-1" style={logoBeside ? { direction: dir } : undefined}>
                     <div className="bg-blue-50 border border-blue-200 p-2 rounded-lg text-center">
                       <span className="block font-bold text-blue-900 text-sm">{t(data.docType)}</span>
                       <span className="font-extrabold text-blue-700 text-base">{data.docNumber}</span>
@@ -947,14 +956,16 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
 
                 {/* Header */}
                 <div className="text-center pb-2 border-b-2 border-black" style={{ paddingBottom: `${Math.max(4, layoutCfg.spacingPx)}px`, marginBottom: `${Math.max(4, layoutCfg.spacingPx)}px` }}>
+                  <div style={logoRowStyle}>
                   {showLogo && (
                     <img
                       src={OFFICIAL_LOGO_PATH}
                       alt={COMPANY_NAME_EN}
-                      style={{ maxHeight: `${headerLogoMaxH}px` }}
+                      style={{ maxHeight: `${headerLogoMaxH}px` , ...logoImgStyle }}
                       className="mx-auto object-contain mb-1"
                     />
                   )}
+                  <div style={logoTextStyle}>
                   {showCompanyName && (
                     <h2 className="font-black" style={{ fontSize: `${globalPrintCfg.headerFontSizePx}px` }}>{displayCompanyName}</h2>
                   )}
@@ -971,6 +982,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                       {cf.label}: {formatCustomPrintFieldValue(cf, locale)}
                     </p>
                   ))}
+                  </div>
+                  </div>
                 </div>
 
                 {/* Metadata */}
@@ -1233,14 +1246,16 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   </div>
                 )}
                 <div className="text-center pb-1 border-b border-dashed border-black">
+                  <div style={logoRowStyle}>
                   {showLogo && (
                     <img
                       src={OFFICIAL_LOGO_PATH}
                       alt={COMPANY_NAME_EN}
-                      style={{ maxHeight: `${Math.min(headerLogoMaxH, 36)}px` }}
+                      style={{ maxHeight: `${Math.min(headerLogoMaxH, 36)}px` , ...logoImgStyle }}
                       className="mx-auto object-contain mb-0.5"
                     />
                   )}
+                  <div style={logoTextStyle}>
                   {showCompanyName && (
                     <h3 className="font-black" style={{ fontSize: thermalFontSizePx(11.5) }}>{displayCompanyName}</h3>
                   )}
@@ -1258,6 +1273,8 @@ export const PrintDocumentModal: React.FC<PrintDocumentProps> = ({ isOpen, onClo
                   ))}
                   <p className="font-bold mt-0.5" style={{ fontSize: thermalFontSizePx(9) }}>{t(data.docType)}: <span className="font-mono" dir="ltr">{data.docNumber}</span></p>
                   <p className="font-mono" dir="ltr" style={{ fontSize: thermalFontSizePx(8.2) }}>{data.date}{data.issueTime ? ` ${data.issueTime}` : ''}</p>
+                  </div>
+                  </div>
                 </div>
 
                 {data.partyName && (
