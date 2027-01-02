@@ -13,7 +13,6 @@ const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 const { REPORT_TYPES_LIST } = await import('../db/stores/reportsStore.js');
-const { createEmptyDatabaseState, readJsonDatabase } = await import('../db/jsonLedger.js');
 const { resetAllRateLimitsForTests } = await import('../middleware/auth.js');
 
 const REPO_ROOT = path.resolve(process.cwd());
@@ -132,10 +131,6 @@ await test('2. Product catalog & clean empty schema contain Egyptian products on
   const catalogItems = Array.isArray(catalog) ? catalog : (catalog.products || catalog.items || []);
   assert.ok(catalogItems.length > 0, 'Catalog must contain products');
 
-  const cleanInitialState = createEmptyDatabaseState();
-  assert.ok(Array.isArray(cleanInitialState.products), 'Initial schema must include products array');
-  assert.equal(cleanInitialState.products.length, 0, 'Fresh default database schema must start with 0 products');
-  assert.equal(cleanInitialState.users.length, 0, 'Fresh default database schema must start with 0 users');
 
   const dbPath = path.join(REPO_ROOT, 'server/data/database.json');
   const optionalLocalDbProducts = fs.existsSync(dbPath)
@@ -160,23 +155,18 @@ await test('2. Product catalog & clean empty schema contain Egyptian products on
 });
 
 // ---------------------------------------------------------------------------
-// PART 2: End-to-End Dual-Mode Suite (JSON Ledger + PostgreSQL via pg-mem)
+// PART 2: End-to-End PostgreSQL Suite (pg-mem)
 // ---------------------------------------------------------------------------
 async function runDualModeSuite(modeName) {
   const modeDir = fs.mkdtempSync(path.join(os.tmpdir(), `awlad_pr_${modeName}_`));
   process.env.AWLAD_DATA_DIR = modeDir;
   resetAllRateLimitsForTests();
 
-  let pgPool = null;
-  if (modeName === 'pg') {
-    pgPool = createPgMemPool();
-    setInjectedPool(pgPool);
-    resetPgModeCache();
-    await initializeSchema();
-  } else {
-    setInjectedPool(null);
-    resetPgModeCache();
-  }
+  const pgPool = createPgMemPool();
+  setInjectedPool(pgPool);
+  resetPgModeCache();
+  const schemaResult = await initializeSchema();
+  assert.equal(schemaResult?.success, true, schemaResult?.error || 'Production readiness PostgreSQL schema init failed');
 
   const app = createApiApp();
   const server = http.createServer(app);
@@ -795,13 +785,6 @@ async function runDualModeSuite(modeName) {
         assert.equal(Number.isFinite(tx.balanceAfter), true);
       }
 
-      if (modeName === 'json') {
-        const jsonDb = readJsonDatabase();
-        for (const tx of jsonDb.financialTransactions || []) {
-          assert.equal(typeof tx.balanceAfter, 'number', `JSON ledger transaction ${tx.id} (${tx.type}) missing numeric balanceAfter`);
-        }
-      }
-
       // Report check across comprehensive types
       const repAll = await req(baseUrl, 'GET', '/api/reports/comprehensive?reportType=all&dateFrom=2026-01-01&dateTo=2026-12-31', { token: adminToken });
       assert.equal(repAll.status, 200);
@@ -935,7 +918,6 @@ async function runDualModeSuite(modeName) {
 }
 
 try {
-  await runDualModeSuite('json');
   await runDualModeSuite('pg');
   console.log(`\n[SUCCESS] Production readiness audit suite passed (${passed} test groups).\n`);
 } finally {
