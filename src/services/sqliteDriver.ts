@@ -142,7 +142,19 @@ export function getActiveSqliteDriver(): SqliteDriverAdapter | null {
         if (!Object.prototype.hasOwnProperty.call(res, 'value')) {
           throw new Error('Electron SQLite kvGet returned an invalid result');
         }
-        return res.value === undefined || res.value === null ? null : (res.value as T);
+        if (res.value !== undefined && res.value !== null) return res.value as T;
+
+        // One-way compatibility import: older Electron releases stored some
+        // offline snapshots/auth envelopes as individually encrypted files.
+        // The main-process bridge decrypts and copies a hit into this same
+        // SQLite database; it is not a separate operational store.
+        const legacyBridge = (window as any).awladDesktop?.offlineDb;
+        if (legacyBridge && typeof legacyBridge.get === 'function') {
+          const legacy = await legacyBridge.get(namespace, key);
+          if (!legacy?.ok) throw new Error(legacy?.error || 'Electron encrypted offline KV migration failed');
+          return legacy.value === undefined || legacy.value === null ? null : (legacy.value as T);
+        }
+        return null;
       },
       async kvSet<T = any>(namespace: string, key: string, value: T): Promise<void> {
         const res = await bridge.kvSet(namespace, key, value);
