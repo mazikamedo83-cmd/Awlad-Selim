@@ -61,7 +61,6 @@ for (const pgEnvKey of [
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 let passed = 0;
 let failed = 0;
