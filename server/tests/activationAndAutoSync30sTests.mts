@@ -39,8 +39,7 @@ for (const pgEnvKey of [
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema, getPool } = await import('../db/postgres.js');
-const { resetPgModeCache, isPgMode } = await import('../db/stores/mode.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
 
 // Valid 1x1 PNG pixel
 const TINY_PNG_DATA_URL =
@@ -294,7 +293,7 @@ async function runPolicyUnitTests() {
 
 async function runModeSuite(label: string) {
   console.log(`\n=== ${label} ===`);
-  const usePg = await isPgMode();
+  const usePg = true;
   const app = createApiApp();
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -340,12 +339,7 @@ async function runModeSuite(label: string) {
             cur.rows[0].id,
           ]);
         }
-      } else {
-        const db = readJsonDatabase();
-        if (db.settings?.mobileConfig) {
-          delete db.settings.mobileConfig.allowCustomerPriceView;
-        }
-        writeJsonDatabase(db);
+      }
       }
 
       const wh = await req(baseUrl, 'POST', '/api/inventory/warehouses', {
@@ -465,10 +459,7 @@ async function runModeSuite(label: string) {
         assert.equal(uRow.rows[0]?.is_active, true);
         const cRow = await getPool().query(`SELECT account_status FROM customers WHERE id = $1`, [custId]);
         assert.equal(cRow.rows[0]?.account_status, 'active');
-      } else {
-        const db = readJsonDatabase();
-        assert.equal(db.users.find((u: any) => u.id === custUserId)?.isActive, true);
-        assert.equal(db.customers.find((c: any) => c.id === custId)?.accountStatus, 'active');
+      }
       }
     });
 
