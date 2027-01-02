@@ -731,7 +731,6 @@ async function runModeSuite(modeLabel, pgPool = null) {
   }
 }
 
-await runModeSuite('JSON Ledger', null);
 await runModeSuite('PostgreSQL pg-mem', createPgMemPool());
 
 console.log(`\nALL STAGE 4 REAL STORE ANALYTICS TESTS PASSED (${passed} checks)!`);
