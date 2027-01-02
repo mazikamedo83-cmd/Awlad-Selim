@@ -499,20 +499,22 @@ function shouldReplaceSyncQueueItem(existing: SyncQueueItem | undefined, incomin
   return (rank[incoming.status] ?? 0) > (rank[existing.status] ?? 0);
 }
 
-async function withSyncQueueFallbackLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
-  const key = String(userId);
-  const previous = syncQueueFallbackLocks.get(key) || Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => { release = resolve; });
-  const tail = previous.catch(() => undefined).then(() => current);
-  syncQueueFallbackLocks.set(key, tail);
-  await previous.catch(() => undefined);
-  try {
-    return await task();
-  } finally {
-    release();
-    if (syncQueueFallbackLocks.get(key) === tail) syncQueueFallbackLocks.delete(key);
+export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
+  if (!userId) return [];
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; cannot read the local sync queue.');
   }
+  const sqlRows = await listOutboxOperationsSqlite(userId);
+  if (sqlRows.length > 0) return sqlRows;
+  // One-time import from the previous KV representation after a successful
+  // SQLite outbox read. The old KV row is removed only after SQLite confirms it.
+  const legacy = await getKV<SyncQueueItem[]>('sync_queue', userId);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    await saveOutboxOperationsSqlite(userId, legacy);
+    await clearMigratedKvCopies('sync_queue', userId);
+    return [...legacy].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  }
+  return [];
 }
 
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
@@ -543,171 +545,82 @@ export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
 
 export async function saveSyncQueue(userId: string, queue: SyncQueueItem[]): Promise<void> {
   if (!userId) return;
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    await saveOutboxOperationsSqlite(userId, queue);
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to persist the sync queue elsewhere.');
   }
-  await withSyncQueueFallbackLock(userId, async () => {
-    const current = await listSyncQueue(userId);
-    const merged = new Map<string, SyncQueueItem>();
-    for (const item of current) merged.set(item.operationId, item);
-    for (const item of queue) {
-      const existing = merged.get(item.operationId);
-      if (shouldReplaceSyncQueueItem(existing, item)) {
-        merged.set(item.operationId, item);
-      }
-    }
-    // A stale snapshot must not erase pending, retrying, conflicted, or
-    // dispatch-held work that was enqueued after that snapshot was read.
-    const combined = [...merged.values()];
-    const nonSyncedOrBatched = combined.filter(
-      (q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId
-    );
-    const recentRegularSynced = combined
-      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
-      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
-      .slice(-40);
-    await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
-  });
+  await saveOutboxOperationsSqlite(userId, queue);
 }
 
 export async function putSyncOperation(item: SyncQueueItem): Promise<void> {
   if (!item?.userId || !item?.operationId) return;
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    await putOutboxOperationSqlite(item);
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to persist an outbox operation elsewhere.');
   }
-  await withSyncQueueFallbackLock(item.userId, async () => {
-    const current = await listSyncQueue(item.userId);
-    const idx = current.findIndex((q) => q.operationId === item.operationId);
-    if (idx >= 0) {
-      const existing = current[idx];
-      if (shouldReplaceSyncQueueItem(existing, item)) {
-        current[idx] = item;
-      }
-    } else {
-      current.push(item);
-    }
-    const nonSyncedOrBatched = current.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
-    const recentRegularSynced = current
-      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
-      .slice(-40);
-    await setKV('sync_queue', item.userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
-  });
+  await putOutboxOperationSqlite(item);
 }
 
 export async function deleteSyncOperation(userId: string, operationId: string): Promise<void> {
   if (!userId || !operationId) return;
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    await deleteOutboxOperationSqlite(userId, operationId);
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to delete an outbox operation through a fallback.');
   }
-  await withSyncQueueFallbackLock(userId, async () => {
-    const current = await listSyncQueue(userId);
-    const next = current.filter((q) => q.operationId !== operationId);
-    const nonSyncedOrBatched = next.filter((q) => q.status !== 'synced' || q.holdForDispatchBatch || q.dispatchBatchId);
-    const recentRegularSynced = next
-      .filter((q) => q.status === 'synced' && !q.holdForDispatchBatch && !q.dispatchBatchId)
-      .slice(-40);
-    await setKV('sync_queue', userId, [...nonSyncedOrBatched, ...recentRegularSynced]);
-  });
+  await deleteOutboxOperationSqlite(userId, operationId);
 }
 
 export async function commitOfflineAtomic(payload: OfflineAtomicCommitPayload): Promise<void> {
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    const committed = await commitOfflineOperationAndEntities(payload);
-    if (!committed) {
-      throw new Error('SQLite atomic offline commit did not execute');
-    }
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to split or skip an atomic offline commit.');
   }
-  const hasEntityChanges = Boolean(
-    payload?.products?.length ||
-    payload?.deletedProductIds?.length ||
-    payload?.customers?.length ||
-    payload?.suppliers?.length ||
-    payload?.cashboxes?.length ||
-    payload?.warehouses?.length ||
-    payload?.invoices?.length ||
-    payload?.deletedInvoiceIds?.length ||
-    payload?.returns?.length ||
-    payload?.financialTransactions?.length ||
-    payload?.expenseIncomes?.length ||
-    payload?.stockMovements?.length
-  );
-  if (hasEntityChanges) {
-    // Never claim an atomic offline commit when the active adapter cannot
-    // transact the entity snapshot together with its outbox operation.
-    throw new Error('Atomic offline entity commit requires an active SQLite transaction driver');
-  }
-  if (payload?.operation) {
-    await putSyncOperation(payload.operation);
-  }
+  const committed = await commitOfflineOperationAndEntities(payload);
+  if (!committed) throw new Error('SQLite atomic offline commit did not execute');
 }
 
 export async function listConflicts(userId: string): Promise<SyncConflictRecord[]> {
   if (!userId) return [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    const rows = await listConflictsSqlite(userId);
-    if (rows.length > 0) return rows;
-    // One-time legacy migration is allowed only after a successful empty SQLite read.
-    const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      await saveConflictsSqlite(userId, legacy);
-      await clearMigratedKvCopies('conflicts', userId);
-      return legacy;
-    }
-    return [];
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; cannot read local sync conflicts.');
   }
-  const list = await getKV<SyncConflictRecord[]>('conflicts', userId);
-  return Array.isArray(list) ? list : [];
+  const rows = await listConflictsSqlite(userId);
+  if (rows.length > 0) return rows;
+  const legacy = await getKV<SyncConflictRecord[]>('conflicts', userId);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    await saveConflictsSqlite(userId, legacy);
+    await clearMigratedKvCopies('conflicts', userId);
+    return legacy;
+  }
+  return [];
 }
 
 export async function saveConflicts(userId: string, conflicts: SyncConflictRecord[]): Promise<void> {
   if (!userId) return;
-  const clean = Array.isArray(conflicts) ? conflicts : [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    await saveConflictsSqlite(userId, clean);
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to persist conflicts elsewhere.');
   }
-  await setKV('conflicts', userId, clean);
+  await saveConflictsSqlite(userId, Array.isArray(conflicts) ? conflicts : []);
 }
 
 export async function listDispatchBatches(userId: string): Promise<SyncDispatchBatch[]> {
   if (!userId) return [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    const rows = await listDispatchBatchesSqlite(userId);
-    if (rows.length > 0) return [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    // One-time legacy migration is allowed only after a successful empty SQLite read.
-    const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      await saveDispatchBatchesSqlite(userId, legacy);
-      await clearMigratedKvCopies('dispatch_batches', userId);
-      return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    }
-    return [];
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; cannot read local dispatch batches.');
   }
-  const list = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
-  if (!Array.isArray(list)) return [];
-  return [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const rows = await listDispatchBatchesSqlite(userId);
+  if (rows.length > 0) return [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const legacy = await getKV<SyncDispatchBatch[]>('dispatch_batches', userId);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    await saveDispatchBatchesSqlite(userId, legacy);
+    await clearMigratedKvCopies('dispatch_batches', userId);
+    return [...legacy].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+  return [];
 }
 
 export async function saveDispatchBatches(userId: string, batches: SyncDispatchBatch[]): Promise<void> {
   if (!userId) return;
-  const clean = Array.isArray(batches) ? batches : [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    await saveDispatchBatchesSqlite(userId, clean);
-    return;
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to persist dispatch batches elsewhere.');
   }
-  await setKV('dispatch_batches', userId, clean);
+  await saveDispatchBatchesSqlite(userId, Array.isArray(batches) ? batches : []);
 }
 
 export async function putDispatchBatch(userId: string, batch: SyncDispatchBatch): Promise<void> {
@@ -781,24 +694,20 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
 
 export async function listSendReceiveHistory(userId: string): Promise<SendReceiveHistoryEntry[]> {
   if (!userId) return [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    const rows = await listSendReceiveHistorySqlite(userId);
-    if (rows.length > 0) return [...rows].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
-    // One-time legacy migration is allowed only after a successful empty SQLite read.
-    const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      await saveSendReceiveHistorySqlite(userId, legacy);
-      await clearMigratedKvCopies('send_receive_history', userId);
-      return [...legacy]
-        .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
-        .slice(0, 100);
-    }
-    return [];
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; cannot read local send/receive history.');
   }
-  const list = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
-  if (!Array.isArray(list)) return [];
-  return [...list].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+  const rows = await listSendReceiveHistorySqlite(userId);
+  if (rows.length > 0) return [...rows].sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')));
+  const legacy = await getKV<SendReceiveHistoryEntry[]>('send_receive_history', userId);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    await saveSendReceiveHistorySqlite(userId, legacy);
+    await clearMigratedKvCopies('send_receive_history', userId);
+    return [...legacy]
+      .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
+      .slice(0, 100);
+  }
+  return [];
 }
 
 export async function appendSendReceiveHistory(
@@ -806,14 +715,10 @@ export async function appendSendReceiveHistory(
   entry: SendReceiveHistoryEntry
 ): Promise<SendReceiveHistoryEntry[]> {
   if (!userId || !entry?.id) return [];
-  const sqlite = getActiveSqliteDriver();
-  if (sqlite) {
-    return await appendSendReceiveHistorySqlite(userId, entry);
+  if (!getActiveSqliteDriver()) {
+    throw new Error('SQLite offline storage is unavailable; refusing to update send/receive history elsewhere.');
   }
-  const current = await listSendReceiveHistory(userId);
-  const next = [entry, ...current.filter((e) => e.id !== entry.id)].slice(0, 100);
-  await setKV('send_receive_history', userId, next);
-  return next;
+  return appendSendReceiveHistorySqlite(userId, entry);
 }
 
 export const localDb = {
