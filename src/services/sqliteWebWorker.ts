@@ -143,6 +143,14 @@ async function initialize(): Promise<void> {
   pool = await sqlite3.installOpfsSAHPoolVfs({ preserveOnInitFailure: true });
   db = new pool.OpfsSAHPoolDb('/tejarty_store_offline.sqlite3');
 
+  // Keep offline orders and financial records durable across abrupt power loss.
+  db.exec('PRAGMA synchronous = FULL');
+  const synchronousMode = Number(run('PRAGMA synchronous')[0]?.synchronous || 0);
+  if (synchronousMode !== 2) {
+    db.close();
+    db = null;
+    throw new Error('Browser SQLite could not enable FULL synchronous durability; offline writes are blocked.');
+  }
   db.exec('PRAGMA foreign_keys = ON');
   const foreignKeysEnabled = Number(run('PRAGMA foreign_keys')[0]?.foreign_keys || 0);
   if (foreignKeysEnabled !== 1) {
