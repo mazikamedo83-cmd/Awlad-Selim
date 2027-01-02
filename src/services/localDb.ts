@@ -270,9 +270,16 @@ export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrows
     }
     try {
       const current = await sqlite.readMedia?.(key);
-      if (!current) await sqlite.writeMedia?.(key, value);
-      const verified = await sqlite.readMedia?.(key);
-      if (verified !== value && verified !== current) throw new Error('SQLite media read-back did not match');
+      if (current !== null && current !== undefined) {
+        if (current !== value) {
+          throw new Error('SQLite already contains different media; legacy copy was retained to prevent data loss');
+        }
+      } else {
+        if (!sqlite.writeMedia) throw new Error('SQLite media writes are unavailable');
+        await sqlite.writeMedia(key, value);
+        const verified = await sqlite.readMedia?.(key);
+        if (verified !== value) throw new Error('SQLite media read-back did not match; legacy copy was retained');
+      }
       if (source.startsWith('idb:')) {
         await removeLegacyStorageValue(STORE_MEDIA, key);
       } else {
@@ -618,7 +625,11 @@ export async function writeMedia(mediaKey: string, dataUrl: string): Promise<voi
   }
   if (!sqlite.writeMedia) throw new Error('Active SQLite driver does not support media writes');
   await sqlite.writeMedia(mediaKey, dataUrl);
-  // Retire legacy media only after the authoritative SQLite write succeeds.
+  const verified = await sqlite.readMedia?.(mediaKey);
+  if (verified !== dataUrl) {
+    throw new Error('SQLite media read-back did not match; legacy media was retained');
+  }
+  // Retire legacy media only after a verified SQLite round-trip.
   await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
 }
 
@@ -640,7 +651,11 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
       if (legacy.dataUrl) {
         if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
         await sqlite.writeMedia(mediaKey, legacy.dataUrl);
-        return legacy.dataUrl;
+        const verified = await sqlite.readMedia(mediaKey);
+        if (verified !== legacy.dataUrl) {
+          throw new Error('SQLite media read-back did not match; Electron legacy media was retained');
+        }
+        return verified;
       }
     }
 
@@ -648,9 +663,13 @@ export async function readMedia(mediaKey: string): Promise<string | null> {
     if (legacyIdbValue) {
       if (!sqlite.writeMedia) throw new Error('Active SQLite driver cannot migrate legacy media');
       await sqlite.writeMedia(mediaKey, legacyIdbValue);
-      // Remove the old browser copy without invoking native fallback guards.
+      const verified = await sqlite.readMedia(mediaKey);
+      if (verified !== legacyIdbValue) {
+        throw new Error('SQLite media read-back did not match; IndexedDB legacy media was retained');
+      }
+      // Remove the old browser copy only after a verified SQLite round-trip.
       await removeLegacyStorageValue(STORE_MEDIA, mediaKey);
-      return legacyIdbValue;
+      return verified;
     }
     return null;
   }
