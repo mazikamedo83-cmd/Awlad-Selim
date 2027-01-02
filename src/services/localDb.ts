@@ -247,10 +247,15 @@ export async function migrateLegacyBrowserStorageToSqlite(): Promise<LegacyBrows
       const current = await sqlite.kvGet(namespace, itemKey);
       if (current === null || current === undefined) {
         await sqlite.kvSet(namespace, itemKey, value);
+      } else if (!legacyValuesEqual(current, value)) {
+        // A divergent legacy value is not disposable merely because SQLite
+        // already has a row. Keep both copies for explicit reconciliation;
+        // silently preferring either side could lose offline business data.
+        throw new Error('SQLite already contains a different KV value; legacy copy was retained for recovery');
       }
       const verified = await sqlite.kvGet(namespace, itemKey);
-      if (!legacyValuesEqual(verified, current === null || current === undefined ? value : current)) {
-        throw new Error('SQLite KV read-back did not match');
+      if (!legacyValuesEqual(verified, value)) {
+        throw new Error('SQLite KV read-back did not match; legacy source was retained');
       }
       if (source.startsWith('idb:')) {
         await removeLegacyStorageValue(STORE_KV, key);
