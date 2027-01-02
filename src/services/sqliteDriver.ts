@@ -77,7 +77,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   if (!match) return [step];
 
   const [, table, rawColumns, rawValues, conflictColumn, rawAssignments] = match;
-  const columns = rawColumns.split(',').map((v) => v.trim().replace(/^[`"\[]|[`"\]]$/g, ''));
+  const columns = splitSqlList(rawColumns).map((v) => v.trim().replace(/^[`"\[]|[`"\]]$/g, ''));
   const values = splitSqlList(rawValues);
   const params = step.params || [];
   if (columns.length !== values.length) {
@@ -87,7 +87,15 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
   const parameterByColumn = new Map<string, any>();
   let parameterIndex = 0;
   for (let i = 0; i < columns.length; i += 1) {
-    if (values[i] === '?') parameterByColumn.set(columns[i].toLowerCase(), params[parameterIndex++]);
+    if (values[i] === '?') {
+      if (parameterIndex >= params.length) {
+        throw new Error(`Unsupported SQLite UPSERT shape for ${table}: missing bound value for ${columns[i]}`);
+      }
+      parameterByColumn.set(columns[i].toLowerCase(), params[parameterIndex++]);
+    }
+  }
+  if (parameterIndex !== params.length) {
+    throw new Error(`Unsupported SQLite UPSERT shape for ${table}: bound parameter count mismatch`);
   }
   const conflictValue = parameterByColumn.get(conflictColumn.toLowerCase());
   if (conflictValue === undefined || !columns.some((column) => column.toLowerCase() === conflictColumn.toLowerCase())) {
