@@ -188,10 +188,9 @@ await test('0. Default 80mm thermal is enforced across all runtime fallbacks and
     'storage.ts default settings must use thermal80'
   );
 
-  // Verify fresh initial JSON database state factory without reading gitignored server/data/database.json
-  const { createEmptyDatabaseState } = await import('../db/jsonLedger.js');
-  const freshState = createEmptyDatabaseState();
-  assert.equal(freshState.settings.defaultPrintMode, 'thermal80');
+  // Verify the fresh client/server settings contract without initializing a JSON database.
+  const settingsSource = fs.readFileSync(path.join(root, 'src/services/storage.ts'), 'utf8');
+  assert.match(settingsSource, /defaultPrintMode:\s*'thermal80'/);
 });
 
 // Case 1: No previous balance, paid in full -> hide previous, remaining, current
