@@ -578,6 +578,13 @@ function registerIpcHandlers() {
         if (buf) {
           const parsed = JSON.parse(buf.toString('utf8'));
           sqlite.kvSet(namespace, key, parsed);
+          // The SQLite copy is committed; retire the encrypted legacy file.
+          // Cleanup failure is non-fatal because future reads now prefer SQLite.
+          try {
+            if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+          } catch (cleanupError) {
+            console.warn('[Electron Legacy Offline KV Cleanup Warning]:', cleanupError?.message || cleanupError);
+          }
           return { ok: true, value: parsed };
         }
       }
