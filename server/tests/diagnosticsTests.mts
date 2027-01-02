@@ -136,6 +136,7 @@ async function main() {
 
     // Let the fire-and-forget diagnostics write queue settle, then verify the
     // authoritative SQLite KV record rather than relying only on the memory cache.
+    await diagMod.flushDiagnosticsStorage();
     const { getKV } = await import('../../src/services/localDb.ts');
     let persisted: any[] | null = null;
     for (let attempt = 0; attempt < 100; attempt++) {
