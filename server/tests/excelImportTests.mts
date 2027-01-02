@@ -30,7 +30,6 @@ for (const pgEnvKey of [
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
 const { resetPgModeCache, setPgActive } = await import('../db/stores/mode.js');
-const { readJsonDatabase } = await import('../db/jsonLedger.js');
 
 const {
   autoMapColumns,
@@ -97,6 +96,7 @@ function createPgMemPool() {
         },
       };
     },
+    async end() { await memPool.end(); },
   };
 }
 
@@ -121,8 +121,9 @@ function buildBrandStoreWorkbookBytes(bookType: 'xlsx' | 'xls') {
 async function runModeSuite(modeLabel: 'json' | 'postgres') {
   console.log(`\n=== Excel Data Import Test Suite (${modeLabel.toUpperCase()}) ===`);
 
+  let pgPool: any = null;
   if (modeLabel === 'postgres') {
-    const pgPool = createPgMemPool();
+    pgPool = createPgMemPool();
     setInjectedPool(pgPool as any);
     resetPgModeCache();
     const initRes = await initializeSchema(pgPool as any);
@@ -615,15 +616,15 @@ async function runModeSuite(modeLabel: 'json' | 'postgres') {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+  return pgPool;
 }
 
-await runModeSuite('postgres');
-
-// Verify database.json consistency in temp data dir
+const excelPgPool = await runModeSuite('postgres');
+const persistedImportBatches = await excelPgPool.query('SELECT COUNT(*)::int AS count FROM import_batches');
+assert.ok(Number(persistedImportBatches.rows[0]?.count || 0) >= 5, 'PostgreSQL import_batches must persist all import and rollback records');
 setInjectedPool(null);
 resetPgModeCache();
-const finalJson = readJsonDatabase();
-assert.ok((finalJson.importBatches || []).length >= 5);
+await excelPgPool.end();
 
 console.log(`\nALL EXCEL IMPORT TESTS PASSED (${passed} assertions/suites passed)!\n`);
 
