@@ -509,8 +509,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           if (legacyRaw) {
             const parsed = JSON.parse(legacyRaw) as MinOrderPolicy;
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              cached = parsed;
               await setKV('customer_policy_cache', customer?.id || 'me', parsed);
+              const verified = await getKV<MinOrderPolicy>('customer_policy_cache', customer?.id || 'me');
+              if (JSON.stringify(verified) !== JSON.stringify(parsed)) {
+                throw new Error('Customer policy SQLite migration read-back did not match; legacy source was retained.');
+              }
+              cached = verified || parsed;
               window.localStorage.removeItem(cacheKey);
             }
           }
