@@ -402,7 +402,7 @@ try {
   assert.equal(fullRes.schedule.items[0].status, 'paid');
   assert.equal(fullRes.schedule.items[0].payments.length, 2);
   snap = await readSnapshot();
-  assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').currentBalance, 3000, 'Customer balance reduced exactly once per payment');
+  assert.equal(Number(snap.customers.find((c: any) => c.id === 'cust-1').current_balance), 3000, 'Customer balance reduced exactly once per payment');
   assert.equal(Number(snap.cashboxes.find((c: any) => c.id === 'cb-main').current_balance), 1100);
   assert.equal(snap.financialTransactions.length, 2);
 
