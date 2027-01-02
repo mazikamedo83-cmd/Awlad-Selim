@@ -9,18 +9,19 @@ import '@fontsource/cairo/900.css';
 import App from './App.tsx';
 import { StartupErrorBoundary } from './components/StartupErrorBoundary';
 import './index.css';
-import { initDeepLinkCapture } from './services/native';
+import { getPref, initDeepLinkCapture } from './services/native';
 import { LANGUAGE_PREF_KEY, setActiveLanguageRuntime } from './i18n/translator';
 
-if (typeof window !== 'undefined') {
+const initializeLanguageFromSqlite = async (): Promise<void> => {
+  const deviceLang = String(window.navigator?.language || '').toLowerCase().startsWith('en') ? 'en' : 'ar';
   try {
-    const savedLang = window.localStorage?.getItem(LANGUAGE_PREF_KEY);
-    const deviceLang = String(window.navigator?.language || '').toLowerCase().startsWith('en') ? 'en' : 'ar';
+    const savedLang = await getPref(LANGUAGE_PREF_KEY);
     setActiveLanguageRuntime(savedLang === 'en' || savedLang === 'ar' ? savedLang : deviceLang);
-  } catch {
-    // ignore storage errors
+  } catch (error) {
+    console.error('[TEJARTY] Could not hydrate language preference from SQLite:', error);
+    setActiveLanguageRuntime(deviceLang);
   }
-}
+};
 
 // Early Case A Google Maps Demo quota / auth failure capture BEFORE React renders
 if (typeof window !== 'undefined') {
@@ -57,13 +58,14 @@ if (typeof window !== 'undefined') {
 
 initDeepLinkCapture();
 
-const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error('TEJARTY root mount element is missing');
-}
+const mountApplication = (): void => {
+  const rootElement = document.getElementById('root');
+  if (!rootElement) throw new Error('TEJARTY root mount element is missing');
+  createRoot(rootElement).render(
+    <StartupErrorBoundary>
+      <App />
+    </StartupErrorBoundary>
+  );
+};
 
-createRoot(rootElement).render(
-  <StartupErrorBoundary>
-    <App />
-  </StartupErrorBoundary>
-);
+void initializeLanguageFromSqlite().finally(mountApplication);
