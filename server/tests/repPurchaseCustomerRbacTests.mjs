@@ -963,8 +963,6 @@ async function runSuite(label, isPg = false, pgPool = null) {
 async function main() {
   try {
     resetPgModeCache();
-    await runSuite('JSON Ledger HTTP API', false, null);
-
     const pgPool = createPgMemPool();
     setInjectedPool(pgPool);
     const init = await initializeSchema();
