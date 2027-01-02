@@ -115,6 +115,8 @@ export const MobilePortal: React.FC = () => {
     vibrationEnabled: false,
     quietHoursEnabled: false,
   }));
+  const notifPrefsRef = useRef(notifPrefs);
+  const notifPrefsWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let active = true;
@@ -123,14 +125,16 @@ export const MobilePortal: React.FC = () => {
         const { getKV, setKV } = await import('../../../services/localDb');
         const stored = await getKV<typeof notifPrefs>('notification_preferences', notifStorageKey);
         if (stored && active) {
-          setNotifPrefs({
+          const normalized = {
             soundEnabled: stored.soundEnabled !== false,
             dispatchAlerts: stored.dispatchAlerts !== false,
             orderAlerts: stored.orderAlerts !== false,
             marketingAlerts: stored.marketingAlerts !== false,
             vibrationEnabled: stored.vibrationEnabled === true,
             quietHoursEnabled: stored.quietHoursEnabled === true,
-          });
+          };
+          notifPrefsRef.current = normalized;
+          setNotifPrefs(normalized);
           return;
         }
         // Import the former browser preference only after SQLite is available.
@@ -151,6 +155,7 @@ export const MobilePortal: React.FC = () => {
             throw new Error('SQLite notification preference read-back did not match; legacy preference was retained');
           }
           if (!active) return;
+          notifPrefsRef.current = normalized;
           setNotifPrefs(normalized);
           try { window.localStorage.removeItem(notifStorageKey); } catch { /* keep legacy copy if cleanup fails */ }
         }
@@ -172,13 +177,13 @@ export const MobilePortal: React.FC = () => {
     let active = true;
     getNotificationPreferencesApi().then(({ preferences }) => {
       if (!active || !preferences) return;
-      setNotifPrefs((prev) => {
-        const next = { ...prev, ...preferences };
-        import('../../../services/localDb').then(({ setKV }) =>
-          setKV('notification_preferences', notifStorageKey, next)
-        ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
-        return next;
-      });
+      const next = { ...notifPrefsRef.current, ...preferences };
+      notifPrefsRef.current = next;
+      setNotifPrefs(next);
+      notifPrefsWriteQueueRef.current = notifPrefsWriteQueueRef.current.catch(() => {}).then(async () => {
+        const { setKV } = await import('../../../services/localDb');
+        await setKV('notification_preferences', notifStorageKey, next);
+      }).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
     }).catch((error) => {
       console.error('[TEJARTY] Server notification preferences could not be loaded:', error);
     });
@@ -186,19 +191,19 @@ export const MobilePortal: React.FC = () => {
   }, [currentUser?.id, isOfflineSession, notifStorageKey]);
 
   const toggleNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts' | 'marketingAlerts' | 'vibrationEnabled' | 'quietHoursEnabled') => {
-    setNotifPrefs((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      import('../../../services/localDb').then(({ setKV }) =>
-        setKV('notification_preferences', notifStorageKey, next)
-      ).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
+    const next = { ...notifPrefsRef.current, [key]: !notifPrefsRef.current[key] };
+    notifPrefsRef.current = next;
+    setNotifPrefs(next);
+    notifPrefsWriteQueueRef.current = notifPrefsWriteQueueRef.current.catch(() => {}).then(async () => {
+      const { setKV } = await import('../../../services/localDb');
+      await setKV('notification_preferences', notifStorageKey, next);
       window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-      if (key !== 'dispatchAlerts') {
-        saveNotificationPreferencesApi({ [key]: next[key] }).catch((error) => {
-          console.error('[TEJARTY] Server notification preference update failed:', error);
-        });
-      }
-      return next;
-    });
+    }).catch((error) => console.error('[TEJARTY] SQLite notification preferences save failed:', error));
+    if (key !== 'dispatchAlerts') {
+      saveNotificationPreferencesApi({ [key]: next[key] }).catch((error) => {
+        console.error('[TEJARTY] Server notification preference update failed:', error);
+      });
+    }
   };
 
   const requestRepTabChange = (nextTab: RepTabKey) => {
