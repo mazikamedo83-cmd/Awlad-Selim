@@ -153,10 +153,19 @@ function prepareElectronDataDirectory({
   const targetDbState = inspectDatabaseFile(targetDbPath);
 
   if (targetDbState.exists && !targetDbState.valid) {
-    const quarantineDir = path.join(resolvedBackupsDir, `corrupted_target_guard_${Date.now()}`);
-    backupDirectoryFiles(targetDataDir, quarantineDir);
-    throw new Error(
-      `Existing database.json in "${targetDataDir}" failed JSON validation (${targetDbState.error || 'invalid structure'}). Preserved backup in "${quarantineDir}" without resetting data.`
+    // database.json is a retired legacy archive, not an active database.
+    // Preserve a verified copy for manual recovery, but do not let malformed
+    // legacy JSON block a PostgreSQL-backed installation from starting.
+    const quarantineDir = path.join(resolvedBackupsDir, `legacy_json_archive_${Date.now()}`);
+    fs.mkdirSync(quarantineDir, { recursive: true });
+    atomicVerifiedCopy(targetDbPath, path.join(quarantineDir, 'database.json'));
+    try {
+      fs.chmodSync(path.join(quarantineDir, 'database.json'), 0o444);
+    } catch {
+      // Windows chmod fallback
+    }
+    console.warn(
+      `[Electron Legacy JSON Archive] Preserved malformed database.json at "${quarantineDir}"; it will not be used as an operational database.`
     );
   }
 
