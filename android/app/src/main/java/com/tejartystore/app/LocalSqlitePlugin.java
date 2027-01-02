@@ -112,8 +112,21 @@ public class LocalSqlitePlugin extends Plugin {
         @Override
         public void onConfigure(SQLiteDatabase db) {
             super.onConfigure(db);
-            if (!db.enableWriteAheadLogging()) {
-                throw new SQLiteException("Android SQLite could not enable WAL mode; offline writes are blocked.");
+            // WAL is requested by the SQLCipher SQLiteOpenHelper constructor.
+            // Verify the effective journal mode instead of enabling it twice.
+            boolean walEnabled;
+            try (Cursor journalMode = db.rawQuery("PRAGMA journal_mode", null)) {
+                walEnabled = journalMode.moveToFirst() && "wal".equalsIgnoreCase(journalMode.getString(0));
+            }
+            if (!walEnabled) {
+                walEnabled = db.enableWriteAheadLogging();
+                try (Cursor journalMode = db.rawQuery("PRAGMA journal_mode", null)) {
+                    walEnabled = walEnabled && journalMode.moveToFirst()
+                        && "wal".equalsIgnoreCase(journalMode.getString(0));
+                }
+            }
+            if (!walEnabled) {
+                throw new SQLiteException("SQLCipher could not enable and verify WAL mode; offline writes are blocked.");
             }
             db.setForeignKeyConstraintsEnabled(true);
             db.execSQL("PRAGMA synchronous = FULL");
@@ -121,17 +134,17 @@ public class LocalSqlitePlugin extends Plugin {
             db.execSQL("PRAGMA busy_timeout = 5000");
             try (Cursor synchronous = db.rawQuery("PRAGMA synchronous", null)) {
                 if (!synchronous.moveToFirst() || synchronous.getInt(0) != 2) {
-                    throw new SQLiteException("Android SQLite FULL synchronous durability could not be verified; offline writes are blocked.");
+                    throw new SQLiteException("SQLCipher FULL synchronous durability could not be verified; offline writes are blocked.");
                 }
             }
             try (Cursor busyTimeout = db.rawQuery("PRAGMA busy_timeout", null)) {
                 if (!busyTimeout.moveToFirst() || busyTimeout.getInt(0) != 5000) {
-                    throw new SQLiteException("Android SQLite busy timeout could not be verified; offline writes are blocked.");
+                    throw new SQLiteException("SQLCipher busy timeout could not be verified; offline writes are blocked.");
                 }
             }
             try (Cursor secureDelete = db.rawQuery("PRAGMA secure_delete", null)) {
                 if (!secureDelete.moveToFirst() || secureDelete.getInt(0) != 1) {
-                    throw new SQLiteException("Android SQLite secure-delete could not be enabled; offline writes are blocked.");
+                    throw new SQLiteException("SQLCipher secure-delete could not be enabled; offline writes are blocked.");
                 }
             }
         }
