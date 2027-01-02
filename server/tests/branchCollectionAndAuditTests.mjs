@@ -408,8 +408,10 @@ async function runSuite(label, isPg = false, pgPool = null) {
 
       const rptInv2 = rpt.invoices.find((i) => i.id === repInv2Id);
       assert.ok(rptInv2);
-      assert.ok(rptInv2.payments.some((p) => p.collectionLocation === 'branch' && p.amount === 150));
-      assert.ok(rptInv2.payments.some((p) => p.collectionLocation === 'rep' && p.amount === 150));
+      // The two 150 receipts above were explicitly unallocated customer-balance
+      // collections; they must remain in collection totals/custody, not appear
+      // as invoice payments or change this invoice's paid/remaining amounts.
+      assert.equal(rptInv2.payments.length, 0);
 
       // Verify customer statements still reflect full balances including opening balance (400) and advance credit (-250)
       const stmtFifo = await req(baseUrl, 'GET', `/api/customers/${custFifoId}/statement`, { token: adminToken });
