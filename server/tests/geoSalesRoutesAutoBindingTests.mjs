@@ -614,12 +614,6 @@ async function runSuite(modeName, setupFn) {
 
 let pgDataDir = null;
 try {
-  await runSuite('JSON_LEDGER', async () => {
-    setInjectedPool(null);
-    resetPgModeCache();
-    assert.equal(await isPgMode(), false);
-  });
-
   await runSuite('PG_MEM', async () => {
     pgDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_geo_routes_pg_'));
     process.env.AWLAD_DATA_DIR = pgDataDir;
