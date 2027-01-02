@@ -471,7 +471,7 @@ export function createApiApp() {
         timestamp: new Date().toISOString(),
         strictMode: strict,
         databaseAvailable: pgStatus.status === 'online',
-        mode: pgStatus.status === 'online' ? 'postgresql-enterprise' : 'local-json-ledger',
+        mode: 'postgresql-enterprise',
         activeMode,
         tunnelStatus: { status: tunnelState.status, provider: tunnelState.provider },
         lanDiscovery,
