@@ -84,7 +84,7 @@ function openVaultIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (vaultIdbPromise) return vaultIdbPromise;
 
-  vaultIdbPromise = new Promise((resolve) => {
+  vaultIdbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const req = indexedDB.open(VAULT_IDB_NAME, VAULT_IDB_VERSION);
       req.onupgradeneeded = () => {
@@ -103,20 +103,28 @@ function openVaultIdb(): Promise<IDBDatabase | null> {
     }
   });
 
-  return vaultIdbPromise;
+  const pending = vaultIdbPromise;
+  return pending.then((db) => {
+    // Do not permanently cache a transient IndexedDB open failure. A later
+    // operation must be able to retry without treating an unavailable vault
+    // as an empty one (which could trigger credential/bootstrap resets).
+    if (!db && vaultIdbPromise === pending) vaultIdbPromise = null;
+    return db;
+  });
 }
 
 async function idbVaultGet<T>(storeName: string, key: string): Promise<T | null> {
   const db = await openVaultIdb();
-  if (!db) return null;
-  return new Promise((resolve) => {
+  if (!db) throw new SecureVaultError(tr('تعذر فتح مخزن التشفير المحلي.', 'Could not open the local encryption vault.'));
+  return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(storeName, 'readonly');
       const req = tx.objectStore(storeName).get(key);
       req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
+      req.onerror = () => reject(req.error || new SecureVaultError('Secure vault read failed'));
+      tx.onabort = () => reject(tx.error || new SecureVaultError('Secure vault read aborted'));
+    } catch (error) {
+      reject(error);
     }
   });
 }
@@ -234,14 +242,14 @@ async function unsealWebSecret(key: string): Promise<string | null> {
   }
 
   const db = await openVaultIdb();
-  if (!db) return null;
+  if (!db) throw new SecureVaultError(tr('تعذر فتح مخزن التشفير المحلي؛ لم يتم اعتبار البيانات السرية مفقودة.', 'Could not open the local encryption vault; stored secrets were not treated as missing.'));
 
   const stored = await idbVaultGet<EncryptedVaultEnvelope>(STORE_SECRETS, key);
   if (!stored) return null;
 
   if (stored.v === 1 && Array.isArray(stored.iv) && Array.isArray(stored.ct)) {
     const cryptoKey = await getOrCreateWebCryptoKey();
-    if (!cryptoKey) return null;
+    if (!cryptoKey) throw new SecureVaultError(tr('تعذر استعادة مفتاح تشفير المخزن المحلي.', 'Could not restore the local vault encryption key.'));
     try {
       const iv = new Uint8Array(stored.iv);
       const ct = new Uint8Array(stored.ct);
@@ -251,12 +259,15 @@ async function unsealWebSecret(key: string): Promise<string | null> {
         ct
       );
       return new TextDecoder().decode(plainBuf);
-    } catch {
-      return null;
+    } catch (error) {
+      throw new SecureVaultError(
+        tr('تعذر فك تشفير البيانات السرية؛ لم يتم اعتبارها غير موجودة.', 'Could not decrypt the stored secret; it was not treated as missing.'),
+        'SECURE_VAULT_DECRYPT_FAILED'
+      );
     }
   }
 
-  return null;
+  throw new SecureVaultError('Stored secure-vault payload is malformed', 'SECURE_VAULT_PAYLOAD_INVALID');
 }
 
 export async function sealJson(key: string, value: unknown): Promise<void> {
@@ -345,5 +356,6 @@ export async function removeSealedKey(key: string): Promise<void> {
     return;
   }
 
-  await idbVaultRemove(STORE_SECRETS, key).catch(() => {});
+  const removed = await idbVaultRemove(STORE_SECRETS, key);
+  if (!removed) throw new SecureVaultError(tr('فشل حذف البيانات من مخزن التشفير المحلي.', 'Failed to remove data from the local encryption vault.'));
 }
