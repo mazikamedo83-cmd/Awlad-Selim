@@ -42,12 +42,17 @@ export function assertJsonLedgerAllowed(operation = 'json_ledger_access') {
 let mutexChain = Promise.resolve();
 
 export function withJsonMutex(fn) {
+  // Keep the strict PostgreSQL-only boundary at the transaction/mutex layer
+  // too, so a future caller cannot enqueue JSON-ledger writes by bypassing
+  // the guarded read/write helpers.
+  assertJsonLedgerAllowed('with_json_mutex');
   const next = mutexChain.then(() => fn());
   mutexChain = next.catch(() => {});
   return next;
 }
 
 export async function flushJsonWrites() {
+  assertJsonLedgerAllowed('flush_json_writes');
   await mutexChain.catch(() => {});
 }
 
