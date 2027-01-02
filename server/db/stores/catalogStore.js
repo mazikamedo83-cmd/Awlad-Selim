@@ -2045,7 +2045,8 @@ export async function listProducts({ forCustomer = false, forRepresentative = fa
       location: w.location || '',
       status: w.status || 'active',
     }));
-  return products;
+  // Bootstrap and customer/representative callers always consume a collection.
+  return Array.isArray(products) ? products : [];
 }
 
 async function resolveProductGroupCategoryPgTx(client, payload, cur = null) {
