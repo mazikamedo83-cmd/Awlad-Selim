@@ -21,7 +21,6 @@ const { classifyAndLogSyncError } = await import('../db/stores/syncDispatchStore
 const { recordAuditLog } = await import('../db/stores/authStore.js');
 const { deleteMarketingCollection } = await import('../db/stores/marketingStore.js');
 const { createRepItemTransfer, updateRepItemTransferStatus } = await import('../db/stores/inventoryAdminStore.js');
-const { readJsonDatabase, writeJsonDatabase } = await import('../db/jsonLedger.js');
 
 let passed = 0;
 let failed = 0;
