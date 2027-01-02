@@ -313,33 +313,17 @@ function applyElectronRuntimeEnvironment({
 }
 
 /**
- * Determines whether the local runtime truly points to an empty database with zero users.
- * In PostgreSQL mode (or packaged Windows builds), a missing database.json MUST NOT be
- * treated as a fresh database, and unconfirmed / unreachable DB state defaults to false so
- * existing offline vaults, saved accounts, IndexedDB, and cookies are never wiped.
+ * Fresh-install detection is based exclusively on a confirmed PostgreSQL auth
+ * status. Legacy database.json files are archival migration sources only and
+ * must never make a PostgreSQL-backed installation appear initialized or fresh.
+ * If PostgreSQL status cannot be confirmed, fail closed and preserve all local
+ * SQLite/offline vault data.
  */
-function determineFreshDatabaseState({
-  appIsPackaged = false,
-  env = process.env,
-  databaseState = null,
-  authStatus = null,
-} = {}) {
-  const { readMonotonicStrictBoolEnv } = require('./smartSetup/dpapiVault.cjs');
-  const pgRequired =
-    Boolean(appIsPackaged) ||
-    readMonotonicStrictBoolEnv(['TEJARTY_REQUIRE_POSTGRES', 'AWLAD_REQUIRE_POSTGRES'], env) === true ||
-    Boolean(String(env?.PGHOST || '').trim()) ||
-    Boolean(String(env?.DATABASE_URL || '').trim());
-
+function determineFreshDatabaseState({ authStatus = null } = {}) {
   if (authStatus && authStatus.ok === true) {
     return Boolean(authStatus.needsAdminSetup) && Number(authStatus.usersCount || 0) === 0;
   }
-
-  if (pgRequired) {
-    return false;
-  }
-
-  return !databaseState?.exists || Number(databaseState?.counts?.users || 0) === 0;
+  return false;
 }
 
 function getWindowsProgramDataPaths(options = {}) {
