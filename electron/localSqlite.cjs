@@ -418,6 +418,11 @@ function openLocalSqlite(options = {}) {
     db.close();
     throw new Error('Local SQLite integrity check failed; local data is preserved and offline writes are blocked.');
   }
+  const foreignKeyViolations = db.prepare('PRAGMA foreign_key_check').all();
+  if (foreignKeyViolations.length > 0) {
+    db.close();
+    throw new Error(`Local SQLite contains ${foreignKeyViolations.length} foreign-key violation(s); local data is preserved and offline writes are blocked.`);
+  }
 
   const verRow = db.prepare('PRAGMA user_version').get();
   const currentVersion = Number(verRow?.user_version || 0);
