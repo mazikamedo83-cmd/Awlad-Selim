@@ -640,12 +640,7 @@ await test('[Static UI Contracts] Product management shortcuts, idempotency & mo
   assert.match(invView, /canDeleteProduct/);
 });
 
-// Run JSON mode first
-setInjectedPool(null);
-resetPgModeCache();
-await runModeSuite('JSON Ledger Mode');
-
-// Reset data dir for clean PG-mem run
+// PostgreSQL is the only supported server database mode.
 const pgDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty_prod_mgmt_pgmem_'));
 process.env.AWLAD_DATA_DIR = pgDataDir;
 const memPool = createPgMemPool();
