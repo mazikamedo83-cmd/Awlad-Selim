@@ -487,18 +487,6 @@ async function clearMigratedKvCopies(namespace: string, userId: string): Promise
   await removeLegacyStorageValue(STORE_KV, `${namespace}::${userId}`);
 }
 
-const syncQueueFallbackLocks = new Map<string, Promise<void>>();
-
-function shouldReplaceSyncQueueItem(existing: SyncQueueItem | undefined, incoming: SyncQueueItem): boolean {
-  if (!existing) return true;
-  const existingUpdatedAt = String(existing.updatedAt || existing.createdAt || '');
-  const incomingUpdatedAt = String(incoming.updatedAt || incoming.createdAt || '');
-  if (incomingUpdatedAt > existingUpdatedAt) return true;
-  if (incomingUpdatedAt < existingUpdatedAt) return false;
-  const rank: Record<string, number> = { local: 0, pending: 1, syncing: 2, failed: 3, needs_review: 4, synced: 5 };
-  return (rank[incoming.status] ?? 0) > (rank[existing.status] ?? 0);
-}
-
 export async function listSyncQueue(userId: string): Promise<SyncQueueItem[]> {
   if (!userId) return [];
   if (!getActiveSqliteDriver()) {
