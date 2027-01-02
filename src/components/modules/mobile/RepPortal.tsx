@@ -41,6 +41,7 @@ import {
   SupplierStatementResponse,
 } from '../../../types';
 import { apiRequest, fetchRepSummaryReport } from '../../../services/api';
+import { getKV, setKV } from '../../../services/localDb';
 import { exportHtmlToPdf } from '../../common/PdfExporter';
 import {
   getCurrentLocationSafe,
@@ -301,61 +302,62 @@ export const RepPortal: React.FC<RepPortalProps> = ({
     soundEnabled: boolean;
     dispatchAlerts: boolean;
     orderAlerts: boolean;
-  }>(() => {
-    try {
-      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(repNotifStorageKey) : null;
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          soundEnabled: parsed.soundEnabled !== false,
-          dispatchAlerts: parsed.dispatchAlerts !== false,
-          orderAlerts: parsed.orderAlerts !== false,
-        };
-      }
-    } catch {
-      // ignore
-    }
-    return { soundEnabled: true, dispatchAlerts: true, orderAlerts: true };
-  });
+  }>({ soundEnabled: true, dispatchAlerts: true, orderAlerts: true });
 
   useEffect(() => {
-    const reload = () => {
+    let active = true;
+    const reload = async () => {
       try {
-        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(repNotifStorageKey) : null;
-        if (raw) {
-          const parsed = JSON.parse(raw);
+        let stored = await getKV<typeof repNotifPrefs>('notification_preferences', repNotifStorageKey);
+        if (!stored && typeof window !== 'undefined') {
+          const legacy = window.localStorage.getItem(repNotifStorageKey);
+          if (legacy) {
+            const parsed = JSON.parse(legacy);
+            const normalized = {
+              soundEnabled: parsed.soundEnabled !== false,
+              dispatchAlerts: parsed.dispatchAlerts !== false,
+              orderAlerts: parsed.orderAlerts !== false,
+            };
+            await setKV('notification_preferences', repNotifStorageKey, normalized);
+            stored = await getKV<typeof normalized>('notification_preferences', repNotifStorageKey);
+            if (!stored || JSON.stringify(stored) !== JSON.stringify(normalized)) {
+              throw new Error('SQLite representative notification preference read-back did not match; legacy copy was retained');
+            }
+            window.localStorage.removeItem(repNotifStorageKey);
+            stored = normalized;
+          }
+        }
+        if (active && stored) {
           setRepNotifPrefs({
-            soundEnabled: parsed.soundEnabled !== false,
-            dispatchAlerts: parsed.dispatchAlerts !== false,
-            orderAlerts: parsed.orderAlerts !== false,
+            soundEnabled: stored.soundEnabled !== false,
+            dispatchAlerts: stored.dispatchAlerts !== false,
+            orderAlerts: stored.orderAlerts !== false,
           });
         }
-      } catch {
-        // ignore
+      } catch (error) {
+        console.error('[TEJARTY] SQLite representative notification preferences load failed:', error);
       }
     };
-    reload();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('awlad-notif-prefs-changed', reload);
-    }
+    void reload();
+    if (typeof window !== 'undefined') window.addEventListener('awlad-notif-prefs-changed', reload);
     return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('awlad-notif-prefs-changed', reload);
-      }
+      active = false;
+      if (typeof window !== 'undefined') window.removeEventListener('awlad-notif-prefs-changed', reload);
     };
   }, [repNotifStorageKey]);
 
   const toggleRepNotifPref = (key: 'soundEnabled' | 'dispatchAlerts' | 'orderAlerts') => {
-    setRepNotifPrefs((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      try {
-        window.localStorage.setItem(repNotifStorageKey, JSON.stringify(next));
-        window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = { ...repNotifPrefs, [key]: !repNotifPrefs[key] };
+    setRepNotifPrefs(next);
+    void setKV('notification_preferences', repNotifStorageKey, next)
+      .then(() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('awlad-notif-prefs-changed'));
+        }
+      })
+      .catch((error) => {
+        console.error('[TEJARTY] SQLite representative notification preferences save failed:', error);
+      });
   };
 
   const [showRepPwdBox, setShowRepPwdBox] = useState(false);
