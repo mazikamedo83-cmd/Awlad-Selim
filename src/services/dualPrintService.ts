@@ -108,7 +108,11 @@ async function hydrateDualPrintHistory(): Promise<void> {
     if (legacy.length) {
       const merged = mergeDualPrintHistory(legacy, cachedDualPrintHistory);
       await persistDualPrintHistory(merged);
-      cachedDualPrintHistory = merged;
+      const verified = await getKV<DualPrintLogEntry[]>('print_history', PRINT_LOG_STORAGE_KEY);
+      if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(merged)) {
+        throw new Error('SQLite print history migration read-back did not match; legacy source was retained.');
+      }
+      cachedDualPrintHistory = verified;
       try { localStorage.removeItem(PRINT_LOG_STORAGE_KEY); } catch { /* best-effort cleanup */ }
     }
   })().catch((error) => {
