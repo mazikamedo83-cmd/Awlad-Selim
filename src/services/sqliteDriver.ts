@@ -8,7 +8,7 @@ export interface SqliteTransactionStep {
 }
 
 export interface SqliteDiagnostics {
-  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:sqlite-opfs-sahpool' | 'web:indexeddb-legacy';
+  engine: 'electron:sqlite' | 'android:sqlite' | 'custom:sqlite' | 'web:sqlite-opfs-sahpool';
   dbPath?: string;
   backupsDir?: string;
   schemaVersion?: number;
