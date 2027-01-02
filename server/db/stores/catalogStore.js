@@ -2925,6 +2925,7 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     }));
   } else {
     throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+  }
 
   const visibleInvoices = isRep ? invoices.filter(isRepOwnCustInv) : invoices;
   const visibleInvoiceIds = new Set(visibleInvoices.map((i) => i.id));
@@ -3259,7 +3260,6 @@ export async function getCustomerStatementData(customerId, { allowPriceView = tr
     },
     entries: statementEntries,
   };
-}
 }
 
 const round3Qty = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
