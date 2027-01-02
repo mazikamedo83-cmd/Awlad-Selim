@@ -349,6 +349,22 @@ function writeEncryptedOfflineFile({ offlineClientDir, safeStorage, filePath, pl
     fs.fsyncSync(fd);
     fs.closeSync(fd);
     fd = null;
+
+    // Authenticate and compare the exact temporary payload before replacing
+    // any existing encrypted file. A successful write/fsync alone does not
+    // prove that the ciphertext can be read back with the active vault key.
+    const verifiedPlain = readEncryptedOfflineFile({
+      offlineClientDir,
+      safeStorage,
+      filePath: tmpPath,
+    });
+    if (!Buffer.isBuffer(verifiedPlain) || !verifiedPlain.equals(plainBuffer)) {
+      throw createVaultError(
+        'VAULT_PAYLOAD_READBACK_MISMATCH',
+        'فشل التحقق من مطابقة الملف المشفر بعد قراءته وفك تشفيره؛ لم يتم استبدال النسخة الحالية.'
+      );
+    }
+
     fs.renameSync(tmpPath, filePath);
   } finally {
     if (fd !== null) {
