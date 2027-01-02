@@ -1076,7 +1076,17 @@ async function runTests() {
       assert.ok(androidSqlite.includes('busy timeout could not be verified'));
       console.log('  [PASS] 55. Desktop/Android SQLite WAL and durability configuration are checked at startup (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (55 groups; execution pending)!');
+    // 56. All local SQLite engines reject relational orphan rows before offline access.
+    {
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const webSqlite = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      assert.ok(electronSqlite.includes("PRAGMA foreign_key_check") && electronSqlite.includes('foreignKeyViolations.length > 0'));
+      assert.ok(webSqlite.includes("PRAGMA foreign_key_check") && webSqlite.includes('foreignKeyViolations.length > 0'));
+      assert.ok(androidSqlite.includes("PRAGMA foreign_key_check") && androidSqlite.includes('foreign-key violations'));
+      console.log('  [PASS] 56. Electron, Web and Android SQLite reject existing foreign-key violations at startup (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (56 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
