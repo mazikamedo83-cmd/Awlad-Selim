@@ -4721,8 +4721,15 @@ export async function createInvoiceReturn(returnData, actor, idempotencyKey = ''
       let grandTotal = 0;
 
       for (const item of returnData.items) {
-        const origItem = orig.items.find((it) => it.productId === item.productId);
-        if (!origItem) throw new AppError(400, `الصنف ${item.productName || item.productId} غير موجود بالفاتورة الأصلية`, 'ITEM_NOT_IN_INVOICE');
+        const matchingOrigItems = orig.items.filter((it) => it.productId === item.productId);
+        if (matchingOrigItems.length === 0) throw new AppError(400, `الصنف ${item.productName || item.productId} غير موجود بالفاتورة الأصلية`, 'ITEM_NOT_IN_INVOICE');
+        // An invoice may contain multiple lines for the same product (different
+        // additions or split quantities). Return limits are tracked per product,
+        // so validate against the sum of all original lines, not only the first.
+        const origItem = {
+          ...matchingOrigItems[0],
+          quantity: round3(matchingOrigItems.reduce((sum, line) => sum + Number(line.quantity || 0), 0)),
+        };
         const qty = round3(item.quantity);
         if (!Number.isFinite(qty) || qty <= 0) throw new AppError(400, 'كمية المرتجع يجب أن تكون أكبر من صفر', 'INVALID_QUANTITY');
         const prevRet = Number(returnedMap[item.productId] || 0);
