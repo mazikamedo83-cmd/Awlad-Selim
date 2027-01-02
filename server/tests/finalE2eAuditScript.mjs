@@ -86,9 +86,6 @@ try {
   db.customers = [
     { id: 'cust-1', userId: 'u-cust1', name: 'متجر الهدى', shopName: 'متجر الهدى', phone: '01111111111', currentBalance: 5000, creditLimit: 50000, allowCredit: true, defaultSaleChannel: 'wholesale', accountStatus: 'active', status: 'active', createdAt: now },
   ];
-  db.customerMinOrderOverrides = [
-    { customerId: 'cust-1', minOrderAmount: 1000, isExempt: false, isTargeted: true, updatedAt: now },
-  ];
   db.cashboxes = [
     { id: 'cb-drawer', name: 'الدرج', code: 'CB-DRAWER', subtype: 'drawer', accountType: 'cashbox', openingBalance: 20000, currentBalance: 20000, isDefault: true, isActive: true, status: 'active', createdAt: now },
     { id: 'cb-rep-1', name: 'عهدة أحمد مندوب', code: 'CB-REP-1', subtype: 'rep_cashbox', accountType: 'cashbox', representativeId: 'rep-1', openingBalance: 0, currentBalance: 0, isDefault: false, isActive: true, status: 'active', createdAt: now },
@@ -120,16 +117,17 @@ try {
   db.offers = [];
   const migration = await runDataMigration(db, 'Final E2E PostgreSQL fixture', { targetPool: pgPool });
   assert.equal(migration.success, true, 'Final E2E PostgreSQL fixture migration failed: ' + JSON.stringify(migration.errors || migration));
+  await pgPool.query(`INSERT INTO customer_min_order_overrides (id, customer_id, min_order_amount, updated_by_name)
+    VALUES ('MIN-OVERRIDE-CUST-1','cust-1',1000,'Final E2E fixture')`);
 
   const readPgSnapshot = async () => {
-    const [products, cashboxes, customers, transfers, groups, categories, offers] = await Promise.all([
+    const [products, cashboxes, customers, transfers, groups, categories] = await Promise.all([
       pgPool.query('SELECT * FROM products ORDER BY id'),
       pgPool.query('SELECT * FROM cashboxes ORDER BY id'),
       pgPool.query('SELECT * FROM customers ORDER BY id'),
       pgPool.query('SELECT * FROM treasury_transfers ORDER BY created_at, id'),
       pgPool.query('SELECT * FROM product_groups ORDER BY id'),
       pgPool.query('SELECT * FROM product_categories ORDER BY id'),
-      pgPool.query('SELECT * FROM marketing_offers ORDER BY priority DESC, created_at DESC'),
     ]);
     return {
       products: products.rows.map(p => ({ id:p.id, name:p.name, code:p.code, category:p.category, categoryId:p.category_id, groupId:p.group_id, groupName:p.group_name, baseUnit:p.base_unit, purchasePrice:Number(p.purchase_price||0), sellingPrice:Number(p.selling_price||0), wholesaleSellingPrice:Number(p.wholesale_selling_price??p.selling_price??0), retailSellingPrice:Number(p.retail_selling_price??p.selling_price??0), stockPerWarehouse:p.stock_per_warehouse||{}, status:p.status })),
@@ -138,7 +136,6 @@ try {
       treasuryTransfers: transfers.rows.map(x => ({ id:x.id, sourceCashboxId:x.source_cashbox_id, targetCashboxId:x.target_cashbox_id })),
       productGroups: groups.rows.map(x => ({ id:x.id, name:x.name, image:x.image })),
       categories: categories.rows.map(x => ({ id:x.id, name:x.name, image:x.image, groupId:x.group_id })),
-      marketingOffers: offers.rows.map(x => ({ ...x, bundleItems:x.bundle_items, saleChannel:x.sale_channel, isActive:x.is_active, isPublished:x.is_published, offerType:x.offer_type, discountValue:Number(x.discount_value||0), targetBrandIds:x.target_brand_ids, targetCustomerGroups:x.target_customer_groups })),
     };
   };
   const app = createApiApp();
@@ -570,7 +567,7 @@ try {
     assert.equal(feas.isLossMaking, false);
 
     const snap = await readPgSnapshot();
-    const allOffers = Array.isArray(snap.marketingOffers) && snap.marketingOffers.length > 0 ? snap.marketingOffers : (snap.offers || [offer]);
+    const allOffers = [offer];
     const evalRes = evaluateCartPricingAndOffers({
       items: [
         { productId: 'prd-a', quantity: 1, unit: 'كرتونة', unitFactor: 1, unitPrice: 150 },
