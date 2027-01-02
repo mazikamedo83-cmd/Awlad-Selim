@@ -273,8 +273,15 @@ const prepCompanyB = prepareElectronDataDirectory({ appDataDir: appDataCompanyB,
 const sharedJwtSecret = 'shared_test_jwt_secret_for_cross_company_isolation_check_2026';
 
 const childCompanyA = `
+  import { newDb } from 'pg-mem';
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = db.adapters.createPg().Pool;
+  process.env.NODE_ENV = 'production';
+  process.env.AWLAD_REQUIRE_POSTGRES = 'true';
   process.env.AWLAD_DATA_DIR = ${JSON.stringify(prepCompanyA.targetDataDir)};
   process.env.JWT_SECRET = ${JSON.stringify(sharedJwtSecret)};
+  const { setInjectedPool } = await import('./server/db/postgres.js');
+  setInjectedPool(new MemPool());
   delete process.env.AWLAD_IS_PACKAGED;
   import('./server/index.js').then(async ({ startStandaloneServer }) => {
     const srv = await startStandaloneServer({ port: 0, host: '127.0.0.1' });
@@ -303,8 +310,15 @@ assert.ok(compAMarker, 'Missing COMP_A_TOKEN');
 const compA = JSON.parse(compAMarker.slice('COMP_A_TOKEN:'.length));
 
 const childCompanyB = `
+  import { newDb } from 'pg-mem';
+  const db = newDb({ autoCreateForeignKeyIndices: true });
+  const MemPool = db.adapters.createPg().Pool;
+  process.env.NODE_ENV = 'production';
+  process.env.AWLAD_REQUIRE_POSTGRES = 'true';
   process.env.AWLAD_DATA_DIR = ${JSON.stringify(prepCompanyB.targetDataDir)};
   process.env.JWT_SECRET = ${JSON.stringify(sharedJwtSecret)};
+  const { setInjectedPool } = await import('./server/db/postgres.js');
+  setInjectedPool(new MemPool());
   import('./server/index.js').then(async ({ startStandaloneServer }) => {
     const srv = await startStandaloneServer({ port: 0, host: '127.0.0.1' });
     const st = await (await fetch(srv.localUrl + '/api/auth/status')).json();
