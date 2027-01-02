@@ -1207,7 +1207,16 @@ async function runTests() {
       assert.ok(androidSqlite.includes('private static boolean hasMultipleSqlStatements(String sql)'));
       console.log('  [PASS] 64. Electron, Web and Android reject stacked SQL statements inside atomic offline batches (source guard)');
     }
-    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (64 groups; execution pending)!');
+    // 65. Android must verify the native SQLCipher codec before accepting local database access.
+    {
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      assert.ok(androidSqlite.includes('PRAGMA cipher_version'));
+      assert.ok(androidSqlite.includes('SQLCipher codec is unavailable; encrypted offline database access is blocked.'));
+      assert.ok(androidSqlite.includes('sqlcipher-at-rest'));
+      assert.ok(androidSqlite.includes('cipherVersion'));
+      console.log('  [PASS] 65. Android refuses startup without the SQLCipher codec and exposes verified cipher diagnostics (source guard)');
+    }
+    console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (65 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
