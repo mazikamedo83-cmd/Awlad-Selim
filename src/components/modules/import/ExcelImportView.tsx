@@ -1,3 +1,4 @@
+import { consumeExcelImportHandoff } from '../../../services/excelImportHandoff';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -116,13 +117,7 @@ export const ExcelImportView: React.FC<ExcelImportViewProps> = ({
       canImportProducts);
 
   const defaultEntity = useMemo<ExcelImportEntityType>(() => {
-    let handoffEntity: string | null = null;
-    try {
-      handoffEntity = sessionStorage.getItem('tejarty_excel_import_entity');
-      if (handoffEntity) sessionStorage.removeItem('tejarty_excel_import_entity');
-    } catch {
-      handoffEntity = null;
-    }
+    const handoffEntity = consumeExcelImportHandoff();
     const preferred = initialEntity || handoffEntity;
     if (preferred === 'customers' && canImportCustomers) return 'customers';
     if (preferred === 'suppliers' && canImportSuppliers) return 'suppliers';
