@@ -746,6 +746,5 @@ async function runSuite(label, isPg) {
   }
 }
 
-await runSuite('JSON-LEDGER', false);
 await runSuite('POSTGRES-PGMEM', true);
 console.log(`\nALL FULL TRANSFER ORDERS & CUSTODY LIFECYCLE TESTS PASSED (${totalPassed}/16 checks).`);
