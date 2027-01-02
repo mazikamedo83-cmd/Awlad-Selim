@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { newDb } from 'pg-mem';
 
 // 1. Setup isolated temporary TEJARTY_DATA_DIR BEFORE importing server stores
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-universal-ops-'));
 process.env.TEJARTY_DATA_DIR = tempDir;
 process.env.AWLAD_DATA_DIR = tempDir;
-process.env.USE_POSTGRES = 'false';
+process.env.NODE_ENV = 'test';
+delete process.env.USE_POSTGRES;
+delete process.env.DB_MODE;
+process.env.DATABASE_URL = '';
 
 import {
   DEFAULT_CUSTOMER_PRINT_SETTINGS,
@@ -382,20 +386,26 @@ async function run() {
   console.log('  [PASS] 8f. Custom column labels and per-copy field visibility reach generated print HTML');
 
   // 9. Backend runtime tests on isolated temp store (independent operations & audit trail)
-  const { readJsonDatabase, withJsonTransaction, readJsonAuditLogs } = await import('../db/jsonLedger.js');
+  const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+  const { resetPgModeCache } = await import('../db/stores/mode.js');
+  const MemPool = newDb({ autoCreateForeignKeyIndices: true }).adapters.createPg().Pool;
+  const memPool = new MemPool();
+  const pgPool = {
+    query: (sql: string, params?: any[]) => memPool.query(sql, params),
+    async connect() { const client = await memPool.connect(); return { query: (sql: string, params?: any[]) => client.query(sql, params), release: () => client.release() }; },
+    async end() { await memPool.end(); },
+  };
+  setInjectedPool(pgPool);
+  resetPgModeCache();
+  const schemaResult = await initializeSchema();
+  assert.equal(schemaResult?.success, true, schemaResult?.error || 'Universal ops PostgreSQL schema initialization failed');
   const { createCustomer, createProduct } = await import('../db/stores/catalogStore.js');
   const { createSalesInvoice, addInvoicePayment } = await import('../db/stores/invoicesStore.js');
   const { adjustStock, addExpenseOrIncome, createSupplier, updateSupplier, updateSystemSettings } = await import('../db/stores/inventoryAdminStore.js');
 
-  await withJsonTransaction((db: any) => {
-    if (!Array.isArray(db.warehouses) || db.warehouses.length === 0) {
-      db.warehouses = [{ id: 'wh-1', name: 'المخزن الرئيسي', type: 'main', isActive: true }];
-    }
-    if (!Array.isArray(db.cashboxes) || db.cashboxes.length === 0) {
-      db.cashboxes = [{ id: 'cb-main', name: 'الخزينة الرئيسية', type: 'main', isPrimary: true, currentBalance: 10000, balance: 10000, isActive: true }];
-    }
-  });
-  const whId = readJsonDatabase().warehouses[0].id;
+  await pgPool.query(`INSERT INTO warehouses (id, name, code, is_default, status) VALUES ('wh-1','المخزن الرئيسي','WH-1',TRUE,'active')`);
+  await pgPool.query(`INSERT INTO cashboxes (id, name, type, opening_balance, current_balance, is_default) VALUES ('cb-main','الخزينة الرئيسية','cashbox',10000,10000,TRUE)`);
+  const whId = 'wh-1';
 
   // 9a. Multi-collections (60 + 20 + 20 = 100) -> 3 independent receipts
   const cust = await createCustomer({ name: 'عميل التحصيلات المتعددة', phone: '01099990001' }, actor);
@@ -423,14 +433,11 @@ async function run() {
   // Idempotent replay MUST NOT create a 4th receipt
   await addInvoicePayment(inv.id, { amount: 20, paymentMethod: 'cash', cashboxId: 'cb-main', notes: 'تحصيل 3 مكرر' }, actor, 'idem-pay-20b');
 
-  const dbAfterPay = readJsonDatabase();
-  const invRow = dbAfterPay.invoices.find((i: any) => i.id === inv.id);
-  const invPays = (dbAfterPay.invoicePayments || invRow?.payments || []).filter(
-    (p: any) => !p.invoiceId || p.invoiceId === inv.id
-  );
-  assert.equal(Number(invRow.paidAmount), 100, 'Total paid across 3 collections must be 100');
-  assert.equal(Number(invRow.remainingAmount), 0, 'Remaining balance must be 0');
-  assert.equal(invPays.length, 3, 'Exactly 3 independent receipts (idempotent replay deduplicated)');
+  const invRow = (await pgPool.query('SELECT paid_amount, remaining_amount FROM invoices WHERE id = $1', [inv.id])).rows[0];
+  const invPays = await pgPool.query('SELECT id FROM invoice_payments WHERE invoice_id = $1', [inv.id]);
+  assert.equal(Number(invRow.paid_amount), 100, 'Total paid across 3 collections must be 100');
+  assert.equal(Number(invRow.remaining_amount), 0, 'Remaining balance must be 0');
+  assert.equal(invPays.rows.length, 3, 'Exactly 3 independent receipts (idempotent replay deduplicated)');
   console.log('  [PASS] 9a. Independent collections (60+20+20=100) + idempotent replay guard');
 
   // 9b. Stock adjustments (+20, -10, +5, +3) from 100 -> 118
@@ -446,23 +453,20 @@ async function run() {
   await adjustStock({ productId: stockProd.id, warehouseId: whId, newQuantity: 110, reason: '-10 تلف' }, actor);
   await adjustStock({ productId: stockProd.id, warehouseId: whId, newQuantity: 115, reason: '+5 مرتجع' }, actor);
   await adjustStock({ productId: stockProd.id, warehouseId: whId, newQuantity: 118, reason: '+3 جرد' }, actor);
-  const dbAfterStock = readJsonDatabase();
-  const updatedStockProd = dbAfterStock.products.find((p: any) => p.id === stockProd.id);
-  const whBal = Number(updatedStockProd?.stockPerWarehouse?.[whId] ?? 0);
-  const stockMovements = (dbAfterStock.stockMovements || []).filter((m: any) => m.productId === stockProd.id);
+  const stockRow = (await pgPool.query('SELECT stock_per_warehouse FROM products WHERE id = $1', [stockProd.id])).rows[0];
+  const stockJson = typeof stockRow.stock_per_warehouse === 'string' ? JSON.parse(stockRow.stock_per_warehouse) : stockRow.stock_per_warehouse;
+  const whBal = Number(stockJson?.[whId] ?? 0);
+  const stockMovements = await pgPool.query('SELECT id FROM stock_movements WHERE product_id = $1', [stockProd.id]);
   assert.equal(whBal, 118, `Final stock balance must be 118, got ${whBal}`);
-  assert.ok(stockMovements.length >= 4, `Expected >= 4 independent stock movements, got ${stockMovements.length}`);
-  console.log(`  [PASS] 9b. Stock sequence 100+20-10+5+3=118 with ${stockMovements.length} independent movements`);
+  assert.ok(stockMovements.rows.length >= 4, `Expected >= 4 independent stock movements, got ${stockMovements.rows.length}`);
+  console.log(`  [PASS] 9b. Stock sequence 100+20-10+5+3=118 with ${stockMovements.rows.length} independent movements`);
 
   // 9c. Three independent same-day expenses
   await addExpenseOrIncome({ type: 'expense', category: 'مواصلات', amount: 50, description: 'مصروف 1', date: '2026-12-25', cashboxId: 'cb-main' }, actor);
   await addExpenseOrIncome({ type: 'expense', category: 'مواصلات', amount: 75, description: 'مصروف 2', date: '2026-12-25', cashboxId: 'cb-main' }, actor);
   await addExpenseOrIncome({ type: 'expense', category: 'كهرباء', amount: 125, description: 'مصروف 3', date: '2026-12-25', cashboxId: 'cb-main' }, actor);
-  const dbAfterExp = readJsonDatabase();
-  const dayExpenses = (dbAfterExp.expenseIncomes || []).filter(
-    (e: any) => String(e.description || e.notes || '').startsWith('مصروف ')
-  );
-  assert.equal(dayExpenses.length, 3, `3 same-day expenses must be stored independently, got ${dayExpenses.length}`);
+  const dayExpenses = await pgPool.query(`SELECT id FROM expenses_incomes WHERE description LIKE 'مصروف %'`);
+  assert.equal(dayExpenses.rows.length, 3, `3 same-day expenses must be stored independently, got ${dayExpenses.rows.length}`);
   console.log('  [PASS] 9c. 3 independent same-day expenses recorded separately');
 
   // 9d. Audit trail oldValues & newValues for supplier and system settings updates
@@ -470,11 +474,11 @@ async function run() {
   await updateSupplier(sup.id, { name: 'مورد محدث', phone: '01100002222' }, actor);
   await updateSystemSettings({ companyName: 'تجارتي ستور الجديدة', defaultPrintMode: 'thermal80' }, actor);
 
-  const logs = readJsonAuditLogs();
-  const supLog = logs.find((l: any) => l.recordId === sup.id && l.newValues?.name === 'مورد محدث');
-  const setLog = logs.find((l: any) => l.recordId === 'default' && l.newValues?.companyName === 'تجارتي ستور الجديدة');
-  assert.ok(supLog && supLog.oldValues?.name === 'مورد أصلي', 'Supplier audit log must record oldValues & newValues');
-  assert.ok(setLog && setLog.oldValues && setLog.newValues?.companyName === 'تجارتي ستور الجديدة', 'Settings audit log must record oldValues & newValues');
+  const auditRows = await pgPool.query(`SELECT record_id, old_values, new_values FROM audit_logs WHERE record_id = $1 OR record_id = 'default' ORDER BY timestamp DESC`, [sup.id]);
+  const supLog = auditRows.rows.find((l: any) => l.record_id === sup.id && l.new_values?.name === 'مورد محدث');
+  const setLog = auditRows.rows.find((l: any) => l.record_id === 'default' && l.new_values?.companyName === 'تجارتي ستور الجديدة');
+  assert.ok(supLog && supLog.old_values?.name === 'مورد أصلي', 'Supplier audit log must record oldValues & newValues');
+  assert.ok(setLog && setLog.old_values && setLog.new_values?.companyName === 'تجارتي ستور الجديدة', 'Settings audit log must record oldValues & newValues');
   console.log('  [PASS] 9d. Audit trail records oldValues & newValues on supplier & settings updates');
 
   // 10. Static verification that PostgreSQL transaction paths also log oldValues/newValues
