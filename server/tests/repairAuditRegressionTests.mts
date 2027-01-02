@@ -1182,10 +1182,15 @@ async function runTests() {
     // 63. Caller SQL cannot escape the Electron SQLite transaction boundary.
     {
       const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
-      assert.ok(electronSqlite.includes('firstKeyword'));
-      assert.ok(electronSqlite.includes("['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM']"));
+      const webSqlite = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      const forbidden = "['BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'PRAGMA', 'ATTACH', 'DETACH', 'VACUUM']";
+      assert.ok(electronSqlite.includes('firstKeyword') && electronSqlite.includes(forbidden));
+      assert.ok(webSqlite.includes('firstKeyword') && webSqlite.includes(forbidden));
       assert.ok(electronSqlite.includes('forbidden transaction/database-control statement'));
-      console.log('  [PASS] 63. Electron SQLite rejects caller-controlled transaction/database commands inside atomic batches (source guard)');
+      assert.ok(webSqlite.includes('forbidden transaction/database-control statement'));
+      assert.ok(androidSqlite.includes('forbidden transaction/database-control statement'));
+      console.log('  [PASS] 63. Electron, Web and Android SQLite reject caller-controlled transaction/database commands inside atomic batches (source guard)');
     }
     console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (63 groups; execution pending)!');
   } finally {
