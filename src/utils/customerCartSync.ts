@@ -32,11 +32,9 @@ export interface CartStorageLike {
 }
 
 function getDefaultStorage(): CartStorageLike | null {
-  try {
-    if (typeof localStorage !== 'undefined') return localStorage;
-  } catch {
-    // restricted context
-  }
+  // Operational cart queues must use the SQLite outbox in localDb. This
+  // legacy adapter remains injectable only for isolated migration tests;
+  // browser storage is never an operational fallback.
   return null;
 }
 
@@ -62,7 +60,9 @@ function readOpsMap(storage: CartStorageLike | null): Record<string, PendingCart
 }
 
 function writeOpsMap(storage: CartStorageLike | null, map: Record<string, PendingCartOp>): void {
-  if (!storage) return;
+  if (!storage) {
+    throw new Error('Customer cart operations require the SQLite outbox; browser storage fallback is disabled.');
+  }
   try {
     if (Object.keys(map).length === 0) {
       storage.removeItem(PENDING_CART_OPS_STORAGE_KEY);
