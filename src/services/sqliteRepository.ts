@@ -521,7 +521,7 @@ export async function commitOfflineOperationAndEntities(
   input: OfflineAtomicCommitPayload
 ): Promise<boolean> {
   const driver = getActiveSqliteDriver();
-  if (!driver) return false;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip an atomic offline commit.');
 
   const steps: SqliteTransactionStep[] = [];
   if (input.operation) {
@@ -629,7 +629,8 @@ export async function commitOfflineOperationAndEntities(
 
 export async function syncSnapshotToNormalizedSqlite(dbState: Partial<DatabaseState>): Promise<boolean> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !dbState) return false;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip local snapshot persistence.');
+  if (!dbState) return false;
 
   const steps: SqliteTransactionStep[] = [];
   const ts = nowIso();
@@ -794,7 +795,8 @@ export async function saveOutboxOperationsSqlite(userId: string, queue: SyncQueu
 
 export async function putOutboxOperationSqlite(item: SyncQueueItem): Promise<void> {
   const driver = getActiveSqliteDriver();
-  if (!driver || !item?.operationId || !item?.userId) return;
+  if (!driver) throw new Error('SQLite offline storage is unavailable; refusing to skip an outbox write.');
+  if (!item?.operationId || !item?.userId) throw new Error('Outbox item is missing its operation or user identity.');
   await driver.runTransaction(buildOutboxUpsertStep(item));
 }
 
