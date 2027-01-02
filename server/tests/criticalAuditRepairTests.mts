@@ -68,6 +68,7 @@ const { isProductAvailableForStorefront, getProductAvailableQtyClient } = await 
 const { canUserAccessSync } = await import('../../src/utils/syncPermissions.ts');
 const { saveStoredTokens, setConfiguredApiBaseUrl } = await import('../../src/services/api.ts');
 const { localDb } = await import('../../src/services/localDb.ts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
 const { enqueueSyncOperation, flushAvailabilitySyncQueue } = await import('../../src/services/syncEngine.ts');
 
 let totalPassed = 0;
@@ -689,11 +690,12 @@ if (!isMobileTestTarget) {
 }
 
 try {
-  await runBackendSuite('JSON_LEDGER', null);
+  // PostgreSQL is the only supported server database mode.
   await runBackendSuite('POSTGRES_PG_MEM', createPgMemPool());
   console.log(`\nALL CRITICAL AUDIT REPAIR TESTS PASSED (${totalPassed} suites)!`);
 } finally {
   setInjectedPool(null);
   resetPgModeCache();
+  closeSqliteTestDriver();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 }
