@@ -404,6 +404,10 @@ function openLocalSqlite(options = {}) {
 
   const verRow = db.prepare('PRAGMA user_version').get();
   const currentVersion = Number(verRow?.user_version || 0);
+  if (currentVersion > LATEST_SQLITE_SCHEMA_VERSION) {
+    db.close();
+    throw new Error('Local SQLite database schema is newer than this application; the database was left untouched.');
+  }
 
   if (preExisting && currentVersion < LATEST_SQLITE_SCHEMA_VERSION) {
     const backupName = `sqlite_pre_v${LATEST_SQLITE_SCHEMA_VERSION}_from_v${currentVersion}_${Date.now()}.sqlite`;
@@ -440,8 +444,8 @@ function openLocalSqlite(options = {}) {
     }
   }
 
-  db.exec('BEGIN IMMEDIATE');
   try {
+    db.exec('BEGIN IMMEDIATE');
     // Create missing tables before reconciling columns on existing tables.
     for (const stmt of SCHEMA_STATEMENTS) {
       if (/^CREATE TABLE IF NOT EXISTS\b/i.test(stmt.trim())) db.exec(stmt);
@@ -460,6 +464,7 @@ function openLocalSqlite(options = {}) {
     } catch {
       // ignore rollback error
     }
+    try { db.close(); } catch { /* preserve the migration error */ }
     throw err;
   }
 
