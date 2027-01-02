@@ -759,8 +759,12 @@ function hydrateCopyPrintSettings(role: 'customer' | 'rep'): void {
       const legacy = normalizeCopyPrintSettings(JSON.parse(raw), role);
       if (hydrationVersion !== copyPrintSettingsMutationVersion[role]) return;
       await setKV('dual_invoice_print_settings', role, legacy);
+      const verified = await getKV<InvoiceCopyPrintSettings>('dual_invoice_print_settings', role);
+      if (!verified || JSON.stringify(verified) !== JSON.stringify(legacy)) {
+        throw new Error('SQLite print settings migration read-back did not match; legacy source was retained.');
+      }
       if (hydrationVersion === copyPrintSettingsMutationVersion[role]) {
-        copyPrintSettingsCache[role] = legacy;
+        copyPrintSettingsCache[role] = normalizeCopyPrintSettings(verified, role);
       }
       try { localStorage.removeItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`); } catch { /* legacy cleanup only */ }
     } catch (error) {
@@ -783,11 +787,14 @@ export function saveCopyPrintSettings(role: 'customer' | 'rep', value: InvoiceCo
   const normalized = normalizeCopyPrintSettings(value, role);
   copyPrintSettingsMutationVersion[role] += 1;
   copyPrintSettingsCache[role] = normalized;
-  void import('../services/localDb').then(({ setKV }) =>
-    setKV('dual_invoice_print_settings', role, normalized).then(() => {
-      try { localStorage.removeItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`); } catch { /* legacy cleanup only */ }
-    })
-  ).catch((error) => console.error('[TEJARTY] SQLite print settings persistence failed:', error));
+  void import('../services/localDb').then(async ({ getKV, setKV }) => {
+    await setKV('dual_invoice_print_settings', role, normalized);
+    const verified = await getKV<InvoiceCopyPrintSettings>('dual_invoice_print_settings', role);
+    if (!verified || JSON.stringify(verified) !== JSON.stringify(normalized)) {
+      throw new Error('SQLite print settings read-back did not match; legacy source was retained.');
+    }
+    try { localStorage.removeItem(`${PRINT_SETTINGS_STORAGE_KEY_PREFIX}${role}`); } catch { /* legacy cleanup only */ }
+  }).catch((error) => console.error('[TEJARTY] SQLite print settings persistence failed:', error));
 }
 
 export function resetCopyPrintSettings(role: 'customer' | 'rep'): InvoiceCopyPrintSettings {
