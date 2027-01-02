@@ -29,6 +29,12 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
+// Install real in-memory SQLite before importing api/AuthContext: those modules
+// can initialize diagnostics and offline persistence during module evaluation.
+const { installMemorySqliteTestDriver } = await import('./helpers/sqliteMemoryTestAdapter.mts');
+const closeSqliteTestDriver = await installMemorySqliteTestDriver();
+const diagnosticsModule = await import('../../src/services/diagnostics.ts');
+
 const {
   ApiError,
   apiRequest,
@@ -1094,3 +1100,7 @@ await test('17. LinkedGroupCategoryFilter strictly isolates identical category n
 });
 
 console.log(`\nALL CLIENT 503 STRICT MODE TESTS PASSED (${passed} assertions groups)!`);
+
+
+await diagnosticsModule.flushDiagnosticsStorage();
+closeSqliteTestDriver();
