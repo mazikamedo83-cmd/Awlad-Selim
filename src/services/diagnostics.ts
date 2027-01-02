@@ -116,7 +116,11 @@ async function hydrateDiagnostics(): Promise<void> {
     if (legacy.length) {
       const merged = mergeDiagnosticEntries(legacy, cachedEntries);
       await persistDiagnostics(merged);
-      cachedEntries = merged;
+      const verified = await getKV<DiagnosticLogEntry[]>('diagnostics', DIAGNOSTICS_STORAGE_KEY);
+      if (!Array.isArray(verified) || JSON.stringify(verified) !== JSON.stringify(merged)) {
+        throw new Error('SQLite diagnostics migration read-back did not match; legacy source was retained.');
+      }
+      cachedEntries = verified;
       try { localStorage.removeItem(DIAGNOSTICS_STORAGE_KEY); } catch { /* legacy cleanup is best effort */ }
     }
   })().catch((error) => {
