@@ -27,7 +27,7 @@ for (const pgEnvKey of [
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
-const { writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
+
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 
 let passed = 0;
@@ -94,11 +94,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
     resetPgModeCache();
     const init = await initializeSchema(pgPool);
     assert.equal(init.success, true, init.error || 'PG-mem init failed');
-  } else {
-    setInjectedPool(null);
-    resetPgModeCache();
-    writeJsonDatabase(createEmptyDatabaseState());
-  }
+  } 
 
   const app = createApiApp();
   const server = http.createServer(app);
