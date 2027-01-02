@@ -13,6 +13,7 @@ import { getRepresentativeByUserId } from './catalogStore.js';
 import {
   IN_TRANSIT_ACCOUNT_ID,
   ensureRepCustodyCashboxPg,
+  ensureRepCustodyCashboxJson,
 } from './treasuryStore.js';
 
 function safeActorName(actor) {
@@ -1731,6 +1732,8 @@ export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
       items: itemsByTransfer.get(r.id) || [],
     }));
   }
+
+  const rows = transfers
     .filter((t) => {
       if (isRep && t.representativeId !== repProfile.id && t.senderRepresentativeId !== repProfile.id) return false;
       if (repFilter && repFilter !== 'all' && t.representativeId !== repFilter) return false;
@@ -1781,4 +1784,98 @@ export async function getTransferOrdersIntegratedReport(filters = {}, actor) {
   };
 
   return { rows, totals };
+}
+
+export function settleAttachedCashOnTransferReceiveJsonTx(db, transferReq, actor, now, dateStr) {
+  const attachedCashTxId = transferReq.attachedCashTransferId;
+  const attachedAmount = round2(transferReq.attachedCashAmount || 0);
+  if (!attachedCashTxId || attachedAmount <= 0) return null;
+
+  const rt = (db.repTransfers || []).find((t) => t.id === attachedCashTxId);
+  if (!rt) return null;
+  if (rt.status === 'received') {
+    return { alreadyReceived: true, transferId: rt.id, transferNumber: rt.transferNumber, amount: attachedAmount };
+  }
+  if (rt.status === 'rejected' || rt.status === 'cancelled') return null;
+
+  const amount = round2(rt.amount || attachedAmount);
+  const mainCb = resolveMainDrawerCashboxJson(db, rt.cashboxId || transferReq.cashboxId);
+  mainCb.currentBalance = round2(Number(mainCb.currentBalance || 0) - amount);
+
+  const repCb = ensureRepCustodyCashboxJson(db, transferReq.representativeId);
+  repCb.currentBalance = round2(Number(repCb.currentBalance || 0) + amount);
+
+  const rep = (db.representatives || []).find((r) => r.id === transferReq.representativeId);
+  if (rep) {
+    rep.currentBalance = round2(Number(rep.currentBalance || 0) + amount);
+  }
+
+  if (!Array.isArray(db.financialTransactions)) db.financialTransactions = [];
+  const ftSeq = nextJsonSequence(db, 'finTxNo', db.financialTransactions, 'transactionNumber', /^TRX-(\d+)$/i);
+  db.financialTransactions.unshift({
+    id: generateServerId('FT'),
+    transactionNumber: `TRX-${String(ftSeq).padStart(6, '0')}`,
+    date: dateStr,
+    type: 'rep_transfer',
+    cashboxId: mainCb.id,
+    cashboxName: mainCb.name,
+    balanceAfter: mainCb.currentBalance,
+    amount,
+    category: 'صرف عهدة ونقدية لمندوب',
+    relatedDocType: 'rep_transfer',
+    relatedDocId: rt.id,
+    relatedDocNumber: rt.transferNumber,
+    relatedEntityId: transferReq.representativeId,
+    partyId: transferReq.representativeId,
+    partyName: transferReq.representativeName || '',
+    linkedRepTransferId: transferReq.id,
+    linkedRepTransferNumber: transferReq.requestNumber,
+    description: `صرف عهدة مالية مرفقة بأمر التحويل ${transferReq.requestNumber} (سند ${transferReq.financialVoucherNumber || rt.transferNumber})`,
+    notes: rt.notes || '',
+    createdByUserId: actor.id,
+    createdBy: safeActorName(actor),
+    createdAt: now,
+  });
+
+  appendRepCustodyLedgerJsonTx(db, {
+    sourceKey: `transfer_order_cash:${transferReq.id}:${rt.id}`,
+    representativeId: transferReq.representativeId,
+    representativeName: transferReq.representativeName || '',
+    custodyCashboxId: repCb.id,
+    entryType: 'handover_in',
+    direction: 'in',
+    amount,
+    balanceAfter: repCb.currentBalance,
+    relatedTransferId: rt.id,
+    relatedTransferNumber: rt.transferNumber,
+    linkedRepTransferId: transferReq.id,
+    linkedRepTransferNumber: transferReq.requestNumber,
+    entryDate: dateStr,
+    notes: `استلام عهدة مالية مرفقة بأمر التحويل ${transferReq.requestNumber} (${transferReq.financialVoucherNumber || rt.transferNumber})`,
+    actor,
+  });
+
+  rt.status = 'received';
+  rt.confirmedAt = now;
+  rt.confirmedBy = safeActorName(actor);
+  rt.auditTrail = [
+    ...(Array.isArray(rt.auditTrail) ? rt.auditTrail : []),
+    {
+      timestamp: now,
+      action: `تأكيد استلام النقدية المرفقة تلقائياً عند استلام أمر التحويل ${transferReq.requestNumber}`,
+      user: safeActorName(actor),
+      note: '',
+    },
+  ];
+
+  return {
+    alreadyReceived: false,
+    transferId: rt.id,
+    transferNumber: rt.transferNumber,
+    amount,
+    mainCashboxId: mainCb.id,
+    mainCashboxBalanceAfter: mainCb.currentBalance,
+    repCashboxId: repCb.id,
+    repCashboxBalanceAfter: repCb.currentBalance,
+  };
 }

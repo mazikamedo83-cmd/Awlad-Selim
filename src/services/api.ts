@@ -936,9 +936,11 @@ export async function setStoredInstallationIdAsync(installationId: string): Prom
   const clean = String(installationId || '').trim();
   try {
     if (!clean) {
-      await removePref(INSTALLATION_ID_KEY);\n      sqlitePreferenceCache.delete(INSTALLATION_ID_KEY);
+      await removePref(INSTALLATION_ID_KEY);
+      sqlitePreferenceCache.delete(INSTALLATION_ID_KEY);
     } else {
-      await setPref(INSTALLATION_ID_KEY, clean);\n      sqlitePreferenceCache.set(INSTALLATION_ID_KEY, clean);
+      await setPref(INSTALLATION_ID_KEY, clean);
+      sqlitePreferenceCache.set(INSTALLATION_ID_KEY, clean);
     }
   } catch {
     // ignore storage errors

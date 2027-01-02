@@ -3778,3 +3778,43 @@ export async function getPublishedMarketingCatalogForActor(
     productPricingById,
   };
 }
+
+export function updateOfferRedemptionsForInvoiceStatusJsonTx(
+  db,
+  invoiceId,
+  nextStatus,
+  { linkedOrderId = null, now = nowIso() } = {}
+) {
+  if ((!invoiceId && !linkedOrderId) || !Array.isArray(db.offerRedemptions)) return;
+  const touched = [];
+  for (const r of db.offerRedemptions) {
+    const match = (invoiceId && r.invoiceId === invoiceId) || (linkedOrderId && r.orderId === linkedOrderId);
+    if (!match) continue;
+    if (nextStatus === 'cancelled' && (r.status === 'reserved' || r.status === 'applied')) {
+      r.status = 'cancelled';
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    } else if (nextStatus === 'applied' && r.status === 'reserved') {
+      r.status = 'applied';
+      r.updatedAt = now;
+      touched.push(r.offerId);
+    }
+  }
+  refreshOfferUsageCountsJsonTx(db, touched);
+}
+
+function refreshOfferUsageCountsJsonTx(db, offerIds = []) {
+  const cleanSet = new Set(normalizeIdArray(offerIds));
+  if (cleanSet.size === 0) return;
+  const counts = new Map();
+  for (const r of db.offerRedemptions || []) {
+    if (!r || !cleanSet.has(r.offerId)) continue;
+    if (r.status !== 'reserved' && r.status !== 'applied') continue;
+    counts.set(r.offerId, (counts.get(r.offerId) || 0) + 1);
+  }
+  for (const o of db.marketingOffers || []) {
+    if (cleanSet.has(o.id)) {
+      o.usageCount = counts.get(o.id) || 0;
+    }
+  }
+}

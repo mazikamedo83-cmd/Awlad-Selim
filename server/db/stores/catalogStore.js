@@ -3381,3 +3381,108 @@ function computeCustomerProductPriceHistoryFromRows({
   return historyMap;
 }
 
+export function generateUniqueProductCodeJsonTx(db, { preferredPrefix = 'PRD' } = {}) {
+  return generateNextUniqueProductCodeFromList(db?.products || [], preferredPrefix);
+}
+
+export function resolveProductUnitJsonTx(db, payload = {}, cur = null) {
+  if (!Array.isArray(db.productUnits)) db.productUnits = [];
+  const hasExplicitUnitId = payload?.unitId !== undefined && String(payload.unitId || '').trim() !== '';
+  if (hasExplicitUnitId) {
+    const unitId = String(payload.unitId).trim();
+    const existing = db.productUnits.find((u) => u.id === unitId);
+    if (!existing) throw new AppError(404, 'الوحدة المحددة غير موجودة', 'UNIT_NOT_FOUND');
+    return { unitId: existing.id, baseUnit: existing.name };
+  }
+
+  if (payload?.baseUnit !== undefined) {
+    const typedName = String(payload.baseUnit || '').trim();
+    if (!typedName) {
+      return cur ? { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit } : { unitId: undefined, baseUnit: 'قطعة' };
+    }
+    const norm = normalizeArabicProductText(typedName);
+    const existing = db.productUnits.find((u) => normalizeArabicProductText(u.name) === norm);
+    if (existing) {
+      return { unitId: existing.id, baseUnit: existing.name };
+    }
+    const newId = generateServerId('UNT');
+    const now = nowIso();
+    db.productUnits.push({ id: newId, name: typedName, shortCode: '', notes: '', status: 'active', createdAt: now, updatedAt: now });
+    return { unitId: newId, baseUnit: typedName };
+  }
+
+  if (cur) {
+    return { unitId: cur.unitId || undefined, baseUnit: cur.baseUnit || 'قطعة' };
+  }
+  return { unitId: undefined, baseUnit: 'قطعة' };
+}
+
+export function syncCustomerPriceHistoryCacheJsonTx(db, customerId) {
+  if (!customerId) return null;
+  const cust = (db.customers || []).find((c) => c.id === customerId);
+  if (!cust) return null;
+  const nextHistory = getCustomerProductPriceHistoryJsonDb(db, cust, null);
+  cust.priceHistory = nextHistory;
+  return nextHistory;
+}
+
+export function getCustomerProductPriceHistoryJsonDb(db, customerObj, productId = null, excludeInvoiceId = null) {
+  const customerId = customerObj.id;
+  const cleanProdId = productId ? String(productId).trim() : null;
+  const cleanExcludeInvoiceId = excludeInvoiceId ? String(excludeInvoiceId).trim() : null;
+  const custInvoices = (db.invoices || [])
+    .filter((i) => i.customerId === customerId && i.type === 'sales' && i.status === 'confirmed' && (!cleanExcludeInvoiceId || i.id !== cleanExcludeInvoiceId))
+    .sort(
+      (a, b) =>
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || ''))
+    );
+
+  const confirmedItemsRows = [];
+  for (const inv of custInvoices) {
+    for (const it of inv.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      if (it.isFreeGift || it.appliedOfferId || it.giftSourceOfferId || Number(it.offerDiscount || 0) > 0) continue;
+      confirmedItemsRows.push({
+        id: inv.id,
+        invoice_number: inv.invoiceNumber || '',
+        date: inv.date || '',
+        product_id: it.productId,
+        unit: it.unit || '',
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
+        unit_price: Number(it.unitPrice || 0),
+      });
+    }
+  }
+
+  const salesReturnItemsRows = [];
+  for (const r of db.invoiceReturns || []) {
+    if (r.type !== 'sales_return' || r.partyId !== customerId) continue;
+    for (const it of r.items || []) {
+      if (cleanProdId && it.productId !== cleanProdId) continue;
+      salesReturnItemsRows.push({
+        original_invoice_id: r.originalInvoiceId,
+        product_id: it.productId,
+        unit_factor: Number(it.unitFactor || 1),
+        quantity: Number(it.quantity || 0),
+      });
+    }
+  }
+
+  const knownInvoiceNumbers = new Set(
+    (db.invoices || [])
+      .filter((i) => i.customerId === customerId)
+      .map((i) => String(i.invoiceNumber || '').trim())
+      .filter(Boolean)
+  );
+
+  return computeCustomerProductPriceHistoryFromRows({
+    customer: customerObj,
+    productId: cleanProdId,
+    confirmedItemsRows,
+    salesReturnItemsRows,
+    knownInvoiceNumbers,
+  });
+}

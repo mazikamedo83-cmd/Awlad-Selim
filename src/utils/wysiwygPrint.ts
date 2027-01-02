@@ -1248,7 +1248,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
 
   const copies = Math.max(1, Math.min(20, Math.floor(Number(params.copies || 1))));
 
-  // Preferred Windows path for USB Xprinter 80mm devices: send a 576-dot
+  // Preferred Windows path for Xprinter 80mm devices (any port): send a 576-dot
   // monochrome raster directly to the RAW spooler, bypassing PDF/driver scaling.
   const desktopPrintBridge = typeof window !== 'undefined'
     ? (window as any).tejartyDesktop || (window as any).awladDesktop
@@ -1262,18 +1262,20 @@ export async function dispatchStandaloneHtmlPrint(params: {
       const normalizePrinterName = (value: unknown) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
       const selectedPrinter = params.deviceName
         ? availablePrinters.find((printer: any) => normalizePrinterName(printer.name) === normalizePrinterName(params.deviceName))
-        : availablePrinters.find((printer: any) => printer.isDefault && printer.isXprinter && printer.isUsb) ||
-          availablePrinters.find((printer: any) => printer.isXprinter && printer.isUsb);
+        : availablePrinters.find((printer: any) => printer.isDefault && printer.isXprinter && !printer.isVirtual) ||
+          availablePrinters.find((printer: any) => printer.isXprinter && !printer.isVirtual);
       // If the user explicitly selected a printer, never silently downgrade to
-      // PDF/driver printing when that exact device is missing or is not a USB
-      // Xprinter. Report the mismatch so the user can correct the selection.
+      // PDF/driver printing when that exact device is missing or is not a
+      // thermal Xprinter. Report the mismatch so the user can correct the selection.
       if (params.deviceName && !selectedPrinter) {
         return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${params.deviceName}" is not currently available. Reconnect it or select an available printer.` };
       }
-      if (params.deviceName && selectedPrinter && (!selectedPrinter.isXprinter || !selectedPrinter.isUsb)) {
-        return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${selectedPrinter.name}" is not a detected USB Xprinter; direct 80mm ESC/POS printing was not sent.` };
+      if (params.deviceName && selectedPrinter && (!selectedPrinter.isXprinter || selectedPrinter.isVirtual)) {
+        return { ok: false, confirmationLevel: 'failed', error: `Selected printer "${selectedPrinter.name}" is not a detected Xprinter; direct 80mm ESC/POS printing was not sent.` };
       }
-      if (selectedPrinter?.isXprinter && selectedPrinter?.isUsb) {
+      // The port name is not checked: RAW spooling works for USB, shared and
+      // network queues alike, and port detection can fail on some PCs.
+      if (selectedPrinter?.isXprinter && !selectedPrinter.isVirtual) {
         let payload: string;
         // WYSIWYG is the single source of truth. Never fall back to a
         // separately laid-out HTML/driver path: it can silently crop columns
@@ -1304,7 +1306,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
         }
         return { ok: true, confirmationLevel: 'raw_usb_sent' };
       }
-      // If no matching USB Xprinter is detected, retain the existing PDF path.
+      // If no matching Xprinter is detected, retain the existing PDF path.
     } catch (error: any) {
       return { ok: false, confirmationLevel: 'failed', error: error?.message || String(error) };
     }

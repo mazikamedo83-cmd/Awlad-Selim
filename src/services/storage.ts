@@ -42,7 +42,7 @@ import {
   RepTransferTarget,
   RepCustodyReturnRequest,
 } from '../types';
-import { getKV, setKV } from './localDb';
+import { getKV, setKV, removeKV } from './localDb';
 
 const OFFLINE_ORDERS_QUEUE_NAMESPACE = 'offline_customer_orders_queue_v1';
 

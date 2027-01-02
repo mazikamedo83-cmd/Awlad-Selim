@@ -261,6 +261,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   // Customer cart is persisted through the local database adapter (SQLite on native
   // platforms and the configured SQLite web adapter). The old localStorage copy is
   // imported once and removed only after the database write succeeds.
+  const currentCustomerId = customer?.id || '';
   const [cartHydratedForCustomerId, setCartHydratedForCustomerId] = useState<string | null>(null);
   const cartPersistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cartStorageKey = (customerId: string) => 'tejarty_customer_cart_v1:' + customerId;

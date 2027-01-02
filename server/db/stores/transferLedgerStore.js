@@ -1057,7 +1057,11 @@ export async function linkCustomerOrderToTransferOrder(orderId, transferId, acto
     return out;
   }
 
-  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED'); (Goods Custody + Financial Custody + Reconciliation).
+  throw new AppError(503, 'قاعدة البيانات المركزية غير متاحة', 'POSTGRESQL_REQUIRED');
+}
+
+/**
+ * Unified representative account statement (Goods Custody + Financial Custody + Reconciliation).
  * Enforces strict RBAC redacting costs, profits, and internal cashbox metadata for representatives.
  */
 export async function getUnifiedRepAccountStatement(repIdParam, filters = {}, actor) {
@@ -1233,4 +1237,31 @@ export async function getUnifiedRepAccountStatement(repIdParam, filters = {}, ac
       goodsMatched: isUnfilteredPeriod ? Math.abs(goodsDiff) <= 0.001 : true,
     },
   };
+}
+
+function redactCashboxIfNeeded(obj, hideCashbox) {
+  if (!hideCashbox || !obj || typeof obj !== 'object') return obj;
+  const copy = { ...obj };
+  delete copy.cashboxId;
+  delete copy.cashboxName;
+  delete copy.sourceCashboxId;
+  delete copy.sourceCashboxName;
+  delete copy.targetCashboxId;
+  delete copy.targetCashboxName;
+  delete copy.custodyCashboxId;
+  delete copy.counterpartyCashboxId;
+  return copy;
+}
+
+function redactProductCostsIfNeeded(item, hideCosts) {
+  if (!hideCosts || !item || typeof item !== 'object') return item;
+  const copy = { ...item };
+  delete copy.purchasePrice;
+  delete copy.costPrice;
+  delete copy.unitCost;
+  delete copy.custodyValueAtCost;
+  delete copy.profit;
+  delete copy.profitAmount;
+  delete copy.profitMargin;
+  return copy;
 }
