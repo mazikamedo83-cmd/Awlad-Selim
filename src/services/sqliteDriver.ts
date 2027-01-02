@@ -33,6 +33,39 @@ export interface SqliteDriverAdapter {
 
 
 /**
+ * Split comma-delimited SQL fragments without breaking quoted strings or
+ * nested expressions. Used only by the conservative Android UPSERT adapter.
+ */
+function splitSqlList(source: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    if (quote) {
+      if (char === quote) {
+        if (source[i + 1] === quote) i += 1;
+        else quote = null;
+      } else if (char === '\\\\' && i + 1 < source.length) {
+        i += 1;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') quote = char;
+    else if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (char === ',' && depth === 0) {
+      parts.push(source.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/**
  * Android's platform SQLite on older OS releases predates UPSERT (3.24.0).
  * Expand the simple INSERT ... ON CONFLICT(id) DO UPDATE forms into UPDATE
  * followed by INSERT OR IGNORE. Both statements remain in the caller's native
@@ -45,7 +78,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
 
   const [, table, rawColumns, rawValues, conflictColumn, rawAssignments] = match;
   const columns = rawColumns.split(',').map((v) => v.trim().replace(/^[`"\[]|[`"\]]$/g, ''));
-  const values = rawValues.split(',').map((v) => v.trim());
+  const values = splitSqlList(rawValues);
   const params = step.params || [];
   if (columns.length !== values.length) {
     throw new Error(`Unsupported SQLite UPSERT shape for ${table}: column/value count mismatch`);
@@ -61,7 +94,7 @@ function expandAndroidSqliteUpsert(step: SqliteTransactionStep): SqliteTransacti
     throw new Error(`Unsupported SQLite UPSERT shape for ${table}: missing conflict key value`);
   }
 
-  const assignments = rawAssignments.split(',').map((part) => {
+  const assignments = splitSqlList(rawAssignments).map((part) => {
     const excludedAssignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*excluded\.([A-Za-z_][\w]*)$/i);
     if (excludedAssignment) return { target: excludedAssignment[1], source: excludedAssignment[2], literal: null };
     const literalAssignment = part.trim().match(/^([A-Za-z_][\w]*)\s*=\s*(NULL|-?\d+(?:\.\d+)?|'(?:''|[^'])*')$/i);
