@@ -318,7 +318,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             quantity,
             unitName: String(item?.unitName || product.baseUnit),
             unitFactor,
-            unitPrice,
+            unitPrice: unitPrice ?? null,
           });
         }
         setCartItems(restoredItems);
