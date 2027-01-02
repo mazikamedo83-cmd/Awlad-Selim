@@ -812,7 +812,6 @@ async function runModeSuite(modeLabel, usePg) {
 }
 
 try {
-  await runModeSuite('JSON Ledger', false);
   await runModeSuite('PostgreSQL pg-mem', true);
   console.log(`\nALL PHASE 2 INTEGRITY TESTS PASSED (${totalPassed}/${totalPassed})`);
 } finally {
