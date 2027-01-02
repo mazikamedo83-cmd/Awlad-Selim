@@ -19,13 +19,31 @@ import type { Invoice } from '../../src/types/index.ts';
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-master-tests-'));
 process.env.TEJARTY_DATA_DIR = tempDir;
 process.env.AWLAD_DATA_DIR = tempDir;
-process.env.USE_POSTGRES = 'false';
-process.env.DB_MODE = 'json';
-delete process.env.DATABASE_URL;
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL = '';
+delete process.env.USE_POSTGRES;
+delete process.env.DB_MODE;
+
+const { newDb } = await import('pg-mem');
+const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
+const { resetPgModeCache } = await import('../db/stores/mode.js');
+const MemPool = newDb({ autoCreateForeignKeyIndices: true }).adapters.createPg().Pool;
+const memPool = new MemPool();
+const pgPool = {
+  query: (sql: string, params?: any[]) => memPool.query(sql, params),
+  async connect() {
+    const client = await memPool.connect();
+    return { query: (sql: string, params?: any[]) => client.query(sql, params), release: () => client.release() };
+  },
+  async end() { await memPool.end(); },
+};
+setInjectedPool(pgPool);
+resetPgModeCache();
+const schemaResult = await initializeSchema();
+if (!schemaResult?.success) throw new Error('masterImplementation PostgreSQL schema initialization failed: ' + JSON.stringify(schemaResult));
 
 try {
-  // Dynamically import stores so jsonLedger picks up the isolated tempDir
-  const { withJsonTransaction, readJsonDatabase } = await import('../db/jsonLedger.js');
+  const { getPool } = await import('../db/postgres.js');
   const {
     splitInstallmentAmounts,
     computeInstallmentDueDates,
@@ -236,21 +254,26 @@ try {
   const custActorA = { id: 'usr-cust-1', username: 'cust1', fullName: 'محل الأمل', role: 'customer' };
   const custActorB = { id: 'usr-cust-2', username: 'cust2', fullName: 'محل البركة', role: 'customer' };
 
-  await withJsonTransaction((db: any) => {
-    db.users = [adminActor, repActor, custActorA, custActorB];
-    db.representatives = [
-      { id: 'rep-1', userId: 'usr-rep-1', name: 'أحمد المندوب', status: 'active' },
-    ];
-    db.customers = [
-      { id: 'cust-1', name: 'محل الأمل', currentBalance: 4000, scheduledCollectionEnabled: false },
-      { id: 'cust-2', name: 'محل البركة', currentBalance: 1500, scheduledCollectionEnabled: true },
-    ];
-    db.cashboxes = [
-      { id: 'cb-main', name: 'الدرج', subtype: 'main_cashbox', isMain: true, status: 'active', currentBalance: 500 },
-    ];
-    db.installments = [];
-    db.financialTransactions = [];
-  });
+  const pool = getPool();
+  await pool.query(`INSERT INTO users (id, full_name, username, password_hash, role, is_active) VALUES
+    ('usr-admin','المدير العام','admin','test-hash','admin',TRUE),
+    ('usr-rep-1','أحمد المندوب','rep1','test-hash','representative',TRUE),
+    ('usr-cust-1','محل الأمل','cust1','test-hash','customer',TRUE),
+    ('usr-cust-2','محل البركة','cust2','test-hash','customer',TRUE)`);
+  await pool.query(`INSERT INTO representatives (id, user_id, name, status) VALUES ('rep-1','usr-rep-1','أحمد المندوب','active')`);
+  await pool.query(`INSERT INTO customers (id, code, name, user_id, current_balance, scheduled_collection_enabled) VALUES
+    ('cust-1','CUST-1','محل الأمل','usr-cust-1',4000,FALSE),
+    ('cust-2','CUST-2','محل البركة','usr-cust-2',1500,TRUE)`);
+  await pool.query(`INSERT INTO cashboxes (id, name, type, subtype, status, opening_balance, current_balance, is_default, is_primary)
+    VALUES ('cb-main','الدرج','cashbox','main_cashbox','active',500,500,TRUE,TRUE)`);
+  const readSnapshot = async () => {
+    const [customers, cashboxes, transactions] = await Promise.all([
+      pool.query('SELECT id, current_balance, scheduled_collection_enabled FROM customers ORDER BY id'),
+      pool.query('SELECT id, representative_id, subtype, current_balance FROM cashboxes ORDER BY id'),
+      pool.query('SELECT id FROM financial_transactions ORDER BY created_at, id'),
+    ]);
+    return { customers: customers.rows, cashboxes: cashboxes.rows, financialTransactions: transactions.rows };
+  };
 
   // 5a) Rep & Customer CANNOT toggle scheduled collection
   await assert.rejects(
@@ -294,13 +317,13 @@ try {
   assert.equal(plan.totalAmount, 4000);
   assert.equal(plan.remainingAmount, 4000);
 
-  let snap = await readJsonDatabase();
+  let snap = await readSnapshot();
   assert.equal(
-    snap.customers.find((c: any) => c.id === 'cust-1').currentBalance,
+    Number(snap.customers.find((c: any) => c.id === 'cust-1').current_balance),
     4000,
     'Creating payment plan must NEVER increase customer currentBalance'
   );
-  assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').scheduledCollectionEnabled, true);
+  assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').scheduled_collection_enabled, true);
 
   // 5d) Customer A sees own plan; Customer B gets 0 plans & 403 on cross-customer query
   const myA = await getMyPaymentPlans(custActorA, 'cust-1');
@@ -342,11 +365,11 @@ try {
   assert.equal(partialRes.schedule.items[0].remainingAmount, 600);
   assert.ok(partialRes.receipt.transactionNumber.startsWith('RCP-'));
 
-  snap = await readJsonDatabase();
-  const repCashbox = snap.cashboxes.find((c: any) => c.representativeId === 'rep-1' && c.subtype === 'rep_cashbox');
+  snap = await readSnapshot();
+  const repCashbox = snap.cashboxes.find((c: any) => c.representative_id === 'rep-1' && c.subtype === 'rep_cashbox');
   assert.ok(repCashbox, 'Rep personal cashbox must be auto-created/resolved');
-  assert.equal(repCashbox.currentBalance, 400);
-  assert.equal(snap.cashboxes.find((c: any) => c.id === 'cb-main').currentBalance, 500, 'Main drawer unchanged');
+  assert.equal(Number(repCashbox.current_balance), 400);
+  assert.equal(Number(snap.cashboxes.find((c: any) => c.id === 'cb-main').current_balance), 500, 'Main drawer unchanged');
   assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').currentBalance, 3600, 'Customer balance reduced once by 400');
   assert.equal(snap.financialTransactions.length, 1);
 
@@ -378,7 +401,7 @@ try {
   );
   assert.equal(fullRes.schedule.items[0].status, 'paid');
   assert.equal(fullRes.schedule.items[0].payments.length, 2);
-  snap = await readJsonDatabase();
+  snap = await readSnapshot();
   assert.equal(snap.customers.find((c: any) => c.id === 'cust-1').currentBalance, 3000, 'Customer balance reduced exactly once per payment');
   assert.equal(snap.cashboxes.find((c: any) => c.id === 'cb-main').currentBalance, 1100);
   assert.equal(snap.financialTransactions.length, 2);
@@ -386,5 +409,6 @@ try {
   console.log('  ✓ PASS: Scheduled collection RBAC, piaster accuracy, cashbox isolation, receipt linkage, and audit log verified');
   console.log('\n✅ ALL masterImplementationTests PASSED\n');
 } finally {
+  await pgPool.end();
   fs.rmSync(tempDir, { recursive: true, force: true });
 }
