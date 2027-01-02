@@ -424,9 +424,19 @@ function openLocalSqlite(options = {}) {
     }
     try {
       fs.copyFileSync(dbPath, lastMigrationBackupPath);
+      const backupDb = new DatabaseSync(lastMigrationBackupPath);
+      try {
+        const backupIntegrity = backupDb.prepare('PRAGMA quick_check').all();
+        if (backupIntegrity.length !== 1
+          || String(backupIntegrity[0]?.quick_check || '').toLowerCase() !== 'ok') {
+          throw new Error('Copied SQLite backup failed its integrity check.');
+        }
+      } finally {
+        backupDb.close();
+      }
     } catch (error) {
       db.close();
-      throw new Error(`Could not create SQLite migration backup: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Could not verify SQLite migration backup: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
