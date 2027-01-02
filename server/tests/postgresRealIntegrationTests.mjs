@@ -530,7 +530,7 @@ try {
         items: [{ productId, unit: 'كيس', quantity: 2, unitPrice: 15 }],
       },
     });
-    assert.equal(retRes.status, 201);
+    assert.equal(retRes.status, 201, JSON.stringify(retRes.json));
 
     const boot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
     const cb = boot.cashboxes.find((c) => c.id === cbMainId);

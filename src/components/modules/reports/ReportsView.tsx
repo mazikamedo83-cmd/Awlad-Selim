@@ -280,7 +280,7 @@ function addDaysYmd(ymd: string, delta: number): string {
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialProductId }) => {
-  const { settings, data: appData } = useData();
+  const { settings, customers } = useData();
   const { currentUser, hasPermission } = useAuth();
   const { t, dir, isRtl, language } = usePreferences();
   const isRepRole = currentUser?.role === 'representative';
@@ -295,7 +295,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ initialTab, initialPro
     [isRepRole, canViewPreviousPrices]
   );
   // The customer's latest 3 selling prices of the row's product, newest first, excluding the row's own invoice.
-  const customerById = useMemo(() => new Map((appData.customers || []).map((c) => [c.id, c])), [appData.customers]);
+  const customerById = useMemo(() => new Map((customers || []).map((c) => [c.id, c])), [customers]);
   const previousPrice = (row: { docType: string; docId: string; productId?: string; customerId?: string }, index: number): string => {
     if (!canViewPreviousPrices || row.docType !== 'sales_invoice' || !row.productId || !row.customerId) return '';
     const entries = (customerById.get(row.customerId)?.priceHistory?.[row.productId] || [])

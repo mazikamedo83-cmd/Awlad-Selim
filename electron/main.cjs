@@ -1160,7 +1160,11 @@ function registerIpcHandlers() {
           return { ok: false, error: 'الطابعة المحددة غير متصلة أو غير مثبتة: ' + deviceName };
         }
       }
-      const pageSize = format === 'thermal58' ? { width: 58000, height: heightMm * 1000 } : format === 'thermal80' ? { width: 80000, height: heightMm * 1000 } : 'A4';
+      // The page must match the printable width (72mm on 80mm rolls), not the roll itself,
+      // otherwise the driver cuts off the side of the receipt.
+      const defaultWidthMm = format === 'thermal58' ? 48 : 72;
+      const pageWidthMm = Math.max(40, Math.min(80, Number(payload?.pageWidthMm) || defaultWidthMm));
+      const pageSize = format === 'thermal58' || format === 'thermal80' ? { width: Math.round(pageWidthMm * 1000), height: heightMm * 1000 } : 'A4';
       const result = await new Promise(resolve => {
         const timer = setTimeout(() => resolve({ ok: false, error: 'PDF print spooler confirmation timed out' }), 45000);
         try {

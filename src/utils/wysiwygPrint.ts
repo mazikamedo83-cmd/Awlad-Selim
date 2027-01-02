@@ -4,7 +4,7 @@ import { isNativeCapacitor, isWindowsDesktopApp, saveAndShareDocument } from '..
 export type UnifiedPrintFormat = 'a4' | 'thermal80' | 'thermal58';
 
 interface NativePrintPluginInterface {
-  printPdfDocument?(options: { pdfBase64: string; jobName: string; format?: UnifiedPrintFormat; copies?: number; contentHeightMm?: number }): Promise<{ ok: boolean; status?: string; error?: string }>;
+  printPdfDocument?(options: { pageWidthMm?: number; pdfBase64: string; jobName: string; format?: UnifiedPrintFormat; copies?: number; contentHeightMm?: number }): Promise<{ ok: boolean; status?: string; error?: string }>;
   printHtmlDocument(options: {
     html: string;
     jobName: string;
@@ -975,6 +975,11 @@ export async function renderStandaloneHtmlToJpeg(
     // string. Invoice markup contains HTML void tags (img/br/input, etc.) that are
     // legal in HTML but invalidate XML when inserted into foreignObject text; Chromium
     // then fires Image.onerror and the user sees "Unable to rasterize invoice preview".
+    const bodyStyle = source ? null : frame.contentWindow?.getComputedStyle(body);
+    const carriedBodyStyle = bodyStyle
+      ? ';box-sizing:border-box;margin:0;padding:' + bodyStyle.paddingTop + ' ' + bodyStyle.paddingRight + ' ' + bodyStyle.paddingBottom + ' ' + bodyStyle.paddingLeft +
+        ';font-size:' + bodyStyle.fontSize + ';line-height:' + bodyStyle.lineHeight + ';direction:' + bodyStyle.direction
+      : '';
     const svgNs = 'http://www.w3.org/2000/svg';
     const xhtmlNs = 'http://www.w3.org/1999/xhtml';
     const svgNode = document.createElementNS(svgNs, 'svg');
@@ -989,7 +994,7 @@ export async function renderStandaloneHtmlToJpeg(
     const xhtmlRoot = frameDoc.createElementNS(xhtmlNs, 'div');
     xhtmlRoot.setAttribute('class', String(target.className || ''));
     xhtmlRoot.setAttribute('dir', String(target.getAttribute('dir') || 'rtl'));
-    xhtmlRoot.setAttribute('style', String(target.getAttribute('style') || '') + ';width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden');
+    xhtmlRoot.setAttribute('style', String(target.getAttribute('style') || '') + carriedBodyStyle + ';width:' + measuredWidth + 'px;min-height:' + measuredHeight + 'px;background:#fff;color:#000;overflow:hidden');
     const styleNode = frameDoc.createElementNS(xhtmlNs, 'style');
     styleNode.textContent = Array.from(frameDoc.querySelectorAll('style')).map((node) => node.textContent || '').join('\n');
     xhtmlRoot.appendChild(styleNode);
@@ -1097,7 +1102,9 @@ export async function buildEscPosRasterFromJpeg(
     image.onerror = () => reject(new Error('Unable to decode invoice image for ESC/POS'));
   });
   if (!image.naturalWidth || !image.naturalHeight) throw new Error('Invoice raster image has invalid dimensions');
-  const heightDots = Math.ceil(image.naturalHeight * widthDots / image.naturalWidth);
+  const sideSafeDots = 12; // ~1.5mm per side: printers rarely align to the exact dot.
+  const drawWidthDots = widthDots - sideSafeDots * 2;
+  const heightDots = Math.ceil(image.naturalHeight * drawWidthDots / image.naturalWidth);
   const rowBytes = Math.ceil(widthDots / 8);
   if (heightDots < 1 || heightDots > 65535 || rowBytes * heightDots > 12 * 1024 * 1024) {
     throw new Error('Invoice is too long for one ESC/POS raster job');
@@ -1111,7 +1118,7 @@ export async function buildEscPosRasterFromJpeg(
   context.fillRect(0, 0, widthDots, heightDots);
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
-  context.drawImage(image, 0, 0, widthDots, heightDots);
+  context.drawImage(image, sideSafeDots, 0, drawWidthDots, heightDots);
   const pixels = context.getImageData(0, 0, widthDots, heightDots).data;
   const raster = new Uint8Array(rowBytes * heightDots);
   for (let y = 0; y < heightDots; y++) {
@@ -1175,7 +1182,10 @@ export function buildInvoicePdfFromJpeg(jpegBase64: string, pixelWidth: number, 
   push('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
   push(jpeg);
   push('\nendstream\nendobj\n');
-  const draw = encoder.encode('q\n' + widthPt.toFixed(3) + ' 0 0 ' + heightPt.toFixed(3) + ' 0 0 cm\n/Invoice Do\nQ\n');
+  // Thermal drivers clip at the head edges, so inset the image on receipt-sized pages.
+  const insetPt = paperWidthMm <= 80 ? 2 * 72 / 25.4 : 0;
+  const drawScale = (widthPt - insetPt * 2) / widthPt;
+  const draw = encoder.encode('q\n' + (widthPt * drawScale).toFixed(3) + ' 0 0 ' + (heightPt * drawScale).toFixed(3) + ' ' + insetPt.toFixed(3) + ' ' + (heightPt * (1 - drawScale)).toFixed(3) + ' cm\n/Invoice Do\nQ\n');
   offsets[5] = length;
   push('5 0 obj\n<< /Length ' + draw.length + ' >>\nstream\n');
   push(draw);
@@ -1373,7 +1383,7 @@ export async function dispatchStandaloneHtmlPrint(params: {
     }
     const pdfDesktopBridge = typeof window !== 'undefined' ? (window as any).tejartyDesktop || (window as any).awladDesktop : null;
     if (pdfDesktopBridge && typeof pdfDesktopBridge.printPdfDocument === 'function') {
-      const pdfResult = await pdfDesktopBridge.printPdfDocument({ pdfBase64: pdfDocument.base64, jobName: params.jobName, format: params.format, deviceName: params.deviceName, silent: Boolean(params.silent), copies, contentHeightMm: pdfHeightMm });
+      const pdfResult = await pdfDesktopBridge.printPdfDocument({ pdfBase64: pdfDocument.base64, jobName: params.jobName, format: params.format, deviceName: params.deviceName, silent: Boolean(params.silent), copies, contentHeightMm: pdfHeightMm, pageWidthMm: pdfPaperWidth });
       if (pdfResult?.ok) return { ok: true, confirmationLevel: 'spooler_accepted' };
       return { ok: false, confirmationLevel: 'failed', error: pdfResult?.error || 'Windows PDF print failed' };
     }
