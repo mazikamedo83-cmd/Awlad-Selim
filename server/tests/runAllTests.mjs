@@ -98,10 +98,13 @@ function createPgMemPool() {
   };
 }
 
-async function runSuiteA_JsonLedgerHttp() {
-  console.log('\n=== Suite A: Security, Auth, RBAC, Lifecycle & Accounting (JSON Ledger HTTP API) ===');
-  setInjectedPool(null);
+async function runSuiteA_PostgresHttp() {
+  console.log('\n=== Suite A: Security, Auth, RBAC, Lifecycle & Accounting (PostgreSQL pg-mem HTTP API) ===');
+  const pgPool = createPgMemPool();
+  setInjectedPool(pgPool);
   resetPgModeCache();
+  const schemaInit = await initializeSchema(pgPool);
+  assert.equal(schemaInit.success, true, schemaInit.error || 'Suite A PostgreSQL schema initialization failed');
   const app = createApiApp();
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -219,21 +222,12 @@ async function runSuiteA_JsonLedgerHttp() {
       // Seed a legacy SHA-256 user in database and verify auto-upgrade to bcrypt on login
       const legacyPw = 'LegacyPass!2026';
       const legacySha = crypto.createHash('sha256').update(legacyPw + LEGACY_SALT).digest('hex');
-      const dbSnap = readJsonDatabase();
-      dbSnap.users.push({
-        id: 'USR-LEGACY-1',
-        fullName: 'موظف قديم',
-        username: 'legacy_staff',
-        passwordHash: legacySha,
-        phone: '01000000055',
-        role: 'sales',
-        jobTitle: 'مبيعات',
-        department: 'المبيعات',
-        isActive: true,
-        permissions: { canView: true, canAdd: true, canManageSales: true },
-        createdAt: new Date().toISOString(),
-      });
-      writeJsonDatabase(dbSnap);
+      await pgPool.query(
+        `INSERT INTO users (id, full_name, username, password_hash, phone, role, job_title, department, is_active, permissions, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'sales', $6, $7, TRUE, $8::jsonb, NOW())`,
+        ['USR-LEGACY-1', 'موظف قديم', 'legacy_staff', legacySha, '01000000055', 'مبيعات', 'المبيعات',
+          JSON.stringify({ canView: true, canAdd: true, canManageSales: true })]
+      );
 
       const legLogin = await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: 'legacy_staff', password: legacyPw },
@@ -241,9 +235,8 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(legLogin.status, 200);
       assertNoSensitiveFields(legLogin.json, 'legacy login');
 
-      const dbAfter = readJsonDatabase();
-      const upgradedUser = dbAfter.users.find((u) => u.id === 'USR-LEGACY-1');
-      assert.ok(upgradedUser.passwordHash.startsWith('$2'), 'Legacy hash should upgrade to bcrypt!');
+      const upgradedUser = await pgPool.query('SELECT password_hash FROM users WHERE id = $1', ['USR-LEGACY-1']);
+      assert.ok(upgradedUser.rows[0]?.password_hash?.startsWith('$2'), 'Legacy hash should upgrade to bcrypt!');
     });
 
     let prod1, custA, custB, tokenCustA, tokenCustB, tokenStaffRestricted;
@@ -725,15 +718,22 @@ async function runSuiteA_JsonLedgerHttp() {
       assert.equal(setRes.status, 200);
       assert.equal(setRes.json.settings.extraSettings.barcodePrefix, 'AS-2026');
 
-      // Seed category in JSON & rename globally
-      const dbBeforeCat = readJsonDatabase();
-      const catId = dbBeforeCat.categories[0]?.id || 'CAT-1';
-      if (!dbBeforeCat.categories.length) {
-        dbBeforeCat.categories.push({ id: catId, name: 'شيبسيات ومقرمشات' });
-        writeJsonDatabase(dbBeforeCat);
+      // Seed/normalize the category through the PostgreSQL-backed API, then rename globally.
+      const catSnapshot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
+      let catId = catSnapshot.categories?.[0]?.id;
+      if (!catId) {
+        const createdCategory = await req(baseUrl, 'POST', '/api/products/categories', {
+          token: adminToken,
+          body: { name: 'شيبسيات ومقرمشات' },
+        });
+        assert.equal(createdCategory.status, 201);
+        catId = createdCategory.json.category.id;
       } else {
-        dbBeforeCat.categories[0].name = 'شيبسيات ومقرمشات';
-        writeJsonDatabase(dbBeforeCat);
+        const normalizedCategory = await req(baseUrl, 'PUT', `/api/products/categories/${catId}`, {
+          token: adminToken,
+          body: { name: 'شيبسيات ومقرمشات' },
+        });
+        assert.equal(normalizedCategory.status, 200);
       }
       const renRes = await req(baseUrl, 'POST', `/api/inventory/categories/${catId}/rename`, {
         token: adminToken,
@@ -3087,6 +3087,8 @@ async function runSuiteA_JsonLedgerHttp() {
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    setInjectedPool(null);
+    resetPgModeCache();
   }
 }
 
@@ -4225,9 +4227,9 @@ const requestedSuite = (suiteArg || process.env.AWLAD_TEST_SUITE || 'all').trim(
 
 try {
   if (requestedSuite === 'A') {
-    await runSuiteA_JsonLedgerHttp();
+    await runSuiteA_PostgresHttp();
   } else {
-    await runSuiteA_JsonLedgerHttp();
+    await runSuiteA_PostgresHttp();
     await runSuiteB_PostgresPgMem();
   }
   console.log(`\nALL TESTS PASSED (${passed}/${passed})`);
