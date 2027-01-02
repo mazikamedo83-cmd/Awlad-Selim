@@ -621,6 +621,10 @@ function registerIpcHandlers() {
     try {
       const sqlite = getOrInitLocalSqlite();
       sqlite.writeMedia(mediaKey, dataUrl);
+      if (desktopState.offlineClientDir) {
+        const legacyPath = path.join(desktopState.offlineClientDir, 'media', `${sanitizeKeySegment(mediaKey)}.enc`);
+        if (fs.existsSync(legacyPath)) fs.unlinkSync(legacyPath);
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
