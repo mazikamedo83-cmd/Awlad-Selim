@@ -1268,13 +1268,7 @@ async function testLegacyPgUpgrade() {
 }
 
 try {
-  // Run JSON Ledger Suite
-  setInjectedPool(null);
-  resetPgModeCache();
-  assert.equal(await isPgMode(), false);
-  await runSuite('JSON-LEDGER', false);
-
-  // Run Strict Postgres (pg-mem) Suite
+  // Run Strict PostgreSQL (pg-mem) Suite; the server has no JSON database mode.
   const pgMem = createPgMemPool();
   setInjectedPool(pgMem);
   resetPgModeCache();
