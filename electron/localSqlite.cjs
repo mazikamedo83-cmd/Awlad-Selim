@@ -408,12 +408,26 @@ function openLocalSqlite(options = {}) {
   if (preExisting && currentVersion < LATEST_SQLITE_SCHEMA_VERSION) {
     const backupName = `sqlite_pre_v${LATEST_SQLITE_SCHEMA_VERSION}_from_v${currentVersion}_${Date.now()}.sqlite`;
     lastMigrationBackupPath = path.join(backupsDir, backupName);
+    // A file copy is a valid SQLite backup only after every committed WAL
+    // page has been checkpointed. Never silently copy a stale main database.
+    let checkpoint;
     try {
-      db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-    } catch {
-      // ignore checkpoint if no wal yet
+      checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    } catch (error) {
+      db.close();
+      throw new Error(`Could not checkpoint SQLite before migration backup: ${error instanceof Error ? error.message : String(error)}`);
     }
-    fs.copyFileSync(dbPath, lastMigrationBackupPath);
+    if (Number(checkpoint?.busy || 0) !== 0
+      || (Number(checkpoint?.log || 0) >= 0 && Number(checkpoint?.checkpointed || 0) < Number(checkpoint?.log || 0))) {
+      db.close();
+      throw new Error('SQLite WAL checkpoint was incomplete; migration is stopped and the original database is preserved.');
+    }
+    try {
+      fs.copyFileSync(dbPath, lastMigrationBackupPath);
+    } catch (error) {
+      db.close();
+      throw new Error(`Could not create SQLite migration backup: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   db.exec('BEGIN IMMEDIATE');
