@@ -3,15 +3,12 @@
  *
  * Covers ALL 13 mandatory user scenarios against BOTH:
  *   1. PostgreSQL SQL engine (via pg-mem in-memory PostgreSQL dialect)
- *   2. Isolated temporary JSON ledger (never touches server/data/database.json)
+ *   PostgreSQL SQL engine via pg-mem in-memory PostgreSQL dialect
  *
  * Run: node server/tests/flexibleTreasuryManagementTests.mjs
  */
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { newDb } from 'pg-mem';
 
 function createPgMemPool() {
@@ -54,15 +51,12 @@ function createPgMemPool() {
   return basePool;
 }
 
-const origTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tejarty-flex-treasury-'));
-process.env.AWLAD_DATA_DIR = origTempDir;
 process.env.DATABASE_URL = '';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-flex-treasury-secret-2026';
 
 const pgMod = await import('../db/postgres.js');
 const modeMod = await import('../db/stores/mode.js');
-const jsonMod = await import('../db/jsonLedger.js');
 const authMod = await import('../db/stores/authStore.js');
 const treasuryMod = await import('../db/stores/treasuryStore.js');
 const invAdminMod = await import('../db/stores/inventoryAdminStore.js');
@@ -87,14 +81,12 @@ const {
   listMoneyMovements,
   getTreasuryReports,
   ensureRepCustodyCashboxPg,
-  ensureRepCustodyCashboxJson,
   ensureEmployeeCashboxPg,
-  ensureEmployeeCashboxJson,
 } = treasuryMod;
 const { bootstrapAdmin } = authMod;
 const { createCashbox, addRepresentative, updateRepresentative, addEmployee, updateEmployee, createAdminUser, updateAdminUser, getSyncSourceDocument, transferCashbox, executeCashOperation } = invAdminMod;
 const { getSourceDocumentForReport } = reportsMod;
-const { resolveMainDrawerCashboxPg, resolveMainDrawerCashboxJson } = transferSettleMod;
+const { resolveMainDrawerCashboxPg } = transferSettleMod;
 
 const results = [];
 async function runTest(name, fn) {
@@ -116,30 +108,12 @@ async function runAll13Scenarios(modeLabel, mode) {
   let emptyId = '';
   let transferId = '';
 
-  if (mode === 'pg') {
-    const pool = createPgMemPool();
-    setInjectedPool(pool);
-    resetPgModeCache();
-    await initializeSchema();
-    adminActor = await bootstrapAdmin({
-      companyName: 'تجارتي ستور',
-      fullName: 'مدير النظام',
-      username: 'flex_admin_pg',
-      password: 'FlexPassword#2026',
-    });
-  } else {
-    const dbPath = path.join(origTempDir, 'database.json');
-    if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
-    setInjectedPool(null);
-    resetPgModeCache();
-    jsonMod.readJsonDatabase();
-    adminActor = await bootstrapAdmin({
-      companyName: 'تجارتي ستور',
-      fullName: 'مدير النظام',
-      username: 'flex_admin_json',
-      password: 'FlexPassword#2026',
-    });
-  }
+  if (mode !== 'pg') throw new Error('Flexible treasury scenarios require PostgreSQL; JSON mode is not supported.');
+  const pool = createPgMemPool();
+  setInjectedPool(pool);
+  resetPgModeCache();
+  await initializeSchema();
+  adminActor = await bootstrapAdmin({ companyName: 'تجارتي ستور', fullName: 'مدير النظام', username: 'flex_admin_pg', password: 'FlexPassword#2026' });
 
   const actor = {
     id: adminActor.id,
@@ -486,27 +460,15 @@ async function runAll13Scenarios(modeLabel, mode) {
   await runTest(`${modeLabel} #11: Representative gets 1 personal non-primary cashbox (no duplicate, preserved on deactivate)`, async () => {
     const repRes = await addRepresentative({
       name: 'مندوب اختبار مرن',
-      phone: mode === 'pg' ? '01099110011' : '01099110022',
+      phone: '01099110011',
       status: 'active',
     }, actor);
     const repId = repRes.representative?.id || repRes.id;
     assert.ok(repId, 'Rep ID must exist');
 
-    if (mode === 'pg') {
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن');
-        await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن');
-      } finally {
-        client.release();
-      }
-    } else {
-      await jsonMod.withJsonTransaction((db) => {
-        ensureRepCustodyCashboxJson(db, repId);
-        ensureRepCustodyCashboxJson(db, repId);
-      });
-    }
+    const client = await getPool().connect();
+    try { await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن'); await ensureRepCustodyCashboxPg(client, repId, 'مندوب اختبار مرن'); }
+    finally { client.release(); }
 
     let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
     let repCbs = accounts.filter((a) => a.subtype === 'rep_cashbox' && a.representativeId === repId);
@@ -527,29 +489,17 @@ async function runAll13Scenarios(modeLabel, mode) {
   await runTest(`${modeLabel} #12: Employee gets 1 personal non-primary cashbox (no duplicate, preserved on deactivate)`, async () => {
     const empRes = await addEmployee({
       name: 'موظف اختبار مرن',
-      code: mode === 'pg' ? 'EMP-FLX-PG' : 'EMP-FLX-JS',
+      code: 'EMP-FLX-PG',
       jobTitle: 'محاسب',
-      phone: mode === 'pg' ? '01188220011' : '01188220022',
+      phone: '01188220011',
       status: 'active',
     }, actor);
     const empId = empRes.employee?.id || empRes.id;
     assert.ok(empId, 'Employee ID must exist');
 
-    if (mode === 'pg') {
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن');
-        await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن');
-      } finally {
-        client.release();
-      }
-    } else {
-      await jsonMod.withJsonTransaction((db) => {
-        ensureEmployeeCashboxJson(db, empId);
-        ensureEmployeeCashboxJson(db, empId);
-      });
-    }
+    const client = await getPool().connect();
+    try { await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن'); await ensureEmployeeCashboxPg(client, empId, 'موظف اختبار مرن'); }
+    finally { client.release(); }
 
     let accounts = await listTreasuryAccounts(actor, { includeArchived: true });
     let empCbs = accounts.filter((a) => a.subtype === 'employee_cashbox' && a.employeeId === empId);
@@ -574,21 +524,9 @@ async function runAll13Scenarios(modeLabel, mode) {
     assert.equal(Number(reports.totalFundsBreakdown.companyCashBalance), 20090, 'Total company cash reflects 20,100 in explicit deposits less the 10 recorded expense; inter-cashbox transfers preserve the aggregate');
     assert.equal(Number(reports.totalFundsBreakdown.inTransitBalance), 0, 'In-transit balance must remain 0');
 
-    if (mode === 'pg') {
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        const resolved = await resolveMainDrawerCashboxPg(client, '');
-        assert.equal(resolved.id, mohamedId, 'Transfer settlement resolver must follow selected primary cashbox');
-      } finally {
-        client.release();
-      }
-    } else {
-      await jsonMod.withJsonTransaction((db) => {
-        const resolved = resolveMainDrawerCashboxJson(db, '');
-        assert.equal(resolved.id, mohamedId, 'JSON transfer settlement resolver must follow selected primary cashbox');
-      });
-    }
+    const client = await getPool().connect();
+    try { const resolved = await resolveMainDrawerCashboxPg(client, ''); assert.equal(resolved.id, mohamedId, 'Transfer settlement resolver must follow selected primary cashbox'); }
+    finally { client.release(); }
   });
 
   // Scenario 14: Linked login activation must synchronize the existing profile cashbox without duplication.
@@ -597,17 +535,13 @@ async function runAll13Scenarios(modeLabel, mode) {
       name: `موظف ربط حساب ${modeLabel}`,
       code: `EMP-LINK-${mode}`,
       jobTitle: 'اختبار ربط الحساب',
-      phone: mode === 'pg' ? '01088223344' : '01088223345',
+      phone: '01088223344',
       status: 'active',
     }, actor);
     const employeeId = emp.employee?.id || emp.id;
-    if (mode === 'pg') {
-      const client = await getPool().connect();
-      try { await ensureEmployeeCashboxPg(client, employeeId, 'موظف ربط الحساب'); }
-      finally { client.release(); }
-    } else {
-      await jsonMod.withJsonTransaction((db) => ensureEmployeeCashboxJson(db, employeeId));
-    }
+    const client = await getPool().connect();
+    try { await ensureEmployeeCashboxPg(client, employeeId, 'موظف ربط الحساب'); }
+    finally { client.release(); }
     const employeeAccount = await createAdminUser({
       username: `link_emp_${mode}`,
       fullName: 'حساب موظف ربط',
@@ -630,17 +564,13 @@ async function runAll13Scenarios(modeLabel, mode) {
 
     const rep = await addRepresentative({
       name: `مندوب ربط حساب ${modeLabel}`,
-      phone: mode === 'pg' ? '01088223346' : '01088223347',
+      phone: '01088223346',
       status: 'active',
     }, actor);
     const representativeId = rep.representative?.id || rep.id;
-    if (mode === 'pg') {
-      const client = await getPool().connect();
-      try { await ensureRepCustodyCashboxPg(client, representativeId, 'مندوب ربط الحساب'); }
-      finally { client.release(); }
-    } else {
-      await jsonMod.withJsonTransaction((db) => ensureRepCustodyCashboxJson(db, representativeId));
-    }
+    const client = await getPool().connect();
+    try { await ensureRepCustodyCashboxPg(client, representativeId, 'مندوب ربط الحساب'); }
+    finally { client.release(); }
     const repAccount = await createAdminUser({
       username: `link_rep_${mode}`,
       fullName: 'حساب مندوب ربط',
@@ -751,10 +681,8 @@ async function runLegacyInTransitUnlockTest() {
 }
 
 await runAll13Scenarios('pg-mem', 'pg');
-await runAll13Scenarios('json', 'json');
 await runLegacyInTransitUnlockTest();
 
-fs.rmSync(origTempDir, { recursive: true, force: true });
 
 const passed = results.filter((r) => r.ok).length;
 const failed = results.filter((r) => !r.ok).length;
