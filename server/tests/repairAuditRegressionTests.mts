@@ -1066,7 +1066,17 @@ async function runTests() {
       assert.ok(androidSqlite.includes("PRAGMA secure_delete = ON") && androidSqlite.includes('secure-delete could not be enabled'));
       console.log('  [PASS] 54. Electron, Web and Android SQLite enable and verify secure-delete (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (54 groups; execution pending)!');
+    // 55. SQLite WAL, synchronous durability and busy timeout are verified on desktop and Android.
+    {
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      assert.ok(electronSqlite.includes("journalMode !== 'wal'"));
+      assert.ok(electronSqlite.includes('synchronousMode !== 2 || busyTimeout !== 5000'));
+      assert.ok(androidSqlite.includes('FULL synchronous durability could not be verified'));
+      assert.ok(androidSqlite.includes('busy timeout could not be verified'));
+      console.log('  [PASS] 55. Desktop/Android SQLite WAL and durability configuration are checked at startup (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (55 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
