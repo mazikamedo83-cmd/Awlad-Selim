@@ -300,11 +300,9 @@ export function getFallbackEndpoints(): StoredFallbackEndpoint[] {
 }
 
 export async function saveFallbackEndpointsAsync(list: StoredFallbackEndpoint[]): Promise<void> {
-  try {
-    const value = JSON.stringify(list || []);\n    await setPref(FALLBACK_ENDPOINTS_KEY, value);\n    sqlitePreferenceCache.set(FALLBACK_ENDPOINTS_KEY, value);
-  } catch {
-    // ignore
-  }
+  const value = JSON.stringify(list || []);
+  await setPref(FALLBACK_ENDPOINTS_KEY, value);
+  sqlitePreferenceCache.set(FALLBACK_ENDPOINTS_KEY, value);
 }
 
 export function saveFallbackEndpoints(list: StoredFallbackEndpoint[]): void {
@@ -450,11 +448,9 @@ export function getStoredConnectionProfiles(): ConnectionProfilesConfig {
 }
 
 export async function saveStoredConnectionProfilesAsync(config: ConnectionProfilesConfig): Promise<void> {
-  try {
-    const value = JSON.stringify(config);\n    await setPref(CONNECTION_PROFILES_KEY, value);\n    sqlitePreferenceCache.set(CONNECTION_PROFILES_KEY, value);
-  } catch {
-    // ignore storage errors
-  }
+  const value = JSON.stringify(config);
+  await setPref(CONNECTION_PROFILES_KEY, value);
+  sqlitePreferenceCache.set(CONNECTION_PROFILES_KEY, value);
 }
 
 export function saveStoredConnectionProfiles(config: ConnectionProfilesConfig): void {
