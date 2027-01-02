@@ -113,7 +113,13 @@ public class LocalSqlitePlugin extends Plugin {
             }
             db.setForeignKeyConstraintsEnabled(true);
             db.execSQL("PRAGMA synchronous = FULL");
+            db.execSQL("PRAGMA secure_delete = ON");
             db.execSQL("PRAGMA busy_timeout = 5000");
+            try (Cursor secureDelete = db.rawQuery("PRAGMA secure_delete", null)) {
+                if (!secureDelete.moveToFirst() || secureDelete.getInt(0) != 1) {
+                    throw new SQLiteException("Android SQLite secure-delete could not be enabled; offline writes are blocked.");
+                }
+            }
         }
 
         @Override
