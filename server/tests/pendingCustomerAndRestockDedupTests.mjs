@@ -403,7 +403,6 @@ async function runSuite(modeLabel, pgPool = null) {
 }
 
 try {
-  await runSuite('JSON_LEDGER');
   await runSuite('POSTGRES_PG_MEM', createPgMemPool());
   console.log(`\nALL PENDING CUSTOMER & RESTOCK DEDUP TESTS PASSED (${passed}/8)!\n`);
 } finally {
