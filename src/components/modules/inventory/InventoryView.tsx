@@ -1,3 +1,4 @@
+import { setExcelImportHandoff } from '../../../services/excelImportHandoff';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Boxes, Plus, ArrowLeftRight,
@@ -3013,9 +3014,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialTab = 'prod
             <button
               type="button"
               onClick={() => {
-                try {
-                  sessionStorage.setItem('tejarty_excel_import_entity', 'products');
-                } catch {}
+                setExcelImportHandoff('products');
                 onNavigate('excel-import');
               }}
               className="flex items-center gap-1.5 h-8 px-2.5 border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 rounded-md text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 cursor-pointer"
