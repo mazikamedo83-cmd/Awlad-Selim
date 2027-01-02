@@ -204,6 +204,14 @@ export function clearDiagnostics(): void {
   notifyListeners();
 }
 
+// Tests and controlled shutdowns can wait for fire-and-forget persistence to finish
+// before the authoritative SQLite connection is closed or replaced.
+export async function flushDiagnosticsStorage(): Promise<void> {
+  await diagnosticsWriteQueue;
+  if (diagnosticsHydration) await diagnosticsHydration;
+  await diagnosticsWriteQueue;
+}
+
 export function subscribeDiagnostics(callback: () => void): () => void {
   listeners.add(callback);
   return () => {
