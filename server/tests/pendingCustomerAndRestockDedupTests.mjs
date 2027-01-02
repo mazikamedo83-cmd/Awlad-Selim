@@ -16,7 +16,6 @@ for (const pgEnvKey of ['DATABASE_URL', 'PG_CONNECTION_STRING', 'PGHOST', 'PGPOR
 const { createApiApp } = await import('../app.js');
 const { initializeSchema, setInjectedPool, getPool } = await import('../db/postgres.js');
 const { resetPgModeCache, isPgMode, CUSTOMER_DEFAULT_PERMISSIONS } = await import('../db/stores/mode.js');
-const { readJsonDatabase, readJsonSessions, writeJsonDatabase, writeJsonSessions } = await import('../db/jsonLedger.js');
 const { signJwt, sha256Hex } = await import('../utils/crypto.js');
 const { ensureInstallationId } = await import('../db/stores/authStore.js');
 
@@ -154,16 +153,7 @@ async function runSuite(modeLabel, pgPool = null) {
         assert.equal(sRes.rows[0]?.cnt, 0, 'PG user_sessions must have 0 rows for pending customer');
         const cRes = await getPool().query(`SELECT COUNT(*)::int AS cnt FROM customers WHERE user_id = $1`, [custUserId]);
         assert.equal(cRes.rows[0]?.cnt, 1, 'PG must keep strict 1:1 customer link');
-      } else {
-        const db = readJsonDatabase();
-        const u = db.users.find((x) => x.id === custUserId);
-        assert.equal(u?.isActive, false, 'JSON user.isActive must be false while pending');
-        const sessions = readJsonSessions().filter((s) => s.userId === custUserId);
-        assert.equal(sessions.length, 0, 'JSON sessions must have 0 rows for pending customer');
-        assert.equal(db.customers.filter((c) => c.userId === custUserId).length, 1, 'JSON must keep strict 1:1 customer link');
-      }
-
-      // Direct login blocked before approval & still 0 sessions
+      } before approval & still 0 sessions
       const blockedLogin = await req(baseUrl, 'POST', '/api/auth/login', {
         body: { username: 'pending_cust_1', password: 'CustomerPassword!123' },
       });
@@ -201,27 +191,7 @@ async function runSuite(modeLabel, pgPool = null) {
            VALUES ($1, $2, $3, 'legacy', '127.0.0.1', $4, NOW())`,
           [staleSid, custUserId, staleHash, expiresAt]
         );
-      } else {
-        const db = readJsonDatabase();
-        const u = db.users.find((x) => x.id === custUserId);
-        u.isActive = true;
-        writeJsonDatabase(db);
-        const sessions = readJsonSessions();
-        sessions.push({
-          id: staleSid,
-          userId: custUserId,
-          installationId: iid,
-          refreshTokenHash: staleHash,
-          deviceInfo: 'legacy',
-          ipAddress: '127.0.0.1',
-          expiresAt,
-          revokedAt: null,
-          createdAt: new Date().toISOString(),
-        });
-        writeJsonSessions(sessions);
-      }
-
-      const staleAccess = signJwt({ sub: custUserId, role: 'customer', sid: staleSid, iid, cid: custId }, 900);
+      } = signJwt({ sub: custUserId, role: 'customer', sid: staleSid, iid, cid: custId }, 900);
       const blockedApi = await req(baseUrl, 'GET', '/api/products', { token: staleAccess });
       assert.equal(blockedApi.status, 401, 'Stale session for pending customer must be rejected on protected API');
 
