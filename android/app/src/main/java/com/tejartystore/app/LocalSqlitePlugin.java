@@ -39,7 +39,7 @@ public class LocalSqlitePlugin extends Plugin {
         for (int i = 0; i < sql.length(); i++) {
             char ch = sql.charAt(i);
             char next = i + 1 < sql.length() ? sql.charAt(i + 1) : 0;
-            if (lineComment) { if (ch == '\\n') lineComment = false; continue; }
+            if (lineComment) { if (ch == '\n') lineComment = false; continue; }
             if (blockComment) {
                 if (ch == '*' && next == '/') { blockComment = false; i++; }
                 continue;
