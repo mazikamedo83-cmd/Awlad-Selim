@@ -575,20 +575,10 @@ export function setPgActive(val) {
 }
 
 export async function isPgMode() {
-  if (isStrictPostgresMode()) {
-    await ensureStrictPgReady();
-    return true;
-  }
-
-  if (pgActiveCache !== null) return pgActiveCache;
-  const pool = getPool();
-  if (!pool) {
-    pgActiveCache = false;
-    return false;
-  }
-  const health = await checkPostgresHealth();
-  pgActiveCache = health.status === 'online';
-  return pgActiveCache;
+  // PostgreSQL is the only server database in every runtime. Never let a
+  // health-cache miss or a future configuration change select legacy JSON.
+  await ensureStrictPgReady();
+  return true;
 }
 
 export function resetPgModeCache() {
