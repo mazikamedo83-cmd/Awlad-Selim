@@ -31,7 +31,15 @@ class BrowserSqliteWorkerClient implements SqliteDriverAdapter {
     this.worker.addEventListener('messageerror', () => {
       rejectAll(new Error('Browser SQLite worker returned a message that could not be deserialized.'));
     });
-    this.ready = this.request('__init').then(() => undefined);
+    this.ready = this.request('__init').then(() => undefined).catch((error) => {
+      // A failed initialization must not poison the tab-wide singleton. The
+      // worker releases its OPFS lock on init failure; discard it so a later
+      // operation can create a fresh worker and retry SQLite initialization.
+      this.closed = true;
+      this.worker.terminate();
+      if (instance === this) instance = null;
+      throw error;
+    });
   }
 
   private request(method: string, args: any[] = []): Promise<any> {
@@ -105,6 +113,7 @@ class BrowserSqliteWorkerClient implements SqliteDriverAdapter {
     try { await this.call('shutdown'); } finally {
       this.closed = true;
       this.worker.terminate();
+      if (instance === this) instance = null;
       const error = new Error('Browser SQLite worker was closed.');
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
