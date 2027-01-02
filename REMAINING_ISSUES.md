@@ -1162,3 +1162,5 @@
 - لا يشمل هذا التدقيق JSON serialization في API أو payloads أو أعمدة JSONB/value_json داخل PostgreSQL/SQLite؛ هذه صيغ بيانات وليست قواعد بيانات JSON مستقلة.
 
 - تقوية إضافية: أزيل من `server/db/stores/mode.js` أي مسار يقرر وضع قاعدة البيانات بناءً على health cache أو fallback؛ `isPgMode()` الآن يطلب جاهزية PostgreSQL دائمًا ثم يعيد true، وأي فشل يوقف العملية بدل تحويلها إلى JSON. أضيف حارس مصدر رقم 61، ولم يتم تشغيله.
+
+- إفصاح تشفيري صريح في التشخيص: محرك Windows `node:sqlite` ومحرك Web `sqlite-opfs-sahpool` يعيدان الآن `encryption.atRest=false` و`status=not-encrypted` بدل ترك التشخيص يوحي بأن قاعدة SQLite مشفرة. هذا لا يوقف التشغيل المحلي ولا يغيّر ملفات البيانات؛ إنه يكشف الحالة الحقيقية لحين دمج SQLCipher متوافق فعليًا. أضيف حارس مصدر رقم 62، ولم يتم تشغيله.
