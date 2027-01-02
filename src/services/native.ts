@@ -198,7 +198,14 @@ async function getPreferencesSqlite() {
 export async function getPref(key: string): Promise<string | null> {
   const sqlite = await getPreferencesSqlite();
   const current = await sqlite.kvGet<string>(PREFS_SQLITE_NAMESPACE, key);
-  if (typeof current === 'string') return current;
+  if (typeof current === 'string') {
+    if (key === DEVICE_ID_STORAGE_KEY && current.trim()) {
+      // Restore the durable SQLite identity before any synchronous caller
+      // creates operation IDs or request headers for this device.
+      persistentDeviceIdCache = current.trim();
+    }
+    return current;
+  }
 
   // Import existing platform/browser preferences without deleting them until
   // the SQLite write has completed successfully.
@@ -217,6 +224,7 @@ export async function getPref(key: string): Promise<string | null> {
   if (legacy === null) return null;
 
   await sqlite.kvSet(PREFS_SQLITE_NAMESPACE, key, legacy);
+  if (key === DEVICE_ID_STORAGE_KEY && legacy.trim()) persistentDeviceIdCache = legacy.trim();
   if (isNativeCapacitor()) await Preferences.remove({ key });
   if (isElectronDesktop() && typeof window !== 'undefined') {
     await window.awladDesktop?.offlineDb?.remove('prefs', key);
