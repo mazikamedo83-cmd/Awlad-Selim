@@ -207,8 +207,9 @@ function offlineQueueStorageKey(userId?: string): string {
 
 /**
  * Reads the durable queue from the platform's primary local database:
- * SQLite on Windows/Android and IndexedDB on web. A legacy localStorage
- * queue is copied once and removed only after the primary write succeeds.
+ * SQLite on Windows, Android, and supported web runtimes. A legacy
+ * localStorage queue is imported only after SQLite accepts the write, then
+ * the old copy is removed. IndexedDB is migration-only, never an active store.
  */
 export async function loadOfflineOrdersQueue(userId?: string): Promise<QueuedCustomerOrder[]> {
   const key = offlineQueueStorageKey(userId);
