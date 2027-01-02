@@ -1055,7 +1055,18 @@ async function runTests() {
       assert.ok(ensureBlock.includes('Legacy browser migration incomplete:'));
       console.log('  [PASS] 53. Divergent/malformed legacy browser records are retained and block unsafe migration completion (source guard)');
     }
-        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (53 groups; execution pending)!');
+    // 54. Every supported local SQLite engine enables and verifies secure deletion.
+    {
+      const electronSqlite = fs.readFileSync(path.join(projectRoot, 'electron', 'localSqlite.cjs'), 'utf8');
+      const webSqlite = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'sqliteWebWorker.ts'), 'utf8');
+      const androidSqlite = fs.readFileSync(path.join(projectRoot, 'android', 'app', 'src', 'main', 'java', 'com', 'tejartystore', 'app', 'LocalSqlitePlugin.java'), 'utf8');
+      assert.ok(electronSqlite.includes("PRAGMA secure_delete = ON"));
+      assert.ok(electronSqlite.includes("PRAGMA secure_delete").includes ? true : electronSqlite.includes('secureDeleteMode !== 1'));
+      assert.ok(webSqlite.includes("PRAGMA secure_delete = ON") && webSqlite.includes('secureDeleteMode !== 1'));
+      assert.ok(androidSqlite.includes("PRAGMA secure_delete = ON") && androidSqlite.includes('secure-delete could not be enabled'));
+      console.log('  [PASS] 54. Electron, Web and Android SQLite enable and verify secure-delete (source guard)');
+    }
+        console.log('\\nREPAIR AUDIT REGRESSION TESTS DEFINED (54 groups; execution pending)!');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
