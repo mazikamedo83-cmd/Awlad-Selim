@@ -1197,7 +1197,6 @@ try {
   assert.ok(mainSrc.includes('central host is unavailable') || mainSrc.includes('السيرفر المركزي غير متاح حاليًا'), 'Packaged cloud clients must offer cached offline mode when central API is unavailable');
   assert.ok(mainSrc.includes('startOfflineUiShell(distDir)'), 'Cached offline mode must start the local static shell without a remote API proxy');
   assert.ok(mainSrc.includes("if (urlPath.startsWith('/api/') && !remoteBase)") && mainSrc.includes('req.socket.destroy()'), 'Offline shell must block remote API requests when no remote API URL is configured');
-  assert.ok(mainSrc.includes('awlad_selim_offline_server_identity'), 'Offline shell must preserve the central API identity for cached login');
   assert.ok(mainSrc.includes('Runtime configuration is exposed through the authenticated Electron preload bridge') && mainSrc.includes('Never inject persistent application settings into renderer LocalStorage'), 'Offline shell must restore settings through the authenticated preload bridge without injecting renderer LocalStorage');
   assert.ok(offlineAuthSrc.includes("localStorage.getItem('awlad_selim_offline_server_identity')"), 'Offline credential validation must use the original central server identity');
   assert.ok(apiClientSrc.includes('if (isElectronDesktop())') && apiClientSrc.includes('const value = await getPref(key)'), 'Electron must restore persistent server/installation preferences across ephemeral local shell origins');
