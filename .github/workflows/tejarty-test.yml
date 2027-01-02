@@ -37,7 +37,8 @@ permissions:
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('tejarty-one-workflow-{0}-{1}', github.ref, inputs.task) || format('tejarty-one-workflow-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  # Keep a single canonical run per push; do not cancel the full verification matrix while commits are landing.
+  cancel-in-progress: false
 
 jobs:
   verify_all:
