@@ -27,7 +27,6 @@ for (const pgEnvKey of [
 
 const { createApiApp } = await import('../app.js');
 const { setInjectedPool, initializeSchema } = await import('../db/postgres.js');
-const { writeJsonDatabase, createEmptyDatabaseState } = await import('../db/jsonLedger.js');
 const { resetPgModeCache } = await import('../db/stores/mode.js');
 
 let passed = 0;
@@ -69,15 +68,9 @@ function createPgMemPool() {
     },
     async connect() {
       const client = await memPool.connect();
-      return {
-        query(sql, params) {
-          return client.query(sql, params);
-        },
-        release() {
-          client.release();
-        },
-      };
+      return { query: (sql, params) => client.query(sql, params), release: () => client.release() };
     },
+    async end() { await memPool.end(); },
   };
 }
 
@@ -137,16 +130,11 @@ await test('0. Pre-v27 PG migration adds new tables/columns without modifying ex
 
 async function runModeSuite(modeLabel, pgPool = null) {
   console.log(`\n=== E-Commerce Pricing, Channels, Bundles, Gifts, Quota & Atomic Invoicing (${modeLabel}) ===`);
-  if (pgPool) {
-    setInjectedPool(pgPool);
-    resetPgModeCache();
-    const init = await initializeSchema(pgPool);
-    assert.equal(init.success, true, init.error || 'PG-mem init failed');
-  } else {
-    setInjectedPool(null);
-    resetPgModeCache();
-    writeJsonDatabase(createEmptyDatabaseState());
-  }
+  if (!pgPool) throw new Error('E-commerce pricing and invoicing scenarios require PostgreSQL; JSON mode is not supported.');
+  setInjectedPool(pgPool);
+  resetPgModeCache();
+  const init = await initializeSchema(pgPool);
+  assert.equal(init.success, true, init.error || 'PG-mem init failed');
 
   const app = createApiApp();
   const server = http.createServer(app);
@@ -875,6 +863,7 @@ async function runModeSuite(modeLabel, pgPool = null) {
     });
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await pgPool.end();
   }
 }
 
