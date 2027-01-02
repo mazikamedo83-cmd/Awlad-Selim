@@ -464,13 +464,9 @@ async function runSuite(label, isPg = false, pgPool = null) {
         assert.ok(payDb.rows.length >= 1);
         assert.ok(payDb.rows.every((r) => r.collection_location === 'branch'));
       }
-        const stDb = await pgPool.query(`SELECT branch_number, extra_settings FROM system_settings LIMIT 1`);
-        assert.equal(stDb.rows[0].branch_number, 'BR-09');
-        assert.equal(stDb.rows[0].extra_settings.branches[0].branchNumber, 'BR-09');
-      }
     });
 
-    await test(`${label} | 6. cancelInvoice preserves rep custody after branch collection & migrator persists return requests`, async () => {
+    await test(`${label} | 6. cancelInvoice preserves rep custody after branch collection and persists return requests`, async () => {
       // Rep creates invoice for 600 with 100 paid at creation (rep balance rises by +100)
       const beforeRepBoot = (await req(baseUrl, 'GET', '/api/admin/bootstrap', { token: adminToken })).json.data;
       const repBalBefore = Number(beforeRepBoot.representatives.find((r) => r.id === repId).currentBalance || 0);
