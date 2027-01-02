@@ -1620,6 +1620,23 @@ async function launchMainApplicationFlow(appRoot, { skipAutoSetupCheck = false }
           return;
         }
         if (choice.response === 0) {
+          // Offline mode is permitted only when the persistent local SQLite
+          // database is open and responding. Never launch an apparently usable
+          // offline shell with a missing/broken local database.
+          try {
+            const sqlite = getOrInitLocalSqlite();
+            const diagnostics = sqlite.getDiagnostics();
+            if (!diagnostics || diagnostics.engine !== 'electron:sqlite') {
+              throw new Error('Local SQLite diagnostics did not confirm the active database.');
+            }
+          } catch (sqliteError) {
+            dialog.showErrorBox(
+              'تعذر تشغيل وضع عدم الاتصال - تجارتي ستور',
+              `قاعدة بيانات SQLite المحلية غير متاحة، لذلك تم إيقاف تشغيل وضع عدم الاتصال لحماية بياناتك.\\n\\nالتفاصيل: ${sqliteError?.message || sqliteError}`
+            );
+            app.quit();
+            return;
+          }
           const shellSrv = await startOfflineUiShell(distDir, {
             offlineIdentityUrl: startupPlan.remoteServerUrl,
             forceOfflineMode: true,
