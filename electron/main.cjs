@@ -685,6 +685,16 @@ function registerIpcHandlers() {
   handleMainIpc('awlad:sqlite-kv-remove', (_event, namespace, key) => {
     try {
       getOrInitLocalSqlite().kvRemove(namespace, key);
+      // Remove any retired encrypted-file copy only after the SQLite delete
+      // succeeds, otherwise a later compatibility read could resurrect it.
+      if (desktopState.offlineClientDir) {
+        const filePath = path.join(
+          desktopState.offlineClientDir,
+          sanitizeKeySegment(namespace),
+          `${sanitizeKeySegment(key)}.enc`
+        );
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
