@@ -9,6 +9,7 @@ const VAULT_NAMESPACE = 'account_vault';
 const VAULT_RECORDS_KEY = 'saved_accounts_v1';
 const VAULT_TOKENS_SECRET_KEY = 'account_vault_tokens_v1';
 const ACTIVE_ACCOUNT_PREF_KEY = 'awlad_selim_active_account_id_v1';
+let activeAccountIdCache: string | null = null;
 const RUNTIME_UNLOCKED_KEY = 'awlad_selim_runtime_unlocked_uid';
 
 // Plain Web runtimes must never persist JWTs in IndexedDB/localStorage/Preferences; hold per-tab memory only
@@ -84,29 +85,19 @@ export function setRuntimeUnlockedAccountId(userId: string | null): void {
 
 export async function getActiveAccountId(): Promise<string | null> {
   const val = await getPref(ACTIVE_ACCOUNT_PREF_KEY);
-  return val ? val.trim() : null;
+  activeAccountIdCache = val ? val.trim() : null;
+  return activeAccountIdCache;
 }
 
+/** Synchronous access is memory-only; SQLite remains the durable source. */
 export function getActiveAccountIdSync(): string | null {
-  try {
-    const val = localStorage.getItem(ACTIVE_ACCOUNT_PREF_KEY);
-    return val ? val.trim() : null;
-  } catch {
-    return null;
-  }
+  return activeAccountIdCache;
 }
 
 export async function setActiveAccountId(userId: string | null): Promise<void> {
-  if (!userId) {
-    try {
-      localStorage.removeItem(ACTIVE_ACCOUNT_PREF_KEY);
-    } catch {
-      // ignore
-    }
-    await setPref(ACTIVE_ACCOUNT_PREF_KEY, '');
-    return;
-  }
-  await setPref(ACTIVE_ACCOUNT_PREF_KEY, String(userId).trim());
+  const normalized = userId ? String(userId).trim() : '';
+  await setPref(ACTIVE_ACCOUNT_PREF_KEY, normalized);
+  activeAccountIdCache = normalized || null;
 }
 
 function stripSensitiveTokensForDisplayMeta(records: SavedDeviceAccount[]): Array<Omit<SavedDeviceAccount, 'accessToken' | 'refreshToken'>> {
