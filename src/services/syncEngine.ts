@@ -1919,7 +1919,7 @@ async function sendDispatchBatchToServerUnlocked(params: {
         status: 'failed' as const,
         attempts: (q.attempts || 0) + 1,
         lastError: r.error || tr('تعذر تنفيذ العملية ضمن الدفعة', 'Could not execute operation in the batch'),
-        lastErrorCode: r.code || 'DISPATCH_OP_FAILED',
+        lastErrorCode: 'DISPATCH_OP_FAILED',
         dispatchBatchId: serverBatch.id,
         dispatchStage: 'فشل الإرسال' as SyncDispatchBatchStatus,
         holdForDispatchBatch: true,
