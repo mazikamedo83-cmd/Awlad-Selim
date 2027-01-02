@@ -158,9 +158,13 @@ function prepareElectronDataDirectory({
     // legacy JSON block a PostgreSQL-backed installation from starting.
     const quarantineDir = path.join(resolvedBackupsDir, `legacy_json_archive_${Date.now()}`);
     fs.mkdirSync(quarantineDir, { recursive: true });
-    atomicVerifiedCopy(targetDbPath, path.join(quarantineDir, 'database.json'));
+    const archivedDatabasePath = path.join(quarantineDir, 'database.json');
+    fs.copyFileSync(targetDbPath, archivedDatabasePath);
+    if (sha256File(targetDbPath) !== sha256File(archivedDatabasePath)) {
+      throw new Error(`Failed to verify preservation of legacy database.json at "${archivedDatabasePath}".`);
+    }
     try {
-      fs.chmodSync(path.join(quarantineDir, 'database.json'), 0o444);
+      fs.chmodSync(archivedDatabasePath, 0o444);
     } catch {
       // Windows chmod fallback
     }
